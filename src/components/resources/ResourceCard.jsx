@@ -1,67 +1,56 @@
-import React, { useState } from 'react'
-import { categoryMeta, statusMeta, fmtTime } from '../../lib/resourceHelpers'
+import React from 'react'
 import Icon from '../../lib/icons'
+import { categoryMeta } from '../../lib/resourceHelpers'
+import { isBookable } from '../../lib/resourceBoard'
+import { brandBtn, smallBtn, Pill, ResourceThumb, MoreMenu } from './resourceUi'
 
-export default function ResourceCard({ resource, nextBooking, onBook, onOpen, onQuickAction, view = 'grid' }) {
-  const [menuOpen, setMenuOpen] = useState(false)
+/**
+ * One resource: what it is, where it is, and whether it is free right now.
+ * `now` comes from resourceNow() so every card answers the same question.
+ */
+export default function ResourceCard({ resource, now, venueName, onBook, onOpen, onEdit, onToggleAvailable, onMaintenance }) {
   const cat = categoryMeta(resource.category)
-  const st = statusMeta(resource.status)
-  const isMulti = resource.quantity_total > 1
-
-  const wrapStyle = view === 'grid'
-    ? { background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 16, padding: 16, position: 'relative', cursor: 'pointer', transition: 'box-shadow 0.15s' }
-    : { background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, padding: '12px 16px', display: 'flex', alignItems: 'center', gap: 14, cursor: 'pointer' }
+  const place = venueName || resource.location
+  const ok = isBookable(resource)
+  const facts = [
+    cat.label,
+    place,
+    resource.capacity ? `Seats ${resource.capacity}` : null,
+    (resource.quantity_total || 1) > 1 ? `${resource.quantity_available} of ${resource.quantity_total} in` : null,
+  ].filter(Boolean)
 
   return (
-    <div style={wrapStyle} onClick={() => onOpen(resource)}
-      onMouseEnter={e => e.currentTarget.style.boxShadow = '0 6px 20px rgba(0,0,0,0.06)'}
-      onMouseLeave={e => e.currentTarget.style.boxShadow = 'none'}>
-      <div style={{ display: 'flex', alignItems: view === 'grid' ? 'flex-start' : 'center', gap: 12, marginBottom: view === 'grid' ? 12 : 0, flex: view === 'grid' ? undefined : '0 0 auto' }}>
-        <div style={{ width: view === 'grid' ? '100%' : 48, height: view === 'grid' ? 90 : 48, borderRadius: 10, background: resource.image_url ? `url(${resource.image_url}) center/cover` : 'var(--border-soft)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: view === 'grid' ? 30 : 20, flexShrink: 0 }}>
-          {!resource.image_url && cat.icon}
-        </div>
-      </div>
-
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 }}>
-          <div style={{ fontSize: 14.5, fontWeight: 800, color: 'var(--text)' }}>{resource.name}</div>
-          <div style={{ position: 'relative', flexShrink: 0 }} onClick={e => e.stopPropagation()}>
-            <button onClick={() => setMenuOpen(x => !x)} style={{ background: 'none', border: 'none', fontSize: 16, color: 'var(--text-faint)', cursor: 'pointer', padding: '0 4px' }}>⋯</button>
-            {menuOpen && (
-              <div style={{ position: 'absolute', top: '110%', right: 0, background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 10, boxShadow: '0 8px 24px rgba(0,0,0,0.12)', zIndex: 20, minWidth: 160 }}>
-                {['View details', 'Mark unavailable', 'Record maintenance', 'Edit'].map(a => (
-                  <button key={a} onClick={() => { setMenuOpen(false); onQuickAction && onQuickAction(a, resource) }}
-                    style={{ display: 'block', width: '100%', textAlign: 'left', padding: '9px 14px', border: 'none', background: 'none', fontSize: 12.5, fontWeight: 600, color: 'var(--text2)', cursor: 'pointer' }}>{a}</button>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-        <div style={{ fontSize: 11.5, color: 'var(--text3)', display: 'flex', alignItems: 'center', gap: 4, marginTop: 2 }}>
-          <span><Icon name={cat.icon} /></span> {cat.label}
-        </div>
-
-        <div style={{ marginTop: 8, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <span style={{ fontSize: 10.5, fontWeight: 800, color: st.color, background: st.bg, borderRadius: 99, padding: '3px 9px', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-            {st.icon} {st.label}
-          </span>
-        </div>
-
-        <div style={{ marginTop: 8, fontSize: 11.5, color: 'var(--text3)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-          {resource.location && <div><Icon name="📍" /> {resource.location}</div>}
-          {resource.capacity && <div><Icon name="👥" /> Capacity {resource.capacity}</div>}
-          {isMulti && <div>{resource.quantity_available} available{resource.quantity_total > resource.quantity_available ? ` · ${resource.quantity_total - resource.quantity_available} in use` : ''}</div>}
-          {nextBooking && <div>Next: {fmtTime(nextBooking.start_time)}–{fmtTime(nextBooking.end_time)}</div>}
-        </div>
-
-        <div style={{ marginTop: 12, display: 'flex', gap: 8 }}>
-          <button onClick={e => { e.stopPropagation(); onBook(resource) }}
-            disabled={resource.status === 'maintenance' || resource.status === 'unavailable'}
-            style={{ flex: 1, padding: '9px 12px', borderRadius: 9, border: '1.5px solid #7C3AED', background: 'var(--surface)', color: 'var(--violet-text)', fontSize: 12.5, fontWeight: 700, cursor: resource.status === 'maintenance' || resource.status === 'unavailable' ? 'not-allowed' : 'pointer', opacity: resource.status === 'maintenance' || resource.status === 'unavailable' ? 0.4 : 1 }}>
-            Book
+    <article style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 18, padding: 14, display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0 }}>
+      <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
+        <button type="button" onClick={() => onOpen(resource)} aria-label={`${resource.name} details`} style={{ padding: 0, border: 'none', background: 'none', cursor: 'pointer', borderRadius: 14 }}>
+          <ResourceThumb resource={resource} size={52} />
+        </button>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <button type="button" onClick={() => onOpen(resource)} style={{ padding: 0, border: 'none', background: 'none', cursor: 'pointer', textAlign: 'left', fontFamily: 'inherit', maxWidth: '100%' }}>
+            <span style={{ display: 'block', fontSize: 15, fontWeight: 900, color: 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{resource.name}</span>
           </button>
+          <div style={{ fontSize: 12, color: 'var(--text3)', marginTop: 2, lineHeight: 1.4 }}>{facts.join(' · ')}</div>
         </div>
+        <MoreMenu label={`More for ${resource.name}`} items={[
+          { label: 'Details and history', icon: '👁️', onClick: () => onOpen(resource) },
+          { label: 'Edit', icon: '✏️', onClick: () => onEdit(resource) },
+          resource.status !== 'maintenance' && { label: 'Send for maintenance', icon: '🔧', onClick: () => onMaintenance(resource) },
+          { label: resource.status === 'unavailable' || resource.status === 'maintenance' ? 'Back in service' : 'Switch off booking', icon: resource.status === 'unavailable' || resource.status === 'maintenance' ? '✓' : '✕', onClick: () => onToggleAvailable(resource) },
+        ]} />
       </div>
-    </div>
+
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginTop: 'auto' }}>
+        <div style={{ minWidth: 0 }}>
+          <Pill tone={now.tone}>{now.label}</Pill>
+          <div style={{ fontSize: 12, color: 'var(--text3)', marginTop: 4, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{now.detail}</div>
+        </div>
+        {ok && (
+          <button type="button" onClick={() => onBook(resource)} style={{ ...brandBtn, ...smallBtn, minHeight: 38 }} aria-label={`Book ${resource.name}`}>
+            <Icon name="add" size={14} />Book
+          </button>
+        )}
+      </div>
+      {resource.requires_approval && ok && <div style={{ fontSize: 11.5, color: 'var(--text3)', marginTop: -6 }}><Icon name="🔒" size={11} /> Bookings need approval</div>}
+    </article>
   )
 }

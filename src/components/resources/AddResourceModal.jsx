@@ -9,7 +9,7 @@ const field = { marginBottom: 14 }
 function Toggle({ checked, onChange, label: text }) {
   return (
     <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', marginBottom: 12 }}>
-      <div onClick={() => onChange(!checked)} style={{ width: 38, height: 22, borderRadius: 99, background: checked ? '#7C3AED' : 'var(--border)', position: 'relative', transition: 'background 0.15s', flexShrink: 0 }}>
+      <div onClick={() => onChange(!checked)} style={{ width: 38, height: 22, borderRadius: 99, background: checked ? 'var(--org-solid)' : 'var(--border)', position: 'relative', transition: 'background 0.15s', flexShrink: 0 }}>
         <div style={{ width: 16, height: 16, borderRadius: '50%', background: 'var(--surface)', position: 'absolute', top: 3, left: checked ? 19 : 3, transition: 'left 0.15s' }} />
       </div>
       <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text2)' }}>{text}</span>
@@ -17,18 +17,20 @@ function Toggle({ checked, onChange, label: text }) {
   )
 }
 
-export default function AddResourceModal({ org, staff, venues, existingResource, onClose, onSaved }) {
+export default function AddResourceModal({ org, staff, venues, existingResource, preset, onClose, onSaved }) {
   const r = existingResource
+  // A starter picked on the first-run screen fills the name and category.
+  const seed = r || preset || {}
   const activeVenues = (venues || []).filter(v => v.is_active)
   const [form, setForm] = useState({
-    name: r?.name || '', category: r?.category || 'room', description: r?.description || '', location: r?.location || '',
-    venue_id: r?.venue_id || null,
-    quantity_total: r?.quantity_total ?? 1, capacity: r?.capacity || '', reference_number: r?.reference_number || '',
-    requires_approval: r?.requires_approval || false, allows_checkout: r?.allows_checkout || false,
-    booking_limit_minutes: r?.booking_limit_minutes || '', buffer_minutes: r?.buffer_minutes || 0,
-    responsible_user_id: r?.responsible_user_id || '', maintenance_interval_days: r?.maintenance_interval_days || '',
-    low_stock_threshold: r?.low_stock_threshold || '', notes: r?.notes || '',
-    metadata: r?.metadata || {},
+    name: seed.name || '', category: seed.category || 'room', description: seed.description || '', location: seed.location || '',
+    venue_id: seed.venue_id || null,
+    quantity_total: seed.quantity_total ?? 1, capacity: seed.capacity || '', reference_number: seed.reference_number || '',
+    requires_approval: seed.requires_approval || false, allows_checkout: seed.allows_checkout || false,
+    booking_limit_minutes: seed.booking_limit_minutes || '', buffer_minutes: seed.buffer_minutes || 0,
+    responsible_user_id: seed.responsible_user_id || '', maintenance_interval_days: seed.maintenance_interval_days || '',
+    low_stock_threshold: seed.low_stock_threshold || '', notes: seed.notes || '',
+    metadata: seed.metadata || {},
   })
   const [useCustomLocation, setUseCustomLocation] = useState((!r?.venue_id && !!r?.location) || activeVenues.length === 0)
   const [saving, setSaving] = useState(false)
@@ -61,10 +63,10 @@ export default function AddResourceModal({ org, staff, venues, existingResource,
   }
 
   return (
-    <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', zIndex: 100, display: 'flex', justifyContent: 'flex-end' }} onClick={onClose}>
+    <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', zIndex: 10000, display: 'flex', justifyContent: 'flex-end' }} onClick={onClose}>
       <div style={{ width: 460, maxWidth: '100%', height: '100%', background: 'var(--surface)', overflowY: 'auto', padding: 24 }} onClick={e => e.stopPropagation()}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 18 }}>
-          <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--text)' }}>{r ? 'Edit Resource' : 'Add Resource'}</div>
+          <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--text)' }}>{r ? `Edit ${r.name}` : 'Add a resource'}</div>
           <button onClick={onClose} style={{ background: 'none', border: 'none', fontSize: 20, cursor: 'pointer', color: 'var(--text3)' }}>×</button>
         </div>
 
@@ -213,8 +215,8 @@ export default function AddResourceModal({ org, staff, venues, existingResource,
           <textarea style={{ ...inp, minHeight: 50, resize: 'vertical' }} value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })} />
         </div>
 
-        <button onClick={handleSave} disabled={saving} style={{ width: '100%', padding: 13, borderRadius: 10, border: 'none', background: saving ? 'var(--text-faint)' : 'linear-gradient(135deg,#7C3AED,#3B82F6)', color: '#fff', fontSize: 14, fontWeight: 700, cursor: saving ? 'default' : 'pointer', marginTop: 8 }}>
-          {saving ? 'Saving...' : r ? 'Save Changes' : 'Add Resource'}
+        <button onClick={handleSave} disabled={saving} style={{ width: '100%', padding: 13, borderRadius: 10, border: 'none', background: saving ? 'var(--text-faint)' : 'var(--org-solid)', color: 'var(--org-on-solid)', fontSize: 14, fontWeight: 700, cursor: saving ? 'default' : 'pointer', marginTop: 8 }}>
+          {saving ? 'Saving…' : r ? 'Save changes' : 'Add resource'}
         </button>
       </div>
     </div>

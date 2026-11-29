@@ -16,7 +16,7 @@ import {
   CreditCard, PoundSterling, Wallet, Receipt,
   Palette, Settings, Wrench, Puzzle, Compass, SlidersHorizontal,
   Paperclip, Link as LinkIcon, Pin, Tag, Tags,
-  Camera, Image as ImageIcon, Images,
+  Camera, Image as ImageIcon, Images, Laptop,
   Download, Upload, Printer, Share2,
   GraduationCap, Sprout, Dumbbell, CloudRain, Sun,
   Smile, Meh, Hand, Lightbulb, Info, CircleHelp, LogOut, LogIn,
@@ -104,7 +104,7 @@ const EMOJI = {
   // comms
   '🔍': Search, '🔎': Search, '🔔': Bell, '💬': MessageSquare, '🗨️': MessageSquare,
   '✉️': Mail, '📧': Mail, '📨': Mail, '📬': Mail, '📤': Send,
-  '📣': Megaphone, '📢': Megaphone, '📞': Phone, '📱': Smartphone,
+  '📣': Megaphone, '📢': Megaphone, '📞': Phone, '📱': Smartphone, '💻': Laptop,
 
   // people
   '👥': Users, '👤': User, '🧒': Baby, '👧': Baby, '👦': Baby,
