@@ -41,7 +41,7 @@ export default function ResourceCheckout({ org, resources, checkouts, sessions, 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 12 }}>
-        <StatChip label="Out on loan" value={active.length} color="var(--org-strong, var(--text))" />
+        <StatChip label="Out on loan" value={active.length} color="var(--org-ink, var(--text))" />
         <StatChip label="Due back today" value={dueToday.length} color="var(--info-text)" />
         <StatChip label="Overdue" value={overdue.length} color={overdue.length ? 'var(--danger-text)' : 'var(--text3)'} />
         <StatChip label="Recently returned" value={recentReturns.length} color="var(--ok-text)" />

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react'
 import { supabase } from '../../lib/supabase'
 import { useIsMobile } from '../../hooks/useIsMobile'
+import { useTerms } from '../../context/OrgContext'
 import Icon from '../../lib/icons'
 import OrgPageHero, { orgBrand, heroButtons } from '../shared/OrgPageHero'
 import { localDate, needsYou, todaySummary } from '../../lib/resourceBoard'
@@ -101,14 +102,14 @@ export default function ResourceCentre({ org, session: authSession }) {
         </>} />
 
       {!loading && active.length > 0 && (
-        <nav aria-label="Resource views" style={{ display: 'flex', gap: 4, padding: 4, borderRadius: 14, background: 'var(--surface2)', border: '1px solid var(--border)', marginBottom: 18, overflowX: 'auto', width: isMobile ? '100%' : 'fit-content', boxSizing: 'border-box' }}>
+        <nav aria-label="Resource views" style={{ display: 'flex', gap: isMobile ? 2 : 4, padding: 4, borderRadius: 14, background: 'var(--surface2)', border: '1px solid var(--border)', marginBottom: 18, overflowX: 'auto', width: isMobile ? '100%' : 'fit-content', boxSizing: 'border-box' }}>
           {VIEWS.map(v => {
             const on = view === v.key
             const badge = v.key === 'overview' ? needs.length : v.key === 'loans' ? overdueLoans : 0
             return (
               <button key={v.key} type="button" aria-current={on ? 'page' : undefined} onClick={() => setView(v.key)}
-                style={{ flex: isMobile ? 1 : undefined, minHeight: 40, padding: '0 16px', borderRadius: 10, border: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: 13.5, fontWeight: 800, whiteSpace: 'nowrap',
-                  display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 7,
+                style={{ flex: isMobile ? '1 0 auto' : undefined, minHeight: 40, padding: isMobile ? '0 8px' : '0 16px', borderRadius: 10, border: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: isMobile ? 13 : 13.5, fontWeight: 800, whiteSpace: 'nowrap',
+                  display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: isMobile ? 5 : 7,
                   background: on ? 'var(--surface)' : 'transparent', color: on ? 'var(--text)' : 'var(--text3)', boxShadow: on ? '0 1px 4px #0000001a' : 'none' }}>
                 {!isMobile && <Icon name={v.icon} size={15} />}{v.label}
                 {badge > 0 && <span aria-label={`${badge} to look at`} style={{ minWidth: 18, height: 18, borderRadius: 9, padding: '0 5px', boxSizing: 'border-box', background: v.key === 'loans' ? 'var(--danger-text)' : 'var(--org-solid)', color: v.key === 'loans' ? '#fff' : 'var(--org-on-solid)', fontSize: 11, fontWeight: 900, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>{badge}</span>}
@@ -173,11 +174,12 @@ export default function ResourceCentre({ org, session: authSession }) {
 }
 
 function FirstRun({ isMobile, onPick }) {
+  const terms = useTerms()
   return (
     <section aria-labelledby="rc-first" style={{ ...card, padding: isMobile ? 20 : 32 }}>
       <h2 id="rc-first" style={{ margin: 0, fontFamily: 'var(--font-display, inherit)', fontSize: isMobile ? 22 : 26, fontWeight: 900, color: 'var(--text)' }}>What can your team book?</h2>
       <p style={{ margin: '6px 0 20px', fontSize: 14, color: 'var(--text3)', maxWidth: 560, lineHeight: 1.55 }}>
-        Add the rooms, vehicles and kit people share. Then anyone can see what's free, book it for a session, and you'll know who has what.
+        Add the rooms, vehicles and kit people share. Then anyone can see what's free, book it for a {terms.session}, and you'll know who has what.
       </p>
       <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr 1fr' : 'repeat(3, minmax(0, 1fr))', gap: 10, marginBottom: 18 }}>
         {STARTERS.map(s => (

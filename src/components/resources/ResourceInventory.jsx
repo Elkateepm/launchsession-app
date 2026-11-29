@@ -48,7 +48,7 @@ export default function ResourceInventory({ resources, bookings, checkouts, venu
       )}
 
       {shown.length === 0 ? (
-        <div style={{ fontSize: 13, color: 'var(--text3)', padding: 8 }}>Nothing matches. <button type="button" onClick={() => { setSearch(''); setCategory('all') }} style={{ background: 'none', border: 'none', padding: 0, color: 'var(--org-strong, var(--text2))', fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit', fontSize: 13 }}>Show everything</button></div>
+        <div style={{ fontSize: 13, color: 'var(--text3)', padding: 8 }}>Nothing matches. <button type="button" onClick={() => { setSearch(''); setCategory('all') }} style={{ background: 'none', border: 'none', padding: 0, color: 'var(--org-ink, var(--text2))', fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit', fontSize: 13 }}>Show everything</button></div>
       ) : (
         <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(auto-fill, minmax(260px, 1fr))', gap: 12 }}>
           {shown.map(r => (

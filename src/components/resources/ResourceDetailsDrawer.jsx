@@ -50,7 +50,7 @@ export default function ResourceDetailsDrawer({ resource, staff, org, onClose, o
           <button onClick={onClose} aria-label="Close" style={{ width: 40, height: 40, borderRadius: 12, border: '1px solid var(--border)', background: 'var(--surface)', cursor: 'pointer', color: 'var(--text2)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><Icon name="✕" size={18} /></button>
         </div>
 
-        <div style={{ width: '100%', height: 120, borderRadius: 14, background: resource.image_url ? `url(${resource.image_url}) center/cover` : 'var(--org-tint, var(--border-soft))', color: 'var(--org-strong, var(--text2))', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 16 }}>
+        <div style={{ width: '100%', height: 120, borderRadius: 14, background: resource.image_url ? `url(${resource.image_url}) center/cover` : 'var(--org-tint, var(--border-soft))', color: 'var(--org-ink, var(--text2))', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 16 }}>
           {!resource.image_url && <Icon name={cat.icon} size={48} />}
         </div>
 

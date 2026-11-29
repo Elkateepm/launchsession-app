@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import Icon from '../../lib/icons'
 import { useIsMobile } from '../../hooks/useIsMobile'
+import { useTerms } from '../../context/OrgContext'
 import { categoryMeta } from '../../lib/resourceHelpers'
 import {
   atTime, checkDraft, clock, dayLabel, draftFor, durationWords, hhmm, isBookable, isLiveBooking,
@@ -18,6 +19,7 @@ const DURATIONS = [30, 60, 120, 240]
  */
 export default function BookingSheet({ org, resources, bookings, sessions, staff, venues, authUserId, from, onClose, onSaved }) {
   const isMobile = useIsMobile()
+  const terms = useTerms()
   const [draft, setDraft] = useState(() => draftFor(from))
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -123,7 +125,7 @@ export default function BookingSheet({ org, resources, bookings, sessions, staff
         style={{ width: '100%', maxWidth: 600, maxHeight: isMobile ? '94vh' : 'min(860px, 92vh)', background: 'var(--surface)', borderRadius: isMobile ? '22px 22px 0 0' : 24, display: 'flex', flexDirection: 'column', boxShadow: '0 30px 80px #00000040', outline: 'none', overflow: 'hidden' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: isMobile ? '16px 16px 12px' : '20px 24px 14px', borderBottom: '1px solid var(--border)' }}>
           <div style={{ minWidth: 0 }}>
-            <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: 1.2, textTransform: 'uppercase', color: 'var(--org-strong, var(--text3))' }}>Resources</div>
+            <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: 1.2, textTransform: 'uppercase', color: 'var(--org-ink, var(--text3))' }}>Resources</div>
             <h2 style={{ margin: '2px 0 0', fontFamily: 'var(--font-display, inherit)', fontSize: 22, fontWeight: 900, color: 'var(--text)' }}>{done ? (done.status === 'pending' ? 'Sent for approval' : editing ? 'Booking updated' : 'Booked') : title}</h2>
           </div>
           <button type="button" onClick={onClose} aria-label="Close" style={{ width: 40, height: 40, borderRadius: 12, border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text2)', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Icon name="✕" size={18} /></button>
@@ -154,7 +156,7 @@ export default function BookingSheet({ org, resources, bookings, sessions, staff
                         <ResourceThumb resource={r} size={34} />
                         <span style={{ minWidth: 0 }}>
                           <span style={{ display: 'block', fontSize: 13, fontWeight: 800, color: 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.name}</span>
-                          <span style={{ display: 'block', fontSize: 11.5, color: here ? 'var(--org-strong, var(--text3))' : 'var(--text3)', fontWeight: here ? 700 : 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          <span style={{ display: 'block', fontSize: 11.5, color: here ? 'var(--org-ink, var(--text3))' : 'var(--text3)', fontWeight: here ? 700 : 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                             {!ok ? (r.status === 'maintenance' ? 'In maintenance' : 'Unavailable') : here ? `At ${sessionVenue.name}` : categoryMeta(r.category).label}
                           </span>
                         </span>
@@ -166,33 +168,34 @@ export default function BookingSheet({ org, resources, bookings, sessions, staff
               </section>
 
               <section aria-labelledby="bk-session">
-                <Label id="bk-session" htmlFor="bk-session-select" hint="optional">For a session</Label>
+                <Label id="bk-session" htmlFor="bk-session-select" hint="optional">For a {terms.session}</Label>
                 <select id="bk-session-select" value={draft.session_id} onChange={e => e.target.value ? pickSession(e.target.value) : set({ session_id: '' })} style={field}>
-                  <option value="">Not linked to a session</option>
+                  <option value="">Not linked to a {terms.session}</option>
                   {linkable.map(s => <option key={s.id} value={s.id}>{dayLabel(s.session_date, today)} · {s.title}{s.start_time ? ` · ${String(s.start_time).slice(0, 5)}` : ''}</option>)}
                 </select>
-                {session && <Hint>Day and times taken from the session. Change them below if you need it for longer.</Hint>}
+                {session && <Hint>Day and times taken from the {terms.session}. Change them below if you need it for longer.</Hint>}
               </section>
 
               <section aria-labelledby="bk-when">
                 <Label id="bk-when">When?</Label>
-                <div style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 4, marginBottom: 10 }} role="group" aria-label="Day">
+                <div style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 4, marginBottom: 8 }} role="group" aria-label="Day">
                   {days.map(d => {
                     const on = d.date === draft.date
                     return (
                       <button key={d.date} type="button" aria-pressed={on} onClick={() => set({ date: d.date })}
-                        style={{ flex: '0 0 auto', minWidth: 58, minHeight: 56, borderRadius: 14, cursor: 'pointer', fontFamily: 'inherit', padding: '6px 8px',
+                        style={{ flex: isMobile ? '0 0 auto' : '1 1 0', minWidth: 54, minHeight: 56, borderRadius: 14, cursor: 'pointer', fontFamily: 'inherit', padding: '6px 8px',
                           border: on ? '2px solid var(--org-solid)' : '1.5px solid var(--border)', background: on ? 'var(--org-solid)' : 'var(--surface)', color: on ? 'var(--org-on-solid)' : 'var(--text)' }}>
                         <span style={{ display: 'block', fontSize: 11, fontWeight: 700, opacity: 0.85 }}>{d.isToday ? 'Today' : d.dow}</span>
                         <span style={{ display: 'block', fontSize: 17, fontWeight: 900 }}>{d.num}</span>
                       </button>
                     )
                   })}
-                  <label style={{ flex: '0 0 auto', display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 2, fontSize: 11, fontWeight: 700, color: 'var(--text3)', minWidth: 140 }}>
-                    Another day
-                    <input type="date" value={draft.date} min={editing ? undefined : today} onChange={e => set({ date: e.target.value })} style={{ ...field, minHeight: 36, padding: '6px 8px', fontSize: 13 }} />
-                  </label>
                 </div>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', fontSize: 12.5, fontWeight: 700, color: 'var(--text3)', marginBottom: 12 }}>
+                  {days.some(d => d.date === draft.date) ? 'Or another day' : <span style={{ color: 'var(--org-ink, var(--text))' }}>{dayLabel(draft.date, today)}</span>}
+                  <input type="date" value={draft.date} min={editing ? undefined : today} onChange={e => e.target.value && set({ date: e.target.value })}
+                    style={{ ...field, width: 'auto', minHeight: 36, padding: '6px 10px', fontSize: 13 }} />
+                </label>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                   <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--text2)' }}>From
                     <input type="time" step="900" value={draft.start} onChange={e => setStart(e.target.value)} style={{ ...field, marginTop: 4 }} />
@@ -242,7 +245,7 @@ export default function BookingSheet({ org, resources, bookings, sessions, staff
                     <textarea value={draft.notes} onChange={e => set({ notes: e.target.value })} rows={3} style={{ ...field, marginTop: 4, resize: 'vertical' }} />
                   </label>
                 ) : (
-                  <button type="button" onClick={() => setShowNotes(true)} style={{ alignSelf: 'flex-start', background: 'none', border: 'none', padding: 0, color: 'var(--org-strong, var(--text2))', fontSize: 13, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit' }}>+ Add a note</button>
+                  <button type="button" onClick={() => setShowNotes(true)} style={{ alignSelf: 'flex-start', background: 'none', border: 'none', padding: 0, color: 'var(--org-ink, var(--text2))', fontSize: 13, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit' }}>+ Add a note</button>
                 )}
               </section>
             </div>

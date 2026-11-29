@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react'
+import React, { useEffect, useMemo, useRef } from 'react'
 import Icon from '../../lib/icons'
 import { categoryMeta } from '../../lib/resourceHelpers'
 import { clock, dayLanes, dayLabel, dayWindow, isBookable, localDate, nowFraction, slotAt, weekStrip } from '../../lib/resourceBoard'
@@ -21,6 +21,19 @@ export default function DayBoard({ resources, bookings, date, onDate, onSlot, on
   const nameW = isMobile ? 120 : 190
   const trackMin = isMobile ? 560 : 0
   const booked = lanes.reduce((n, l) => n + l.blocks.length, 0)
+  const scroller = useRef(null)
+
+  // On a phone the board scrolls sideways and would open at 07:00. Bring the
+  // part that matters into view: now on today, the first booking on other days.
+  const firstBlock = lanes.reduce((m, l) => l.blocks.reduce((mm, b) => Math.min(mm, b.left), m), 1)
+  const focus = now != null ? now : (booked ? firstBlock : null)
+  useEffect(() => {
+    const el = scroller.current
+    if (!el || el.scrollWidth <= el.clientWidth) return
+    if (focus == null) { el.scrollLeft = 0; return }
+    const track = el.scrollWidth - nameW
+    el.scrollLeft = Math.max(0, nameW + focus * track - nameW - (el.clientWidth - nameW) / 3)
+  }, [date, focus, nameW])
 
   const clickLane = (e, resource) => {
     if (!isBookable(resource)) return
@@ -52,7 +65,7 @@ export default function DayBoard({ resources, bookings, date, onDate, onSlot, on
         <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text2)', marginBottom: 10 }}>{dayLabel(date, today)}</div>
       )}
 
-      <div style={{ overflowX: 'auto', margin: '0 -4px', padding: '0 4px' }}>
+      <div ref={scroller} style={{ overflowX: 'auto', margin: '0 -4px', padding: '0 4px' }}>
         <div style={{ minWidth: trackMin ? trackMin + nameW : undefined }}>
           <div aria-hidden="true" style={{ display: 'flex', marginBottom: 4 }}>
             <div style={{ width: nameW, flexShrink: 0 }} />
@@ -88,7 +101,7 @@ export default function DayBoard({ resources, bookings, date, onDate, onSlot, on
                     {hours.slice(1, -1).map(h => (
                       <span key={h} aria-hidden="true" style={{ position: 'absolute', top: 0, bottom: 0, left: `${((h - win.start) / (win.end - win.start)) * 100}%`, width: 1, background: 'var(--border)' }} />
                     ))}
-                    {!ok && <span style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 800, color: 'var(--text3)' }}>{resource.status === 'maintenance' ? 'In maintenance' : 'Unavailable'}</span>}
+                    {!ok && <span style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1 }}><span style={{ fontSize: 12, fontWeight: 800, color: 'var(--text3)', background: 'var(--surface2)', borderRadius: 8, padding: '2px 8px' }}>{resource.status === 'maintenance' ? 'In maintenance' : 'Unavailable'}</span></span>}
                     {blocks.map(({ booking: b, left, width, startsBefore, endsAfter }) => {
                       const pending = b.status !== 'confirmed'
                       return (
@@ -104,7 +117,7 @@ export default function DayBoard({ resources, bookings, date, onDate, onSlot, on
                         </button>
                       )
                     })}
-                    {now != null && <span aria-hidden="true" style={{ position: 'absolute', top: 0, bottom: 0, left: `${now * 100}%`, width: 2, background: 'var(--danger-text)', zIndex: 2, boxShadow: '0 0 0 2px var(--surface2)' }} />}
+                    {now != null && <span aria-hidden="true" style={{ position: 'absolute', top: 0, bottom: 0, left: `${now * 100}%`, width: 2, background: 'var(--danger-text)', zIndex: 0 }} />}
                   </div>
                 </div>
               )

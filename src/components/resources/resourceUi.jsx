@@ -10,7 +10,7 @@ export const card = { background: 'var(--surface)', border: '1px solid var(--bor
 const btnBase = { minHeight: 40, padding: '0 16px', borderRadius: 11, fontSize: 13, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit', whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6, boxSizing: 'border-box' }
 export const brandBtn = { ...btnBase, border: 'none', background: 'var(--org-solid)', color: 'var(--org-on-solid)' }
 export const quietBtn = { ...btnBase, border: '1.5px solid var(--border)', background: 'var(--surface)', color: 'var(--text2)' }
-export const softBtn = { ...btnBase, border: '1px solid var(--org-border, var(--border))', background: 'var(--org-tint, var(--surface2))', color: 'var(--org-strong, var(--text))' }
+export const softBtn = { ...btnBase, border: '1px solid var(--org-border, var(--border))', background: 'var(--org-tint, var(--surface2))', color: 'var(--org-ink, var(--text))' }
 export const dangerBtn = { ...btnBase, border: '1px solid var(--danger-border)', background: 'var(--danger-bg)', color: 'var(--danger-text)' }
 export const smallBtn = { minHeight: 34, padding: '0 12px', fontSize: 12.5, borderRadius: 10 }
 
@@ -50,7 +50,7 @@ export function ResourceThumb({ resource, size = 44 }) {
   if (resource?.image_url) {
     return <span aria-hidden="true" style={{ width: size, height: size, borderRadius: Math.round(size * 0.3), background: `url(${resource.image_url}) center/cover`, flexShrink: 0, display: 'inline-block' }} />
   }
-  return <span aria-hidden="true" style={{ width: size, height: size, borderRadius: Math.round(size * 0.3), background: 'var(--org-tint, var(--surface2))', color: 'var(--org-strong, var(--text2))', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+  return <span aria-hidden="true" style={{ width: size, height: size, borderRadius: Math.round(size * 0.3), background: 'var(--org-tint, var(--surface2))', color: 'var(--org-ink, var(--text2))', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
     <Icon name={cat.icon} size={Math.round(size * 0.48)} />
   </span>
 }
