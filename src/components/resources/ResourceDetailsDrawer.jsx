@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import { categoryMeta, statusMeta, fmtDate, fmtTime, BOOKING_STATUS_CONFIG } from '../../lib/resourceHelpers'
+import Icon from '../../lib/icons'
 
 export default function ResourceDetailsDrawer({ resource, staff, org, onClose, onBook, onEdit, onChanged }) {
   const [bookingHistory, setBookingHistory] = useState([])
@@ -43,18 +44,18 @@ export default function ResourceDetailsDrawer({ resource, staff, org, onClose, o
   }
 
   return (
-    <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', zIndex: 100, display: 'flex', justifyContent: 'flex-end' }} onClick={onClose}>
+    <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', zIndex: 10000, display: 'flex', justifyContent: 'flex-end' }} onClick={onClose}>
       <div style={{ width: 460, maxWidth: '100%', height: '100%', background: 'var(--surface)', overflowY: 'auto', padding: 24 }} onClick={e => e.stopPropagation()}>
         <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 4 }}>
-          <button onClick={onClose} style={{ background: 'none', border: 'none', fontSize: 20, cursor: 'pointer', color: 'var(--text3)' }}>×</button>
+          <button onClick={onClose} aria-label="Close" style={{ width: 40, height: 40, borderRadius: 12, border: '1px solid var(--border)', background: 'var(--surface)', cursor: 'pointer', color: 'var(--text2)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><Icon name="✕" size={18} /></button>
         </div>
 
-        <div style={{ width: '100%', height: 120, borderRadius: 14, background: resource.image_url ? `url(${resource.image_url}) center/cover` : 'var(--border-soft)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 44, marginBottom: 16 }}>
-          {!resource.image_url && cat.icon}
+        <div style={{ width: '100%', height: 120, borderRadius: 14, background: resource.image_url ? `url(${resource.image_url}) center/cover` : 'var(--org-tint, var(--border-soft))', color: 'var(--org-strong, var(--text2))', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 16 }}>
+          {!resource.image_url && <Icon name={cat.icon} size={48} />}
         </div>
 
         <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--text)', marginBottom: 4 }}>{resource.name}</div>
-        <div style={{ fontSize: 12.5, color: 'var(--text3)', marginBottom: 10 }}>{cat.icon} {cat.label}{resource.location ? ` · 📍 ${resource.location}` : ''}</div>
+        <div style={{ fontSize: 12.5, color: 'var(--text3)', marginBottom: 10 }}>{cat.label}{resource.location ? ` · ${resource.location}` : ''}</div>
         <span style={{ fontSize: 11, fontWeight: 800, color: st.color, background: st.bg, borderRadius: 99, padding: '4px 11px', display: 'inline-flex', alignItems: 'center', gap: 4, marginBottom: 16 }}>{st.icon} {st.label}</span>
 
         {resource.description && <div style={{ fontSize: 13, color: 'var(--text2)', lineHeight: 1.6, marginBottom: 16 }}>{resource.description}</div>}
@@ -76,10 +77,10 @@ export default function ResourceDetailsDrawer({ resource, staff, org, onClose, o
         )}
 
         <div style={{ display: 'flex', gap: 8, marginBottom: 22, flexWrap: 'wrap' }}>
-          <button onClick={() => onBook(resource)} style={{ flex: 1, minWidth: 120, padding: '10px 14px', borderRadius: 9, border: 'none', background: 'linear-gradient(135deg,#7C3AED,#3B82F6)', color: '#fff', fontSize: 12.5, fontWeight: 700, cursor: 'pointer' }}>Book Resource</button>
+          <button onClick={() => onBook(resource)} style={{ flex: 1, minWidth: 120, padding: '10px 14px', borderRadius: 9, border: 'none', background: 'var(--org-solid)', color: 'var(--org-on-solid)', fontSize: 12.5, fontWeight: 800, cursor: 'pointer' }}>Book it</button>
           <button onClick={() => onEdit(resource)} style={{ flex: 1, minWidth: 100, padding: '10px 14px', borderRadius: 9, border: '1.5px solid var(--border)', background: 'var(--surface)', color: 'var(--text2)', fontSize: 12.5, fontWeight: 700, cursor: 'pointer' }}>Edit</button>
           <button onClick={handleMarkUnavailable} style={{ flex: 1, minWidth: 130, padding: '10px 14px', borderRadius: 9, border: '1.5px solid var(--border)', background: 'var(--surface)', color: 'var(--text2)', fontSize: 12.5, fontWeight: 700, cursor: 'pointer' }}>
-            {resource.status === 'unavailable' ? 'Mark Available' : 'Mark Unavailable'}
+            {resource.status === 'unavailable' ? 'Back in service' : 'Switch off booking'}
           </button>
         </div>
 

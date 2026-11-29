@@ -1,12 +1,12 @@
 // Shared constants and helpers for the Resource Centre.
 
 export const CATEGORIES = [
-  { key: 'room', label: 'Room', icon: '🏛️' },
-  { key: 'vehicle', label: 'Vehicle', icon: '🚐' },
+  { key: 'room', label: 'Room', icon: '🚪' },
+  { key: 'vehicle', label: 'Vehicle', icon: '🚌' },
   { key: 'equipment', label: 'Equipment', icon: '📦' },
   { key: 'technology', label: 'Technology', icon: '💻' },
-  { key: 'sports_equipment', label: 'Sports Equipment', icon: '⚽' },
-  { key: 'venue', label: 'Venue', icon: '📍' },
+  { key: 'sports_equipment', label: 'Sports kit', icon: '⚽' },
+  { key: 'venue', label: 'Venue', icon: '🏢' },
   { key: 'other', label: 'Other', icon: '🔧' },
 ]
 
