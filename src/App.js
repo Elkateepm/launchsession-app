@@ -29,6 +29,7 @@ const VolunteerPortal = lazy(() => import('./components/volunteers/VolunteerPort
 const VolunteerAcceptInvite = lazy(() => import('./components/volunteers/VolunteerAcceptInvite'))
 const PublicForm = lazy(() => import('./components/forms/PublicForm'))
 const PublicDonationPage = lazy(() => import('./components/fundraising/PublicDonationPage'))
+const PublicFeePage = lazy(() => import('./components/payments/PublicFeePage'))
 const PublicChildRegistration = lazy(() => import('./components/children/PublicChildRegistration'))
 const PublicTeamJoin = lazy(() => import('./components/team/PublicTeamJoin'))
 const Unsubscribe = lazy(() => import('./components/messaging/Unsubscribe'))
@@ -353,7 +354,7 @@ function shouldGoToLanding() {
   const hostname = window.location.hostname
   const hasOrg = new URLSearchParams(window.location.search).get('org')
   const isDashboard = pathname === '/dashboard'
-  const isSpecialRoute = ['/login', '/members', '/signup', '/create-password', '/org-search', '/reset-password'].includes(pathname) || pathname.startsWith('/volunteer') || pathname.startsWith('/forms/') || pathname.startsWith('/pay/') || pathname === '/verify-volunteer' || pathname.startsWith('/register-volunteer/') || pathname.startsWith('/unsubscribe/')
+  const isSpecialRoute = ['/login', '/members', '/signup', '/create-password', '/org-search', '/reset-password'].includes(pathname) || pathname.startsWith('/volunteer') || pathname.startsWith('/forms/') || pathname.startsWith('/pay/') || pathname.startsWith('/fees/') || pathname === '/verify-volunteer' || pathname.startsWith('/register-volunteer/') || pathname.startsWith('/unsubscribe/')
   // The app subdomain is the application itself — never redirect it to the
   // marketing landing page, regardless of path or org context.
   const isAppSubdomain = hostname.startsWith('app.')
@@ -516,6 +517,7 @@ export default function App() {
   if (pathname.startsWith('/volunteer')) return <Suspense fallback={<RouteLoading />}><VolunteerPortal /></Suspense>
   if (pathname.startsWith('/forms/')) return <Suspense fallback={<RouteLoading />}><PublicForm /></Suspense>
   if (pathname.startsWith('/pay/')) return <Suspense fallback={<RouteLoading />}><PublicDonationPage /></Suspense>
+  if (pathname.startsWith('/fees/')) return <Suspense fallback={<RouteLoading />}><PublicFeePage /></Suspense>
   if (pathname.startsWith('/unsubscribe/')) return <Suspense fallback={<RouteLoading />}><Unsubscribe /></Suspense>
   if (pathname.startsWith('/register-child/')) return <Suspense fallback={<RouteLoading />}><PublicChildRegistration /></Suspense>
   if (pathname.startsWith('/join-team/')) return <Suspense fallback={<RouteLoading />}><PublicTeamJoin /></Suspense>

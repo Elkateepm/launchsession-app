@@ -4,9 +4,11 @@ import { supabase } from '../../lib/supabase'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { PB, CHARGE_TYPES, inputStyle } from './paymentsShared'
 import Icon from '../../lib/icons'
+import { useTerms } from '../../context/OrgContext'
 
 export default function NewChargeModal({ org, session, children, sessions, onClose, onCreated }) {
   const isMobile = useIsMobile()
+  const terms = useTerms()
   const [title, setTitle] = useState('')
   const [chargeType, setChargeType] = useState('trip')
   const [amount, setAmount] = useState('')
@@ -40,17 +42,17 @@ export default function NewChargeModal({ org, session, children, sessions, onClo
 
     if (assignMode === 'single' || assignMode === 'multiple') {
       childIds = selectedChildIds
-      if (childIds.length === 0) { setError('Choose at least one child.'); return }
+      if (childIds.length === 0) { setError(`Choose at least one ${terms.person}.`); return }
     } else if (assignMode === 'session') {
-      if (!selectedSessionId) { setError('Choose a session.'); return }
+      if (!selectedSessionId) { setError(`Choose a ${terms.session}.`); return }
       sessionIdForCharge = selectedSessionId
       setSaving(true)
       const { data: attRows, error: attErr } = await supabase.from('attendance')
         .select('child_id').eq('session_id', selectedSessionId)
       setSaving(false)
-      if (attErr) { setError('Could not load expected children for that session.'); return }
+      if (attErr) { setError(`Could not load who is expected on that ${terms.session}.`); return }
       childIds = [...new Set((attRows || []).map(r => r.child_id))]
-      if (childIds.length === 0) { setError('No children are expected on that session yet.'); return }
+      if (childIds.length === 0) { setError(`Nobody is expected on that ${terms.session} yet.`); return }
 
       // Avoid double-charging: skip children who already have a charge with this
       // exact title on this session.
@@ -58,7 +60,7 @@ export default function NewChargeModal({ org, session, children, sessions, onClo
         .select('child_id').eq('org_id', org.id).eq('session_id', selectedSessionId).eq('title', title.trim())
       const already = new Set((existing || []).map(r => r.child_id))
       childIds = childIds.filter(id => !already.has(id))
-      if (childIds.length === 0) { setError('Every expected child already has this charge.'); return }
+      if (childIds.length === 0) { setError(`Everyone expected already has this charge.`); return }
     }
 
     setSaving(true)
@@ -91,7 +93,7 @@ export default function NewChargeModal({ org, session, children, sessions, onClo
         display: 'flex', flexDirection: 'column',
       }}>
         <div style={{ padding: '18px 20px', borderBottom: '1px solid var(--border-soft)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexShrink: 0 }}>
-          <div style={{ fontSize: 16, fontWeight: 900, color: 'var(--text)' }}>+ New Charge</div>
+          <div style={{ fontSize: 16, fontWeight: 900, color: 'var(--text)' }}>New charge</div>
           <button onClick={onClose} style={{ background: 'none', border: 'none', fontSize: 18, color: 'var(--text-faint)', cursor: 'pointer', padding: 4 }}><Icon name="✕" /></button>
         </div>
 
@@ -121,22 +123,22 @@ export default function NewChargeModal({ org, session, children, sessions, onClo
           <Field label="Assign to">
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               {[
-                ['single', 'Single child'],
-                ['multiple', 'Multiple children'],
-                ['session', 'Everyone on a session'],
+                ['single', `One ${terms.person}`],
+                ['multiple', `Several ${terms.people}`],
+                ['session', `Everyone on a ${terms.session}`],
               ].map(([key, label]) => (
                 <button key={key} onClick={() => { setAssignMode(key); setSelectedChildIds([]); setSelectedSessionId('') }} style={{
                   padding: '7px 12px', borderRadius: 9, fontSize: 12, fontWeight: 700, cursor: 'pointer',
-                  border: assignMode === key ? `2px solid ${PB.blue}` : '1.5px solid #E2E8F0',
-                  background: assignMode === key ? 'var(--info-bg)' : 'var(--surface)', color: 'var(--text2)',
+                  border: assignMode === key ? `2px solid ${PB.blue}` : '1.5px solid var(--border)',
+                  background: assignMode === key ? 'var(--org-tint)' : 'var(--surface)', color: 'var(--text2)',
                 }}>{label}</button>
               ))}
             </div>
           </Field>
 
           {(assignMode === 'single' || assignMode === 'multiple') && (
-            <Field label={assignMode === 'single' ? 'Child' : `Children ${selectedChildIds.length ? `(${selectedChildIds.length} selected)` : ''}`}>
-              <input value={childSearch} onChange={e => setChildSearch(e.target.value)} style={{ ...inputStyle, marginBottom: 8 }} placeholder="Search children…" />
+            <Field label={assignMode === 'single' ? terms.Person : `${terms.People} ${selectedChildIds.length ? `(${selectedChildIds.length} selected)` : ''}`}>
+              <input value={childSearch} onChange={e => setChildSearch(e.target.value)} style={{ ...inputStyle, marginBottom: 8 }} placeholder={`Search ${terms.people}…`} />
               <div style={{ maxHeight: 180, overflowY: 'auto', border: '1px solid var(--border-soft)', borderRadius: 10 }}>
                 {filteredChildren.slice(0, 100).map(c => {
                   const selected = selectedChildIds.includes(c.id)
@@ -146,23 +148,23 @@ export default function NewChargeModal({ org, session, children, sessions, onClo
                       else toggleChild(c.id)
                     }} style={{
                       width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', textAlign: 'left',
-                      padding: '11px 12px', border: 'none', borderBottom: '1px solid #F8FAFC', cursor: 'pointer',
-                      background: selected ? 'var(--info-bg)' : 'var(--surface)', fontSize: 13, color: 'var(--text)', fontWeight: selected ? 700 : 500,
+                      padding: '11px 12px', border: 'none', borderBottom: '1px solid var(--border-soft)', cursor: 'pointer',
+                      background: selected ? 'var(--org-tint)' : 'var(--surface)', fontSize: 13, color: 'var(--text)', fontWeight: selected ? 700 : 500,
                     }}>
                       {c.first_name} {c.last_name}
-                      {selected && <span style={{ color: PB.blue }}><Icon name="✓" /></span>}
+                      {selected && <span style={{ color: 'var(--org-ink, var(--text))' }}><Icon name="✓" /></span>}
                     </button>
                   )
                 })}
-                {filteredChildren.length === 0 && <div style={{ padding: 14, fontSize: 12, color: 'var(--text-faint)' }}>No children match.</div>}
+                {filteredChildren.length === 0 && <div style={{ padding: 14, fontSize: 12, color: 'var(--text-faint)' }}>Nobody matches.</div>}
               </div>
             </Field>
           )}
 
           {assignMode === 'session' && (
-            <Field label="Session">
+            <Field label={terms.Session}>
               <select value={selectedSessionId} onChange={e => setSelectedSessionId(e.target.value)} style={inputStyle}>
-                <option value="">Choose a session…</option>
+                <option value="">Choose…</option>
                 {sessions.map(s => (
                   <option key={s.id} value={s.id}>{s.title} · {s.session_date ? new Date(s.session_date).toLocaleDateString('en-GB') : ''}</option>
                 ))}
@@ -180,7 +182,7 @@ export default function NewChargeModal({ org, session, children, sessions, onClo
         <div style={{ padding: '16px 16px calc(16px + env(safe-area-inset-bottom, 0px))', borderTop: '1px solid var(--border-soft)', flexShrink: 0 }}>
           <button onClick={handleCreate} disabled={saving} style={{
             width: '100%', padding: '13px', borderRadius: 12, border: 'none', cursor: saving ? 'default' : 'pointer',
-            background: saving ? '#93C5FD' : PB.gradient, color: '#fff', fontSize: 14, fontWeight: 800,
+            background: PB.gradient, opacity: saving ? 0.6 : 1, color: 'var(--org-on-solid)', fontSize: 14, fontWeight: 800,
           }}>
             {saving ? 'Creating…' : 'Create charge'}
           </button>

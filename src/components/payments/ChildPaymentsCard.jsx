@@ -38,9 +38,9 @@ export default function ChildPaymentsCard({ org, session, child }) {
       ) : (
         <>
           <div style={{ display: 'flex', gap: 14, marginBottom: 10, flexWrap: 'wrap' }}>
-            <MiniStat label="due" value={due} color="#0F172A" />
+            <MiniStat label="due" value={due} color="var(--text)" />
             <MiniStat label="paid" value={paid} color={PB.green} />
-            <MiniStat label="outstanding" value={outstanding} color={outstanding > 0 ? PB.red : '#0F172A'} />
+            <MiniStat label="outstanding" value={outstanding} color={outstanding > 0 ? PB.red : 'var(--text)'} />
           </div>
         </>
       )}
@@ -130,7 +130,7 @@ function ChildPaymentHistoryModal({ org, session, child, charges, onClose, onCha
           {transactions.length === 0 ? <div style={{ fontSize: 12, color: 'var(--text-faint)' }}>No payments recorded yet.</div> : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               {transactions.map(t => (
-                <div key={t.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '7px 0', borderBottom: '1px solid #F8FAFC', fontSize: 12 }}>
+                <div key={t.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '7px 0', borderBottom: '1px solid var(--border-soft)', fontSize: 12 }}>
                   <span>{fmtDateShort(t.payment_date)} · {methodLabel(t.payment_method)}{t.reference ? ` · ${t.reference}` : ''}</span>
                   <span style={{ fontWeight: 700, color: t.transaction_type === 'refund' ? PB.red : PB.green }}>
                     {t.transaction_type === 'refund' ? '−' : '+'}{fmtMoney(t.amount)}
