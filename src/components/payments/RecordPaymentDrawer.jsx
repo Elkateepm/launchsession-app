@@ -99,14 +99,14 @@ export default function RecordPaymentDrawer({ org, session, charge: initialCharg
                   {loadingCharges ? (
                     <div style={{ fontSize: 12.5, color: 'var(--text-faint)' }}>Loading outstanding charges…</div>
                   ) : outstandingCharges.length === 0 ? (
-                    <div style={{ fontSize: 12.5, color: 'var(--text-faint)' }}>No outstanding charges for this child.</div>
+                    <div style={{ fontSize: 12.5, color: 'var(--text-faint)' }}>Nothing is owed right now.</div>
                   ) : (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                       {outstandingCharges.map(c => (
                         <button key={c.id} onClick={() => setCharge(c)} style={{
                           textAlign: 'left', padding: '10px 12px', borderRadius: 10, cursor: 'pointer',
-                          border: charge?.id === c.id ? `2px solid ${PB.blue}` : '1.5px solid #E2E8F0',
-                          background: charge?.id === c.id ? 'var(--info-bg)' : 'var(--surface)',
+                          border: charge?.id === c.id ? `2px solid ${PB.blue}` : '1.5px solid var(--border)',
+                          background: charge?.id === c.id ? 'var(--org-tint)' : 'var(--surface)',
                         }}>
                           <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text)' }}>{c.title}</div>
                           <div style={{ fontSize: 11, color: 'var(--text3)', marginTop: 2 }}>{fmtMoney(c.remaining)} remaining of {fmtMoney(c.amount)}</div>
@@ -144,8 +144,8 @@ export default function RecordPaymentDrawer({ org, session, charge: initialCharg
                       {PAYMENT_METHODS.map(m => (
                         <button key={m.key} onClick={() => setMethod(m.key)} style={{
                           padding: '8px 10px', borderRadius: 9, fontSize: 12, fontWeight: 700, cursor: 'pointer', textAlign: 'left',
-                          border: method === m.key ? `2px solid ${PB.blue}` : '1.5px solid #E2E8F0',
-                          background: method === m.key ? 'var(--info-bg)' : 'var(--surface)', color: 'var(--text2)',
+                          border: method === m.key ? `2px solid ${PB.blue}` : '1.5px solid var(--border)',
+                          background: method === m.key ? 'var(--org-tint)' : 'var(--surface)', color: 'var(--text2)',
                         }}>
                           {m.icon} {m.label}
                         </button>
@@ -176,7 +176,7 @@ export default function RecordPaymentDrawer({ org, session, charge: initialCharg
           <div style={{ padding: '16px 16px calc(16px + env(safe-area-inset-bottom, 0px))', borderTop: '1px solid var(--border-soft)', flexShrink: 0 }}>
             <button onClick={handleSubmit} disabled={saving} style={{
               width: '100%', padding: '13px', borderRadius: 12, border: 'none', cursor: saving ? 'default' : 'pointer',
-              background: saving ? '#93C5FD' : PB.gradient, color: '#fff', fontSize: 14, fontWeight: 800,
+              background: PB.gradient, opacity: saving ? 0.6 : 1, color: 'var(--org-on-solid)', fontSize: 14, fontWeight: 800,
             }}>
               {saving ? 'Recording…' : `Record ${fmtMoney(parseFloat(amount) || 0)} payment`}
             </button>

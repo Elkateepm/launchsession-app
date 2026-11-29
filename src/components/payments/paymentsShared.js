@@ -2,19 +2,22 @@
 // Reconciliation, plus the Child Profile and Register integrations). Kept in one
 // file so every surface speaks the same visual language.
 
+// Buttons and highlights follow the organisation's colours (--org-solid and
+// friends from brandTheme.js), never a fixed blue or purple. The key is still
+// called `blue` because the child profile and register badge read it.
 export const PB = {
-  blue: '#2563EB',
-  blueDark: 'var(--info-text)',
-  gradient: 'linear-gradient(135deg, #4F7DFF 0%, #2563EB 100%)',
-  green: '#16A34A',
+  blue: 'var(--org-solid)',
+  blueDark: 'var(--org-ink, var(--info-text))',
+  gradient: 'var(--org-solid)',
+  green: 'var(--ok-text)',
   greenBg: 'var(--ok-bg)',
   amber: 'var(--warn-text)',
   amberBg: 'var(--warn-bg)',
-  red: '#DC2626',
+  red: 'var(--danger-text)',
   redBg: 'var(--danger-bg)',
   grey: 'var(--text3)',
   greyBg: 'var(--surface-hover)',
-  purple: '#7C3AED',
+  purple: 'var(--violet-text)',
   purpleBg: 'var(--violet-bg)',
 }
 
@@ -46,7 +49,7 @@ export const STATUS_META = {
   unpaid:     { label: 'Unpaid',     color: PB.grey,   bg: PB.greyBg },
   overdue:    { label: 'Overdue',    color: PB.red,    bg: PB.redBg },
   waived:     { label: 'Waived',     color: PB.purple, bg: PB.purpleBg },
-  refunded:   { label: 'Refunded',   color: PB.blue,   bg: 'var(--info-bg)' },
+  refunded:   { label: 'Refunded',   color: 'var(--info-text)', bg: 'var(--info-bg)' },
 }
 
 export function statusMeta(key) {
@@ -103,7 +106,7 @@ export const inputStyle = {
 
 export function btnPrimary(color = PB.blue) {
   return {
-    padding: '10px 18px', borderRadius: 10, border: 'none', background: color, color: '#fff',
+    padding: '10px 18px', borderRadius: 10, border: 'none', background: color, color: color === PB.blue ? 'var(--org-on-solid)' : '#fff',
     fontSize: 13, fontWeight: 800, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6,
   }
 }
