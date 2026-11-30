@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react'
+import TwoStepCard from './TwoStepCard'
 import { createPortal } from 'react-dom'
 import { motion, useReducedMotion } from 'framer-motion'
 import { supabase } from '../../lib/supabase'
@@ -245,6 +246,12 @@ export default function ProfilePage({ session, org, onClose, onSignOut, onProfil
               {row('dbs_number')}
               {row('dbs_expiry', { badge: dbsStatus })}
             </Section>
+
+            {!['volunteer', 'parent'].includes(profile?.role) && (
+              <Section title="Sign-in security" note="A code from an app on your phone, after your password.">
+                <TwoStepCard />
+              </Section>
+            )}
 
             <Section title="On this device" note="Both stay on this device, so your phone and computer can differ.">
               <AppearanceRow brand={brand} />
