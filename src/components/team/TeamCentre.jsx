@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react'
+import TwoStepRow from './TwoStepRow'
 import { supabase } from '../../lib/supabase'
 import { requestPasswordReset } from '../../lib/passwordReset'
 import { useIsMobile } from '../../hooks/useIsMobile'
@@ -648,6 +649,10 @@ function PersonDrawer({ person, org, primary, isMobile, isAdmin, canDecide, myRo
               }}>Decline</button>
             </div>
           </div>
+        )}
+
+        {isAdmin && !isInvited(person) && person.approval_status !== 'pending' && (
+          <TwoStepRow person={person} isSelf={isSelf} onFlash={onFlash} />
         )}
 
         <button onClick={onOpenHR} style={{

@@ -11,6 +11,7 @@ import { fetchAccessBlock, rememberSuspension } from './lib/accessBlock'
 import { ModuleAccessProvider } from './context/ModuleAccessContext'
 import { applyTheme, watchSystemTheme } from './lib/theme'
 import { startTour } from './components/tour/tourStorage'
+import { readTwoStep, twoStepGate, laterThisVisit, setLaterThisVisit } from './lib/twoStep'
 
 // Route-level code splitting: each of these becomes its own JS chunk, only
 // downloaded when that route is actually visited, instead of all being
@@ -19,6 +20,8 @@ import { startTour } from './components/tour/tourStorage'
 // alone keeps the login/signup screens from having to download all of that
 // before they can even render.
 const Login = lazy(() => import('./components/auth/Login'))
+const TwoStepCodeScreen = lazy(() => import('./components/auth/TwoStep').then(m => ({ default: m.TwoStepCodeScreen })))
+const TwoStepSetupScreen = lazy(() => import('./components/auth/TwoStep').then(m => ({ default: m.TwoStepSetupScreen })))
 const CreatePassword = lazy(() => import('./components/auth/CreatePassword'))
 const ResetPassword = lazy(() => import('./components/auth/ResetPassword'))
 const Signup = lazy(() => import('./components/auth/Signup'))
@@ -204,6 +207,16 @@ export function AuthedApp({ session, org, onReady }) {
   // false until the suspension check has answered; the splash stays up until then.
   const [accessChecked, setAccessChecked] = React.useState(false)
   const { locked, unlock } = useBiometricLock(session?.user?.id)
+  // Two-step sign-in (lib/twoStep.js): undefined while it loads, null when it
+  // could not be read (the database still enforces the rule either way).
+  const [twoStep, setTwoStep] = React.useState(undefined)
+  const [twoStepLater, setTwoStepLater] = React.useState(laterThisVisit)
+  const loadTwoStep = React.useCallback(() => readTwoStep().catch(() => null).then(setTwoStep), [])
+  React.useEffect(() => { setTwoStep(undefined); setTwoStepLater(laterThisVisit()); loadTwoStep() }, [session.user.id, loadTwoStep])
+  const signOutHere = async () => {
+    try { await supabase.auth.signOut() } catch (e) { /* best effort */ }
+    redirectToSignIn()
+  }
 
   // A suspended person or organisation is blocked in the database: data stops
   // coming back and the session cannot refresh. Saying so, and signing out,
@@ -262,8 +275,8 @@ export function AuthedApp({ session, org, onReady }) {
   }, [session.user.id, session.user.email, org?.id, org?.onboarding_complete])
 
   React.useEffect(() => {
-    if (accessChecked && onboardingDone !== null && userRole !== null && approval !== null && membership !== null && onReady) onReady()
-  }, [accessChecked, onboardingDone, userRole, approval, membership, onReady])
+    if (accessChecked && onboardingDone !== null && userRole !== null && approval !== null && membership !== null && twoStep !== undefined && onReady) onReady()
+  }, [accessChecked, onboardingDone, userRole, approval, membership, twoStep, onReady])
 
   // Gate before anything else renders, including the role redirects below --
   // otherwise a locked device would still bounce a volunteer into their portal.
@@ -283,11 +296,19 @@ export function AuthedApp({ session, org, onReady }) {
   }
 
   // Nothing renders, not even a role redirect, until the suspension check answers.
-  if (!accessChecked || onboardingDone === null || userRole === null || approval === null || membership === null) return null
+  if (!accessChecked || onboardingDone === null || userRole === null || approval === null || membership === null || twoStep === undefined) return null
 
   // Before approval, roles and onboarding: none of them mean anything for an
   // account that is not a member of this organisation.
   if (!membership.ok) return <NotThisOrganisation org={org} home={membership.home} email={session?.user?.email} />
+
+  // Two-step sign-in: someone who has turned it on gives the code before
+  // anything else, a portal redirect included. Until then the database shows
+  // them only their own profile.
+  const twoStepScreen = twoStepGate(twoStep, { later: twoStepLater })
+  if (twoStepScreen === 'code') {
+    return <Suspense fallback={<RouteLoading />}><TwoStepCodeScreen org={org} onDone={loadTwoStep} onSignOut={signOutHere} /></Suspense>
+  }
 
   // Ahead of the role redirects below: an account still waiting on a decision
   // must not be bounced into a portal either.
@@ -299,6 +320,13 @@ export function AuthedApp({ session, org, onReady }) {
       />
     )
   }
+  // Owners and admins must turn it on from the date in security_settings;
+  // before that they can say "Not now" for this visit.
+  if (twoStepScreen === 'setup' || twoStepScreen === 'setup-optional') {
+    const later = twoStepScreen === 'setup-optional' ? () => { setLaterThisVisit(); setTwoStepLater(true) } : null
+    return <Suspense fallback={<RouteLoading />}><TwoStepSetupScreen org={org} state={twoStep} onDone={loadTwoStep} onLater={later} onSignOut={signOutHere} /></Suspense>
+  }
+
 
   // Volunteers must use the volunteer portal, not the main dashboard
   if (userRole === 'volunteer') {
