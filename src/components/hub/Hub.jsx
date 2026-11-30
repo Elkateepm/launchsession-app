@@ -36,6 +36,7 @@ import Icon from '../../lib/icons'
 import { carryAssessmentToSession } from '../../lib/sessionRiskAssessment'
 import { withAlpha } from '../../lib/withAlpha'
 import { todayInLondon } from '../../lib/today'
+import { openRequests, requestUrgency, requestHeadline, requestDetail } from '../../lib/volunteerRequests'
 
 
 const ANNOUNCEMENT_EMOJIS = ['📣', '🎉', '⭐', '🔥', '💡', '📌', '🚨', '🙌', '❤️', '🏆']
@@ -2710,6 +2711,9 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
   const [reflections, setReflections] = useState([]);
   const [checkedOutCount, setCheckedOutCount] = useState(0);
   const [pendingRegistrations, setPendingRegistrations] = useState(0);
+  // Volunteers asking to help at a session, and their names for the one-liner.
+  const [helpRequests, setHelpRequests] = useState([]);
+  const [volunteerNames, setVolunteerNames] = useState({});
   const [medicalReviews, setMedicalReviews] = useState([]);
   const [loading, setLoading] = useState(true);
   const isMobile = useIsMobile();
@@ -2800,6 +2804,8 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
       { data: medicalReviewData },
       { data: projectData },
       { data: pendingRegData },
+      { data: helpRequestData },
+      { data: volunteerProfileData },
     ] = await Promise.all([
       supabase.from("sessions").select("*").eq("org_id", orgId).order("session_date", { ascending: true }).order("start_time", { ascending: true }),
       supabase.from("attendance").select("*").eq("org_id", orgId),
@@ -2815,6 +2821,8 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
       supabase.from("medical_alert_reviews").select("*").eq("org_id", orgId),
       supabase.from("projects").select("id, name, start_date, end_date, status").eq("org_id", orgId).not("status", "in", '("archived","cancelled","completed")'),
       supabase.from("child_registration_requests").select("id").eq("org_id", orgId).eq("status", "pending"),
+      supabase.from("session_volunteer_requests").select("id, session_id, user_id, created_at").eq("org_id", orgId).eq("status", "requested"),
+      supabase.from("user_profiles").select("id, full_name, preferred_name").eq("org_id", orgId).eq("role", "volunteer"),
     ]);
     setSessions(sessionData || []);
     setProjects(projectData || []);
@@ -2825,6 +2833,8 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
     setVolunteersCount(volunteerData?.length || 0);
     setCheckedOutCount(checkoutData?.length || 0);
     setPendingRegistrations(pendingRegData?.length || 0);
+    setHelpRequests(helpRequestData || []);
+    setVolunteerNames(Object.fromEntries((volunteerProfileData || []).map(p => [p.id, (p.preferred_name || '').trim() || p.full_name])));
     setMedicalReviews(medicalReviewData || []);
   }, [orgId]);
 
@@ -3980,6 +3990,16 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
                   : `Start with the latest, "${newest.title || terms.Session}" on ${formatDate(newest.session_date)}, while it's fresh.${days > 0 ? ` The oldest is ${days} day${days === 1 ? '' : 's'} old.` : ''}`,
                 action: 'Write this one', onAction: () => go('planner', { reflectSessionId: newest.id }),
                 secondary: n > 1 ? { label: 'See all', onClick: () => setShowReflectionsModal(true) } : null,
+              })
+            }
+            // Asked from the volunteer app; they wait until someone says yes or no.
+            const asking = canEdit('volunteers') ? openRequests(helpRequests, Object.fromEntries(sessions.map(s => [s.id, s])), today) : []
+            if (asking.length > 0) {
+              items.push({
+                key: 'volunteer_requests', icon: '🙋', urgency: requestUrgency(asking, today),
+                title: requestHeadline(asking, volunteerNames),
+                detail: requestDetail(asking),
+                action: 'Review', onAction: () => go('volunteers'),
               })
             }
             if (hasModule('medical_alerts') && medicalAlertsNeedingReview > 0) {

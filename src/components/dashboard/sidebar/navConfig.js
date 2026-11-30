@@ -32,7 +32,7 @@ export const NAV_SECTIONS = [
       // absorb them into a combined "People & HR" row; it now lives in Office,
       // the add-on it is sold as (Platform + Office, 8 Oct 2026).
       { id: 'team', label: 'Team', icon: 'team', tab: 'team', managerOnly: true },
-      { id: 'volunteers', label: 'Volunteers', icon: 'volunteers', tab: 'volunteers', moduleKey: 'volunteers' },
+      { id: 'volunteers', label: 'Volunteers', icon: 'volunteers', tab: 'volunteers', moduleKey: 'volunteers', badgeKey: 'volunteers' },
     ],
   },
   {

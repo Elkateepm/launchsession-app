@@ -38,7 +38,7 @@ export const DOCK_CANDIDATES = [
   { id: 'registers', label: 'Registers', icon: 'registers', tab: 'registers', moduleKey: 'registers', badgeKey: 'registers' },
   { id: 'children', label: null, termKey: 'People', icon: 'children', tab: 'children', accessKey: 'people' },
   { id: 'calendar', label: 'Calendar', icon: 'calendar', tab: 'calendar', moduleKey: 'calendar' },
-  { id: 'volunteers', label: 'Volunteers', icon: 'volunteers', tab: 'volunteers', moduleKey: 'volunteers' },
+  { id: 'volunteers', label: 'Volunteers', icon: 'volunteers', tab: 'volunteers', moduleKey: 'volunteers', badgeKey: 'volunteers' },
 ]
 
 // Home and More are fixed, Launch is the centre, so two are left.
@@ -96,6 +96,7 @@ export function moreSections(ctx, { exclude = [], officeTabCount = 0 } = {}) {
 export function badgeCount(item, badges = {}) {
   if (item.id === 'mentoring') return badges.mentoring || 0
   if (item.badgeKey === 'forms') return badges.forms || 0
+  if (item.badgeKey === 'volunteers') return badges.volunteers || 0
   return 0
 }
 
