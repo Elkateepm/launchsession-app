@@ -8,6 +8,7 @@ import { makeHasModule, trialDaysRemaining, isPlanEnded, ACCESS_MODULES } from '
 import { getThemeChoice, setThemeChoice, resolveTheme } from '../../lib/theme'
 import OrgSettingsPanel from './OrgSettingsPanel'
 import AccessSection from './AccessSection'
+import SupportSection from '../support/SupportSection'
 import {
   isPushSupported, getNotificationPermission, subscribeToPush, unsubscribeFromPush,
   getCurrentSubscription, listMySubscriptions, revokeSubscriptionById, sendTestNotification,
@@ -2329,6 +2330,7 @@ export default function Settings({ org, session, userProfile, initialSection }) 
       case 'users':           return <UsersSection org={org} session={session} isAdmin={isAdmin} currentUserId={session?.user?.id} />
       case 'access':         return <AccessSection org={org} isAdmin={isAdmin} />
       case 'security':       return <SecuritySection />
+      case 'support':        return isAdmin ? <SupportSection /> : null
       case 'notifications':  return <NotificationsSection org={org} session={session} />
       case 'integrations':   return <IntegrationsSection />
       case 'billing':        return <BillingSection org={org} session={session} isAdmin={isAdmin} refreshOrg={refreshOrg} />
