@@ -24,7 +24,8 @@ export function useRealtimeTable(table, onChange, opts = {}) {
     if (!enabled || !table) return
 
     if (isIOS) {
-      const interval = setInterval(() => onChangeRef.current(), pollInterval)
+      // A hidden tab has nobody looking at it: don't keep loading for it.
+      const interval = setInterval(() => { if (!document.hidden) onChangeRef.current() }, pollInterval)
       return () => clearInterval(interval)
     }
 

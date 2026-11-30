@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { supabase } from "../../lib/supabase";
 import { useIsMobile } from "../../hooks/useIsMobile";
 import { useRealtimeTable } from "../../lib/useRealtimeTable";
+import { useCoalescedReload } from "../../lib/coalescedReload";
 import { useOrgSettings } from "../../hooks/useOrgSettings";
 import CauseForConcernForm from "../safeguarding/CauseForConcernForm";
 import ReportChips from "../incidents/ReportChips";
@@ -2846,15 +2847,20 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
     return () => { alive = false; };
   }, [orgId, loadHub]);
 
-  // Live updates: Realtime on desktop/Android, polling fallback on iOS (WebKit crash risk)
-  useRealtimeTable("attendance", loadHub, { filter: orgId ? `org_id=eq.${orgId}` : undefined, enabled: !!orgId, pollInterval: 3000 });
-  useRealtimeTable("sessions", loadHub, { filter: orgId ? `org_id=eq.${orgId}` : undefined, enabled: !!orgId, pollInterval: 3000 });
-  useRealtimeTable("cause_for_concern", loadHub, { filter: orgId ? `org_id=eq.${orgId}` : undefined, enabled: !!orgId, pollInterval: 3000 });
-  useRealtimeTable("children", loadHub, { filter: orgId ? `org_id=eq.${orgId}` : undefined, enabled: !!orgId, pollInterval: 3000 });
-  useRealtimeTable("medical_alert_reviews", loadHub, { filter: orgId ? `org_id=eq.${orgId}` : undefined, enabled: !!orgId, pollInterval: 5000 });
-  useRealtimeTable("organisations", loadHub, { filter: orgId ? `id=eq.${orgId}` : undefined, enabled: !!orgId, pollInterval: 5000 });
-  useRealtimeTable("session_reflections", loadHub, { filter: orgId ? `org_id=eq.${orgId}` : undefined, enabled: !!orgId, pollInterval: 5000 });
-  useRealtimeTable("volunteers", loadHub, { filter: orgId ? `org_id=eq.${orgId}` : undefined, enabled: !!orgId, pollInterval: 5000 });
+  // Live updates: Realtime on desktop/Android, polling fallback on iOS (WebKit crash risk).
+  // Every change asks for a reload; useCoalescedReload runs at most one at a
+  // time and at most one every 10 seconds, so a register being taken (one
+  // attendance change per tick) costs one reload, not one per tick.
+  const requestHubReload = useCoalescedReload(loadHub, 10000);
+  const live = { filter: orgId ? `org_id=eq.${orgId}` : undefined, enabled: !!orgId, pollInterval: 15000 };
+  useRealtimeTable("attendance", requestHubReload, live);
+  useRealtimeTable("sessions", requestHubReload, live);
+  useRealtimeTable("cause_for_concern", requestHubReload, live);
+  useRealtimeTable("children", requestHubReload, live);
+  useRealtimeTable("medical_alert_reviews", requestHubReload, live);
+  useRealtimeTable("organisations", requestHubReload, { ...live, filter: orgId ? `id=eq.${orgId}` : undefined });
+  useRealtimeTable("session_reflections", requestHubReload, live);
+  useRealtimeTable("volunteers", requestHubReload, live);
 
   // ── SEARCH ──────────────────────────────────────────────────
   React.useEffect(() => {
