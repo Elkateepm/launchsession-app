@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Map as MapGlyph } from 'lucide-react'
 import Icon from '../../lib/icons'
 import {
   HOME_KPIS, buildFacts, buildKpis, comparisonPhrase, fmtCount, fmtHours, fmtRate, formatRange,
@@ -10,6 +11,7 @@ import { BarList, ColumnChart, DataTable, LineChart, useMeasuredWidth } from './
 import {
   FactList, KpiTile, MultiSelectSheet, PeriodPicker, SectionLabel, btn, card, chipStyle,
 } from './insightsUi'
+import PeopleMap from './PeopleMap'
 
 // The Reports & Insights home: how the work is going, against what, and where.
 //
@@ -59,6 +61,32 @@ function ChartCard({ title, subtitle, summary, children, table, isMobile, empty 
   )
 }
 
+// Figures or the map. Remembered on this device: someone who uses Insights
+// for the map should not have to switch to it every visit.
+const VIEW_KEY = 'ls.insights.view'
+function readView() {
+  try { return localStorage.getItem(VIEW_KEY) === 'map' ? 'map' : 'figures' } catch { return 'figures' }
+}
+
+function ViewSwitch({ view, onChange, isMobile }) {
+  const opts = [
+    { key: 'figures', label: 'Figures', icon: <Icon name="insights" size={15} /> },
+    { key: 'map', label: 'Map', icon: <MapGlyph size={15} /> },
+  ]
+  return (
+    <div role="tablist" aria-label="Insights view" style={{ display: 'flex', gap: 6, marginBottom: 10 }}>
+      {opts.map(o => {
+        const on = view === o.key
+        return (
+          <button key={o.key} type="button" role="tab" aria-selected={on} onClick={() => onChange(o.key)} style={{
+            ...chipStyle(on, isMobile), flex: isMobile ? 1 : undefined, justifyContent: 'center', minHeight: isMobile ? 42 : 36, fontSize: 13, fontWeight: 800,
+          }}>{o.icon}{o.label}</button>
+        )
+      })}
+    </div>
+  )
+}
+
 const seriesTable = (points, format, label) => (
   <DataTable
     columns={[{ key: 'longLabel', label: 'Period' }, { key: 'value', label, format }]}
@@ -72,6 +100,7 @@ export default function InsightsHome({ org, role, terms, isMobile, attention, on
   const [projects, setProjects] = useState([])
   const [groups, setGroups] = useState([])
   const [sheet, setSheet] = useState(null)
+  const [view, setView] = useState(readView)
   const [model, setModel] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -148,8 +177,15 @@ export default function InsightsHome({ org, role, terms, isMobile, attention, on
     )
   }
 
+  const chooseView = (v) => {
+    setView(v)
+    try { localStorage.setItem(VIEW_KEY, v) } catch { /* private mode: just not remembered */ }
+  }
+
   return (
     <div>
+      <ViewSwitch view={view} onChange={chooseView} isMobile={isMobile} />
+
       {/* Filters: one row, above everything they scope. */}
       <div style={card({ padding: isMobile ? '12px 16px 14px' : '14px 16px', marginBottom: 6, overflow: 'hidden' })}>
         <PeriodPicker value={period} onChange={setPeriod} isMobile={isMobile} problem={range.valid ? null : range.problem} />
@@ -174,7 +210,11 @@ export default function InsightsHome({ org, role, terms, isMobile, attention, on
         </div>
       </div>
 
-      {error && (
+      {view === 'map' && (
+        <PeopleMap org={org} terms={terms} isMobile={isMobile} range={range} projects={projects} groups={groups} filterLabels={filterLabels} />
+      )}
+
+      {view === 'figures' && error && (
         <div role="alert" style={card({ padding: 16, marginTop: 14, borderColor: 'var(--danger-border)', background: 'var(--danger-bg)' })}>
           <div style={{ fontSize: 13.5, fontWeight: 800, color: 'var(--danger-text)' }}>Couldn’t load your figures</div>
           <div style={{ fontSize: 12.5, color: 'var(--danger-text)', marginTop: 3 }}>{error}</div>
@@ -182,13 +222,13 @@ export default function InsightsHome({ org, role, terms, isMobile, attention, on
         </div>
       )}
 
-      {firstLoad && (
+      {view === 'figures' && firstLoad && (
         <div aria-busy="true" aria-label="Loading figures" style={{ display: 'grid', gridTemplateColumns: isMobile ? 'repeat(2,minmax(0,1fr))' : 'repeat(auto-fill,minmax(190px,1fr))', gap: 10, marginTop: 20 }}>
           {Array.from({ length: isMobile ? 4 : 7 }).map((_, i) => <div key={i} style={card({ height: isMobile ? 104 : 118, background: 'var(--surface2)' })} />)}
         </div>
       )}
 
-      {model && (
+      {view === 'figures' && model && (
         // Refetching keeps the frame: the old figures dim rather than vanish,
         // so changing the period never makes the page jump.
         <div style={{ opacity: loading ? 0.55 : 1, transition: 'opacity 160ms', pointerEvents: loading ? 'none' : 'auto' }}>
