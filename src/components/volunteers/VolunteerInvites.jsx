@@ -6,7 +6,7 @@ import { Card, SectionTitle, Avatar } from './vh_shared'
 // Resend and Cancel. Before this, an invite vanished into the applicants list
 // and there was no way to send it again.
 
-async function callInviteApi(body) {
+export async function callInviteApi(body) {
   const { data: { session } } = await supabase.auth.getSession()
   const res = await fetch('/api/invite-volunteer', {
     method: 'POST',

@@ -18,6 +18,7 @@ import { useIsMobile } from '../../hooks/useIsMobile'
 import OrgPageHero, { orgBrand, heroButtons } from '../shared/OrgPageHero'
 import { feedText } from './volunteerFeed'
 import VolunteerInvites from './VolunteerInvites'
+import VolunteersToInvite from './VolunteersToInvite'
 
 const TABS = [
   { key: 'dashboard', label: 'Overview', icon: '❤️' },
@@ -54,6 +55,7 @@ export default function VolunteersMain({ org, autoOpenInvite }) {
   const [applicants, setApplicants] = useState([])
   const [invited, setInvited] = useState([])
   const [publicApplications, setPublicApplications] = useState([])
+  const [toInvite, setToInvite] = useState([])
   const [sessions, setSessions] = useState([])
   const [sessionStaff, setSessionStaff] = useState([])
   const [training, setTraining] = useState([])
@@ -99,7 +101,9 @@ export default function VolunteersMain({ org, autoOpenInvite }) {
       supabase.from('volunteer_training').select('*').eq('org_id', org.id),
       supabase.from('volunteer_recognition').select('*').eq('org_id', org.id),
       supabase.from('volunteer_broadcasts').select('*').eq('org_id', org.id).order('created_at', { ascending: false }).limit(10),
-      supabase.from('volunteer_applications').select('*').eq('org_id', org.id).eq('status', 'pending').order('created_at', { ascending: false }),
+      // volunteer_applications has no created_at, so ordering by it failed and
+      // no sign-up ever showed here.
+      supabase.from('volunteer_applications').select('*').eq('org_id', org.id).in('status', ['pending', 'approved']).order('submitted_at', { ascending: false }),
     ])
     const all = profiles || []
     setVolunteers(all.filter(v => v.status === 'active'))
@@ -111,7 +115,14 @@ export default function VolunteersMain({ org, autoOpenInvite }) {
     setTraining(trainingRows || [])
     setRecognition(recognitionRows || [])
     setBroadcasts(broadcastRows || [])
-    setPublicApplications(publicApps || [])
+    const apps = publicApps || []
+    setPublicApplications(apps.filter(a => a.status === 'pending'))
+    // 'approved' = already one of theirs, no account yet. Once an invite
+    // creates the account the row is marked accepted; matching on email as
+    // well keeps someone from showing twice if that step was missed.
+    const hasAccount = new Set(all.map(p => (p.email || '').toLowerCase()).filter(Boolean))
+    setToInvite(apps.filter(a => a.status === 'approved' && !hasAccount.has((a.email || '').toLowerCase()))
+      .sort((a, b) => `${a.first_name} ${a.last_name}`.localeCompare(`${b.first_name} ${b.last_name}`)))
     setLoading(false)
   }
 
@@ -151,7 +162,7 @@ export default function VolunteersMain({ org, autoOpenInvite }) {
     .sort((a, b) => a.daysLeft - b.daysLeft)
 
   const kpis = [
-    { label: 'All volunteers', value: volunteers.length + applicants.length, icon: '👥', color: 'var(--ok-text)', bg: 'rgba(34,197,94,0.12)' },
+    { label: 'All volunteers', value: volunteers.length + applicants.length + toInvite.length, icon: '👥', color: 'var(--ok-text)', bg: 'rgba(34,197,94,0.12)' },
     { label: 'Active', value: volunteers.length, icon: '🟢', color: '#0891B2', bg: 'rgba(8,145,178,0.12)' },
     { label: 'Sessions today', value: todaySessions.length, icon: '📅', color: 'var(--warn-text)', bg: 'rgba(245,158,11,0.14)' },
     { label: 'Need cover today', value: needCoverToday, icon: '⚠️', color: 'var(--danger-text)', bg: 'rgba(220,38,38,0.12)' },
@@ -440,6 +451,8 @@ export default function VolunteersMain({ org, autoOpenInvite }) {
                     </Card>
                   )}
 
+                  <VolunteersToInvite org={org} people={toInvite} onChanged={loadAll} />
+
                   <VolunteerInvites org={org} invited={invited} onChanged={loadAll} />
 
                   <Card>
@@ -498,11 +511,13 @@ export default function VolunteersMain({ org, autoOpenInvite }) {
             </>
           )}
 
-          {tab === 'directory' && (
+          {tab === 'directory' && (<>
+            <VolunteersToInvite org={org} people={toInvite} onChanged={loadAll} />
             <VolunteerDirectory org={org} volunteers={volunteers} sessionStaff={sessionStaff} sessions={sessions}
               training={training} recognition={recognition} onMessageVolunteer={openComposerFor} onDataChange={loadAll} />
-          )}
+          </>)}
           {tab === 'applications' && (<>
+            <VolunteersToInvite org={org} people={toInvite} onChanged={loadAll} />
             {invited.length > 0 && <div style={{ marginBottom: 20 }}><VolunteerInvites org={org} invited={invited} onChanged={loadAll} /></div>}
             <VolunteersApplications org={org} applicants={applicants} onDataChange={loadAll}
               publicApplications={publicApplications} onApprovePublic={approvePublicApplication} onRejectPublic={rejectPublicApplication} />
