@@ -59,6 +59,9 @@ import {
 import { makeHasModule, isTrialActive, isPlanEnded, trialDaysRemaining } from '../../lib/moduleAccess'
 import { useTrialClock } from '../../hooks/useTrialClock'
 import { TrialBanner, ReadOnlyBanner, PlanEndedWall } from '../billing/TrialStatus'
+import SupportBanner from '../support/SupportBanner'
+import useSupportAccess from '../support/useSupportAccess'
+import { pageLabel } from '../../lib/supportAccess'
 import SignedImg from '../shared/SignedImg'
 import Icon from '../../lib/icons'
 import { withAlpha } from '../../lib/withAlpha'
@@ -747,6 +750,13 @@ export default function Dashboard({ session, org }) {
     setSettingsSection('billing')
     handleSetTab('settings')
   }
+  // LaunchSession support access: the banner, Home's approval card and the
+  // page-view log all read this one poll.
+  const { access: supportAccess, refresh: refreshSupport } = useSupportAccess(!!session?.user?.id)
+  const goToSupportSettings = () => {
+    setSettingsSection('support')
+    handleSetTab('settings')
+  }
   const primary = org?.primary_color || '#1B9AAA'
   const orgName = org?.name || 'My Organisation'
 
@@ -1126,6 +1136,11 @@ export default function Dashboard({ session, org }) {
               unreadSubs={unreadSubs}
             />
           )}
+          <SupportBanner
+            access={supportAccess} refresh={refreshSupport} tab={effectiveTab}
+            pageName={effectiveTab === 'settings' && settingsSection ? `Settings, ${settingsSection}` : pageLabel(effectiveTab === '__no_access' ? '' : effectiveTab, ALL_MODULES)}
+            onReview={goToSupportSettings}
+          />
           {planEnded
             ? <ReadOnlyBanner isAdmin={isAdmin} onChoosePlan={goToBilling} />
             : <TrialBanner org={org} now={trialNow} isAdmin={isAdmin} onChoosePlan={goToBilling} />}

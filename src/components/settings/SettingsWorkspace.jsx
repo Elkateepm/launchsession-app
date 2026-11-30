@@ -8,6 +8,7 @@ export const SETTINGS_NAV = [
   { key: 'display', icon: 'settings', label: 'Display', group: 'Workspace', description: 'Choose what appears in your sidebar', keywords: 'navigation modules hide', requiresAdmin: true },
   { key: 'users', icon: 'team', label: 'People & invitations', group: 'People & safety', description: 'Manage accounts and invite your team', keywords: 'admin staff users' },
   { key: 'access', icon: 'lock', label: 'Role access', group: 'People & safety', description: 'Set the default permissions for each role', requiresAdmin: true },
+  { key: 'support', icon: 'lock', label: 'LaunchSession support', group: 'People & safety', description: 'Approve support access and see what they did', keywords: 'launchsession support access log help', requiresAdmin: true },
   { key: 'safeguarding', icon: 'safeguarding', label: 'Safeguarding', group: 'People & safety', description: 'Lead contacts, policies and reporting', keywords: 'dsl safeguarding email phone' },
   { key: 'registers', icon: 'registers', label: 'Registers', group: 'Day-to-day', description: 'Groups, collection rules and data retention', keywords: 'archive attendance ratio sign in out' },
   { key: 'sessions', icon: 'location', label: 'Venues', group: 'Day-to-day', description: 'Locations, capacity and venue information', keywords: 'address hazards' },
