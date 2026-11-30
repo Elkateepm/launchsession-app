@@ -11,6 +11,40 @@ export function volunteerAcceptUrl(origin, requested) {
   return `${ok(origin) ? origin : 'https://app.launchsession.co.uk'}/volunteer/accept-invite`
 }
 
+// A volunteer the organisation already had on record (volunteer_applications,
+// status 'approved' or 'pending') has just been given an account. Mark the
+// record accepted and pointing at the account, and copy what they told the
+// organisation onto the profile -- only into fields still empty, so nothing
+// the person typed themselves is overwritten. Never fatal: the invite has
+// already gone out, and the list also hides anyone whose email has an account.
+export async function linkVolunteerRecord(adminClient, { applicationId, orgId, userId, reviewerId }) {
+  if (!applicationId || !userId) return false
+  try {
+    const { data: app } = await adminClient.from('volunteer_applications')
+      .select('id, org_id, status, phone, dob, emergency_contact_name, emergency_contact_phone, skills')
+      .eq('id', applicationId).maybeSingle()
+    if (!app || app.org_id !== orgId || !['approved', 'pending'].includes(app.status)) return false
+    const { data: profile } = await adminClient.from('user_profiles')
+      .select('org_id, role, phone, date_of_birth, emergency_contact_name, emergency_contact_phone, skills')
+      .eq('id', userId).maybeSingle()
+    if (!profile || profile.org_id !== orgId || profile.role !== 'volunteer') return false
+    const fill = {}
+    if (!profile.phone && app.phone) fill.phone = app.phone
+    if (!profile.date_of_birth && app.dob) fill.date_of_birth = app.dob
+    if (!profile.emergency_contact_name && app.emergency_contact_name) fill.emergency_contact_name = app.emergency_contact_name
+    if (!profile.emergency_contact_phone && app.emergency_contact_phone) fill.emergency_contact_phone = app.emergency_contact_phone
+    if (!(profile.skills || []).length && (app.skills || []).length) fill.skills = app.skills
+    if (Object.keys(fill).length) await adminClient.from('user_profiles').update(fill).eq('id', userId)
+    await adminClient.from('volunteer_applications').update({
+      status: 'accepted', resulting_volunteer_id: userId, reviewed_by: reviewerId || null, reviewed_at: new Date().toISOString(),
+    }).eq('id', app.id).eq('org_id', orgId)
+    return true
+  } catch (err) {
+    console.error('invite-volunteer: linking the volunteer record failed (non-fatal)', err)
+    return false
+  }
+}
+
 export default async function handler(req, res) {
   try {
     if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
@@ -35,7 +69,7 @@ export default async function handler(req, res) {
     const { data: { user }, error: userErr } = await anonClient.auth.getUser(token)
     if (userErr || !user) return res.status(401).json({ error: 'Invalid session' })
 
-    const { email, name, org_id, org_slug, redirect_to, role, resend_invite_id, action, user_id: targetUserId } = req.body || {}
+    const { email, name, org_id, org_slug, redirect_to, role, resend_invite_id, action, user_id: targetUserId, application_id } = req.body || {}
 
     // Use service role for all admin operations
     const adminClient = createClient(REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_SERVICE_KEY)
@@ -201,9 +235,15 @@ export default async function handler(req, res) {
     // a member of this organisation.
     if (existingUserId) {
       const { data: existingProfile } = await adminClient
-        .from('user_profiles').select('org_id').eq('id', existingUserId).maybeSingle()
+        .from('user_profiles').select('org_id, role').eq('id', existingUserId).maybeSingle()
       if (existingProfile?.org_id && existingProfile.org_id !== org_id) {
         return res.status(409).json({ error: 'This email already has a LaunchSession account with another organisation, so it cannot be added here.' })
+      }
+      // A volunteer invite to someone already on this team as staff would
+      // rewrite their role to volunteer and lock them out of the dashboard.
+      // Inviting a whole list at once made that easy to do by accident.
+      if (inviteRole === 'volunteer' && existingProfile?.org_id === org_id && existingProfile.role && existingProfile.role !== 'volunteer') {
+        return res.status(409).json({ error: `This email is already on your team as ${existingProfile.role}, so it was not changed to volunteer.` })
       }
     }
 
@@ -222,6 +262,8 @@ export default async function handler(req, res) {
         console.error('invite-volunteer: existing-user profile update failed', reassignErr)
         return res.status(500).json({ error: 'Failed to update existing user profile: ' + reassignErr.message })
       }
+
+      if (inviteRole === 'volunteer') await linkVolunteerRecord(adminClient, { applicationId: application_id, orgId: org_id, userId: existingUserId, reviewerId: user.id })
 
       const orgDataForExisting = await fetchOrgData()
 
@@ -284,6 +326,7 @@ export default async function handler(req, res) {
         console.error('invite-volunteer: user_profiles upsert failed', profileErr)
         return res.status(500).json({ error: 'Could not save the invite: ' + profileErr.message })
       }
+      await linkVolunteerRecord(adminClient, { applicationId: application_id, orgId: org_id, userId: link.user.id, reviewerId: user.id })
 
       const orgData = await fetchOrgData()
       const { error: fnError } = await adminClient.functions.invoke('send-invite-email', {
