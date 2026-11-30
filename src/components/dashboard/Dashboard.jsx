@@ -705,8 +705,11 @@ export default function Dashboard({ session, org }) {
       setNavBadges({ registers: registerCount, mentoring: mentoringCount || 0, volunteers: volunteerAsks })
     }
     load()
-    const interval = setInterval(load, 30000)
-    return () => clearInterval(interval)
+    // A hidden tab has nobody looking at it; catch up when it is shown again.
+    const tick = () => { if (!document.hidden) load() }
+    const interval = setInterval(tick, 30000)
+    document.addEventListener('visibilitychange', tick)
+    return () => { clearInterval(interval); document.removeEventListener('visibilitychange', tick) }
   }, [org?.id])
 
   const plan    = org?.plan || 'trial'
@@ -872,8 +875,11 @@ export default function Dashboard({ session, org }) {
         .then(({ data }) => { if (!cancelled) setUnreadSubs(data || []) })
     }
     fetchUnread()
-    const interval = setInterval(fetchUnread, 45000) // no Realtime (iOS WebKit crash) — poll instead
-    return () => { cancelled = true; clearInterval(interval) }
+    // No Realtime (iOS WebKit crash): poll, but not for a hidden tab.
+    const tick = () => { if (!document.hidden) fetchUnread() }
+    const interval = setInterval(tick, 45000)
+    document.addEventListener('visibilitychange', tick)
+    return () => { cancelled = true; clearInterval(interval); document.removeEventListener('visibilitychange', tick) }
   }, [org?.id])
 
   // Every count the mobile bar can show, in one shape, so the dock badges, the
