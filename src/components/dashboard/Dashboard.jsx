@@ -566,7 +566,7 @@ export default function Dashboard({ session, org }) {
   const [showMobileMore, setShowMobileMore] = React.useState(false);
   const [showQRSheet, setShowQRSheet] = React.useState(false);
   const [showReportIncident, setShowReportIncident] = React.useState(false);
-  const [navBadges, setNavBadges] = React.useState({ registers: 0, mentoring: 0 })
+  const [navBadges, setNavBadges] = React.useState({ registers: 0, mentoring: 0, volunteers: 0 })
   const [isMobileBottomNav, setIsMobileBottomNav] = React.useState(computeIsMobileBottomNav());
   const { isTablet } = useBreakpoint()
   const [tabletNavOpen, setTabletNavOpen] = React.useState(false)
@@ -679,17 +679,27 @@ export default function Dashboard({ session, org }) {
     if (!org?.id) return
     const load = async () => {
       const todayStr = todayInLondon()
-      const [{ data: sess }, { count: mentoringCount }] = await Promise.all([
+      const [{ data: sess }, { count: mentoringCount }, { data: asks }] = await Promise.all([
         supabase.from('sessions').select('id').eq('org_id', org.id).eq('session_date', todayStr),
         supabase.from('mentoring_referrals').select('id', { count: 'exact', head: true }).eq('org_id', org.id).eq('status', 'awaiting_match'),
+        supabase.from('session_volunteer_requests').select('session_id').eq('org_id', org.id).eq('status', 'requested'),
       ])
+      // Volunteers waiting for a yes or no, on sessions still to come: an
+      // unanswered ask for a past session would light the badge for ever.
+      let volunteerAsks = 0
+      if (asks && asks.length > 0) {
+        const { data: ahead } = await supabase.from('sessions').select('id')
+          .in('id', [...new Set(asks.map(a => a.session_id))]).gte('session_date', todayStr).is('cancelled_at', null)
+        const live = new Set((ahead || []).map(s => s.id))
+        volunteerAsks = asks.filter(a => live.has(a.session_id)).length
+      }
       let registerCount = 0
       if (sess && sess.length > 0) {
         const { count } = await supabase.from('attendance').select('id', { count: 'exact', head: true })
           .in('session_id', sess.map(s => s.id)).eq('status', 'expected')
         registerCount = count || 0
       }
-      setNavBadges({ registers: registerCount, mentoring: mentoringCount || 0 })
+      setNavBadges({ registers: registerCount, mentoring: mentoringCount || 0, volunteers: volunteerAsks })
     }
     load()
     const interval = setInterval(load, 30000)
@@ -974,7 +984,8 @@ export default function Dashboard({ session, org }) {
                     active={isItemActive(item, tab)}
                     primary={primary}
                     collapsed={sidebarCollapsed}
-                    badge={item.badgeKey === 'forms' && unreadSubs.length ? unreadSubs.length : undefined}
+                    badge={item.badgeKey === 'forms' && unreadSubs.length ? unreadSubs.length
+                      : item.badgeKey === 'volunteers' && navBadges.volunteers ? navBadges.volunteers : undefined}
                     onClick={() => handleSetTab(item.tab)}
                   />
                 ))}

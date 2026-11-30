@@ -100,6 +100,7 @@ describe('badges', () => {
   it('counts what is waiting behind an item', () => {
     expect(badgeCount({ id: 'mentoring' }, { mentoring: 3 })).toBe(3)
     expect(badgeCount({ id: 'office', badgeKey: 'forms' }, { forms: 2 })).toBe(2)
+    expect(badgeCount({ id: 'volunteers', badgeKey: 'volunteers' }, { volunteers: 4 })).toBe(4)
     expect(badgeCount({ id: 'calendar' }, { mentoring: 3, forms: 2 })).toBe(0)
   })
 

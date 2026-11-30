@@ -19,6 +19,8 @@ import OrgPageHero, { orgBrand, heroButtons } from '../shared/OrgPageHero'
 import { feedText } from './volunteerFeed'
 import VolunteerInvites from './VolunteerInvites'
 import VolunteersToInvite from './VolunteersToInvite'
+import VolunteerRequestsCard from './VolunteerRequestsCard'
+import { openRequests } from '../../lib/volunteerRequests'
 
 const TABS = [
   { key: 'dashboard', label: 'Overview', icon: '❤️' },
@@ -56,6 +58,8 @@ export default function VolunteersMain({ org, autoOpenInvite }) {
   const [invited, setInvited] = useState([])
   const [publicApplications, setPublicApplications] = useState([])
   const [toInvite, setToInvite] = useState([])
+  const [helpRequests, setHelpRequests] = useState([])
+  const [myId, setMyId] = useState(null)
   const [sessions, setSessions] = useState([])
   const [sessionStaff, setSessionStaff] = useState([])
   const [training, setTraining] = useState([])
@@ -94,7 +98,7 @@ export default function VolunteersMain({ org, autoOpenInvite }) {
   async function loadAll() {
     setLoading(true)
     const from = new Date(); from.setDate(from.getDate() - 60)
-    const [{ data: profiles }, { data: allSessions }, { data: staff }, { data: trainingRows }, { data: recognitionRows }, { data: broadcastRows }, { data: publicApps }] = await Promise.all([
+    const [{ data: profiles }, { data: allSessions }, { data: staff }, { data: trainingRows }, { data: recognitionRows }, { data: broadcastRows }, { data: publicApps }, { data: askRows }, { data: { session: me } }] = await Promise.all([
       supabase.from('user_profiles').select('*').eq('org_id', org.id).eq('role', 'volunteer').order('created_at', { ascending: false }),
       supabase.from('sessions').select('*').eq('org_id', org.id).gte('session_date', from.toISOString().slice(0, 10)).order('session_date'),
       supabase.from('session_staff').select('*').eq('org_id', org.id),
@@ -104,6 +108,8 @@ export default function VolunteersMain({ org, autoOpenInvite }) {
       // volunteer_applications has no created_at, so ordering by it failed and
       // no sign-up ever showed here.
       supabase.from('volunteer_applications').select('*').eq('org_id', org.id).in('status', ['pending', 'approved']).order('submitted_at', { ascending: false }),
+      supabase.from('session_volunteer_requests').select('id, session_id, user_id, created_at').eq('org_id', org.id).eq('status', 'requested'),
+      supabase.auth.getSession(),
     ])
     const all = profiles || []
     setVolunteers(all.filter(v => v.status === 'active'))
@@ -111,6 +117,8 @@ export default function VolunteersMain({ org, autoOpenInvite }) {
     setInvited(all.filter(v => v.status === 'pending_invite'))
     setApplicants(all.filter(v => v.status !== 'active' && v.status !== 'pending_invite'))
     setSessions(allSessions || [])
+    setMyId(me?.user?.id || null)
+    setHelpRequests(openRequests(askRows || [], Object.fromEntries((allSessions || []).map(s => [s.id, s])), todayInLondon()))
     setSessionStaff(staff || [])
     setTraining(trainingRows || [])
     setRecognition(recognitionRows || [])
@@ -138,6 +146,13 @@ export default function VolunteersMain({ org, autoOpenInvite }) {
     await supabase.from('volunteer_applications').update({ status: 'rejected' }).eq('id', appId)
     setPublicApplications(prev => prev.filter(a => a.id !== appId))
   }
+
+  // Who is asking, and which sessions already have every volunteer place filled.
+  const volunteerNames = Object.fromEntries([...volunteers, ...invited, ...applicants]
+    .map(v => [v.id, (v.preferred_name || '').trim() || v.full_name || v.email]))
+  const fullSessionIds = new Set(helpRequests.filter(r => r.session.volunteer_limit
+    && sessionStaff.filter(ss => ss.session_id === r.session_id && isVolunteerRow(ss)).length >= r.session.volunteer_limit).map(r => r.session_id))
+  const requestsCard = <VolunteerRequestsCard requests={helpRequests} names={volunteerNames} fullSessionIds={fullSessionIds} userId={myId} onChanged={loadAll} />
 
   // ── KPIs ──────────────────────────────────────────────
   const today = todayInLondon()
@@ -320,6 +335,7 @@ export default function VolunteersMain({ org, autoOpenInvite }) {
         <motion.div key={tab} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.2 }}>
           {tab === 'dashboard' && (
             <>
+              {requestsCard}
               {/* KPI CARDS — colour-coded, each answers a different question at a glance */}
               <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'repeat(2, minmax(0, 1fr))' : 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12, marginBottom: 20 }}>
                 {kpis.map((k, i) => (
@@ -522,10 +538,11 @@ export default function VolunteersMain({ org, autoOpenInvite }) {
             <VolunteersApplications org={org} applicants={applicants} onDataChange={loadAll}
               publicApplications={publicApplications} onApprovePublic={approvePublicApplication} onRejectPublic={rejectPublicApplication} />
           </>)}
-          {tab === 'coverage' && (
+          {tab === 'coverage' && (<>
+            {requestsCard}
             <VolunteersCoverage org={org} sessions={sessions} sessionStaff={sessionStaff} volunteers={volunteers}
               onRequestCover={openComposerForSession} onMessageAll={openComposerForSession} />
-          )}
+          </>)}
           {tab === 'training' && (
             <VolunteersTraining org={org} volunteers={volunteers} training={training} onDataChange={loadAll} />
           )}

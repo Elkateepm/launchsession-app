@@ -6,7 +6,7 @@ import { supabase } from '../../lib/supabase'
 // team (session_staff), exactly as assigning them by hand does, so the same
 // compliance check runs; Decline lets them know they are not needed.
 
-const ago = iso => {
+export const ago = iso => {
   const h = Math.round((Date.now() - new Date(iso)) / 3600000)
   if (!(h >= 0)) return ''
   if (h < 1) return 'just now'
@@ -23,6 +23,23 @@ export function readableAcceptError(error) {
   return 'That did not save. Check your connection and try again.'
 }
 
+// Shared with the Volunteers page, so accepting there does exactly what it
+// does here. Each returns an error message, or '' when it worked.
+export async function acceptVolunteerRequest(r, session) {
+  const { error: e1 } = await supabase.from('session_staff').insert({ session_id: session.id, user_id: r.user_id, org_id: session.org_id, role: 'volunteer' })
+  if (e1 && !/duplicate key/i.test(e1.message || '')) return readableAcceptError(e1)
+  // The request has done its job. If this delete fails the volunteer is
+  // still on the team, and the next load hides a request they already hold.
+  await supabase.from('session_volunteer_requests').delete().eq('id', r.id)
+  return ''
+}
+
+export async function declineVolunteerRequest(r, userId) {
+  const { error: e } = await supabase.from('session_volunteer_requests')
+    .update({ status: 'declined', decided_by: userId || null, decided_at: new Date().toISOString() }).eq('id', r.id)
+  return e ? readableAcceptError(e) : ''
+}
+
 export default function VolunteerRequestStrip({ session, requests, names = {}, userId, onChanged, full = false }) {
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
@@ -30,19 +47,16 @@ export default function VolunteerRequestStrip({ session, requests, names = {}, u
 
   const accept = async r => {
     setBusy(r.id); setError('')
-    const { error: e1 } = await supabase.from('session_staff').insert({ session_id: session.id, user_id: r.user_id, org_id: session.org_id, role: 'volunteer' })
-    if (e1 && !/duplicate key/i.test(e1.message || '')) { setBusy(''); setError(readableAcceptError(e1)); return }
-    // The request has done its job. If this delete fails the volunteer is
-    // still on the team, and the next load hides a request they already hold.
-    await supabase.from('session_volunteer_requests').delete().eq('id', r.id)
-    setBusy(''); onChanged?.()
+    const msg = await acceptVolunteerRequest(r, session)
+    setBusy('')
+    if (msg) { setError(msg); return }
+    onChanged?.()
   }
   const decline = async r => {
     setBusy(r.id); setError('')
-    const { error: e } = await supabase.from('session_volunteer_requests')
-      .update({ status: 'declined', decided_by: userId || null, decided_at: new Date().toISOString() }).eq('id', r.id)
+    const msg = await declineVolunteerRequest(r, userId)
     setBusy('')
-    if (e) { setError(readableAcceptError(e)); return }
+    if (msg) { setError(msg); return }
     onChanged?.()
   }
 
