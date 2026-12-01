@@ -5,6 +5,7 @@ import { shrinkImage } from '../../lib/shrinkImage'
 import { signMany } from '../../lib/storageUrl'
 import Icon from '../../lib/icons'
 import OverlayPortal from '../shared/OverlayPortal'
+import { OrgLogo } from '../shared/OrgPageHero'
 import {
   defaultTimes, entryFromAttendance, paperChanges, saveBatches, correctionRows,
   earliestIn, paperSheetFolder, isTime,
@@ -23,7 +24,7 @@ const KINDS = [
 
 const name = c => `${c.first_name || ''} ${c.last_name || ''}`.trim()
 
-export default function PaperRegister({ session, orgId, authUserId, canStart, rows, childList = [], onClose, onSaved }) {
+export default function PaperRegister({ session, org, orgId, authUserId, canStart, rows, childList = [], onClose, onSaved }) {
   const isMobile = useIsMobile()
   const closed = !!session?.closed_at
   const [times, setTimes] = useState(() => defaultTimes(session))
@@ -244,7 +245,8 @@ export default function PaperRegister({ session, orgId, authUserId, canStart, ro
       <div role="dialog" aria-modal="true" aria-label="Type up a paper register" style={{ position: 'fixed', inset: 0, zIndex: 10450, background: isMobile ? 'var(--surface)' : 'rgba(8,11,23,0.6)', display: 'flex', alignItems: isMobile ? 'stretch' : 'center', justifyContent: 'center', padding: isMobile ? 0 : 24 }}
         onClick={isMobile ? undefined : e => { if (e.target === e.currentTarget) onClose() }}>
         <div style={{ width: '100%', maxWidth: isMobile ? 'none' : 1000, maxHeight: isMobile ? 'none' : '92vh', background: 'var(--surface)', borderRadius: isMobile ? 0 : 22, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-          <header style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '14px 16px', borderBottom: '1px solid var(--border)' }}>
+          <header style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '14px 16px', borderBottom: '3px solid var(--org-solid, var(--org-primary))' }}>
+            {org && <OrgLogo org={org} height={40} maxWidth={110} />}
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: 17, fontWeight: 900, color: 'var(--text)' }}>Type up a paper register</div>
               <div style={{ fontSize: 12.5, color: 'var(--text3)', marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>

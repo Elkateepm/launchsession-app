@@ -1,6 +1,6 @@
 import {
   londonIso, londonHHMM, sheetDates, defaultTimes, entryFromAttendance, entryProblem, patchFor,
-  paperChanges, saveBatches, correctionRows, earliestIn, paperSheetFolder, printSheetHtml, PAPER_ABSENCE, PAPER_NOTE,
+  paperChanges, saveBatches, correctionRows, earliestIn, paperSheetFolder, printSheetHtml, sheetBrand, PAPER_ABSENCE, PAPER_NOTE,
 } from './paperRegister'
 
 const winter = { id: 's1', session_date: '2026-12-04', start_time: '18:00:00', end_time: '20:30:00' }
@@ -96,18 +96,30 @@ describe('saving', () => {
 })
 
 describe('printed sheet', () => {
-  const html = printSheetHtml({ session: { ...winter, title: 'Club <b>', location: 'Hall' }, orgName: 'Livity & Co', people: [
+  const org = { name: 'Livity & Co', logo_url: 'https://x.supabase.co/storage/v1/object/public/org-logos/l.png', primary_color: '#E05A2B' }
+  const html = printSheetHtml({ session: { ...winter, title: 'Club <b>', location: 'Hall' }, org, brand: { primary: '#E05A2B', ink: '#B23E14', base: '#9A3412' }, people: [
     { first_name: 'Zed', last_name: 'Adams' }, { first_name: 'Amy', last_name: 'Zane', allergies: 'nuts' },
   ], blankLines: 2 })
   test('everyone expected, surname order, medical flag, blank lines', () => {
     expect(html.indexOf('Zed')).toBeLessThan(html.indexOf('Amy'))
     expect(html).toContain('⚕ medical')
-    expect((html.match(/<tr>/g) || []).length).toBe(1 + 2 + 2)
+    expect((html.match(/<tr[ >]/g) || []).length).toBe(1 + 2 + 2)
     expect(html).toContain('18:00–20:30')
   })
-  test('escapes names and titles', () => {
+  test('branded: logo, band in the brand colour, colours kept when printing', () => {
+    expect(html).toContain('src="https://x.supabase.co/storage/v1/object/public/org-logos/l.png"')
+    expect(html).toContain('background:#9A3412')
+    expect(html).toContain('print-color-adjust:exact')
+    expect(html).toContain('border-top:3px solid #E05A2B')
+  })
+  test('escapes names and titles, and prints no medical detail', () => {
     expect(html).toContain('Club &lt;b&gt;')
     expect(html).toContain('Livity &amp; Co')
     expect(html).not.toContain('nuts')
+  })
+  test('no logo: initials; unsafe logo URLs and colours are not used', () => {
+    const b = sheetBrand({ name: 'Leith Youth Club', logo_url: 'javascript:alert(1)', primary_color: 'red;}' })
+    expect(b).toMatchObject({ logo: '', initials: 'LY', primary: '#1B9AAA' })
+    expect(printSheetHtml({ session: winter, org: { name: 'Leith Youth Club' }, people: [] })).toContain('>LY<')
   })
 })
