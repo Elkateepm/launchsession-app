@@ -11,6 +11,7 @@ import CauseForConcernForm from "../safeguarding/CauseForConcernForm";
 import ReportChips from "../incidents/ReportChips";
 import LiveRegister from "../registers/LiveRegister";
 import EndSessionFlow from "../registers/EndSessionFlow";
+import PaperRegister from "../registers/PaperRegister";
 import { InviteParentModal, AddChildQuickModal } from "../children/ChildrenDirectory";
 import AddPersonChooser from "../children/AddPersonChooser";
 import HandoverRegistration from "../children/HandoverRegistration";
@@ -37,6 +38,7 @@ import Icon from '../../lib/icons'
 import { carryAssessmentToSession } from '../../lib/sessionRiskAssessment'
 import { withAlpha } from '../../lib/withAlpha'
 import { todayInLondon } from '../../lib/today'
+import { printSheetHtml } from '../../lib/paperRegister'
 import { registerIsOpen, startsOnSignIn, canStartSession, openedSession, startSessionOnFirstSignIn, searchRegister, rowAction, enterTarget, undoPatch, bulkSignOutAllowed, collectorCheck } from '../../lib/registerOpening'
 import { openRequests, requestUrgency, requestHeadline, requestDetail } from '../../lib/volunteerRequests'
 
@@ -602,6 +604,7 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
   const [showWalkIn, setShowWalkIn] = useState(false)
   const [showClosure, setShowClosure] = useState(false)
   const [showNotes, setShowNotes] = useState(false)
+  const [showPaper, setShowPaper] = useState(false)
   // { msg, undo? } -- a sign-in, sign-out or absence can be taken back for a
   // few seconds, which is what a mis-tap at a busy door needs.
   const [regToast, setRegToastState] = useState(null)
@@ -1065,6 +1068,15 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
     setRegToast('✓ Session started — register is live')
   }
 
+  // A sheet to take the register on paper (no phone, no signal, a busy door).
+  const handlePrintSheet = () => {
+    setShowOverflowMenu(false)
+    const w = window.open('', '_blank')
+    if (!w) { showRegToast('Allow pop-ups to print the sheet.'); return }
+    w.document.write(printSheetHtml({ session: activeSession, orgName: org?.name || '', people: targetedChildren }))
+    w.document.close()
+  }
+
   // ── ••• overflow menu actions ──────────────────────────────────
   const [duplicating, setDuplicating] = useState(false)
   const [cancelling, setCancelling] = useState(false)
@@ -1146,6 +1158,8 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
                   onViewDetails={() => { setShowOverflowMenu(false); onViewDetails && onViewDetails(activeSession) }}
                   onDuplicate={handleDuplicateSession}
                   onCancel={handleCancelSession}
+                  onPaperRegister={() => { setShowOverflowMenu(false); setShowPaper(true) }}
+                  onPrintSheet={handlePrintSheet}
                 />
               )}
             </div>
@@ -1166,6 +1180,8 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
                 onViewDetails={() => { setShowOverflowMenu(false); onViewDetails && onViewDetails(activeSession) }}
                 onDuplicate={handleDuplicateSession}
                 onCancel={handleCancelSession}
+                onPaperRegister={() => { setShowOverflowMenu(false); setShowPaper(true) }}
+                onPrintSheet={handlePrintSheet}
               />
             )}
           </div>
@@ -1237,6 +1253,7 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
             onAbsent={setAbsentChild}
             regRows={regRows} searchAll={searchAll} onEnterSearch={handleEnterSearch} pendingIds={pendingIds}
             onBulkSignIn={handleBulkSignIn} onBulkSignOut={bulkSignOutAllowed(org) ? handleBulkSignOut : undefined}
+            onPaperRegister={() => setShowPaper(true)}
             sessionStaff={sessionStaff} staffProfiles={staffProfiles} onStaffSignIn={handleStaffSignIn} onStaffSignOut={handleStaffSignOut}
             sessionNotes={sessionNotes} onOpenNotes={() => setShowNotes(true)}
             canCloseRegister={canCloseRegister} onOpenClosure={() => setShowClosure(true)}
@@ -1273,6 +1290,7 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
               onAbsent={setAbsentChild}
               regRows={regRows} searchAll={searchAll} onEnterSearch={handleEnterSearch} pendingIds={pendingIds}
               onBulkSignIn={handleBulkSignIn} onBulkSignOut={bulkSignOutAllowed(org) ? handleBulkSignOut : undefined}
+              onPaperRegister={() => setShowPaper(true)}
               sessionStaff={sessionStaff} staffProfiles={staffProfiles} onStaffSignIn={handleStaffSignIn} onStaffSignOut={handleStaffSignOut}
               sessionNotes={sessionNotes} onOpenNotes={() => setShowNotes(true)}
               canCloseRegister={canCloseRegister} onOpenClosure={() => setShowClosure(true)}
@@ -1351,6 +1369,21 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
     {showNotes && (
       <HubNotesPanel notes={sessionNotes} childList={targetedChildren} onClose={() => setShowNotes(false)} onAdd={handleAddRegNote} onRaiseSafeguarding={handleRaiseSafeguardingConcern} />
     )}
+    {showPaper && (
+      <PaperRegister session={activeSession} orgId={orgId} authUserId={authUserId} canStart={canStart}
+        rows={regRows} childList={childList}
+        onClose={() => setShowPaper(false)}
+        onSaved={(saved, sessionPatch, count) => {
+          writeSeq.current += 1
+          const byId = new Map(saved.map(a => [a.id, a]))
+          setLocalAttendance(prev => [...prev.map(a => byId.get(a.id) || a), ...saved.filter(a => !prev.some(p => p.id === a.id))])
+          const firstIn = saved.map(a => a.signed_in_at).filter(Boolean).sort()[0]
+          if (sessionPatch) setActiveSession(prev => ({ ...prev, ...sessionPatch }))
+          else if (firstIn) setActiveSession(prev => openedSession(prev, firstIn, authUserId))
+          setShowPaper(false)
+          showRegToast(`${count} ${count === 1 ? 'entry' : 'entries'} saved from the paper register`)
+        }} />
+    )}
     {showClosure && (
       <EndSessionFlow session={activeSession} org={org} authUserId={authUserId} canCloseRegister={canCloseRegister}
         onClose={() => setShowClosure(false)}
@@ -1384,7 +1417,7 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
 }
 
 // ── ••• overflow menu: Edit / View details / Duplicate / Cancel ──────────
-function SessionOverflowMenu({ isClosed, isUpcoming, duplicating, cancelling, onClose, onEdit, onViewDetails, onDuplicate, onCancel }) {
+function SessionOverflowMenu({ isClosed, isUpcoming, duplicating, cancelling, onClose, onEdit, onViewDetails, onDuplicate, onCancel, onPaperRegister, onPrintSheet }) {
   return (
     <>
       <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 4 }} />
@@ -1394,6 +1427,8 @@ function SessionOverflowMenu({ isClosed, isUpcoming, duplicating, cancelling, on
         boxShadow: '0 20px 50px rgba(0,0,0,0.4)', padding: 6, overflow: 'hidden',
       }}>
         {[
+          ...(onPaperRegister ? [{ label: '📝 Type up a paper register', onClick: onPaperRegister }] : []),
+          ...(onPrintSheet && !isClosed ? [{ label: '🖨 Print a paper register', onClick: onPrintSheet }] : []),
           { label: '✏️ Edit session', onClick: onEdit },
           { label: 'ℹ️ View session details', onClick: onViewDetails },
           { label: `⧉ ${duplicating ? 'Duplicating…' : 'Duplicate session'}`, onClick: onDuplicate, disabled: duplicating },
@@ -1401,7 +1436,7 @@ function SessionOverflowMenu({ isClosed, isUpcoming, duplicating, cancelling, on
         ].map((item, i) => (
           <button key={i} onClick={item.onClick} disabled={item.disabled}
             style={{
-              display: 'block', width: '100%', textAlign: 'left', padding: '10px 12px', borderRadius: 9,
+              display: 'block', width: '100%', minHeight: 44, textAlign: 'left', padding: '10px 12px', borderRadius: 9,
               border: 'none', background: 'transparent', color: item.danger ? 'var(--danger-border)' : 'var(--surface)',
               fontSize: 12.5, fontWeight: 700, cursor: item.disabled ? 'default' : 'pointer', opacity: item.disabled ? 0.5 : 1,
             }}
@@ -1469,7 +1504,7 @@ function RegisterAndStaffContent({
   bubbleGroups = [], bubbleFilter = 'all', setBubbleFilter,
   configuredGroupLabels, getBubbleColor, activeSession, isMobile,
   onSignIn, onSignOut, onAbsent,
-  regRows = [], searchAll, onEnterSearch, pendingIds, onBulkSignIn, onBulkSignOut,
+  regRows = [], searchAll, onEnterSearch, pendingIds, onBulkSignIn, onBulkSignOut, onPaperRegister,
   sessionStaff, staffProfiles, onStaffSignIn, onStaffSignOut,
   sessionNotes, onOpenNotes, canCloseRegister, onOpenClosure,
   showStatBar = true, processedCount, totalCount, hideHeading,
@@ -1648,6 +1683,11 @@ function RegisterAndStaffContent({
           </div>
         )}
 
+        {onPaperRegister && !selecting && (
+          <button type="button" onClick={onPaperRegister} style={{ ...btn, width: '100%', marginTop: 12, border: '1px dashed rgba(255,255,255,0.22)', background: 'transparent', color: 'rgba(255,255,255,0.75)', fontSize: 12.5 }}>
+            📝 Took it on paper? Type it up
+          </button>
+        )}
         <div style={{ display: 'flex', gap: 8, marginTop: 14 }}>
           <button onClick={onOpenNotes} style={{ flex: 1, minHeight: 44, padding: '10px', borderRadius: 10, border: '1px solid rgba(255,255,255,0.14)', background: 'rgba(255,255,255,0.05)', color: '#fff', fontSize: 11.5, fontWeight: 700, cursor: 'pointer' }}><Icon name="📝" /> Notes ({sessionNotes.length})</button>
           {!activeSession?.closed_at && (
