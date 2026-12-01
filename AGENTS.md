@@ -58,6 +58,13 @@ Supabase project `ssahcqeqrxawmwtjpwvh` (org-facing app and Command Centre share
   established policy pattern is `org_id = get_my_org_id()` for reads and
   `org_id = get_my_org_id() and is_org_admin()` for writes. Follow it; do not
   invent a new scoping mechanism.
+- **Wrap helper calls in policies: `( select get_my_org_id() )`, not
+  `get_my_org_id()`.** A bare call runs once per row. Wrapped, it runs once
+  per query. Unwrapped helpers made Livity's attendance read take 1,141 ms
+  instead of 2 ms and helped take the database down on 30 Nov 2026. The same
+  goes for `is_org_admin()`, `module_can_view('x')`, `auth.uid()` and every
+  helper that takes no column value. Never wrap a call that takes a column
+  (`is_org_staff(org_id)`); that one really does differ per row.
 - **Test RLS before trusting it.** Inside a transaction:
   `set local role anon;` / `set local role authenticated;` then run the query.
 - **Migrations must be additive on live tables.** Do not drop or retype a column
@@ -98,6 +105,10 @@ is one refund or deleted row away from being wrong.
   in new UI.
 - **Mobile first.** Most users are on phones. `useIsMobile()` from
   `src/hooks/useIsMobile`. Tap targets ≥ 44px. Test at 390px width.
+- **Reloads of org-wide data go through `useCoalescedReload`**
+  (`src/lib/coalescedReload.js`): one in flight, at most one every few
+  seconds. A screen that reloads everything on every change floods the
+  database the moment a register is being taken.
 - **No Realtime subscriptions.** Supabase Realtime crashes iOS WebKit in this
   app's usage. Poll instead, and pause polling when the tab is hidden.
 - **No browser storage in artifacts/prototypes**, but `localStorage` is fine in

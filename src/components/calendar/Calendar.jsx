@@ -129,7 +129,7 @@ export default function Calendar({ org, onNavigate, access: accessProp, initialD
   }, [org?.id])
 
   useEffect(() => { loadSessions(false) }, [loadSessions])
-  useRealtimeTable('sessions', () => loadSessions(true), { filter: org?.id ? `org_id=eq.${org.id}` : undefined, enabled: !!org?.id, pollInterval: 15000 })
+  useRealtimeTable('sessions', () => loadSessions(true), { filter: org?.id ? `org_id=eq.${org.id}` : undefined, enabled: !!org?.id, pollInterval: 30000, minGapMs: 10000 })
 
   useEffect(() => {
     if (!org?.id) return

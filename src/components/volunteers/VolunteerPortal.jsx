@@ -4,6 +4,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { supabase } from '../../lib/supabase'
 import { requestPasswordReset } from '../../lib/passwordReset'
 import { useRealtimeTable } from '../../lib/useRealtimeTable'
+import { useCoalescedReload } from '../../lib/coalescedReload'
 import VPToday from './VPToday'
 import VPSessions from './VPSessions'
 import VPSessionDetail from './VPSessionDetail'
@@ -608,9 +609,11 @@ export function VolunteerDashboard({ user, profile: initialProfile, org, onSignO
 
   useEffect(() => { loadData() }, [org?.id, user?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  useRealtimeTable('sessions', loadData, { filter: org?.id ? `org_id=eq.${org.id}` : undefined, enabled: !!org?.id, pollInterval: 15000 })
-  useRealtimeTable('session_staff', loadData, { filter: org?.id ? `org_id=eq.${org.id}` : undefined, enabled: !!org?.id, pollInterval: 10000 })
-  useRealtimeTable('session_volunteer_requests', loadData, { filter: user?.id ? `user_id=eq.${user.id}` : undefined, enabled: !!user?.id, pollInterval: 15000 })
+  // Three tables, one reload: at most one every 10 seconds (lib/coalescedReload.js).
+  const requestReload = useCoalescedReload(loadData, 10000)
+  useRealtimeTable('sessions', requestReload, { filter: org?.id ? `org_id=eq.${org.id}` : undefined, enabled: !!org?.id, pollInterval: 30000 })
+  useRealtimeTable('session_staff', requestReload, { filter: org?.id ? `org_id=eq.${org.id}` : undefined, enabled: !!org?.id, pollInterval: 30000 })
+  useRealtimeTable('session_volunteer_requests', requestReload, { filter: user?.id ? `user_id=eq.${user.id}` : undefined, enabled: !!user?.id, pollInterval: 30000 })
 
   const flash = message => { setToast(message); setTimeout(() => setToast(''), 3200) }
 
