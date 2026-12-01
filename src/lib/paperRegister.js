@@ -148,20 +148,51 @@ const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 // type-up screen (In, Out, Collected by, Absent), and blank lines for walk-ins.
 // Medical flags are printed because whoever holds the sheet is the one who
 // needs them; nothing else from the record is.
-export function printSheetHtml({ session, orgName, people, blankLines = 8 }) {
-  const sorted = [...people].sort((a, b) => `${a.last_name} ${a.first_name}`.localeCompare(`${b.last_name} ${b.first_name}`))
+//
+// Branded like the rest of the app: the organisation's logo on a white plate
+// and a band in its colour (`brand` from orgBrand: primary, ink, base), with
+// print-color-adjust so browsers do not drop the colour when printing.
+const HEX = /^#[0-9a-f]{6}$/i
+const safeUrl = u => (/^https:\/\/[^\s"'<>]+$/i.test(String(u || '')) ? String(u) : '')
+export function sheetBrand(org, brand = {}) {
+  const pick = (v, d) => (HEX.test(String(v || '')) ? v : d)
+  const primary = pick(brand.primary || org?.primary_color, '#1B9AAA')
+  return {
+    primary,
+    ink: pick(brand.ink, primary),
+    band: pick(brand.base || brand.ink, primary),
+    logo: safeUrl(org?.logo_url || org?.icon_url),
+    name: org?.name || '',
+    initials: (org?.name || '').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase(),
+  }
+}
+
+export function printSheetHtml({ session, org, brand, orgName, people, blankLines = 8 }) {
+  const b = sheetBrand(org || { name: orgName }, brand)
+  const sorted = [...people].sort((a, c) => `${a.last_name} ${a.first_name}`.localeCompare(`${c.last_name} ${c.first_name}`))
   const cell = 'padding:9px 8px;border:1px solid #cbd5e1'
   const flag = c => (c.allergies || c.medical_notes || c.has_epipen || c.has_asthma) ? ' <span style="color:#b91c1c;font-weight:800;font-size:11px">⚕ medical</span>' : ''
-  const rows = sorted.map(c => `<tr><td style="${cell};font-weight:700">${esc(c.first_name)} ${esc(c.last_name)}${flag(c)}</td><td style="${cell}"></td><td style="${cell}"></td><td style="${cell}"></td><td style="${cell};text-align:center">☐</td></tr>`).join('')
+  const rows = sorted.map((c, i) => `<tr${i % 2 ? ' class="alt"' : ''}><td style="${cell};font-weight:700">${esc(c.first_name)} ${esc(c.last_name)}${flag(c)}</td><td style="${cell}"></td><td style="${cell}"></td><td style="${cell}"></td><td style="${cell};text-align:center">☐</td></tr>`).join('')
   const blanks = Array.from({ length: blankLines }, () => `<tr><td style="${cell};height:22px"></td><td style="${cell}"></td><td style="${cell}"></td><td style="${cell}"></td><td style="${cell};text-align:center">☐</td></tr>`).join('')
   const when = session?.session_date ? new Date(`${session.session_date}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : ''
   const time = [hhmm(session?.start_time), hhmm(session?.end_time)].filter(Boolean).join('–')
+  const logo = b.logo
+    ? `<img src="${esc(b.logo)}" alt="" style="display:block;height:44px;width:auto;max-width:180px;object-fit:contain">`
+    : `<span style="font-weight:900;font-size:20px;color:${b.ink}">${esc(b.initials)}</span>`
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Paper register — ${esc(session?.title)}</title>
-<style>body{font-family:system-ui,sans-serif;color:#0f172a;padding:20px}h1{font-size:20px;margin:0 0 4px}p{margin:0 0 14px;color:#475569;font-size:13px}table{width:100%;border-collapse:collapse;font-size:13px}th{${cell};text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.5px;background:#f1f5f9}@media print{.no-print{display:none}tr{page-break-inside:avoid}}</style>
+<style>*{-webkit-print-color-adjust:exact;print-color-adjust:exact}body{font-family:system-ui,sans-serif;color:#0f172a;margin:0;padding:20px}
+.band{display:flex;align-items:center;gap:16px;background:${b.band};color:#fff;border-radius:14px;padding:14px 18px;margin-bottom:14px}
+.plate{background:#fff;border-radius:10px;padding:6px 10px;min-width:44px;min-height:44px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+h1{font-size:20px;margin:0}.org{font-size:12px;font-weight:700;opacity:.85;text-transform:uppercase;letter-spacing:.6px;margin:0 0 2px}
+p{margin:0 0 12px;color:#475569;font-size:13px}table{width:100%;border-collapse:collapse;font-size:13px}
+th{${cell};text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.5px;background:${b.band};color:#fff;border-color:${b.band}}
+tr.alt td{background:${b.primary}0d}.foot{margin-top:12px;display:flex;justify-content:space-between;font-size:11px;color:#64748b;border-top:3px solid ${b.primary};padding-top:8px}
+@media print{.no-print{display:none}body{padding:0}tr{page-break-inside:avoid}thead{display:table-header-group}}</style>
 </head><body>
-<button class="no-print" onclick="window.print()" style="float:right;padding:10px 16px;border-radius:10px;border:1px solid #cbd5e1;background:#fff;font-weight:700;cursor:pointer">Print</button>
-<h1>${esc(session?.title)} — ${esc(orgName)}</h1>
+<button class="no-print" onclick="window.print()" style="float:right;margin:0 0 10px 10px;padding:10px 16px;border-radius:10px;border:none;background:${b.band};color:#fff;font-weight:700;cursor:pointer">Print</button>
+<div class="band"><span class="plate">${logo}</span><div><div class="org">${esc(b.name)}</div><h1>${esc(session?.title)}</h1></div></div>
 <p>${esc(when)}${time ? ` · ${esc(time)}` : ''}${session?.location ? ` · ${esc(session.location)}` : ''} · ${sorted.length} expected. Write times as HH:MM. Type it up afterwards from the register's “Type up a paper register”.</p>
 <table><thead><tr><th style="width:34%">Name</th><th style="width:12%">In</th><th style="width:12%">Out</th><th>Collected by</th><th style="width:8%">Absent</th></tr></thead><tbody>${rows}${blanks}</tbody></table>
+<div class="foot"><span>${esc(b.name)} · paper register</span><span>Taken by: ______________________</span></div>
 </body></html>`
 }

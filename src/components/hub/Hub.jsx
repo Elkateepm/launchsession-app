@@ -1073,7 +1073,7 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
     setShowOverflowMenu(false)
     const w = window.open('', '_blank')
     if (!w) { showRegToast('Allow pop-ups to print the sheet.'); return }
-    w.document.write(printSheetHtml({ session: activeSession, orgName: org?.name || '', people: targetedChildren }))
+    w.document.write(printSheetHtml({ session: activeSession, org, brand: orgBrand(org), people: targetedChildren }))
     w.document.close()
   }
 
@@ -1370,7 +1370,7 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
       <HubNotesPanel notes={sessionNotes} childList={targetedChildren} onClose={() => setShowNotes(false)} onAdd={handleAddRegNote} onRaiseSafeguarding={handleRaiseSafeguardingConcern} />
     )}
     {showPaper && (
-      <PaperRegister session={activeSession} orgId={orgId} authUserId={authUserId} canStart={canStart}
+      <PaperRegister session={activeSession} org={org} orgId={orgId} authUserId={authUserId} canStart={canStart}
         rows={regRows} childList={childList}
         onClose={() => setShowPaper(false)}
         onSaved={(saved, sessionPatch, count) => {
