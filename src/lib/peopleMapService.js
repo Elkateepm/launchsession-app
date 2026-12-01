@@ -1,0 +1,113 @@
+import { supabase } from './supabase'
+import { parsePostcode } from './peopleMap'
+
+// Data for the map on Insights.
+//
+// Every query names the organisation as well as relying on RLS: a super admin
+// can read every organisation's children, and a map of all of them under one
+// organisation's name would be the worst kind of wrong. No query asks for a
+// name, a contact detail or a medical note -- only what the map draws from.
+
+const PAGE = 1000 // PostgREST's row cap per request
+
+async function everyRow(build) {
+  let out = []
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await build().range(from, from + PAGE - 1)
+    if (error) throw error
+    out = out.concat(data || [])
+    if (!data || data.length < PAGE) return out
+  }
+}
+
+/** Everyone on record, with the answers the filters use and nothing else. */
+export function loadMapPeople(orgId) {
+  return everyRow(() => supabase.from('children')
+    .select('id, postcode, gender, ethnicity, date_of_birth, group_name, disability, free_school_meals, young_carer, looked_after, active, created_at')
+    .eq('org_id', orgId)
+    .order('id'))
+}
+
+/**
+ * Who came in the period: sessions attended per person (signed in, as the
+ * Insights "reached" figure counts them), and which sessions each came to so
+ * group filters can find the sessions their people went to.
+ */
+export async function loadMapVisits({ orgId, from, to, projects = [] }) {
+  const rows = await everyRow(() => {
+    let q = supabase.from('attendance')
+      .select('child_id, session_id, sessions!inner(session_date, project_id, cancelled_at)')
+      .eq('org_id', orgId)
+      .in('status', ['signed_in', 'signed_out'])
+      .gte('sessions.session_date', from)
+      .lte('sessions.session_date', to)
+      .is('sessions.cancelled_at', null)
+    if (projects.length) q = q.in('sessions.project_id', projects)
+    return q.order('id')
+  })
+  const sessionsByChild = new Map()
+  rows.forEach(r => {
+    if (!sessionsByChild.has(r.child_id)) sessionsByChild.set(r.child_id, new Set())
+    sessionsByChild.get(r.child_id).add(r.session_id)
+  })
+  return sessionsByChild
+}
+
+/** The period's sessions with where they ran, and the org's saved venues and locations. */
+export async function loadMapSessions({ orgId, from, to, projects = [] }) {
+  const [sessions, venues, locations] = await Promise.all([
+    everyRow(() => {
+      let q = supabase.from('sessions')
+        .select('id, location, venue_id, project_id, bubbles')
+        .eq('org_id', orgId)
+        .gte('session_date', from)
+        .lte('session_date', to)
+        .is('cancelled_at', null)
+      if (projects.length) q = q.in('project_id', projects)
+      return q.order('id')
+    }),
+    supabase.from('venues').select('id, name, address').eq('org_id', orgId).then(r => r.data || []),
+    supabase.from('locations').select('name, address, postcode').eq('org_id', orgId).then(r => r.data || []),
+  ])
+  return { sessions, venues, locations }
+}
+
+// ─────────────────────────────────────────────────────────── postcodes → map
+
+// postcodes.io: free, open source, built on the ONS postcode directory. It is
+// sent postcodes only -- never a name or anything else about anyone -- and a
+// postcode covers about fifteen addresses. Answers are kept for the page's
+// life only, so the list of postcodes looked up is not left on a shared
+// office computer.
+const LOOKUP_URL = 'https://api.postcodes.io/postcodes'
+const BATCH = 100 // the service's limit per request
+const found = new Map() // postcode -> { lat, lng, ward, council } | null
+
+export async function geocodePostcodes(postcodes, { fetchImpl = typeof fetch === 'function' ? fetch : null } = {}) {
+  const wanted = [...new Set(postcodes.map(p => parsePostcode(p)?.postcode).filter(Boolean))]
+  const todo = wanted.filter(p => !found.has(p))
+  const batches = []
+  for (let i = 0; i < todo.length; i += BATCH) batches.push(todo.slice(i, i + BATCH))
+  // Four at a time is quick for a few thousand people and polite to a free service.
+  for (let i = 0; i < batches.length; i += 4) {
+    await Promise.all(batches.slice(i, i + 4).map(async (batch) => {
+      const res = await fetchImpl(LOOKUP_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ postcodes: batch }),
+      })
+      if (!res.ok) throw new Error('The postcode lookup did not answer. Try again in a moment.')
+      const json = await res.json()
+      ;(json.result || []).forEach(({ query, result }) => {
+        const key = parsePostcode(query)?.postcode || query
+        found.set(key, result && Number.isFinite(result.latitude)
+          ? { lat: result.latitude, lng: result.longitude, ward: result.admin_ward || null, council: result.admin_district || null }
+          : null)
+      })
+    }))
+  }
+  return new Map(wanted.map(p => [p, found.get(p) ?? null]))
+}
+
+/** For tests: forget what has been looked up. */
+export const _forgetPostcodes = () => found.clear()
