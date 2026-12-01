@@ -1,0 +1,167 @@
+// Typing up a paper register after the session.
+//
+// When the door is too busy for a phone (or there is no signal), staff tick a
+// printed sheet and enter it afterwards. The photo of the sheet is kept with
+// the register as evidence; the people are entered here by hand. Nothing is
+// read from the photo automatically: that would send a page of children's
+// names to an AI service, which this app does not do.
+//
+// The rules are pure so they can be tested: times are London wall-clock times
+// on the session's own date, and only rows that actually change are saved.
+
+export const PAPER_NOTE = 'From the paper register'
+export const PAPER_ABSENCE = 'Absent (paper register)'
+export const PAPER_CORRECTION_REASON = 'Typed up from the paper register'
+
+const HHMM = /^([01]\d|2[0-3]):([0-5]\d)$/
+export const hhmm = t => (t ? String(t).slice(0, 5) : '')
+export const isTime = t => HHMM.test(String(t || ''))
+
+const londonParts = d => Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+}).formatToParts(d).map(p => [p.type, p.value]))
+
+// A London wall-clock time on a date, as an ISO instant. Works across BST/GMT
+// by measuring London's offset at that moment rather than assuming one.
+export function londonIso(date, time) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || '')) || !isTime(time)) return null
+  const [y, m, d] = date.split('-').map(Number)
+  const [hh, mm] = time.split(':').map(Number)
+  const wanted = Date.UTC(y, m - 1, d, hh, mm)
+  let guess = wanted
+  for (let i = 0; i < 2; i++) {
+    const p = londonParts(new Date(guess))
+    const shown = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute)
+    guess += wanted - shown
+  }
+  return new Date(guess).toISOString()
+}
+
+// HH:MM in London for an instant, or ''.
+export function londonHHMM(iso) {
+  if (!iso) return ''
+  const p = londonParts(new Date(iso))
+  return `${p.hour}:${p.minute}`
+}
+
+// The day the sheet's times belong to. A session that crosses midnight takes
+// its out-times on end_date when they are earlier than the start.
+export function sheetDates(session) {
+  const start = session?.session_date || null
+  const crosses = !!(session?.start_time && session?.end_time && hhmm(session.end_time) < hhmm(session.start_time))
+  return { inDate: start, outDate: crosses ? (session?.end_date || start) : start, crosses }
+}
+
+export function defaultTimes(session) {
+  return { in: hhmm(session?.start_time) || '', out: hhmm(session?.end_time) || '' }
+}
+
+// What the register already says for someone, as a paper entry.
+export function entryFromAttendance(att) {
+  if (!att) return { kind: null }
+  if (att.status === 'signed_out') return { kind: 'in_out', in: londonHHMM(att.signed_in_at), out: londonHHMM(att.signed_out_at) }
+  if (att.status === 'signed_in') return { kind: 'in', in: londonHHMM(att.signed_in_at), out: '' }
+  if (att.status === 'absent') return { kind: 'absent' }
+  return { kind: null }
+}
+
+// A problem with one entry, or null.
+export function entryProblem(entry, session) {
+  if (!entry?.kind || entry.kind === 'absent') return null
+  if (!isTime(entry.in)) return 'Add the time they arrived.'
+  if (entry.kind === 'in_out') {
+    if (!isTime(entry.out)) return 'Add the time they left.'
+    const { crosses } = sheetDates(session)
+    if (!crosses && entry.out < entry.in) return 'They left before they arrived.'
+  }
+  return null
+}
+
+function outIso(session, entry) {
+  const { inDate, outDate, crosses } = sheetDates(session)
+  return londonIso(crosses && entry.out < entry.in ? outDate : inDate, entry.out)
+}
+
+// The attendance change for one entry, or null when it would change nothing.
+export function patchFor(entry, att, session, userId) {
+  if (!entry?.kind || entryProblem(entry, session)) return null
+  const now = entryFromAttendance(att)
+  const same = now.kind === entry.kind && (entry.kind === 'absent'
+    || (now.in === entry.in && (entry.kind === 'in' || now.out === entry.out)))
+  if (same) return null
+  const { inDate } = sheetDates(session)
+  if (entry.kind === 'absent') {
+    return { status: 'absent', absence_reason: PAPER_ABSENCE, signed_in_at: null, signed_in_by: null, signed_out_at: null, signed_out_by: null }
+  }
+  const base = { signed_in_at: londonIso(inDate, entry.in), signed_in_by: att?.signed_in_by || userId || null, absence_reason: null }
+  if (entry.kind === 'in') return { status: 'signed_in', ...base, signed_out_at: null, signed_out_by: null }
+  return { status: 'signed_out', ...base, signed_out_at: outIso(session, entry), signed_out_by: att?.signed_out_by || userId || null, collection_note: att?.collection_note || PAPER_NOTE }
+}
+
+// rows: [{ child, att }]; entries: { [childId]: entry }.
+// Returns { changes: [{ child, att, patch }], problems: [{ child, problem }] }.
+export function paperChanges({ rows, entries, session, userId }) {
+  const changes = []
+  const problems = []
+  rows.forEach(({ child, att }) => {
+    const entry = entries[child.id]
+    if (!entry?.kind) return
+    const problem = entryProblem(entry, session)
+    if (problem) { problems.push({ child, problem }); return }
+    const patch = patchFor(entry, att, session, userId)
+    if (patch) changes.push({ child, att, patch })
+  })
+  return { changes, problems }
+}
+
+// One update per identical patch (usually one or two: everyone on the sheet
+// shares the session's times), and one insert for people with no row yet.
+export function saveBatches(changes, { orgId, sessionId }) {
+  const updates = new Map()
+  const inserts = []
+  changes.forEach(({ child, att, patch }) => {
+    if (!att?.id) { inserts.push({ org_id: orgId, session_id: sessionId, child_id: child.id, ...patch }); return }
+    const key = JSON.stringify(patch)
+    if (!updates.has(key)) updates.set(key, { patch, ids: [] })
+    updates.get(key).ids.push(att.id)
+  })
+  return { updates: [...updates.values()], inserts }
+}
+
+// Audit rows for a closed register: every change is a correction.
+export function correctionRows(changes, { orgId, sessionId, userId }) {
+  return changes.map(({ child, att, patch }) => ({
+    org_id: orgId, session_id: sessionId, attendance_id: att?.id || null, child_id: child.id,
+    previous_status: att?.status || null, new_status: patch.status, reason: PAPER_CORRECTION_REASON, corrected_by: userId,
+  }))
+}
+
+export function earliestIn(changes) {
+  return changes.map(c => c.patch.signed_in_at).filter(Boolean).sort()[0] || null
+}
+
+export const paperSheetFolder = (orgId, sessionId) => `${orgId}/registers/${sessionId}`
+
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+
+// The sheet to print for the door: everyone expected, columns that match the
+// type-up screen (In, Out, Collected by, Absent), and blank lines for walk-ins.
+// Medical flags are printed because whoever holds the sheet is the one who
+// needs them; nothing else from the record is.
+export function printSheetHtml({ session, orgName, people, blankLines = 8 }) {
+  const sorted = [...people].sort((a, b) => `${a.last_name} ${a.first_name}`.localeCompare(`${b.last_name} ${b.first_name}`))
+  const cell = 'padding:9px 8px;border:1px solid #cbd5e1'
+  const flag = c => (c.allergies || c.medical_notes || c.has_epipen || c.has_asthma) ? ' <span style="color:#b91c1c;font-weight:800;font-size:11px">⚕ medical</span>' : ''
+  const rows = sorted.map(c => `<tr><td style="${cell};font-weight:700">${esc(c.first_name)} ${esc(c.last_name)}${flag(c)}</td><td style="${cell}"></td><td style="${cell}"></td><td style="${cell}"></td><td style="${cell};text-align:center">☐</td></tr>`).join('')
+  const blanks = Array.from({ length: blankLines }, () => `<tr><td style="${cell};height:22px"></td><td style="${cell}"></td><td style="${cell}"></td><td style="${cell}"></td><td style="${cell};text-align:center">☐</td></tr>`).join('')
+  const when = session?.session_date ? new Date(`${session.session_date}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : ''
+  const time = [hhmm(session?.start_time), hhmm(session?.end_time)].filter(Boolean).join('–')
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Paper register — ${esc(session?.title)}</title>
+<style>body{font-family:system-ui,sans-serif;color:#0f172a;padding:20px}h1{font-size:20px;margin:0 0 4px}p{margin:0 0 14px;color:#475569;font-size:13px}table{width:100%;border-collapse:collapse;font-size:13px}th{${cell};text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.5px;background:#f1f5f9}@media print{.no-print{display:none}tr{page-break-inside:avoid}}</style>
+</head><body>
+<button class="no-print" onclick="window.print()" style="float:right;padding:10px 16px;border-radius:10px;border:1px solid #cbd5e1;background:#fff;font-weight:700;cursor:pointer">Print</button>
+<h1>${esc(session?.title)} — ${esc(orgName)}</h1>
+<p>${esc(when)}${time ? ` · ${esc(time)}` : ''}${session?.location ? ` · ${esc(session.location)}` : ''} · ${sorted.length} expected. Write times as HH:MM. Type it up afterwards from the register's “Type up a paper register”.</p>
+<table><thead><tr><th style="width:34%">Name</th><th style="width:12%">In</th><th style="width:12%">Out</th><th>Collected by</th><th style="width:8%">Absent</th></tr></thead><tbody>${rows}${blanks}</tbody></table>
+</body></html>`
+}
