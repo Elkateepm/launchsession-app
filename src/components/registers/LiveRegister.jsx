@@ -13,6 +13,7 @@ import Icon from '../../lib/icons'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { withAlpha } from '../../lib/withAlpha'
 import { todayInLondon } from '../../lib/today'
+import { startsOnSignIn, startSessionOnFirstSignIn } from '../../lib/registerOpening'
 import RegisterHero, { BandPill, ON_BAND, bandBar } from './RegisterHero'
 import { orgBrand } from '../shared/OrgPageHero'
 import RegisterTeam from './RegisterTeam'
@@ -57,8 +58,9 @@ function computeRegisterState(session, attendanceRows) {
   const now = `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`
   const end = session.end_time ? `${session.end_date || session.session_date}T${session.end_time.slice(0, 5)}` : null
   if (started) return end && now >= end ? 'ending' : 'live'
-  const start = session.start_time ? `${session.session_date}T${session.start_time.slice(0, 5)}` : null
-  return session.register_opened_at || (start && now >= start) ? 'register_open' : 'upcoming'
+  // Open for arrivals before the start time too (lib/registerOpening); the
+  // first sign-in starts the session.
+  return 'register_open'
 }
 
 const STATE_LABEL = { upcoming: 'Upcoming', register_open: 'Register open', live: 'Live', ending: 'Ending', closed: 'Closed' }
@@ -289,9 +291,14 @@ export default function LiveRegister({ session: initialSession, org, authUserId,
 
   const handleSignIn = async (child) => {
     const now = new Date().toISOString()
-    await markWithUndo(child,
+    const ok = await markWithUndo(child,
       { status: 'signed_in', signed_in_at: now, signed_in_by: authUserId },
       `${child.first_name} signed in at ${fmtTime(now)}`)
+    // The first sign-in starts the session (the database does the same).
+    if (ok && startsOnSignIn(session)) {
+      const saved = await startSessionOnFirstSignIn({ supabase, session, orgId: org.id, userId: authUserId, role: userRole, nowIso: now })
+      if (saved?.opened_at) setSession(prev => ({ ...prev, ...saved }))
+    }
   }
 
   const handleQuickSignOut = async (child) => {
