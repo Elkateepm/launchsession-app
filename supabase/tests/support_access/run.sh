@@ -23,6 +23,7 @@ psql_ -d t -f "$mig/20261126_profile_updates_staff_only.sql" >/dev/null
 psql_ -d t -f "$mig/20261130120000_child_data_security.sql" >/dev/null
 psql_ -d t -f "$here/helpers.sql" >/dev/null
 psql_ -d t -f "$here/fixtures.sql" >/dev/null
+psql_ -d t -f "$here/hr_fixture.sql" >/dev/null
 
 echo "== before the migration =="
 psql_ -d t -f "$here/before.sql" | grep "ok"
@@ -30,8 +31,11 @@ psql_ -d t -f "$here/before.sql" | grep "ok"
 psql_ -d t -f "$mig/20261201120000_support_access.sql" >/dev/null 2>"$dir/m.err" || { cat "$dir/m.err"; exit 1; }
 psql_ -d t -f "$mig/20261201120000_support_access.sql" >/dev/null 2>"$dir/m.err" || { cat "$dir/m.err"; exit 1; }
 echo "== migration applied twice =="
+psql_ -d t -f "$mig/20261201160000_support_enter_hr_link.sql" >/dev/null 2>"$dir/m.err" || { cat "$dir/m.err"; exit 1; }
+psql_ -d t -f "$mig/20261201160000_support_enter_hr_link.sql" >/dev/null 2>"$dir/m.err" || { cat "$dir/m.err"; exit 1; }
+echo "== HR-link fix applied twice =="
 
 echo "== after the migration =="
-psql_ -d t -f "$here/tests.sql" > "$dir/out" || { grep '^ok' "$dir/out"; echo FAILED; exit 1; }
+{ psql_ -d t -f "$here/tests.sql"; psql_ -d t -f "$here/hr_link.sql"; } > "$dir/out" 2>&1 || { grep -E '^ok|FAIL|ERROR' "$dir/out"; echo FAILED; exit 1; }
 grep '^ok' "$dir/out"
 echo "ALL PASS ($(grep -c '^ok' "$dir/out") cases)"
