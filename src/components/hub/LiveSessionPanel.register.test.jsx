@@ -1,0 +1,151 @@
+import React from 'react'
+import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react'
+import { LiveSessionPanel } from './Hub'
+
+// A recording Supabase stand-in: every call lands in `mockCalls`.
+const mockCalls = []
+let mockSession
+const children = [
+  { id: 'c1', first_name: 'Ada', last_name: 'Lovelace' },
+  { id: 'c2', first_name: 'Ben', last_name: 'Okri' },
+  { id: 'c3', first_name: 'Cal', last_name: 'Ng' },
+]
+let mockAttendance
+jest.mock('../../lib/supabase', () => ({
+  supabase: {
+    auth: {
+      onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
+      getSession: () => Promise.resolve({ data: { session: null } }),
+      getUser: () => Promise.resolve({ data: { user: null } }),
+    },
+    storage: { from: () => ({ createSignedUrl: () => Promise.resolve({ data: null }), createSignedUrls: () => Promise.resolve({ data: [] }) }) },
+    rpc: () => Promise.resolve({ data: null, error: null }),
+    channel: () => ({ on() { return this }, subscribe() { return this } }),
+    removeChannel: () => {},
+    from: table => {
+      const q = { table, op: 'select', filters: [], payload: null }
+      const api = {
+        select: () => api, order: () => api, limit: () => api,
+        eq: (k, v) => { q.filters.push(['eq', k, v]); return api },
+        is: (k, v) => { q.filters.push(['is', k, v]); return api },
+        in: (k, v) => { q.filters.push(['in', k, v]); return api },
+        update: p => { q.op = 'update'; q.payload = p; return api },
+        insert: p => { q.op = 'insert'; q.payload = p; return api },
+        single: () => api.result(true), maybeSingle: () => api.result(true),
+        result: one => {
+          mockCalls.push(q)
+          if (table === 'attendance' && q.op === 'update') {
+            const ids = (q.filters.find(f => f[0] === 'in') || [])[2] || [(q.filters.find(f => f[1] === 'id') || [])[2]]
+            const rows = mockAttendance.filter(a => ids.includes(a.id)).map(a => ({ ...a, ...q.payload }))
+            return Promise.resolve({ data: one ? rows[0] : rows, error: null })
+          }
+          if (table === 'sessions' && q.op === 'update') return Promise.resolve({ data: { ...mockSession, ...q.payload }, error: null })
+          if (table === 'sessions') return Promise.resolve({ data: mockSession, error: null })
+          if (table === 'attendance') return Promise.resolve({ data: mockAttendance, error: null })
+          return Promise.resolve({ data: one ? null : [], error: null })
+        },
+        then: (res, rej) => api.result(false).then(res, rej),
+      }
+      return api
+    },
+  },
+}))
+jest.mock('../../hooks/useIsMobile', () => ({ useIsMobile: () => false }))
+jest.mock('../../hooks/useOrgSettings', () => ({ useOrgSettings: () => ({ groups: [] }) }))
+
+const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10)
+
+function renderPanel(role = 'volunteer', org = { id: 'o1' }) {
+  return render(
+    <LiveSessionPanel sessions={[mockSession]} childList={children} attendance={mockAttendance}
+      primary="#123456" secondary="#654321" orgId="o1" org={org} authUserId="u1" userRole={role}
+      reflections={[]} onNavigate={() => {}} getLiveSessionStats={() => ({})} />
+  )
+}
+
+beforeEach(() => {
+  mockCalls.length = 0
+  mockSession = { id: 's1', org_id: 'o1', title: 'Tomorrow club', session_date: tomorrow, start_time: '18:00', end_time: '20:00', opened_at: null, closed_at: null }
+  mockAttendance = children.map((c, i) => ({ id: `a${i + 1}`, org_id: 'o1', session_id: 's1', child_id: c.id, status: 'expected' }))
+})
+
+test('the register is open for sign-ins a day before the session starts', () => {
+  renderPanel()
+  expect(screen.getByText(/Register is open\. Signing the first person in starts the session/)).toBeInTheDocument()
+  expect(screen.getAllByRole('button', { name: 'Sign in' })).toHaveLength(3)
+  expect(screen.queryByText(/Open register early/)).not.toBeInTheDocument()
+  expect(screen.queryByText(/opens 30 minutes before/)).not.toBeInTheDocument()
+  // Volunteers do not get a Start button (the database refuses them).
+  expect(screen.queryByRole('button', { name: /Start session/ })).not.toBeInTheDocument()
+})
+
+test('the first sign-in starts the session; a volunteer only reads back what the database did', async () => {
+  mockSession = { ...mockSession }
+  renderPanel('volunteer')
+  fireEvent.click(screen.getAllByRole('button', { name: 'Sign in' })[0])
+  expect(await screen.findByText('LIVE SESSION')).toBeInTheDocument()
+  const att = mockCalls.find(c => c.table === 'attendance' && c.op === 'update')
+  expect(att.payload).toMatchObject({ status: 'signed_in', signed_in_by: 'u1' })
+  expect(mockCalls.some(c => c.table === 'sessions' && c.op === 'update')).toBe(false)
+  expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument()
+})
+
+test('staff starting by first sign-in write opened_at, guarded against restarting', async () => {
+  renderPanel('staff')
+  expect(screen.getByRole('button', { name: /Start session/ })).toBeInTheDocument()
+  fireEvent.click(screen.getAllByRole('button', { name: 'Sign in' })[1])
+  await screen.findByText('LIVE SESSION')
+  const start = mockCalls.find(c => c.table === 'sessions' && c.op === 'update')
+  expect(start.payload).toMatchObject({ opened_by: 'u1' })
+  expect(start.filters).toEqual(expect.arrayContaining([['is', 'opened_at', null], ['is', 'closed_at', null]]))
+})
+
+test('Undo puts the person back to expected', async () => {
+  renderPanel('staff')
+  fireEvent.click(screen.getAllByRole('button', { name: 'Sign in' })[0])
+  fireEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+  await waitFor(() => {
+    const ups = mockCalls.filter(c => c.table === 'attendance' && c.op === 'update')
+    expect(ups[ups.length - 1].payload).toMatchObject({ status: 'expected', signed_in_at: null })
+  })
+})
+
+test('typing a name and pressing Enter signs that person in', async () => {
+  renderPanel('staff')
+  const box = screen.getByRole('searchbox', { name: /Find someone/ })
+  fireEvent.change(box, { target: { value: 'ben' } })
+  expect(screen.getAllByRole('button', { name: 'Sign in' })).toHaveLength(1)
+  await act(async () => { fireEvent.keyDown(box, { key: 'Enter' }) })
+  const att = mockCalls.find(c => c.table === 'attendance' && c.op === 'update')
+  expect(att.filters).toEqual(expect.arrayContaining([['eq', 'id', 'a2']]))
+  // Same input, still there: starting the session did not remount the list.
+  await waitFor(() => expect(box).toHaveValue(''))
+  expect(box.isConnected).toBe(true)
+})
+
+test('several people can be signed in with one save', async () => {
+  renderPanel('staff')
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in several at once' }))
+  fireEvent.click(screen.getByRole('button', { name: 'All 3' }))
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Sign in 3 selected/ })) })
+  const bulk = mockCalls.filter(c => c.table === 'attendance' && c.op === 'update')
+  expect(bulk).toHaveLength(1)
+  expect(bulk[0].filters).toEqual(expect.arrayContaining([['in', 'id', ['a1', 'a2', 'a3']], ['eq', 'session_id', 's1']]))
+  expect(await screen.findByText(/3 signed in at/)).toBeInTheDocument()
+})
+
+test('a failed save says so and does not claim a sign-in', async () => {
+  renderPanel('staff')
+  const { supabase } = require('../../lib/supabase')
+  const realFrom = supabase.from
+  supabase.from = table => {
+    const api = realFrom(table)
+    if (table === 'attendance') api.single = () => Promise.resolve({ data: null, error: { message: 'boom' } })
+    return api
+  }
+  fireEvent.click(screen.getAllByRole('button', { name: 'Sign in' })[0])
+  expect(await screen.findByText(/Could not save/)).toBeInTheDocument()
+  expect(screen.queryByText(/signed in at/)).not.toBeInTheDocument()
+  expect(screen.queryByText('LIVE SESSION')).not.toBeInTheDocument()
+  supabase.from = realFrom
+})

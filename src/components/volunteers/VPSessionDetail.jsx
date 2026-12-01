@@ -9,6 +9,7 @@ import { bookingState } from './vpBooking'
 import RunningOrder from '../sessions/builder/RunningOrder'
 import { normalisePlan } from '../../lib/sessionPlan'
 import { withAlpha } from '../../lib/withAlpha'
+import { todayInLondon } from '../../lib/today'
 
 // One session, for a volunteer: when, where, who else is on the team, and
 // booking. On the day, "Open register" opens the same live register the staff
@@ -39,7 +40,10 @@ export default function VPSessionDetail({ session, org, booking, request, volunt
   const names = team.map(t => t.user_profiles?.full_name).filter(Boolean)
   const limit = session.volunteer_limit || null
   const full = !booking && limit && volunteerCount >= limit
-  const onTheDay = phase === 'live' || (phase === 'upcoming' && session.register_opened_at)
+  // The register takes arrivals before the start time, so a booked volunteer
+  // can open it from the morning of the session (or earlier if staff opened
+  // it early), not only once it is live.
+  const onTheDay = phase === 'live' || (phase === 'upcoming' && (!!session.register_opened_at || (!!session.session_date && session.session_date <= todayInLondon())))
 
   const row = (icon, label, value) => value ? (
     <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, padding: '12px 0', borderBottom: '1px solid var(--border-soft)' }}>

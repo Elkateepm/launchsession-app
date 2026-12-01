@@ -37,6 +37,7 @@ import Icon from '../../lib/icons'
 import { carryAssessmentToSession } from '../../lib/sessionRiskAssessment'
 import { withAlpha } from '../../lib/withAlpha'
 import { todayInLondon } from '../../lib/today'
+import { registerIsOpen, startsOnSignIn, canStartSession, openedSession, startSessionOnFirstSignIn, searchRegister, rowAction, enterTarget, undoPatch, bulkSignOutAllowed, collectorCheck } from '../../lib/registerOpening'
 import { openRequests, requestUrgency, requestHeadline, requestDetail } from '../../lib/volunteerRequests'
 
 
@@ -601,7 +602,25 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
   const [showWalkIn, setShowWalkIn] = useState(false)
   const [showClosure, setShowClosure] = useState(false)
   const [showNotes, setShowNotes] = useState(false)
-  const [regToast, setRegToast] = useState('')
+  // { msg, undo? } -- a sign-in, sign-out or absence can be taken back for a
+  // few seconds, which is what a mis-tap at a busy door needs.
+  const [regToast, setRegToastState] = useState(null)
+  const regToastTimer = React.useRef(null)
+  const setRegToast = (msg, undo) => {
+    clearTimeout(regToastTimer.current)
+    if (!msg) { setRegToastState(null); return }
+    setRegToastState({ msg, undo })
+    regToastTimer.current = setTimeout(() => setRegToastState(null), undo ? 6000 : 3000)
+  }
+  React.useEffect(() => () => clearTimeout(regToastTimer.current), [])
+  // A second tap on the same person while their first save is in flight is
+  // ignored, so a double-tap cannot sign someone in twice.
+  const pendingRef = React.useRef(new Set())
+  const [pendingIds, setPendingIds] = useState(() => new Set())
+  // Every local write bumps this; a poll that began before a write is
+  // discarded rather than painting stale rows over it.
+  const writeSeq = React.useRef(0)
+  const canStart = canStartSession(userRole)
   const [sessionStaff, setSessionStaff] = useState([])
   const [staffProfiles, setStaffProfiles] = useState({})
   const [sessionNotes, setSessionNotes] = useState([])
@@ -771,10 +790,44 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
     const q = regSearch.trim().toLowerCase()
     return list.filter(r => (bubbleFilter === 'all' || configuredGroupLabels.get((r.child.group_name || '').trim().toLowerCase()) === bubbleFilter) && `${r.child.first_name} ${r.child.last_name}`.toLowerCase().includes(q))
   }
+  // Typing a name searches every list at once (lib/registerOpening).
+  const inBubble = r => bubbleFilter === 'all' || configuredGroupLabels.get((r.child.group_name || '').trim().toLowerCase()) === bubbleFilter
+  const searchAll = q => searchRegister(regRows.filter(inBubble), q)
+  // Enter in the search box: sign the one match in (or out), then clear the
+  // box ready for the next name.
+  const handleEnterSearch = async () => {
+    const target = enterTarget(regRows.filter(inBubble), regSearch)
+    if (!target) return false
+    const action = rowAction(target.att)
+    if (action === 'sign_in') { if (await handleRegSignIn(target.child)) setRegSearch('') }
+    else if (action === 'sign_out') {
+      if (org?.collection_recording_required === false) { await handleQuickSignOut(target.child); setRegSearch('') }
+      else setSignOutChild(target.child)
+    }
+    return true
+  }
 
-  const showRegToast = (msg) => { setRegToast(msg); setTimeout(() => setRegToast(''), 3000) }
+  const showRegToast = (msg, undo) => setRegToast(msg, undo)
 
+  const markPending = (ids, on) => {
+    ids.forEach(id => on ? pendingRef.current.add(id) : pendingRef.current.delete(id))
+    setPendingIds(new Set(pendingRef.current))
+  }
+
+  // The first sign-in starts the session. The database does it too (migration
+  // 20261201150000) so a volunteer's first sign-in counts; this shows it at
+  // once and, for staff, writes it before that migration is live.
+  const startOnFirstSignIn = async () => {
+    if (!startsOnSignIn(activeSession)) return
+    const nowIso = new Date().toISOString()
+    setActiveSession(prev => openedSession(prev, nowIso, authUserId))
+    const saved = await startSessionOnFirstSignIn({ supabase, session: activeSession, orgId, userId: authUserId, role: userRole, nowIso })
+    if (saved?.opened_at) setActiveSession(prev => (prev?.id === saved.id ? { ...prev, ...saved } : prev))
+  }
+
+  // Returns the saved row, or null when nothing was saved (and says so).
   async function upsertAttendance(childId, patch) {
+    if (pendingRef.current.has(childId)) return null
     const existing = attendanceByChild[childId]
 
     // Closed registers are read-only — any correction needs a reason and an audit record.
@@ -788,42 +841,131 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
       })
     }
 
-    if (existing) {
-      const { data } = await supabase.from('attendance').update(patch).eq('id', existing.id).select().single()
-      if (data) setLocalAttendance(prev => prev.map(a => a.id === existing.id ? data : a))
-    } else {
-      const { data } = await supabase.from('attendance').insert({ org_id: orgId, session_id: activeSession.id, child_id: childId, ...patch }).select().single()
-      if (data) setLocalAttendance(prev => [...prev, data])
-    }
+    markPending([childId], true)
+    writeSeq.current += 1
+    try {
+      const { data, error } = existing
+        ? await supabase.from('attendance').update(patch).eq('org_id', orgId).eq('id', existing.id).select().single()
+        : await supabase.from('attendance').insert({ org_id: orgId, session_id: activeSession.id, child_id: childId, ...patch }).select().single()
+      if (error || !data) throw error || new Error('Not saved')
+      writeSeq.current += 1
+      setLocalAttendance(prev => existing ? prev.map(a => a.id === existing.id ? data : a) : [...prev, data])
+      return data
+    } catch (e) {
+      showRegToast(typeof navigator !== 'undefined' && navigator.onLine === false
+        ? 'No connection — nothing was saved. Try again when you are back online.'
+        : 'Could not save — please try again.')
+      return null
+    } finally { markPending([childId], false) }
+  }
+
+  // Marks someone and offers Undo, which puts back exactly what was there.
+  const markWithUndo = async (child, patch, label) => {
+    const previous = attendanceByChild[child.id] || null
+    const saved = await upsertAttendance(child.id, patch)
+    if (!saved) return false
+    showRegToast(label, previous ? async () => {
+      setRegToast(null)
+      const back = await upsertAttendance(child.id, undoPatch(previous))
+      if (back) showRegToast(`Undone — ${child.first_name} is back to ${{ expected: 'expected', signed_in: 'signed in', absent: 'absent', signed_out: 'signed out' }[back.status] || back.status}`)
+    } : undefined)
+    return true
   }
 
   const handleRegSignIn = async (child) => {
     const now = new Date().toISOString()
-    await upsertAttendance(child.id, { status: 'signed_in', signed_in_at: now, signed_in_by: authUserId })
-    showRegToast(`${child.first_name} signed in at ${hubFmtTime(now)}`)
+    const ok = await markWithUndo(child, { status: 'signed_in', signed_in_at: now, signed_in_by: authUserId, signed_out_at: null, signed_out_by: null, absence_reason: null },
+      `${child.first_name} signed in at ${hubFmtTime(now)}`)
+    if (ok) await startOnFirstSignIn()
+    return ok
   }
 
   const handleQuickSignOut = async (child) => {
     const now = new Date().toISOString()
-    await upsertAttendance(child.id, { status: 'signed_out', signed_out_at: now, signed_out_by: authUserId })
-    showRegToast(`${child.first_name} signed out at ${hubFmtTime(now)}`)
+    await markWithUndo(child, { status: 'signed_out', signed_out_at: now, signed_out_by: authUserId },
+      `${child.first_name} signed out at ${hubFmtTime(now)}`)
   }
 
   const handleConfirmSignOut = async (form) => {
     const now = new Date().toISOString()
-    await upsertAttendance(signOutChild.id, {
+    const child = signOutChild
+    const saved = await upsertAttendance(child.id, {
       status: 'signed_out', signed_out_at: now, signed_out_by: authUserId,
       collection_type: form.collection_type, collected_by_name: form.collected_by_name || null,
       collection_note: form.collection_note || null, identity_checked: form.identity_checked,
     })
-    showRegToast(`${signOutChild.first_name} signed out at ${hubFmtTime(now)}`)
+    if (!saved) return
+    showRegToast(`${child.first_name} signed out at ${hubFmtTime(now)}${form.collected_by_name ? ` with ${form.collected_by_name}` : ''}`)
     setSignOutChild(null)
   }
 
   const handleMarkAbsent = async (reason) => {
-    await upsertAttendance(absentChild.id, { status: 'absent', absence_reason: reason })
+    const child = absentChild
     setAbsentChild(null)
+    await markWithUndo(child, { status: 'absent', absence_reason: reason }, `${child.first_name} marked absent`)
   }
+
+  // Bulk: one update for everyone chosen, not one request per person.
+  const bulkMark = async (people, patch, label) => {
+    const rows = people.map(c => attendanceByChild[c.id]).filter(a => a && !pendingRef.current.has(a.child_id))
+    if (!rows.length) return 0
+    const ids = rows.map(a => a.child_id)
+    markPending(ids, true)
+    writeSeq.current += 1
+    try {
+      const { data, error } = await supabase.from('attendance').update(patch)
+        .eq('org_id', orgId).eq('session_id', activeSession.id).in('id', rows.map(a => a.id)).select()
+      if (error) throw error
+      writeSeq.current += 1
+      const byId = new Map((data || []).map(a => [a.id, a]))
+      setLocalAttendance(prev => prev.map(a => byId.get(a.id) || a))
+      showRegToast(label((data || []).length))
+      return (data || []).length
+    } catch (e) {
+      showRegToast('Could not save — nobody was changed. Please try again.')
+      return 0
+    } finally { markPending(ids, false) }
+  }
+
+  const handleBulkSignIn = async (people) => {
+    const now = new Date().toISOString()
+    const n = await bulkMark(people.filter(c => rowAction(attendanceByChild[c.id]) === 'sign_in'),
+      { status: 'signed_in', signed_in_at: now, signed_in_by: authUserId, absence_reason: null },
+      count => `${count} signed in at ${hubFmtTime(now)}`)
+    if (n) await startOnFirstSignIn()
+  }
+
+  const handleBulkSignOut = async (people) => {
+    if (!bulkSignOutAllowed(org)) return
+    const now = new Date().toISOString()
+    await bulkMark(people.filter(c => rowAction(attendanceByChild[c.id]) === 'sign_out'),
+      { status: 'signed_out', signed_out_at: now, signed_out_by: authUserId },
+      count => `${count} signed out at ${hubFmtTime(now)}`)
+  }
+
+  // Another device taking the same register: pick up its marks. Only this
+  // session's rows (one indexed read of a few hundred at most), only while
+  // the register is open and on screen, and through the coalescer so it can
+  // never stack up -- the 30 Nov 2026 outage came from reloads like this.
+  const pollRegister = useCoalescedReload(async () => {
+    if (!activeSession?.id || activeSession.closed_at) return
+    const seq = writeSeq.current
+    const [{ data: rows, error }, { data: fresh }] = await Promise.all([
+      supabase.from('attendance').select('*').eq('org_id', orgId).eq('session_id', activeSession.id),
+      supabase.from('sessions').select('id, opened_at, opened_by, register_opened_at, closed_at, closed_by').eq('org_id', orgId).eq('id', activeSession.id).maybeSingle(),
+    ])
+    if (error || !rows || seq !== writeSeq.current || pendingRef.current.size) return
+    const sid = activeSession.id
+    setLocalAttendance(prev => [...prev.filter(a => a.session_id !== sid), ...rows])
+    if (fresh) setActiveSession(prev => (prev?.id === fresh.id ? { ...prev, ...fresh } : prev))
+  }, 10000)
+  React.useEffect(() => {
+    if (!activeSession?.id || activeSession.closed_at) return
+    const tick = () => { if (typeof document === 'undefined' || document.visibilityState === 'visible') pollRegister() }
+    const timer = setInterval(tick, 15000)
+    document.addEventListener('visibilitychange', tick)
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', tick) }
+  }, [activeSession?.id, activeSession?.closed_at, pollRegister])
 
   const handleStaffSignIn = async (staffRow) => {
     await supabase.from('session_staff').update({ signed_in_at: new Date().toISOString(), signed_out_at: null }).eq('id', staffRow.id)
@@ -858,8 +1000,7 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
   }
 
   const handleSelectExistingWalkIn = async (child) => {
-    await handleRegSignIn(child)
-    setShowWalkIn(false)
+    if (await handleRegSignIn(child)) setShowWalkIn(false)
   }
 
   const handleCreateWalkIn = async (form) => {
@@ -898,14 +1039,13 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
   const hasReflection = !!activeReflection
 
   // ── Session lifecycle: Upcoming → Live → Ending → Closed ──
-  // Register opens 30 min before start (or when the lead starts the session early);
-  // "Live" begins only when the lead taps Start Session (opened_at), not just because
-  // the clock passed start time. "Ending" begins 15 min before scheduled end.
+  // The register is open for arrivals from the start, before the start time
+  // too (lib/registerOpening). "Live" begins when the session is started:
+  // by the lead tapping Start, or by the first person being signed in.
+  // "Ending" begins 15 min before scheduled end.
   const sessionStartDT = activeSession?.session_date && activeSession?.start_time ? new Date(`${activeSession.session_date}T${activeSession.start_time}`) : null
   const minsToStart = sessionStartDT ? Math.round((sessionStartDT - nowTick) / 60000) : null
-  const registerOpen = !!activeSession && !activeSession.closed_at && (
-    !!activeSession.opened_at || !!activeSession.register_opened_at || (minsToStart !== null && minsToStart <= 30)
-  )
+  const registerOpen = registerIsOpen(activeSession)
   const sessionPhase = React.useMemo(() => {
     if (!activeSession) return 'upcoming'
     if (activeSession.closed_at) return 'closed'
@@ -923,7 +1063,6 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
     if (error || !data) { showRegToast('Could not start. Refresh and try again.'); return }
     setActiveSession(prev => ({ ...prev, opened_at: now, register_opened_at: prev.register_opened_at || now }))
     setRegToast('✓ Session started — register is live')
-    setTimeout(() => setRegToast(''), 3000)
   }
 
   // ── ••• overflow menu actions ──────────────────────────────────
@@ -1096,6 +1235,8 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
             activeSession={activeSession} isMobile={isMobile}
             onSignIn={handleRegSignIn} onSignOut={(child) => org?.collection_recording_required === false ? handleQuickSignOut(child) : setSignOutChild(child)}
             onAbsent={setAbsentChild}
+            regRows={regRows} searchAll={searchAll} onEnterSearch={handleEnterSearch} pendingIds={pendingIds}
+            onBulkSignIn={handleBulkSignIn} onBulkSignOut={bulkSignOutAllowed(org) ? handleBulkSignOut : undefined}
             sessionStaff={sessionStaff} staffProfiles={staffProfiles} onStaffSignIn={handleStaffSignIn} onStaffSignOut={handleStaffSignOut}
             sessionNotes={sessionNotes} onOpenNotes={() => setShowNotes(true)}
             canCloseRegister={canCloseRegister} onOpenClosure={() => setShowClosure(true)}
@@ -1110,35 +1251,18 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
             </div>
           )}
 
-          {sessionPhase === 'upcoming' ? (
+          {/* One register list in every open state, at the same place in the
+              tree, so starting the session (often by the first sign-in) does
+              not remount it and knock the cursor out of the search box. */}
+          {sessionPhase === 'upcoming' && (
             <UpcomingSessionBody
               session={activeSession} minsToStart={minsToStart} registerOpen={registerOpen}
               stats={stats} targetedChildren={targetedChildren}
-              onStartSession={handleStartSession}
-              onOpenRegisterEarly={async () => {
-                const now = new Date().toISOString()
-                await supabase.from('sessions').update({ register_opened_at: now }).eq('id', activeSession.id)
-                setActiveSession(prev => ({ ...prev, register_opened_at: now }))
-              }}
+              onStartSession={canStart ? handleStartSession : undefined}
               onAddYoungPeople={() => onNavigate && onNavigate('planner', { editSessionId: activeSession.id })}
-            >
-              {registerOpen && (
-                <RegisterAndStaffContent
-                  regTab={regTab} setRegTab={setRegTab} regSearch={regSearch} setRegSearch={setRegSearch}
-                  regGrouped={regGrouped} regSearchFiltered={regSearchFiltered} stats={stats}
-              bubbleGroups={bubbleGroups} bubbleFilter={bubbleFilter} setBubbleFilter={setBubbleFilter}
-                  configuredGroupLabels={configuredGroupLabels} getBubbleColor={getBubbleColor}
-                  activeSession={activeSession} isMobile={isMobile}
-                  onSignIn={handleRegSignIn} onSignOut={(child) => org?.collection_recording_required === false ? handleQuickSignOut(child) : setSignOutChild(child)}
-                  onAbsent={setAbsentChild}
-                  sessionStaff={sessionStaff} staffProfiles={staffProfiles} onStaffSignIn={handleStaffSignIn} onStaffSignOut={handleStaffSignOut}
-                  sessionNotes={sessionNotes} onOpenNotes={() => setShowNotes(true)}
-                  canCloseRegister={canCloseRegister} onOpenClosure={() => setShowClosure(true)}
-                  showStatBar={false} hideHeading
-                />
-              )}
-            </UpcomingSessionBody>
-          ) : (
+            />
+          )}
+          {registerOpen && (sessionPhase !== 'upcoming' || targetedChildren.length > 0) && (
             <RegisterAndStaffContent
               regTab={regTab} setRegTab={setRegTab} regSearch={regSearch} setRegSearch={setRegSearch}
               regGrouped={regGrouped} regSearchFiltered={regSearchFiltered} stats={stats}
@@ -1147,6 +1271,8 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
               activeSession={activeSession} isMobile={isMobile}
               onSignIn={handleRegSignIn} onSignOut={(child) => org?.collection_recording_required === false ? handleQuickSignOut(child) : setSignOutChild(child)}
               onAbsent={setAbsentChild}
+              regRows={regRows} searchAll={searchAll} onEnterSearch={handleEnterSearch} pendingIds={pendingIds}
+              onBulkSignIn={handleBulkSignIn} onBulkSignOut={bulkSignOutAllowed(org) ? handleBulkSignOut : undefined}
               sessionStaff={sessionStaff} staffProfiles={staffProfiles} onStaffSignIn={handleStaffSignIn} onStaffSignOut={handleStaffSignOut}
               sessionNotes={sessionNotes} onOpenNotes={() => setShowNotes(true)}
               canCloseRegister={canCloseRegister} onOpenClosure={() => setShowClosure(true)}
@@ -1154,10 +1280,17 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
             />
           )}
 
-          {regToast && (
-            <div style={{ marginTop: 10, background: 'rgba(15,23,42,0.9)', border: '1px solid rgba(255,255,255,0.14)', borderRadius: 10, padding: '8px 14px', fontSize: 11.5, fontWeight: 700, color: '#fff', textAlign: 'center' }}>
-              {regToast}
-            </div>
+          {/* Fixed to the screen, not the panel: the panel clips its overflow,
+              so a toast inside it sat below the fold on a phone, with its Undo
+              out of reach. */}
+          {regToast && createPortal(
+            <div role="status" aria-live="polite" style={{ position: 'fixed', left: 16, right: 16, bottom: 'calc(16px + env(safe-area-inset-bottom, 0px))', zIndex: 10500, maxWidth: 480, margin: '0 auto', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, background: 'rgba(15,23,42,0.97)', border: '1px solid rgba(255,255,255,0.18)', borderRadius: 14, padding: '6px 6px 6px 14px', minHeight: 52, boxSizing: 'border-box', fontSize: 13, fontWeight: 700, color: '#fff', boxShadow: '0 16px 40px -12px rgba(0,0,0,0.7)' }}>
+              <span>{regToast.msg}</span>
+              {regToast.undo && (
+                <button type="button" onClick={regToast.undo} style={{ minHeight: 44, minWidth: 72, padding: '0 16px', borderRadius: 10, border: '1px solid rgba(255,255,255,0.3)', background: 'rgba(255,255,255,0.12)', color: '#fff', fontSize: 13, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit' }}>Undo</button>
+              )}
+            </div>,
+            document.body
           )}
 
           {isSessionEnded && !hasReflection && (
@@ -1283,7 +1416,7 @@ function SessionOverflowMenu({ isClosed, isUpcoming, duplicating, cancelling, on
 }
 
 // ── UPCOMING state: compact countdown + register-opening info + attendance line ──
-function UpcomingSessionBody({ session, minsToStart, registerOpen, stats, targetedChildren, onStartSession, onOpenRegisterEarly, onAddYoungPeople, children }) {
+function UpcomingSessionBody({ session, minsToStart, registerOpen, stats, targetedChildren, onStartSession, onAddYoungPeople }) {
   // Null means there is no countdown to show, and the heading falls back to
   // "<session> is due to start now". 'Starting now' was truthy, so once the
   // session reached its start time the heading read "Starts in Starting now".
@@ -1292,61 +1425,38 @@ function UpcomingSessionBody({ session, minsToStart, registerOpen, stats, target
 
   return (
     <div>
-      {/* Compact countdown / start panel */}
+      {/* Countdown + start. The register is already open underneath: no
+          waiting for 30 minutes before the start any more. */}
       <div style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 14, padding: '14px 16px', marginBottom: 12 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
-          <div>
+          <div style={{ minWidth: 0 }}>
             <div style={{ fontSize: 15, fontWeight: 900, color: '#fff' }}>
               {countdownLabel ? `Starts in ${countdownLabel}` : `${session?.title} is due to start now`}
             </div>
-            <div style={{ fontSize: 11.5, color: 'rgba(255,255,255,0.5)', marginTop: 2, fontWeight: 600 }}>
-              {registerOpen ? 'Register is open for arrivals.' : 'Register opens 30 min before the session.'}
+            <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.6)', marginTop: 2, fontWeight: 600 }}>
+              {registerOpen ? 'Register is open. Signing the first person in starts the session.' : 'This register is closed.'}
             </div>
           </div>
-          {(minsToStart === null || minsToStart <= 30) && (
-            <button onClick={onStartSession}
-              style={{ padding: '9px 18px', borderRadius: 10, border: 'none', background: 'linear-gradient(135deg, #16A34A, #22C55E)', color: '#fff', fontSize: 12.5, fontWeight: 800, cursor: 'pointer', boxShadow: '0 4px 14px rgba(34,197,94,0.35)', whiteSpace: 'nowrap' }}>
+          {onStartSession && (
+            <button type="button" onClick={onStartSession}
+              style={{ minHeight: 44, padding: '0 18px', borderRadius: 11, border: 'none', background: 'linear-gradient(135deg, #16A34A, #22C55E)', color: '#fff', fontSize: 13, fontWeight: 800, cursor: 'pointer', boxShadow: '0 4px 14px rgba(34,197,94,0.35)', whiteSpace: 'nowrap', fontFamily: 'inherit' }}>
               ▶ Start session
             </button>
           )}
         </div>
-        {!registerOpen && minsToStart !== null && minsToStart > 30 && (
-          <button onClick={onOpenRegisterEarly}
-            style={{ marginTop: 10, width: '100%', padding: '9px 14px', borderRadius: 10, border: '1px dashed rgba(255,255,255,0.22)', background: 'transparent', color: 'rgba(255,255,255,0.65)', fontSize: 11.5, fontWeight: 700, cursor: 'pointer' }}>
-            Open register early (trips / off-site meeting points)
-          </button>
-        )}
       </div>
 
-      {/* Compact attendance line — no 4-box grid while nothing's really happened yet */}
-      <div style={{ textAlign: 'center', fontSize: 13, color: 'rgba(255,255,255,0.6)', fontWeight: 700, marginBottom: 14 }}>
-        {stats.expected} expected · {stats.signedIn} signed in
-      </div>
-
-      {/* Register section */}
-      {registerOpen ? (
-        children
-      ) : (
+      {targetedChildren.length === 0 ? (
         <div style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 16, padding: 18, textAlign: 'center' }}>
-          <div style={{ fontSize: 12.5, fontWeight: 800, color: 'rgba(255,255,255,0.85)', marginBottom: 6 }}>Register</div>
-          {targetedChildren.length === 0 ? (
-            <>
-              <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.5)', marginBottom: 14, lineHeight: 1.5 }}>
-                No young people have been added to this session yet.
-              </div>
-              <button onClick={onAddYoungPeople}
-                style={{ padding: '9px 18px', borderRadius: 10, border: 'none', background: 'linear-gradient(135deg, #2563EB, #3B82F6)', color: '#fff', fontSize: 12.5, fontWeight: 800, cursor: 'pointer' }}>
-                + Add young people
-              </button>
-            </>
-          ) : (
-            <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.5)', lineHeight: 1.5 }}>
-              {targetedChildren.length} young {targetedChildren.length === 1 ? 'person' : 'people'} expected.<br />
-              Register opens 30 minutes before the session.
-            </div>
-          )}
+          <div style={{ fontSize: 12.5, color: 'rgba(255,255,255,0.6)', marginBottom: 14, lineHeight: 1.5 }}>
+            No young people have been added to this session yet. Use + Walk-in for anyone who turns up.
+          </div>
+          <button type="button" onClick={onAddYoungPeople}
+            style={{ minHeight: 44, padding: '0 18px', borderRadius: 11, border: 'none', background: 'var(--org-solid, #2563EB)', color: 'var(--org-on-solid, #fff)', fontSize: 13, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit' }}>
+            + Add young people
+          </button>
         </div>
-      )}
+      ) : null}
     </div>
   )
 }
@@ -1359,10 +1469,36 @@ function RegisterAndStaffContent({
   bubbleGroups = [], bubbleFilter = 'all', setBubbleFilter,
   configuredGroupLabels, getBubbleColor, activeSession, isMobile,
   onSignIn, onSignOut, onAbsent,
+  regRows = [], searchAll, onEnterSearch, pendingIds, onBulkSignIn, onBulkSignOut,
   sessionStaff, staffProfiles, onStaffSignIn, onStaffSignOut,
   sessionNotes, onOpenNotes, canCloseRegister, onOpenClosure,
   showStatBar = true, processedCount, totalCount, hideHeading,
 }) {
+  const closed = !!activeSession?.closed_at
+  const searching = !!regSearch.trim() && !!searchAll
+  const list = searching ? searchAll(regSearch) : regSearchFiltered(regGrouped[regTab] || [])
+  // Choosing several people: on Expected you sign them in together; on Signed
+  // in you sign them out together, but only where collection is not recorded
+  // (onBulkSignOut is not passed otherwise).
+  const bulkKind = closed || searching ? null : regTab === 'expected' && onBulkSignIn ? 'sign_in' : regTab === 'signed_in' && onBulkSignOut ? 'sign_out' : null
+  const [selecting, setSelecting] = useState(false)
+  const [picked, setPicked] = useState(() => new Set())
+  useEffect(() => { setSelecting(false); setPicked(new Set()) }, [regTab, activeSession?.id])
+  const selectable = bulkKind ? list.filter(r => rowAction(r.att) === bulkKind) : []
+  const pickedRows = selectable.filter(r => picked.has(r.child.id))
+  const toggle = id => setPicked(prev => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n })
+  const runBulk = async rows => {
+    if (!rows.length) return
+    const people = rows.map(r => r.child)
+    if (bulkKind === 'sign_in') await onBulkSignIn(people)
+    else await onBulkSignOut(people)
+    setPicked(new Set()); setSelecting(false)
+  }
+  const btn = { minHeight: 44, padding: isMobile ? '0 11px' : '0 14px', borderRadius: 11, fontSize: 13, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit', flexShrink: 0 }
+  const statusText = att => att?.status === 'signed_in' ? `In ${hubFmtTime(att.signed_in_at)}`
+    : att?.status === 'signed_out' ? `Out ${hubFmtTime(att.signed_out_at)}${att.collected_by_name ? ` · ${att.collected_by_name}` : ''}`
+    : att?.status === 'absent' ? (att.absence_reason || 'Absent') : null
+
   return (
     <div>
       {showStatBar && (
@@ -1391,7 +1527,7 @@ function RegisterAndStaffContent({
       )}
 
       <div style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 16, padding: 14 }}>
-        {!hideHeading && (
+        {!hideHeading && !searching && (
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
             <span style={{ fontSize: 11, fontWeight: 800, color: 'rgba(255,255,255,0.55)', textTransform: 'uppercase', letterSpacing: 0.5 }}>
               {{ expected: 'Expected', signed_in: 'Signed in', absent: 'Absent', signed_out: 'Signed out' }[regTab]}
@@ -1402,46 +1538,85 @@ function RegisterAndStaffContent({
         {bubbleGroups.length > 1 && <select aria-label="Filter register by group" value={bubbleFilter} onChange={e => setBubbleFilter(e.target.value)} style={{ minHeight: 44, width: '100%', marginBottom: 10, padding: 10, borderRadius: 9, color: '#fff', background: '#172033', border: '1px solid rgba(255,255,255,.2)' }}>
           <option value="all">All groups</option>{bubbleGroups.map(group => <option key={group} value={group}>{group}</option>)}
         </select>}
-        {(regSearch || bubbleFilter !== 'all') && <button onClick={() => { setRegSearch(''); setBubbleFilter('all') }} style={{ minHeight: 44, background: 'transparent', border: 0, color: '#fff' }}>Clear filters</button>}
-        <input value={regSearch} onChange={e => setRegSearch(e.target.value)} placeholder="🔍 Search young people..."
-          style={{ width: '100%', boxSizing: 'border-box', padding: '9px 12px', borderRadius: 9, border: '1.5px solid rgba(255,255,255,0.14)', background: 'rgba(255,255,255,0.06)', color: '#fff', fontSize: 12.5, marginBottom: 10, outline: 'none' }} />
+        <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
+          <input value={regSearch} onChange={e => setRegSearch(e.target.value)} type="search" enterKeyHint="go" autoComplete="off" aria-label="Find someone to sign in or out"
+            onKeyDown={async e => { if (e.key === 'Enter' && onEnterSearch) { e.preventDefault(); await onEnterSearch() } }}
+            placeholder={closed ? '🔍 Search young people...' : isMobile ? '🔍 Find a name' : '🔍 Type a name, Enter to sign in or out'}
+            style={{ flex: 1, minWidth: 0, minHeight: 44, boxSizing: 'border-box', padding: '0 12px', borderRadius: 11, border: '1.5px solid rgba(255,255,255,0.18)', background: 'rgba(255,255,255,0.07)', color: '#fff', fontSize: 14, outline: 'none', fontFamily: 'inherit' }} />
+          {(regSearch || bubbleFilter !== 'all') && (
+            <button type="button" onClick={() => { setRegSearch(''); setBubbleFilter('all') }} style={{ ...btn, border: '1px solid rgba(255,255,255,0.18)', background: 'transparent', color: '#fff' }}>Clear</button>
+          )}
+        </div>
 
-        <div style={{ maxHeight: 320, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6 }}>
-          {regSearchFiltered(regGrouped[regTab] || []).length === 0 ? (
-            <div style={{ textAlign: 'center', padding: 20, color: 'rgba(255,255,255,0.4)', fontSize: 12 }}>Nobody in this list{regSearch ? ' matching your search' : ''}.</div>
-          ) : regSearchFiltered(regGrouped[regTab] || []).map(({ child, att }) => {
+        {bulkKind && selectable.length > 1 && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
+            {selecting ? (
+              <>
+                <button type="button" onClick={() => runBulk(pickedRows)} disabled={!pickedRows.length}
+                  style={{ ...btn, flex: 1, border: 'none', background: pickedRows.length ? 'var(--org-solid, #16A34A)' : 'rgba(255,255,255,0.1)', color: pickedRows.length ? 'var(--org-on-solid, #fff)' : 'rgba(255,255,255,0.5)', cursor: pickedRows.length ? 'pointer' : 'default' }}>
+                  {bulkKind === 'sign_in' ? 'Sign in' : 'Sign out'} {pickedRows.length || ''} selected
+                </button>
+                <button type="button" onClick={() => setPicked(pickedRows.length === selectable.length ? new Set() : new Set(selectable.map(r => r.child.id)))}
+                  style={{ ...btn, border: '1px solid rgba(255,255,255,0.18)', background: 'transparent', color: '#fff' }}>
+                  {pickedRows.length === selectable.length ? 'None' : `All ${selectable.length}`}
+                </button>
+                <button type="button" onClick={() => { setSelecting(false); setPicked(new Set()) }} style={{ ...btn, border: 'none', background: 'transparent', color: 'rgba(255,255,255,0.7)' }}>Cancel</button>
+              </>
+            ) : (
+              <button type="button" onClick={() => setSelecting(true)} style={{ ...btn, width: '100%', border: '1px dashed rgba(255,255,255,0.25)', background: 'transparent', color: 'rgba(255,255,255,0.85)' }}>
+                {bulkKind === 'sign_in' ? 'Sign in several at once' : 'Sign out several at once'}
+              </button>
+            )}
+          </div>
+        )}
+
+        <div style={{ maxHeight: isMobile ? 'none' : 420, overflowY: isMobile ? 'visible' : 'auto', display: 'flex', flexDirection: 'column', gap: 6 }}>
+          {list.length === 0 ? (
+            <div style={{ textAlign: 'center', padding: 20, color: 'rgba(255,255,255,0.5)', fontSize: 12.5 }}>
+              {searching ? 'Nobody on this register matches. Use + Walk-in to add someone new.' : `Nobody in this list${bubbleFilter !== 'all' ? ' in this group' : ''}.`}
+            </div>
+          ) : list.map(({ child, att }) => {
             const initials = `${child.first_name?.[0] || ''}${child.last_name?.[0] || ''}`
             const gColor = getBubbleColor(child.group_name)
+            const action = closed ? null : rowAction(att)
+            const busy = !!pendingIds?.has(child.id)
+            const isPicked = selecting && picked.has(child.id)
+            const canPick = selecting && action === bulkKind
+            const when = statusText(att)
             return (
-              <div key={child.id} style={{ display: 'flex', alignItems: 'center', gap: 10, background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 12, padding: 10 }}>
-                <div style={{ width: 36, height: 36, borderRadius: 10, background: gColor + '30', border: `1.5px solid ${withAlpha(gColor, '60')}`, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 900, color: '#fff', flexShrink: 0, overflow: 'hidden' }}>
+              <div key={child.id} onClick={canPick ? () => toggle(child.id) : undefined}
+                style={{ display: 'flex', alignItems: 'center', gap: 10, background: isPicked ? 'rgba(74,222,128,0.12)' : 'rgba(255,255,255,0.05)', border: `1px solid ${isPicked ? 'rgba(74,222,128,0.5)' : 'rgba(255,255,255,0.08)'}`, borderRadius: 12, padding: '8px 8px 8px 10px', cursor: canPick ? 'pointer' : 'default', opacity: busy ? 0.6 : 1 }}>
+                {canPick && (
+                  <input type="checkbox" checked={isPicked} onChange={() => toggle(child.id)} onClick={e => e.stopPropagation()} aria-label={`Select ${child.first_name} ${child.last_name}`} style={{ width: 22, height: 22, flexShrink: 0, accentColor: '#4ADE80' }} />
+                )}
+                <div style={{ width: isMobile ? 32 : 38, height: isMobile ? 32 : 38, borderRadius: 10, background: gColor + '30', border: `1.5px solid ${withAlpha(gColor, '60')}`, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 900, color: '#fff', flexShrink: 0, overflow: 'hidden' }}>
                   {child.photo_url ? <SignedImg bucket="gallery" src={child.photo_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : initials}
                 </div>
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontSize: 12.5, fontWeight: 800, color: '#fff', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  <div style={{ fontSize: 13.5, fontWeight: 800, color: '#fff', lineHeight: 1.25, ...(isMobile ? { overflowWrap: 'anywhere' } : { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }) }}>
                     {child.first_name} {child.last_name}
                     {child.is_walk_in && child.profile_incomplete && <span style={{ marginLeft: 6, fontSize: 8.5, fontWeight: 800, color: '#FCD34D', background: 'rgba(251,191,36,0.15)', borderRadius: 6, padding: '1px 5px' }}>WALK-IN</span>}
                   </div>
-                  <div style={{ fontSize: 10.5, color: 'rgba(255,255,255,0.45)', marginTop: 1 }}>
+                  <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.55)', marginTop: 1, ...(isMobile ? {} : { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }) }}>
                     {configuredGroupLabels.get((child.group_name || '').trim().toLowerCase()) || 'Ungrouped'}
-                    {att?.status === 'signed_in' && ` · in at ${hubFmtTime(att.signed_in_at)}`}
-                    {att?.status === 'signed_out' && ` · out at ${hubFmtTime(att.signed_out_at)}`}
-                    {att?.status === 'absent' && ` · ${att.absence_reason || 'Absent'}`}
+                    {when && <span style={{ color: att?.status === 'signed_in' ? '#86EFAC' : att?.status === 'signed_out' ? '#D8B4FE' : '#FCA5A5', fontWeight: 700 }}> · {when}</span>}
                   </div>
                   {(child.allergies || child.medical_notes || child.has_epipen || child.has_asthma) && (
                     <span style={{ fontSize: 8.5, fontWeight: 800, color: 'var(--danger-text)', background: 'rgba(239,68,68,0.15)', borderRadius: 6, padding: '1px 5px', marginTop: 2, display: 'inline-block' }}>⚕ Medical</span>
                   )}
                 </div>
-                {activeSession?.closed_at ? (
+                {selecting ? null : closed ? (
                   att?.status && <span style={{ fontSize: 10.5, fontWeight: 800, color: 'rgba(255,255,255,0.4)', flexShrink: 0 }}>{{ signed_in: 'Signed in', signed_out: 'Signed out', absent: 'Absent' }[att.status] || ''}</span>
-                ) : att?.status === 'signed_in' ? (
-                  <button onClick={() => onSignOut(child)} style={{ padding: '8px 12px', borderRadius: 9, border: 'none', background: '#2563EB', color: '#fff', fontSize: 11, fontWeight: 800, cursor: 'pointer', flexShrink: 0 }}>Sign out</button>
-                ) : att?.status === 'signed_out' || att?.status === 'absent' ? null : (
-                  <div style={{ display: 'flex', gap: 5, flexShrink: 0 }}>
-                    <button onClick={() => onSignIn(child)} style={{ padding: '8px 12px', borderRadius: 9, border: 'none', background: '#16A34A', color: '#fff', fontSize: 11, fontWeight: 800, cursor: 'pointer' }}>Sign in</button>
-                    <button onClick={() => onAbsent(child)} style={{ padding: '8px 10px', borderRadius: 9, border: '1px solid rgba(255,255,255,0.18)', background: 'transparent', color: 'rgba(255,255,255,0.6)', fontSize: 11, fontWeight: 800, cursor: 'pointer' }}>Absent</button>
+                ) : action === 'sign_out' ? (
+                  <button type="button" disabled={busy} onClick={() => onSignOut(child)} style={{ ...btn, border: 'none', background: '#2563EB', color: '#fff' }}>Sign out</button>
+                ) : action === 'sign_in' ? (
+                  <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                    <button type="button" disabled={busy} onClick={() => onSignIn(child)} style={{ ...btn, border: 'none', background: '#16A34A', color: '#fff' }}>Sign in</button>
+                    <button type="button" disabled={busy} onClick={() => onAbsent(child)} aria-label={`Mark ${child.first_name} absent`} style={{ ...btn, padding: isMobile ? '0 8px' : '0 10px', fontSize: isMobile ? 12 : 13, border: '1px solid rgba(255,255,255,0.2)', background: 'transparent', color: 'rgba(255,255,255,0.75)' }}>Absent</button>
                   </div>
-                )}
+                ) : searching ? (
+                  <span style={{ fontSize: 10.5, fontWeight: 800, color: 'rgba(255,255,255,0.45)', flexShrink: 0, textTransform: 'uppercase', letterSpacing: 0.4 }}>{{ absent: 'Absent', signed_out: 'Gone home' }[att?.status] || ''}</span>
+                ) : null}
               </div>
             )
           })}
@@ -1457,15 +1632,15 @@ function RegisterAndStaffContent({
                   {s.signed_in_at && !s.signed_out_at ? (
                     <span style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
                       <span style={{ color: '#4ADE80', fontWeight: 700, whiteSpace: 'nowrap' }}>In {hubFmtTime(s.signed_in_at)}</span>
-                      <button onClick={() => onStaffSignOut(s)} style={{ padding: '4px 10px', borderRadius: 7, border: '1px solid rgba(255,255,255,0.18)', background: 'transparent', color: 'rgba(255,255,255,0.7)', fontSize: 10.5, fontWeight: 700, cursor: 'pointer' }}>Sign out</button>
+                      <button onClick={() => onStaffSignOut(s)} style={{ minHeight: 44, padding: '0 12px', borderRadius: 9, border: '1px solid rgba(255,255,255,0.18)', background: 'transparent', color: 'rgba(255,255,255,0.7)', fontSize: 10.5, fontWeight: 700, cursor: 'pointer' }}>Sign out</button>
                     </span>
                   ) : s.signed_out_at ? (
                     <span style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
                       <span style={{ color: '#C4B5FD', fontWeight: 700, whiteSpace: 'nowrap' }}>Out {hubFmtTime(s.signed_out_at)}</span>
-                      <button onClick={() => onStaffSignIn(s)} style={{ padding: '4px 10px', borderRadius: 7, border: '1px solid rgba(255,255,255,0.18)', background: 'transparent', color: 'rgba(255,255,255,0.7)', fontSize: 10.5, fontWeight: 700, cursor: 'pointer' }}>Sign in</button>
+                      <button onClick={() => onStaffSignIn(s)} style={{ minHeight: 44, padding: '0 12px', borderRadius: 9, border: '1px solid rgba(255,255,255,0.18)', background: 'transparent', color: 'rgba(255,255,255,0.7)', fontSize: 10.5, fontWeight: 700, cursor: 'pointer' }}>Sign in</button>
                     </span>
                   ) : (
-                    <button onClick={() => onStaffSignIn(s)} style={{ padding: '4px 10px', borderRadius: 7, border: '1px solid rgba(255,255,255,0.18)', background: 'transparent', color: 'rgba(255,255,255,0.7)', fontSize: 10.5, fontWeight: 700, cursor: 'pointer', flexShrink: 0 }}>Sign in</button>
+                    <button onClick={() => onStaffSignIn(s)} style={{ minHeight: 44, padding: '0 12px', borderRadius: 9, border: '1px solid rgba(255,255,255,0.18)', background: 'transparent', color: 'rgba(255,255,255,0.7)', fontSize: 10.5, fontWeight: 700, cursor: 'pointer', flexShrink: 0 }}>Sign in</button>
                   )}
                 </div>
               ))}
@@ -1474,10 +1649,10 @@ function RegisterAndStaffContent({
         )}
 
         <div style={{ display: 'flex', gap: 8, marginTop: 14 }}>
-          <button onClick={onOpenNotes} style={{ flex: 1, padding: '10px', borderRadius: 10, border: '1px solid rgba(255,255,255,0.14)', background: 'rgba(255,255,255,0.05)', color: '#fff', fontSize: 11.5, fontWeight: 700, cursor: 'pointer' }}><Icon name="📝" /> Notes ({sessionNotes.length})</button>
+          <button onClick={onOpenNotes} style={{ flex: 1, minHeight: 44, padding: '10px', borderRadius: 10, border: '1px solid rgba(255,255,255,0.14)', background: 'rgba(255,255,255,0.05)', color: '#fff', fontSize: 11.5, fontWeight: 700, cursor: 'pointer' }}><Icon name="📝" /> Notes ({sessionNotes.length})</button>
           {!activeSession?.closed_at && (
             canCloseRegister ? (
-              <button onClick={onOpenClosure} style={{ flex: 1, padding: '10px', borderRadius: 10, border: 'none', background: 'linear-gradient(135deg, #2563EB, #7C3AED)', color: '#fff', fontSize: 11.5, fontWeight: 800, cursor: 'pointer' }}>Close register</button>
+              <button onClick={onOpenClosure} style={{ flex: 1, minHeight: 44, padding: '10px', borderRadius: 10, border: 'none', background: 'linear-gradient(135deg, #2563EB, #7C3AED)', color: '#fff', fontSize: 11.5, fontWeight: 800, cursor: 'pointer' }}>Close register</button>
             ) : (
               <span title="Only a staff member can close this register" style={{ flex: 1, padding: '10px', borderRadius: 10, border: '1px dashed rgba(255,255,255,0.18)', background: 'rgba(255,255,255,0.03)', color: 'rgba(255,255,255,0.4)', fontSize: 11.5, fontWeight: 700, textAlign: 'center' }}><Icon name="🔒" /> Staff only to close</span>
             )
@@ -1982,6 +2157,7 @@ function HubSignOutSheet({ child, onClose, onConfirm, identityCheckRequired }) {
   const [note, setNote] = useState('')
   const [identityChecked, setIdentityChecked] = useState(false)
   const contacts = child.collection_contacts || []
+  const check = collectorCheck(child, collectionType, collectedByName)
 
   return (
     <OverlayPortal>
@@ -1992,7 +2168,7 @@ function HubSignOutSheet({ child, onClose, onConfirm, identityCheckRequired }) {
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}>
             {contacts.map((c, i) => (
               <button key={i} onClick={() => { setCollectionType('approved_adult'); setCollectedByName(`${c.name}${c.relationship ? ' · ' + c.relationship : ''}`) }}
-                style={{ padding: '8px 14px', borderRadius: 10, border: collectedByName.startsWith(c.name) ? '2px solid #7C3AED' : '1.5px solid rgba(255,255,255,0.14)', background: collectedByName.startsWith(c.name) ? 'rgba(124,58,237,0.2)' : 'rgba(255,255,255,0.05)', color: '#fff', fontSize: 12.5, fontWeight: 700, cursor: 'pointer' }}>
+                style={{ minHeight: 44, padding: '0 14px', borderRadius: 10, border: collectedByName.startsWith(c.name) ? '2px solid #7C3AED' : '1.5px solid rgba(255,255,255,0.14)', background: collectedByName.startsWith(c.name) ? 'rgba(124,58,237,0.2)' : 'rgba(255,255,255,0.05)', color: '#fff', fontSize: 12.5, fontWeight: 700, cursor: 'pointer' }}>
                 {c.name}{c.relationship ? ` · ${c.relationship}` : ''}
               </button>
             ))}
@@ -2000,18 +2176,26 @@ function HubSignOutSheet({ child, onClose, onConfirm, identityCheckRequired }) {
         )}
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}>
           {COLLECTION_TYPES_HUB.map(t => (
-            <button key={t.key} onClick={() => setCollectionType(t.key)} style={{ padding: '8px 14px', borderRadius: 10, border: collectionType === t.key ? '2px solid #7C3AED' : '1.5px solid rgba(255,255,255,0.14)', background: collectionType === t.key ? 'rgba(124,58,237,0.2)' : 'rgba(255,255,255,0.05)', color: '#fff', fontSize: 12.5, fontWeight: 700, cursor: 'pointer' }}>{t.label}</button>
+            <button key={t.key} onClick={() => setCollectionType(t.key)} style={{ minHeight: 44, padding: '0 14px', borderRadius: 10, border: collectionType === t.key ? '2px solid #7C3AED' : '1.5px solid rgba(255,255,255,0.14)', background: collectionType === t.key ? 'rgba(124,58,237,0.2)' : 'rgba(255,255,255,0.05)', color: '#fff', fontSize: 12.5, fontWeight: 700, cursor: 'pointer' }}>{t.label}</button>
           ))}
         </div>
         {collectionType && collectionType !== 'independent' && (
           <input value={collectedByName} onChange={e => setCollectedByName(e.target.value)} placeholder="Name of person collecting" style={hubInp} />
+        )}
+        {check === 'approved' && (
+          <div role="status" style={{ marginTop: 8, fontSize: 12.5, fontWeight: 700, color: '#86EFAC' }}>✓ On {child.first_name}'s collection list</div>
+        )}
+        {(check === 'not_listed' || check === 'no_list') && (
+          <div role="alert" style={{ marginTop: 8, fontSize: 12.5, fontWeight: 700, color: '#FCD34D', background: 'rgba(251,191,36,0.12)', border: '1px solid rgba(251,191,36,0.35)', borderRadius: 10, padding: '8px 12px', lineHeight: 1.45 }}>
+            {check === 'no_list' ? `${child.first_name} has no collection list on file.` : `Not on ${child.first_name}'s collection list.`} Check their ID before ${child.first_name} leaves.
+          </div>
         )}
         <textarea value={note} onChange={e => setNote(e.target.value)} placeholder="Collection note (optional)" style={{ ...hubInp, minHeight: 44, marginTop: 10 }} />
         <label style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '14px 0 18px', fontSize: 12.5, color: 'rgba(255,255,255,0.75)' }}>
           <input type="checkbox" checked={identityChecked} onChange={e => setIdentityChecked(e.target.checked)} /> Identity checked{identityCheckRequired && ' *'}
         </label>
         <button onClick={() => onConfirm({ collection_type: collectionType || 'other', collected_by_name: collectedByName, collection_note: note, identity_checked: identityChecked })}
-          disabled={!collectionType || (identityCheckRequired && !identityChecked)} style={{ width: '100%', padding: 13, borderRadius: 10, border: 'none', background: (!collectionType || (identityCheckRequired && !identityChecked)) ? 'rgba(255,255,255,0.1)' : 'linear-gradient(135deg,#7C3AED,#3B82F6)', color: '#fff', fontSize: 14, fontWeight: 700, cursor: (!collectionType || (identityCheckRequired && !identityChecked)) ? 'not-allowed' : 'pointer' }}>
+          disabled={!collectionType || (identityCheckRequired && !identityChecked)} style={{ width: '100%', minHeight: 48, padding: 13, borderRadius: 10, border: 'none', background: (!collectionType || (identityCheckRequired && !identityChecked)) ? 'rgba(255,255,255,0.1)' : 'linear-gradient(135deg,#7C3AED,#3B82F6)', color: '#fff', fontSize: 14, fontWeight: 700, cursor: (!collectionType || (identityCheckRequired && !identityChecked)) ? 'not-allowed' : 'pointer' }}>
           Confirm Sign Out
         </button>
       </div>
@@ -3574,7 +3758,8 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
             // A merely-overrun (not yet closed) session should still invite staff
             // to open the register and keep signing children in/out, not just
             // "view a summary" as if it were done.
-            const ctaLabel = cardStatus === 'live' || (hasEnded && !isClosed) ? 'Open register' : cardStatus === 'upcoming' ? 'View session' : 'View summary'
+            // Upcoming sessions open the register too: it takes arrivals before the start.
+            const ctaLabel = !isClosed ? 'Open register' : 'View summary'
 
             const panel = (
               <LiveSessionPanel
@@ -3727,7 +3912,7 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
                         <SessionQuickActions session={s} org={org} orgId={org?.id} authUserId={session?.user?.id} onNavigate={go} />
                       </div>
                     )}
-                    {cardStatus !== 'upcoming' && !isClosed && (
+                    {!isClosed && (
                       <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
                         <button
                           onClick={(e) => { e.stopPropagation(); setKioskRequestSessionId(s.id); setOpenLiveSessionId(s.id) }}
@@ -3735,7 +3920,7 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
                           className="ls-tap"
                           style={{
                             display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 10.5, fontWeight: 800, color: 'rgba(255,255,255,0.7)',
-                            background: 'transparent', border: '1px dashed rgba(255,255,255,0.24)', borderRadius: 99, padding: '5px 10px',
+                            background: 'transparent', border: '1px dashed rgba(255,255,255,0.24)', borderRadius: 99, minHeight: 44, padding: '0 14px',
                             cursor: 'pointer', whiteSpace: 'nowrap',
                           }}>
                           ⛶ Kiosk
