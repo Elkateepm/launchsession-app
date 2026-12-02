@@ -6,6 +6,13 @@ import { normalizeInsights, fromLegacy } from '../../lib/insights'
 import { loadInsights, loadDocs, insertReportDefinition, updateReportDefinition } from '../../lib/insightsService'
 
 jest.mock('../../lib/supabase', () => ({ supabase: { from: jest.fn(), rpc: jest.fn() } }))
+// Plain functions, not jest.fn: the test setup resets mocks between tests.
+jest.mock('../../lib/peopleMapService', () => ({
+  loadMapPeople: async () => [],
+  loadMapVisits: async () => new Map(),
+  loadMapSessions: async () => ({ sessions: [], venues: [], locations: [] }),
+  geocodePostcodes: async () => new Map(),
+}))
 jest.mock('../../lib/insightsService', () => ({
   loadInsights: jest.fn(),
   loadDocs: jest.fn(),

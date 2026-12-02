@@ -1,5 +1,5 @@
 import React from 'react'
-import { render, screen, fireEvent, within } from '@testing-library/react'
+import { render, screen, fireEvent, within, waitFor } from '@testing-library/react'
 import PeopleMap from './PeopleMap'
 import { geocodePostcodes, loadMapPeople, loadMapSessions, loadMapVisits } from '../../lib/peopleMapService'
 
@@ -39,7 +39,7 @@ beforeEach(() => {
 })
 
 test('maps who came by ward, with filters that count, and never a name', async () => {
-  render(<PeopleMap org={{ id: 'org-1', name: 'Club' }} terms={terms} isMobile={false} range={range} />)
+  render(<PeopleMap org={{ id: 'org-t1', name: 'Club' }} terms={terms} isMobile={false} range={range} />)
   expect(await screen.findByText('Portobello/Craigmillar=2', { exact: false })).toBeInTheDocument()
   expect(screen.getByTestId('map').textContent).toBe('areas:Portobello/Craigmillar=2,Leith Walk=1|places=1')
   // Four came; one of them has no postcode.
@@ -62,8 +62,55 @@ test('maps who came by ward, with filters that count, and never a name', async (
 
 test('says so when nobody came, and offers everyone instead', async () => {
   loadMapVisits.mockResolvedValue(new Map())
-  render(<PeopleMap org={{ id: 'org-1', name: 'Club' }} terms={terms} isMobile={false} range={range} />)
+  render(<PeopleMap org={{ id: 'org-t2', name: 'Club' }} terms={terms} isMobile={false} range={range} />)
   expect(await screen.findByText('Nobody was signed in on a register in last 90 days')).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: 'Show everyone on record' }))
   expect(await screen.findByText('Portobello/Craigmillar=3', { exact: false })).toBeInTheDocument()
+})
+
+test('compares with the period before, highlights a group, and hands its choices to a report', async () => {
+  // Person 1 also came in the period before.
+  loadMapVisits.mockImplementation(async ({ from }) => (from === '2026-09-01'
+    ? new Map([['1', new Set(['s1', 's2'])], ['2', new Set(['s1'])], ['3', new Set(['s2'])]])
+    : new Map([['1', new Set(['p1'])]])))
+  const onBuildReport = jest.fn()
+  render(<PeopleMap org={{ id: 'org-t3', name: 'Club' }} terms={terms} isMobile={false} range={range} period={{ key: '90d' }} onBuildReport={onBuildReport} />)
+  expect(await screen.findByText(/2 more on the map than the period before \(1\)/)).toBeInTheDocument()
+
+  fireEvent.change(screen.getByRole('combobox', { name: 'Highlight a group in each area' }), { target: { value: 'gender:Female' } })
+  expect(screen.getByText(/Female \(gender\): 2 of 3 on the map/)).toBeInTheDocument()
+
+  fireEvent.click(screen.getAllByRole('button', { name: /Add to a report/ })[0])
+  expect(onBuildReport).toHaveBeenCalledWith(expect.objectContaining({
+    template: 'blank',
+    sections: ['narrative', 'map_where', 'map_people'],
+    period: { key: '90d', from: undefined, to: undefined },
+    map: expect.objectContaining({ who: 'came', highlight: 'gender:Female' }),
+  }))
+})
+
+test('connects to the Young People page: an area, the ones not on the map, and records to complete', async () => {
+  const onOpenPeople = jest.fn()
+  render(<PeopleMap org={{ id: 'org-t4', name: 'Club' }} terms={terms} isMobile={false} range={range} onOpenPeople={onOpenPeople} />)
+  await screen.findByText('Records to complete')
+
+  fireEvent.click(screen.getByRole('button', { name: /1 not on the map/ }))
+  expect(onOpenPeople).toHaveBeenLastCalledWith({ ids: ['4'], label: 'Not on the map · came in this period · last 90 days' })
+
+  // Nobody here has the circumstances questions answered.
+  const needs = screen.getByText(/circumstances never asked/).closest('div')
+  fireEvent.click(within(needs).getByRole('button', { name: 'Open young people' }))
+  expect(onOpenPeople.mock.calls.at(-1)[0].ids.sort()).toEqual(['1', '2', '3', '4'])
+
+  // An area's card hands over just that area.
+  fireEvent.click(screen.getByRole('button', { name: /Portobello\/Craigmillar/ }))
+  fireEvent.click(await screen.findByRole('button', { name: 'See these 2 young people' }))
+  expect(onOpenPeople).toHaveBeenLastCalledWith({ ids: ['1', '3'], label: 'Portobello/Craigmillar · came in this period · last 90 days' })
+})
+
+test('arriving from a profile shows everyone on record and picks out their area', async () => {
+  render(<PeopleMap org={{ id: 'org-t5', name: 'Club' }} terms={terms} isMobile={false} range={range} focusRequest={{ childId: '5', token: 1 }} />)
+  // Person 5 never came, so the map switches to everyone on record.
+  await waitFor(() => expect(screen.getByRole('radio', { name: /Everyone on record\s*5/ })).toBeChecked())
+  expect(await screen.findByRole('dialog', { name: 'Portobello/Craigmillar' })).toBeInTheDocument()
 })

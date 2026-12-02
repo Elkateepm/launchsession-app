@@ -511,7 +511,6 @@ function youngPeopleSpec(m, terms, { programme = false } = {}) {
           m.retained == null
             ? 'The period is too short to measure retention across it meaningfully.'
             : (n(m.retention_base) === 0 ? 'Nobody attended in the first half of the period, so there is no group to measure retention against.' : null),
-          'Ethnicity, gender, postcode and free school meal eligibility are not recorded in this system.',
         ],
       },
     ],

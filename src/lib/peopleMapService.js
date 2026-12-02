@@ -66,8 +66,10 @@ export async function loadMapSessions({ orgId, from, to, projects = [] }) {
       if (projects.length) q = q.in('project_id', projects)
       return q.order('id')
     }),
-    supabase.from('venues').select('id, name, address').eq('org_id', orgId).then(r => r.data || []),
-    supabase.from('locations').select('name, address, postcode').eq('org_id', orgId).then(r => r.data || []),
+    // Inside async functions, so a failure is a rejection Promise.all can
+    // report rather than a throw that strands the other requests.
+    (async () => (await supabase.from('venues').select('id, name, address').eq('org_id', orgId)).data || [])(),
+    (async () => (await supabase.from('locations').select('name, address, postcode').eq('org_id', orgId)).data || [])(),
   ])
   return { sessions, venues, locations }
 }

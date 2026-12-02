@@ -1,4 +1,5 @@
 import { buildSpec } from './reportDocs'
+import { areasCsvBlocks, demographicSplits, describeMapSettings, recordingNotes, sanitizeMapSettings } from './peopleMap'
 import {
   HOME_KPIS, KPI_DEFS, buildFacts, buildKpis, fmtCount, fmtHours, fmtRate, formatRange,
   previousPeriod, redactForViewer, resolvePeriod, PERIODS,
@@ -19,7 +20,7 @@ const label = (l, terms) => (typeof l === 'function' ? l(terms) : l)
 
 // ─────────────────────────────────────────────────────────── sections
 
-export const SECTION_GROUPS = ['Summary', 'Trends', 'Breakdowns', 'In depth']
+export const SECTION_GROUPS = ['Summary', 'Trends', 'Breakdowns', 'Where and who', 'In depth']
 
 export const SECTIONS = [
   { key: 'narrative', group: 'Summary', kind: 'narrative', field: 'narrative', label: 'Introduction',
@@ -48,6 +49,14 @@ export const SECTIONS = [
     label: 'By location', desc: 'Where the work happened.' },
   { key: 'by_age', group: 'Breakdowns', kind: 'breakdown', dim: 'byAge', value: 'reached',
     label: 'By age band', desc: 'Ages of the people reached.' },
+
+  // From the map on Insights: the people themselves rather than the
+  // register's aggregates, cut by the report's map choices (who, filters,
+  // grouping), which the definition saves as `map`.
+  { key: 'map_where', group: 'Where and who', kind: 'map', label: 'Where they live',
+    desc: 'A map by ward or postcode, what stands out, and the change on the period before.' },
+  { key: 'map_people', group: 'Where and who', kind: 'people', label: 'Who they are',
+    desc: 'Gender, age, ethnicity, circumstances and how often they came.' },
 
   { key: 'doc_delivery', group: 'In depth', kind: 'doc', doc: 'delivery',
     label: 'Delivery in depth', desc: 'Types, months, locations and reflections.' },
@@ -93,13 +102,13 @@ export const TEMPLATES = [
     key: 'funder', name: 'Funder report', icon: 'fundraising', reportType: 'funding', period: '12m',
     blurb: 'What the grant paid for: who you reached, how often they came and what changed for them.',
     kpis: ['reached', 'new_people', 'sessions', 'hours', 'attendance', 'volunteer_hours'],
-    sections: ['narrative', 'headline', 'facts', 'trend_reach', 'trend_attendance', 'by_age', 'by_group', 'by_project', 'doc_young_people', 'doc_impact', 'closing'],
+    sections: ['narrative', 'headline', 'facts', 'trend_reach', 'trend_attendance', 'map_people', 'map_where', 'by_group', 'by_project', 'doc_young_people', 'doc_impact', 'closing'],
   },
   {
     key: 'termly', name: 'Termly impact report', icon: 'impact', reportType: 'impact', period: 'last_term',
     blurb: 'A term at a glance for your team and partners: delivery, attendance, learning and outcomes.',
     kpis: ['reached', 'sessions', 'attendance', 'new_people', 'hours'],
-    sections: ['headline', 'facts', 'narrative', 'trend_attendance', 'trend_sessions', 'trend_reach', 'by_project', 'by_group', 'doc_impact', 'doc_learning'],
+    sections: ['headline', 'facts', 'narrative', 'trend_attendance', 'trend_sessions', 'trend_reach', 'by_project', 'by_group', 'map_where', 'doc_impact', 'doc_learning'],
   },
   {
     key: 'board', name: 'Board summary', icon: 'team', reportType: 'delivery', period: '90d',
@@ -191,6 +200,7 @@ export function sanitizeDefinition(raw, { isAdmin = false } = {}) {
     text: { narrative: clip(d.text?.narrative, 4000), closing: clip(d.text?.closing, 4000) },
     includeNames: d.includeNames === true,
     showTables: d.showTables === true,
+    map: sanitizeMapSettings(d.map),
   }
 }
 
@@ -255,6 +265,8 @@ export function definitionFromRow(row, { isAdmin = false } = {}) {
 export function docsNeeded(def) {
   return uniq(def.sections.map(k => sectionByKey(k)).filter(s => s?.kind === 'doc').map(s => s.doc))
 }
+
+export const usesMap = (def) => def.sections.some(k => ['map', 'people'].includes(sectionByKey(k)?.kind))
 
 export const usesInsights = (def) => def.sections.some(k => ['kpis', 'facts', 'chart', 'breakdown'].includes(sectionByKey(k)?.kind))
 
@@ -384,7 +396,7 @@ const SERIES_COLUMNS = {
  * sections are left out, and safeguarding appears only when the reader could
  * already see it.
  */
-export function reportCsvBlocks(def, { model: rawModel, docs = {}, terms, org, range, isAdmin = false, filterLabels = [] }) {
+export function reportCsvBlocks(def, { model: rawModel, docs = {}, mapView = null, terms, org, range, isAdmin = false, filterLabels = [] }) {
   const model = redactForViewer(rawModel, isAdmin)
   const blocks = [{
     title: def.title,
@@ -423,6 +435,26 @@ export function reportCsvBlocks(def, { model: rawModel, docs = {}, terms, org, r
           rows: b.rows.map(r => Object.fromEntries(b.columns.map(c => [c.key, c.key === 'label' ? r.label : r[c.key]]))),
         })
       }
+    } else if (s.kind === 'map' && mapView) {
+      const d = describeMapSettings(mapView.settings, terms)
+      const [, table] = areasCsvBlocks({
+        areas: mapView.areas, places: mapView.places, level: mapView.settings.level, total: mapView.mapped.length, terms,
+        rangeLabel: '', whoLabel: d.who, previous: mapView.previous, highlight: mapView.highlight,
+      })
+      blocks.push({ title: `${label(s.label, terms)}: ${d.whoText}${d.filters.length ? ` (${d.filters.join('; ')})` : ''}`, columns: table.columns, rows: table.rows })
+      if (mapView.facts.length) blocks.push({ title: `${label(s.label, terms)}: what stands out`, rows: mapView.facts.map(f => [f.text]) })
+    } else if (s.kind === 'people' && mapView) {
+      const sp = demographicSplits(mapView.shown, { who: mapView.settings.who })
+      const part = (name, rows) => (rows.length ? [{
+        title: `${label(s.label, terms)}: ${name}`,
+        columns: [{ key: 'label', label: name }, { key: 'count', label: terms.People }, { key: 'pct', label: 'Share (%)' }],
+        rows: rows.map(r => ({ label: r.label, count: r.count, pct: sp.total ? Math.round((r.count / sp.total) * 100) : '' })),
+      }] : [])
+      blocks.push(...part('Gender', sp.gender), ...part('Age', sp.age), ...part('Ethnicity', sp.ethnicity))
+      if (sp.needsAsked) blocks.push(...part('Circumstances', sp.needs))
+      if (sp.visits.length) blocks.push(...part(`${terms.Sessions} attended`, sp.visits))
+      const notes = recordingNotes(mapView, terms)
+      if (notes.length) blocks.push({ title: `${label(s.label, terms)}: notes`, rows: notes.map(n => [n]) })
     } else if (s.kind === 'doc' && docs[s.doc]) {
       const spec = withoutNamedSections(buildSpec(s.doc, docs[s.doc], terms), def.includeNames)
       ;(spec?.sections || []).forEach(sec => {

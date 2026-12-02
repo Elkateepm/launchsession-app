@@ -1,11 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Icon from '../../lib/icons'
-import { KPI_DEFS, buildFacts, formatRange, redactForViewer } from '../../lib/insights'
+import { KPI_DEFS, buildFacts, formatRange, previousPeriod, redactForViewer } from '../../lib/insights'
 import {
   SECTIONS, SECTION_GROUPS, canSaveReports, csvFilename, definitionFromTemplate, definitionRange,
   definitionToRow, docsNeeded, isAdminRole, reportCsvBlocks, sanitizeDefinition, sectionAvailability,
-  sectionByKey, sectionLabel, templateByKey, templatesFor, toCsv,
+  sectionByKey, sectionLabel, templateByKey, templatesFor, toCsv, usesMap,
 } from '../../lib/reportStudio'
+import { LEVELS, WHO, activeFilterCount, buildMapView, highlightChoices, whoSet } from '../../lib/peopleMap'
+import { usePeopleMapData } from '../../hooks/usePeopleMapData'
+import { FilterPanel } from './PeopleMap'
 import {
   downloadCsv, insertReportDefinition, loadDocs, loadInsights, saveErrorMessage, updateReportDefinition,
 } from '../../lib/insightsService'
@@ -113,6 +116,7 @@ export default function ReportStudio({ org, session, role, terms, isMobile, init
   const [sheet, setSheet] = useState(null)
   const docCache = useRef({})
   const request = useRef(0)
+  const [ethDetail, setEthDetail] = useState(false)
 
   const range = useMemo(() => (def ? definitionRange(def) : null), [def])
   const update = useCallback((patch) => setDef(d => ({ ...d, ...patch })), [])
@@ -145,6 +149,20 @@ export default function ReportStudio({ org, session, role, terms, isMobile, init
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [needed, rangeKey])
 
+  // The map sections read people, not aggregates, and only load when a
+  // report has one.
+  const wantsMap = !!def && usesMap(def)
+  const prev = range?.valid ? previousPeriod(range) : null
+  const mapData = usePeopleMapData({
+    orgId: org?.id, from: range?.from, to: range?.to, valid: !!range?.valid,
+    projects: def?.projects || [], groups: def?.groups || [], previous: prev, enabled: wantsMap,
+  })
+  const mapView = useMemo(() => (wantsMap && mapData.settled && range?.valid
+    ? buildMapView(mapData.people, mapData.places, def.map, { from: range.from, to: range.to, prevFrom: prev?.from, prevTo: prev?.to, groups: def.groups, terms })
+    : null), [wantsMap, mapData.settled, mapData.people, mapData.places, def, range, prev?.from, prev?.to, terms])
+  const mapState = { error: mapData.error || mapData.geoError, locating: mapData.locating }
+  const updateMap = (patch) => setDef(d => ({ ...d, map: { ...d.map, ...patch } }))
+
   const options = model?.options || { projects: [], groups: [] }
   const caps = model?.capabilities || {}
   const filterLabels = def ? [
@@ -164,7 +182,7 @@ export default function ReportStudio({ org, session, role, terms, isMobile, init
   const add = (key) => update({ sections: [...def.sections.filter(k => k !== 'closing'), key, ...(def.sections.includes('closing') ? ['closing'] : [])] })
 
   const exportCsv = () => {
-    downloadCsv(csvFilename(def.title, range), toCsv(reportCsvBlocks(def, { model, docs, terms, org, range, isAdmin, filterLabels })))
+    downloadCsv(csvFilename(def.title, range), toCsv(reportCsvBlocks(def, { model, docs, mapView, terms, org, range, isAdmin, filterLabels })))
   }
 
   const save = async (asCopy = false) => {
@@ -286,6 +304,46 @@ export default function ReportStudio({ org, session, role, terms, isMobile, init
         })}
       </PanelBlock>
 
+      {wantsMap && (
+        <PanelBlock title="Where and who" hint={`The choices behind “Where they live” and “Who they are”. Saved with the report.`}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {WHO.map(w => (
+              <button key={w.key} type="button" role="radio" aria-checked={def.map.who === w.key} onClick={() => updateMap({ who: w.key })} style={chipStyle(def.map.who === w.key, isMobile)}>
+                {def.map.who === w.key && <Icon name="check" size={13} strokeWidth={2.5} />}{w.label}
+              </button>
+            ))}
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginTop: 10 }}>
+            <label style={{ fontSize: 11.5, fontWeight: 800, color: 'var(--text3)' }}>Group by
+              <select value={def.map.level} onChange={e => updateMap({ level: e.target.value })} style={{ ...field(isMobile), marginTop: 4, fontSize: 13 }}>
+                {LEVELS.map(l => <option key={l.key} value={l.key}>{l.label}</option>)}
+              </select>
+            </label>
+            <label style={{ fontSize: 11.5, fontWeight: 800, color: 'var(--text3)' }}>Highlight
+              <select value={def.map.highlight} onChange={e => updateMap({ highlight: e.target.value })} style={{ ...field(isMobile), marginTop: 4, fontSize: 13 }}>
+                <option value="">Nothing</option>
+                {highlightChoices(mapData.people.length ? whoSet(mapData.people, def.map.who, { from: range?.from, to: range?.to, groups: def.groups }) : []).map(g => (
+                  <optgroup key={g.key} label={g.label}>{g.options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</optgroup>
+                ))}
+              </select>
+            </label>
+          </div>
+          <Toggle isMobile={isMobile} checked={def.map.showPlaces} onChange={v => updateMap({ showPlaces: v })} label={`Show where ${terms.sessions} ran`} />
+          {mapData.loaded && (
+            <details style={{ marginTop: 6 }}>
+              <summary style={{ cursor: 'pointer', fontSize: 13, fontWeight: 800, color: 'var(--org-ink)', minHeight: 36, display: 'flex', alignItems: 'center' }}>
+                Only some {terms.people}{activeFilterCount(def.map.filters) ? ` (${activeFilterCount(def.map.filters)} chosen)` : ''}
+              </summary>
+              <div style={{ paddingTop: 8 }}>
+                <FilterPanel base={whoSet(mapData.people, def.map.who, { from: range?.from, to: range?.to, groups: def.groups })}
+                  filters={def.map.filters} who={def.map.who} detail={ethDetail} setDetail={setEthDetail} terms={terms} isMobile={isMobile}
+                  setFilters={(fn) => setDef(d => ({ ...d, map: { ...d.map, filters: typeof fn === 'function' ? fn(d.map.filters) : fn } }))} />
+              </div>
+            </details>
+          )}
+        </PanelBlock>
+      )}
+
       {inReport.includes('headline') && (
         <PanelBlock title="Headline figures" hint="Up to eight. Each shows the change on the period before.">
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
@@ -391,7 +449,7 @@ export default function ReportStudio({ org, session, role, terms, isMobile, init
             maxWidth: 820, margin: '0 auto', background: PAPER, color: INK, boxSizing: 'border-box',
             padding: isMobile ? '24px 18px' : '46px 52px', borderRadius: isMobile ? 12 : 4, boxShadow: '0 10px 40px rgba(15,23,42,0.10)',
           }}>
-            <StudioDocument def={def} model={model} docs={docs} org={org} terms={terms} range={range} isAdmin={isAdmin}
+            <StudioDocument def={def} model={model} docs={docs} mapView={mapView} mapState={mapState} org={org} terms={terms} range={range} isAdmin={isAdmin}
               isMobile={isMobile} filterLabels={filterLabels} loadingDocs={loadingDocs} />
           </div>
         </div>

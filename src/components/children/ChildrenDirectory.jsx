@@ -14,6 +14,7 @@ import { readableDbError } from '../../lib/dbErrors'
 import { uploadChildPhoto } from '../../lib/childPhoto'
 import AddYoungPeopleModal from './AddYoungPeopleModal'
 import { aboutLines } from '../../lib/youngPersonFields'
+import { useAreaFor } from '../../hooks/useAreaFor'
 
 const CONSENT_TYPES = [
   { key: 'photo', label: 'Photo consent' },
@@ -41,7 +42,7 @@ function hasMedicalAlert(child) {
   return medicalAlerts(child).length > 0
 }
 
-export default function ChildrenDirectory({ org, session, onNavigate, initialOpenRequestsTab, initialOpenChildId, canOpenSafeguarding = false }) {
+export default function ChildrenDirectory({ org, session, onNavigate, initialOpenRequestsTab, initialOpenChildId, initialFocus = null, canOpenSafeguarding = false, canOpenMap = false }) {
   const isMobile = useIsMobile()
   const primary = org?.primary_color || '#7C5CFC'
   const authUserId = session?.user?.id
@@ -67,6 +68,15 @@ export default function ChildrenDirectory({ org, session, onNavigate, initialOpe
   const [showInvite, setShowInvite] = useState(false)
   const [showQR, setShowQR] = useState(false)
   const [mainTab, setMainTab] = useState(initialOpenRequestsTab ? 'requests' : 'directory')
+  // Sent from the map on Insights: just the people in an area, or the ones
+  // missing a detail, until "Show everyone". Other filters are cleared so the
+  // list is exactly who the map meant.
+  const [focus, setFocus] = useState(null)
+  useEffect(() => {
+    if (!initialFocus?.ids) return
+    setFocus({ ids: new Set(initialFocus.ids), label: initialFocus.label || '' })
+    setSearch(''); setGroupFilter('all'); setQuickFilter(null); setMainTab('directory')
+  }, [initialFocus])
 
   // A bell/push tap for a new registration lands here with the flag set —
   // jump straight to the Requests tab instead of making the admin find it.
@@ -138,7 +148,7 @@ export default function ChildrenDirectory({ org, session, onNavigate, initialOpe
   }, [orgGroups, children])
 
   const filtered = useMemo(() => {
-    let list = children
+    let list = focus ? children.filter(c => focus.ids.has(c.id)) : children
     if (groupFilter === '__ungrouped') list = list.filter(c => !(c.group_name || '').trim())
     else if (groupFilter !== 'all') list = list.filter(c => (c.group_name || '').trim().toLowerCase() === groupFilter.toLowerCase())
     if (quickFilter === 'onsite') list = list.filter(c => latestAttByChild[c.id]?.status === 'signed_in')
@@ -171,7 +181,10 @@ export default function ChildrenDirectory({ org, session, onNavigate, initialOpe
       }
       return nameOf(a).localeCompare(nameOf(b), 'en-GB')
     })
-  }, [children, groupFilter, quickFilter, search, latestAttByChild, consentIssue, activeThisMonthIds, sort])
+  }, [children, focus, groupFilter, quickFilter, search, latestAttByChild, consentIssue, activeThisMonthIds, sort])
+  // Inactive records are not in this list, so some of the map's people may
+  // not be here; say so rather than let the count quietly disagree.
+  const focusFound = focus ? children.filter(c => focus.ids.has(c.id)).length : 0
 
   const selected = children.find(c => c.id === selectedId) || null
 
@@ -186,11 +199,31 @@ export default function ChildrenDirectory({ org, session, onNavigate, initialOpe
       <div style={{ paddingTop: 22 }}>
         {mainTab === 'directory' && <>
           <PeopleSummary terms={terms} stats={stats} primary={primary} loading={loading} value={quickFilter} onChange={setQuickFilter} />
+          {focus ? (
+            <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', margin: '0 0 14px', padding: '12px 14px', borderRadius: 14, background: 'var(--org-a05, var(--info-bg))', border: '1px solid var(--org-border, var(--info-border))' }}>
+              <Icon name="location" size={18} style={{ color: 'var(--org-ink)', flexShrink: 0 }} />
+              <div style={{ flex: 1, minWidth: 200 }}>
+                <div style={{ fontSize: 13.5, fontWeight: 800, color: 'var(--text)' }}>From the map: {focusFound} {focusFound === 1 ? terms.person : terms.people}</div>
+                <div style={{ fontSize: 12, color: 'var(--text3)', marginTop: 2, lineHeight: 1.45 }}>
+                  {focus.label}{focus.ids.size > focusFound ? ` · ${focus.ids.size - focusFound} more are no longer active, so not listed` : ''}
+                </div>
+              </div>
+              {canOpenMap && <button type="button" onClick={() => onNavigate?.('reports', { mapFocus: { back: true } })} style={{ ...btnGhost, minHeight: 40 }}>Back to the map</button>}
+              <button type="button" onClick={() => setFocus(null)} style={{ ...btnGhost, minHeight: 40 }}>Show everyone</button>
+            </div>
+          ) : canOpenMap && (
+            <div style={{ display: 'flex', justifyContent: 'flex-end', margin: '-6px 0 10px' }}>
+              <button type="button" onClick={() => onNavigate?.('reports', { mapFocus: { back: true } })}
+                style={{ border: 'none', background: 'none', color: 'var(--org-ink)', fontSize: 12.5, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit', display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 36, padding: '0 4px' }}>
+                <Icon name="location" size={15} />Where your {terms.people} live, on the map
+              </button>
+            </div>
+          )}
           <PeopleRoster
             records={filtered} total={children.length} terms={terms} primary={primary} loading={loading}
             search={search} onSearch={setSearch} groupFilter={groupFilter} groups={groupOptions} onGroup={setGroupFilter}
             quickFilter={quickFilter} onFilter={setQuickFilter} sort={sort} onSort={setSort}
-            onClear={() => { setSearch(''); setGroupFilter('all'); setQuickFilter(null) }}
+            onClear={() => { setSearch(''); setGroupFilter('all'); setQuickFilter(null); setFocus(null) }}
             onOpen={setSelectedId} onAdd={() => setShowChooser(true)} groupLabel={groupLabel}
             latestAttByChild={latestAttByChild} medicalAlerts={medicalAlerts} consentIssue={consentIssue} age={age}
           />
@@ -220,7 +253,7 @@ export default function ChildrenDirectory({ org, session, onNavigate, initialOpe
           latestAtt={latestAttByChild[selected.id]}
           notes={sessionNotes.filter(n => n.child_id === selected.id).slice(0, 5)}
           attendanceForChild={attendance.filter(a => a.child_id === selected.id)}
-          onNavigate={onNavigate} onConsentChanged={load} isMobile={isMobile} canOpenSafeguarding={canOpenSafeguarding}
+          onNavigate={onNavigate} onConsentChanged={load} isMobile={isMobile} canOpenSafeguarding={canOpenSafeguarding} canOpenMap={canOpenMap}
           onPhotoChanged={(id, path) => setChildren(prev => prev.map(c => (c.id === id ? { ...c, photo_url: path } : c)))}
         />
       </PeopleProfileDrawer>}
@@ -240,7 +273,8 @@ export default function ChildrenDirectory({ org, session, onNavigate, initialOpe
   )
 }
 
-function ChildProfile({ child, siblings = [], onOpenChild, org, session, primary, authUserId, groupLabel, consentRec, latestAtt, notes, attendanceForChild, onNavigate, onConsentChanged, onPhotoChanged, isMobile, canOpenSafeguarding }) {
+function ChildProfile({ child, siblings = [], onOpenChild, org, session, primary, authUserId, groupLabel, consentRec, latestAtt, notes, attendanceForChild, onNavigate, onConsentChanged, onPhotoChanged, isMobile, canOpenSafeguarding, canOpenMap = false }) {
+  const area = useAreaFor(child.postcode)
   const [savingConsent, setSavingConsent] = useState(null)
   const [uploadingPhoto, setUploadingPhoto] = useState(false)
   const [photoError, setPhotoError] = useState('')
@@ -370,6 +404,20 @@ function ChildProfile({ child, siblings = [], onOpenChild, org, session, primary
           <Row label="School / Setting" value={child.school} />
           <Row label="SEN" value={child.sen} />
           {aboutLines(child).map(([l, v]) => <Row key={l} label={l} value={v} />)}
+          {area?.ward && (
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, padding: '6px 0', fontSize: 12.5 }}>
+              <span style={{ color: 'var(--text3)' }}>Area</span>
+              <span style={{ textAlign: 'right' }}>
+                <span style={{ display: 'block', fontWeight: 700, color: 'var(--text)' }}>{area.ward}{area.council ? `, ${area.council}` : ''}</span>
+                {canOpenMap && (
+                  <button type="button" onClick={() => onNavigate?.('reports', { mapFocus: { childId: child.id } })}
+                    style={{ border: 'none', background: 'none', padding: '2px 0 0', color: 'var(--org-ink)', fontSize: 12, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit' }}>
+                    See their area on the map ›
+                  </button>
+                )}
+              </span>
+            </div>
+          )}
           <Row label="Membership" value={child.is_walk_in ? 'Walk-in' : 'Standard'} />
           {child.notes && <div style={{ fontSize: 12, color: 'var(--text2)', marginTop: 8, paddingTop: 8, borderTop: '1px solid rgba(15,23,42,0.06)' }}>{child.notes}</div>}
         </div>

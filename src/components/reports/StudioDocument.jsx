@@ -5,6 +5,7 @@ import {
 } from '../../lib/insights'
 import { breakdownRows, includesSafeguarding, sectionByKey, sectionLabel, withoutNamedSections } from '../../lib/reportStudio'
 import { BarList, ColumnChart, DataTable, LineChart } from './charts'
+import { WhereTheyLive, WhoTheyAre, mapSectionHint } from './MapSections'
 import {
   DocFooter, DocMasthead, INK, MUTED, RULE, Section, SpecSections, docPalette, formatPeriod,
 } from './docShared'
@@ -52,7 +53,7 @@ function Headline({ tiles, isMobile, comparison }) {
   )
 }
 
-export default function StudioDocument({ def, model: rawModel, docs = {}, org, terms, range, isAdmin, isMobile, filterLabels = [], loadingDocs = [], interactive = true }) {
+export default function StudioDocument({ def, model: rawModel, docs = {}, mapView = null, mapState = null, org, terms, range, isAdmin, isMobile, filterLabels = [], loadingDocs = [], interactive = true }) {
   const model = redactForViewer(rawModel, isAdmin)
   const palette = docPalette(org)
   const prev = range?.valid ? previousPeriod(range) : null
@@ -76,6 +77,20 @@ export default function StudioDocument({ def, model: rawModel, docs = {}, org, t
           {s.field === 'closing' && <h2 style={{ margin: '0 0 10px', fontSize: 13, fontWeight: 900, color: INK, letterSpacing: 0.6, textTransform: 'uppercase' }}>{title}</h2>}
           <Paragraphs text={text} />
         </section>
+      )
+    }
+
+    // The map sections come from their own data, not the insights model, so
+    // they are answered before the wait for it.
+    if (s.kind === 'map' || s.kind === 'people') {
+      if (mapState?.error) return <Section key={key} title={title}><Placeholder>{mapState.error}</Placeholder></Section>
+      if (!mapView) return <Section key={key} title={title}><Placeholder>{mapState?.locating ? 'Finding postcodes on the map…' : 'Loading…'}</Placeholder></Section>
+      return (
+        <Section key={key} title={title} hint={mapSectionHint(mapView, terms, s.kind === 'map' ? 'where' : 'who')}>
+          {s.kind === 'map'
+            ? <WhereTheyLive view={mapView} terms={terms} palette={palette} showTables={def.showTables} />
+            : <WhoTheyAre view={mapView} terms={terms} palette={palette} isMobile={isMobile} />}
+        </Section>
       )
     }
 

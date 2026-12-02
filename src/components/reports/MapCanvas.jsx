@@ -26,6 +26,9 @@ const CSS = `
 .lsmap-pin.on { background: #b45309; }
 .lsmap-pin span { width: 8px; height: 8px; border-radius: 50%; background: #fff; }
 .lsmap .leaflet-marker-icon:focus-visible { outline: 3px solid var(--org-ink, #3730a3); outline-offset: 3px; border-radius: 50%; }
+.lsmap:focus { outline: none; }
+.lsmap:focus-visible { outline: 3px solid var(--org-ink, #3730a3); outline-offset: 2px; }
+.lsmap-bubble.hl { color: #fff; text-shadow: 0 0 3px rgba(15,23,42,.9), 0 0 1px rgba(15,23,42,.9); }
 [data-theme="dark"] .lsmap .leaflet-tile-pane { filter: brightness(.8) contrast(1.06) saturate(.85); }
 `
 
@@ -41,12 +44,14 @@ const escapeHtml = (s) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<
 
 const UK = { center: [54.6, -3.2], zoom: 6 }
 
-export default function MapCanvas({ mode, areas, dots, places, showPlaces, selected, onSelect, focus, height, label }) {
+export default function MapCanvas({ mode, areas, dots, places, showPlaces, highlight = false, selected, onSelect, onView, focus, height, label }) {
   const el = useRef(null)
   const map = useRef(null)
   const layer = useRef(null)
   const pick = useRef(onSelect)
   pick.current = onSelect
+  const seen = useRef(onView)
+  seen.current = onView
 
   useEffect(() => {
     ensureStyle()
@@ -71,6 +76,11 @@ export default function MapCanvas({ mode, areas, dots, places, showPlaces, selec
     m.on('mouseout', () => m.scrollWheelZoom.disable())
     layer.current = L.layerGroup().addTo(m)
     map.current = m
+    // What is on screen, so "Save image" can picture exactly that.
+    m.on('moveend', () => {
+      const b = m.getBounds()
+      seen.current?.([[b.getSouth(), b.getWest()], [b.getNorth(), b.getEast()]])
+    })
     // The panel beside the map opens and closes, and phones rotate: Leaflet
     // must be told its box changed or it draws tiles for the old size.
     const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => m.invalidateSize()) : null
@@ -88,21 +98,29 @@ export default function MapCanvas({ mode, areas, dots, places, showPlaces, selec
       // Canvas, not SVG: hundreds of dots stay smooth on an older phone.
       const renderer = L.canvas({ padding: 0.3 })
       const fill = getComputedStyle(el.current).getPropertyValue('--org-solid').trim() || '#3730a3'
-      dots.forEach(d => L.circleMarker([d.lat, d.lng], {
-        renderer, radius: 6, weight: 1.5, color: '#ffffff', fillColor: fill, fillOpacity: 0.78, interactive: false,
+      // With a highlight, everyone else is grey and drawn first, so the
+      // highlighted dots sit on top.
+      const ordered = highlight ? [...dots].sort((a, b) => Number(a.hl) - Number(b.hl)) : dots
+      ordered.forEach(d => L.circleMarker([d.lat, d.lng], {
+        renderer, radius: 6, weight: 1.5, color: '#ffffff',
+        fillColor: highlight && !d.hl ? '#94a3b8' : fill, fillOpacity: highlight && !d.hl ? 0.55 : 0.82, interactive: false,
       }).addTo(g))
     } else {
       const max = Math.max(1, ...areas.map(a => a.count))
       areas.forEach(a => {
         const size = Math.round(26 + 34 * Math.sqrt(a.count / max))
         const on = selected === `area:${a.key}`
+        // The highlighted share as a wedge in the brand colour on grey, read
+        // clockwise from twelve o'clock like a clock face.
+        const share = highlight ? Math.round(((a.hl || 0) / a.count) * 1000) / 10 : null
+        const fill = share == null ? '' : `background:conic-gradient(var(--org-solid, #3730a3) 0 ${share}%, #cbd5e1 ${share}% 100%);`
         const marker = L.marker([a.lat, a.lng], {
           icon: L.divIcon({
             className: 'lsmap-icon',
-            html: `<div class="lsmap-bubble${on ? ' on' : ''}" style="font-size:${size > 44 ? 14 : 12}px">${a.count}</div>`,
+            html: `<div class="lsmap-bubble${on ? ' on' : ''}${share == null ? '' : ' hl'}" style="${fill}font-size:${size > 44 ? 14 : 12}px">${a.count}</div>`,
             iconSize: [size, size],
           }),
-          title: `${a.label}: ${a.count}`,
+          title: share == null ? `${a.label}: ${a.count}` : `${a.label}: ${a.count}, ${a.hl || 0} highlighted (${Math.round(share)}%)`,
           keyboard: true,
           // Small areas draw over big ones, so a small one beside a big one stays clickable.
           zIndexOffset: (on ? 10000 : 0) + (1000 - Math.min(999, a.count)),
@@ -127,7 +145,7 @@ export default function MapCanvas({ mode, areas, dots, places, showPlaces, selec
         marker.addTo(g)
       })
     }
-  }, [mode, areas, dots, places, showPlaces, selected])
+  }, [mode, areas, dots, places, showPlaces, selected, highlight])
 
   useEffect(() => {
     const m = map.current

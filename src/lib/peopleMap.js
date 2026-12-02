@@ -115,7 +115,7 @@ export function visitBand(n) {
  * filters use. `visits` is how many sessions they came to in the period;
  * `geo` is their postcode's place on the map, when it was found.
  */
-export function toMapPerson(child, { onDate, visits = 0, geo = null, joinedOn = null }) {
+export function toMapPerson(child, { onDate, visits = 0, prevVisits = 0, geo = null, joinedOn = null }) {
   const pc = parsePostcode(child.postcode)
   const eth = ethnicityOf(child.ethnicity)
   return {
@@ -127,8 +127,13 @@ export function toMapPerson(child, { onDate, visits = 0, geo = null, joinedOn = 
     ethnicity: eth.group,
     ethnicity_detail: eth.detail,
     needs: CIRCUMSTANCE_OPTIONS.filter(o => child[o.key] === 'yes').map(o => o.key),
+    // Whether anyone has answered the circumstances questions for them at all:
+    // "nobody gets free school meals" and "nobody has been asked" read the
+    // same as a count and must not in a report.
+    needsAsked: CIRCUMSTANCE_OPTIONS.some(o => child[o.key] != null && child[o.key] !== ''),
     visits,
     visit_band: visitBand(visits),
+    prevVisits,
     group: child.group_name || null,
     active: child.active !== false,
     joinedOn,
@@ -263,7 +268,9 @@ export const LEVELS = [
   { key: 'sector', label: 'Postcode sector', noun: 'postcode sector' },
 ]
 
-function areaOf(p, level) {
+/** The area a person is counted in at a level, or null when they have no place. */
+export function areaOf(p, level) {
+  if (!p?.geo) return null
   if (level === 'ward') {
     if (!p.geo?.ward) return null
     return { key: `${p.geo.ward}|${p.geo.council || ''}`, label: p.geo.ward, sub: p.geo.council || null }
@@ -414,7 +421,7 @@ const pct = (n, d) => (d > 0 ? Math.round((n / d) * 100) : 0)
  * A few plain sentences about what the map shows, for people who would
  * rather read than squint at bubbles. Counts only.
  */
-export function mapFacts({ shown, mapped, areas, places, level, terms }) {
+export function mapFacts({ shown, mapped, areas, places, level, terms, previous = null, highlight = null }) {
   const facts = []
   const people = terms?.people || 'young people'
   const sessions = terms?.sessions || 'sessions'
@@ -424,6 +431,34 @@ export function mapFacts({ shown, mapped, areas, places, level, terms }) {
   const top = areas[0]
   if (top) {
     facts.push({ key: 'top', tone: 'neutral', text: `More live in ${top.label} than anywhere else: ${top.count} of ${mapped.length} (${pct(top.count, mapped.length)}%).` })
+  }
+  if (previous) {
+    const d = mapped.length - previous.mapped
+    facts.push({
+      key: 'change', tone: d > 0 ? 'good' : d < 0 ? 'bad' : 'neutral',
+      text: d === 0 ? `The same number on the map as the period before (${previous.mapped}).`
+        : `${Math.abs(d)} ${d > 0 ? 'more' : 'fewer'} on the map than the period before (${previous.mapped}).`,
+    })
+    const rise = [...areas].filter(a => a.count - a.prev > 0).sort((a, b) => (b.count - b.prev) - (a.count - a.prev))[0]
+    if (rise && rise.prev > 0) facts.push({ key: 'rise', tone: 'good', text: `Biggest rise: ${rise.label}, ${rise.count} up from ${rise.prev}.` })
+    if (previous.newAreas > 0 && previous.mapped > 0) {
+      facts.push({ key: 'new_areas', tone: 'good', text: `${previous.newAreas} ${previous.newAreas === 1 ? noun : `${noun}s`} on the map this period had nobody in the period before.` })
+    }
+  }
+  if (highlight) {
+    // Shares of tiny areas swing on one person; only areas with five or more
+    // are compared, and only when there are at least two of them.
+    const big = areas.filter(a => a.count >= 5)
+    const total = areas.reduce((t, a) => t + (a.hl || 0), 0)
+    facts.push({ key: 'hl_total', tone: 'neutral', text: `${highlight.label} (${highlight.dimLabel.toLowerCase()}): ${total} of ${mapped.length} on the map (${pct(total, mapped.length)}%).` })
+    if (big.length >= 2) {
+      const sorted = [...big].sort((a, b) => b.hl / b.count - a.hl / a.count)
+      const hi = sorted[0]
+      const lo = sorted[sorted.length - 1]
+      if (hi.hl / hi.count !== lo.hl / lo.count) {
+        facts.push({ key: 'hl_spread', tone: 'neutral', text: `The share is highest in ${hi.label} (${pct(hi.hl, hi.count)}%) and lowest in ${lo.label} (${pct(lo.hl, lo.count)}%), among ${noun}s with five or more.` })
+      }
+    }
   }
   if (areas.length > 3) {
     const three = areas.slice(0, 3).reduce((t, a) => t + a.count, 0)
@@ -450,17 +485,27 @@ export function mapFacts({ shown, mapped, areas, places, level, terms }) {
 // ─────────────────────────────────────────────────────────── download
 
 /** The areas as CSV blocks for toCsv: counts only, never names. */
-export function areasCsvBlocks({ areas, places, level, total, terms, rangeLabel, whoLabel, filterLabels = [] }) {
+export function areasCsvBlocks({ areas, places, level, total, terms, rangeLabel, whoLabel, filterLabels = [], previous = null, highlight = null }) {
   const lv = LEVELS.find(l => l.key === level) || LEVELS[0]
   const placed = places.filter(p => p.geo)
   const rows = areas.map(a => {
     const near = placed.length ? a.people.filter(p => nearest(p.geo, placed).miles <= 1).length : null
-    return [a.label, a.sub || '', a.count, pct(a.count, total), near == null ? '' : near]
+    return [
+      a.label, a.sub || '', a.count, pct(a.count, total),
+      ...(previous ? [a.prev || 0, a.count - (a.prev || 0)] : []),
+      ...(highlight ? [a.hl || 0, pct(a.hl || 0, a.count)] : []),
+      near == null ? '' : near,
+    ]
   })
   return [
     { title: `Where ${terms?.people || 'young people'} live: ${whoLabel}, ${rangeLabel}${filterLabels.length ? ` (${filterLabels.join('; ')})` : ''}` },
     {
-      columns: [{ label: lv.label }, { label: 'Council' }, { label: terms?.People || 'People' }, { label: 'Share %' }, { label: 'Within a mile of a session place' }],
+      columns: [
+        { label: lv.label }, { label: 'Council' }, { label: terms?.People || 'People' }, { label: 'Share %' },
+        ...(previous ? [{ label: 'Period before' }, { label: 'Change' }] : []),
+        ...(highlight ? [{ label: highlight.label }, { label: `${highlight.label} %` }] : []),
+        { label: 'Within a mile of a session place' },
+      ],
       rows,
     },
     ...(places.length ? [{
@@ -469,4 +514,179 @@ export function areasCsvBlocks({ areas, places, level, total, terms, rangeLabel,
       rows: places.map(p => [p.name, p.postcode, p.sessions]),
     }] : []),
   ]
+}
+
+// ─────────────────────────────────────────────────────────── saved settings
+
+// The map's choices as a report saves them. Everything is checked, because a
+// saved report is JSON that anyone with edit rights could have written.
+export const HIGHLIGHT_DIMS = ['gender', 'age', 'ethnicity', 'needs', 'visits']
+
+export function parseHighlight(v) {
+  if (typeof v !== 'string') return null
+  const i = v.indexOf(':')
+  if (i < 1) return null
+  const dim = v.slice(0, i)
+  const value = v.slice(i + 1)
+  const d = dimension(dim)
+  if (!d || !HIGHLIGHT_DIMS.includes(dim) || !value) return null
+  const opt = d.options.find(o => o.value === value)
+  return { key: v, dim, value, label: opt?.label || value, dimLabel: d.label }
+}
+
+export function isHighlighted(person, hl) {
+  const v = dimension(hl.dim).value(person)
+  return Array.isArray(v) ? v.includes(hl.value) : v === hl.value
+}
+
+/** What can be highlighted among these people: only options someone has. */
+export function highlightChoices(people) {
+  return HIGHLIGHT_DIMS.map(key => {
+    const d = dimension(key)
+    const opts = facet(people, {}, key).filter(o => o.count > 0 && o.value !== NOT_RECORDED && o.value !== 'Prefer not to say')
+    return { key, label: d.label, options: opts.map(o => ({ value: `${key}:${o.value}`, label: o.label })) }
+  }).filter(g => g.options.length)
+}
+
+export function sanitizeMapSettings(raw) {
+  const r = raw && typeof raw === 'object' ? raw : {}
+  const filters = {}
+  DIMENSIONS.forEach(d => {
+    const v = r.filters?.[d.key]
+    if (!Array.isArray(v)) return
+    const list = [...new Set(v.filter(x => typeof x === 'string' && x.trim()).map(x => x.slice(0, 80)))].slice(0, 30)
+    if (list.length) filters[d.key] = list
+  })
+  return {
+    who: WHO.some(w => w.key === r.who) ? r.who : 'came',
+    level: LEVELS.some(l => l.key === r.level) ? r.level : 'ward',
+    showPlaces: r.showPlaces !== false,
+    highlight: parseHighlight(r.highlight) ? r.highlight : '',
+    filters,
+  }
+}
+
+/** The map's choices in words, for a report's hint line and its CSV. */
+export function describeMapSettings(settings, terms) {
+  const s = sanitizeMapSettings(settings)
+  const active = withoutOnlyFor(s.filters, s.who)
+  const who = WHO.find(w => w.key === s.who)
+  const filters = DIMENSIONS.filter(d => active[d.key]?.length)
+    .map(d => `${d.key === 'ethnicity_detail' ? 'Ethnicity' : d.label}: ${active[d.key].map(v => d.options.find(o => o.value === v)?.label || v).join(', ')}`)
+  const people = terms?.people || 'young people'
+  const whoText = s.who === 'came' ? `${people} who came in the period` : s.who === 'new' ? `${people} new in the period` : `everyone on record`
+  return { who: who.label, whoText, level: (LEVELS.find(l => l.key === s.level) || LEVELS[0]).label, filters }
+}
+
+// ─────────────────────────────────────────────────────────── one view
+
+/**
+ * Everything the map, a report section and a download need, from the people,
+ * the places and a set of choices -- worked out once so the screen, the
+ * printed report and the CSV cannot disagree.
+ *
+ * With `prevFrom`/`prevTo`, each area also carries `prev`: how many were in
+ * it in the period before, by the same rule (who came then, or who was new
+ * then) and the same filters.
+ */
+export function buildMapView(people, places, settings, { from, to, prevFrom, prevTo, groups = [], terms } = {}) {
+  const s = sanitizeMapSettings(settings)
+  const active = withoutOnlyFor(s.filters, s.who)
+  const base = whoSet(people, s.who, { from, to, groups })
+  const shown = base.filter(p => matches(p, active))
+  const mapped = shown.filter(p => p.geo)
+  const areas = buildAreas(mapped, s.level)
+  const highlight = parseHighlight(s.highlight)
+  if (highlight) areas.forEach(a => { a.hl = a.people.filter(p => isHighlighted(p, highlight)).length })
+
+  let previous = null
+  if (s.who !== 'all' && prevFrom && prevTo) {
+    const then = people.map(p => ({ ...p, visits: p.prevVisits || 0, visit_band: visitBand(p.prevVisits || 0) }))
+    const pShown = whoSet(then, s.who, { from: prevFrom, to: prevTo, groups }).filter(p => matches(p, active))
+    const pMapped = pShown.filter(p => p.geo)
+    const before = new Map(buildAreas(pMapped, s.level).map(a => [a.key, a.count]))
+    areas.forEach(a => { a.prev = before.get(a.key) || 0 })
+    previous = {
+      from: prevFrom, to: prevTo, shown: pShown.length, mapped: pMapped.length,
+      newAreas: areas.filter(a => !before.has(a.key)).length,
+    }
+  }
+
+  const shownPlaces = s.showPlaces ? places : []
+  const facts = mapFacts({ shown, mapped, areas, places: shownPlaces, level: s.level, terms, previous, highlight })
+  return { settings: s, active, base, shown, mapped, areas, previous, highlight, places: shownPlaces, facts }
+}
+
+// ─────────────────────────────────────────────────────────── who they are
+
+/**
+ * The people shown, split by each question, for "Who they are". Options in
+ * their own order (age bands young to old), "Not recorded" kept so a reader
+ * sees how complete the answers are.
+ */
+export function demographicSplits(people, { who = 'came' } = {}) {
+  const ordered = (key) => {
+    const d = dimension(key)
+    const counts = new Map()
+    people.forEach(p => {
+      const v = d.value(p)
+      for (const x of d.multi ? v : [v]) if (x != null) counts.set(x, (counts.get(x) || 0) + 1)
+    })
+    const known = d.options.filter(o => counts.has(o.value)).map(o => ({ value: o.value, label: o.title || o.label, count: counts.get(o.value) }))
+    const extra = [...counts.entries()].filter(([v]) => !d.options.some(o => o.value === v)).map(([v, n]) => ({ value: v, label: v, count: n }))
+    return [...known, ...extra]
+  }
+  const asked = people.filter(p => p.needsAsked).length
+  return {
+    total: people.length,
+    gender: ordered('gender'),
+    age: ordered('age'),
+    ethnicity: ordered('ethnicity'),
+    needs: ordered('needs'),
+    needsAsked: asked,
+    visits: who === 'came' ? ordered('visits') : [],
+  }
+}
+
+/**
+ * What a reader should know about how complete the answers are, in plain
+ * words. Replaces the old blanket "not recorded in this system": the form now
+ * asks, so the honest statement is how many have been answered.
+ */
+export function recordingNotes(view, terms) {
+  const out = []
+  const people = terms?.people || 'young people'
+  const person = terms?.person || 'young person'
+  const total = view.shown.length
+  if (!total) return out
+  const missing = (key) => view.shown.filter(p => dimension(key).value(p) === NOT_RECORDED).length
+  const noGender = missing('gender')
+  const noEth = missing('ethnicity')
+  if (noGender) out.push(`${noGender} of the ${total} ${people} have no gender recorded.`)
+  if (noEth) out.push(`${noEth} of the ${total} ${people} have no ethnicity recorded.`)
+  const off = total - view.mapped.length
+  if (off) out.push(`${off} of the ${total} have no postcode recorded, or one that could not be placed, so are not on the map.`)
+  const asked = view.shown.filter(p => p.needsAsked).length
+  if (asked === 0) out.push(`Free school meals, disability, young carer and care status are asked on each ${person}’s record, but none is recorded yet for these ${people}.`)
+  else if (asked < total) out.push(`Free school meals, disability, young carer and care status are recorded for ${asked} of the ${total}; the counts shown are of those answered "yes", so treat them as a minimum.`)
+  return out
+}
+
+// ─────────────────────────────────────────────────────────── to the records
+
+/**
+ * The gaps that keep people off the map or out of "Who they are", each with
+ * the people in it, so one click opens them on the Young People page to fill
+ * in. Only gaps somebody has; biggest first.
+ */
+export function recordGaps(people, terms) {
+  const p = terms?.people || 'young people'
+  const gaps = [
+    { key: 'postcode', label: 'no postcode, or one that could not be found', short: 'Not on the map', ids: people.filter(x => !x.geo).map(x => x.id) },
+    { key: 'gender', label: 'no gender recorded', short: 'No gender', ids: people.filter(x => x.gender === NOT_RECORDED).map(x => x.id) },
+    { key: 'ethnicity', label: 'no ethnicity recorded', short: 'No ethnicity', ids: people.filter(x => x.ethnicity === NOT_RECORDED).map(x => x.id) },
+    { key: 'age', label: 'no date of birth', short: 'No date of birth', ids: people.filter(x => x.age === 'unknown').map(x => x.id) },
+    { key: 'needs', label: 'circumstances never asked (free school meals, disability, young carer, care)', short: 'Circumstances not asked', ids: people.filter(x => !x.needsAsked).map(x => x.id) },
+  ]
+  return gaps.filter(g => g.ids.length).map(g => ({ ...g, text: `${g.ids.length} ${g.ids.length === 1 ? (terms?.person || 'young person') : p} with ${g.label}` }))
 }
