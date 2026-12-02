@@ -2945,7 +2945,20 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
   const [medicalReviews, setMedicalReviews] = useState([]);
   const [loading, setLoading] = useState(true);
   const isMobile = useIsMobile();
-  const [openLiveSessionId, setOpenLiveSessionId] = useState(null);
+  // The open register stays open until its × is pressed. Clicking outside it
+  // no longer closes it, and it is remembered for this browser tab, so
+  // leaving Home, a refresh or Home reloading brings it back as it was.
+  const openRegisterKey = `ls_open_register_${orgId}`;
+  const [openLiveSessionId, setOpenLiveSessionIdState] = useState(() => {
+    try { return orgId ? sessionStorage.getItem(openRegisterKey) : null } catch (e) { return null }
+  });
+  const setOpenLiveSessionId = useCallback((id) => {
+    setOpenLiveSessionIdState(id);
+    try {
+      if (id) sessionStorage.setItem(openRegisterKey, id);
+      else sessionStorage.removeItem(openRegisterKey);
+    } catch (e) { /* private mode: it just isn't remembered */ }
+  }, [openRegisterKey]);
   const [kioskRequestSessionId, setKioskRequestSessionId] = useState(null);
   const [infoModalSession, setInfoModalSession] = useState(null);
 
@@ -3155,6 +3168,13 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
   }, [sessions, reflections]);
 
   const todaySessionIds = useMemo(() => new Set(todaySessions.map(s => s.id)), [todaySessions]);
+  // A remembered register whose session has since closed, or is no longer
+  // on today's list, is forgotten rather than reopening later.
+  useEffect(() => {
+    if (loading || !openLiveSessionId) return;
+    const still = todaySessions.find(s => s.id === openLiveSessionId);
+    if (!still || still.closed_at) setOpenLiveSessionId(null);
+  }, [loading, openLiveSessionId, todaySessions, setOpenLiveSessionId]);
   const todayAttendance = useMemo(() => attendance.filter(a => todaySessionIds.has(a.session_id)), [attendance, todaySessionIds]);
   // Cumulative attendance for the day — anyone who has arrived, whether or not they've
   // since signed out — so this matches the "signed in + signed out" total shown on each
@@ -4077,7 +4097,7 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
                     background: isMobile ? '#0B1023' : 'rgba(8,11,23,0.7)',
                     alignItems: isMobile ? 'stretch' : 'center', justifyContent: isMobile ? 'flex-start' : 'center',
                     padding: isMobile ? 0 : 24, boxSizing: 'border-box',
-                  }} onClick={isMobile ? undefined : (e) => { if (e.target === e.currentTarget) setOpenLiveSessionId(null) }}>
+                  }}>
                     <div style={{
                       position: 'relative',
                       width: '100%', maxWidth: isMobile ? 'none' : 720, maxHeight: isMobile ? 'none' : '90vh',
