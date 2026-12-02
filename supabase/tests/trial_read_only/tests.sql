@@ -1,4 +1,4 @@
--- Read-only once the plan ends, after 20261202120000_trial_end_read_only.sql.
+-- Read-only once the plan ends, after 20261202140000_trial_end_read_only.sql.
 \set ON_ERROR_STOP on
 \set QUIET on
 \pset tuples_only on
@@ -117,8 +117,12 @@ select t.ok(not t.fails($$select public.claim_invite_profile('cccccccc-0000-0000
             'lapsed: an invite can still be claimed');
 reset role;
 select t.ok((select org_id from public.user_profiles where id = t.id('newbie')) = t.org('lapsed')
-            and (select status from public.admin_invites where token = 'cccccccc-0000-0000-0000-000000000001') = 'accepted',
-            '...and the invitee is in, read-only');
+            and (select status from public.admin_invites where token = 'cccccccc-0000-0000-0000-000000000001') = 'accepted'
+            and exists (select 1 from public.module_access_grants where user_id = t.id('newbie')),
+            '...and the invitee is in, read-only, with the access they were invited with');
+select t.as('adminL');
+select t.ok(t.locked($$insert into public.module_access_grants (org_id, user_id, module_key, level) values (t.org('lapsed'), t.id('staffL'), 'hr', 'edit')$$),
+            'lapsed: outside a claim, nobody can change someone''s access');
 
 select t.as('adminL');
 select t.ok(t.locked($$insert into public.org_payment_settings (org_id, account_name) values (t.org('lapsed'), 'x')$$),

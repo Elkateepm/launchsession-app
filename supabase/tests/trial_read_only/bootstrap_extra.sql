@@ -125,15 +125,24 @@ language plpgsql security definer set search_path = public as $$
 begin
   insert into public.children (org_id, name) select o.id, p_name from public.organisations o where o.slug = p_org_slug;
 end $$;
---   claim_invite_profile: the invitee's own row, plus the invite.
+--   claim_invite_profile (20261202120000_invite_access): the invitee's own
+--   row, the access the inviter chose, then the invite. It flags itself with
+--   app.claiming_invite, as live.
+alter table public.module_access_grants add column if not exists note text;
+create trigger trg_org_write_lock before insert or update or delete on public.module_access_grants
+  for each row execute function public.enforce_org_write_lock();
+grant select, insert, update, delete on public.module_access_grants to authenticated;
 create function public.claim_invite_profile(p_token uuid) returns void
 language plpgsql security definer set search_path = public as $$
 declare i public.admin_invites;
 begin
   select * into i from public.admin_invites where token = p_token and status = 'pending';
   if i.id is null then raise exception 'no such invite'; end if;
+  perform set_config('app.claiming_invite', 'on', true);
   insert into public.user_profiles (id, email, org_id, role) values (auth.uid(), i.email, i.org_id, i.role)
     on conflict (id) do update set org_id = excluded.org_id, role = excluded.role;
+  insert into public.module_access_grants (org_id, user_id, module_key, level, note)
+    values (i.org_id, auth.uid(), 'registers', 'view', 'Chosen when invited');
   update public.admin_invites set status = 'accepted' where id = i.id;
 end $$;
 grant execute on function public.rpc_create_session(text), public.set_safeguarding_password(text),

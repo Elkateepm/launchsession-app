@@ -15,7 +15,7 @@ and never connects to Supabase. It:
 4. runs `before.sql`, which shows the holes: a lapsed organisation could
    create sessions through an RPC, rename itself, set section passwords,
    re-role people, save bank details and upload files;
-5. applies `20261202120000_trial_end_read_only.sql` twice;
+5. applies `20261202140000_trial_end_read_only.sql` twice;
 6. runs `tests.sql`: six organisations (lapsed, running, unfinished signup,
    no end date, cancelled, LaunchSession's own), every "cannot" checked to be
    refused by the lock itself (`t.locked`), every "can" (reading, own

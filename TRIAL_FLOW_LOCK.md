@@ -27,7 +27,7 @@ The organisation becomes **read-only**, it is not deleted and not suspended:
   member's writes, whether they write to the table directly or through a
   SECURITY DEFINER RPC (the RPC case is told apart by the request's JWT role,
   since `current_user` is the function owner there). Since
-  `20261202120000_trial_end_read_only.sql` it also covers:
+  `20261202140000_trial_end_read_only.sql` it also covers:
   - `organisations` itself (`trg_org_settings_lock`), except the charity
     claim in Billing and first-time onboarding, so nobody is wedged out of
     paying;

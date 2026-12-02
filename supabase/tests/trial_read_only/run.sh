@@ -30,8 +30,8 @@ psql_ -d t -f "$here/fixtures.sql" >/dev/null
 echo "== before the migration =="
 psql_ -d t -f "$here/before.sql" | grep "ok"
 
-psql_ -d t -f "$mig/20261202120000_trial_end_read_only.sql" >/dev/null 2>"$dir/m.err" || { cat "$dir/m.err"; exit 1; }
-psql_ -d t -f "$mig/20261202120000_trial_end_read_only.sql" >/dev/null 2>"$dir/m.err" || { cat "$dir/m.err"; exit 1; }
+psql_ -d t -f "$mig/20261202140000_trial_end_read_only.sql" >/dev/null 2>"$dir/m.err" || { cat "$dir/m.err"; exit 1; }
+psql_ -d t -f "$mig/20261202140000_trial_end_read_only.sql" >/dev/null 2>"$dir/m.err" || { cat "$dir/m.err"; exit 1; }
 echo "== migration applied twice =="
 
 echo "== after the migration =="

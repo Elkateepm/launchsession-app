@@ -80,6 +80,12 @@ set search_path = pg_catalog, public
 as $$
 begin
   if p_org is null then return false; end if;
+  -- Claiming an invite is signing in, not editing: claim_invite_profile()
+  -- writes the person's own profile and, since 20261202120000_invite_access,
+  -- the access the inviter chose (module_access_grants). It marks itself with
+  -- this transaction-local flag, which clients cannot set (the profile guard
+  -- trusts it the same way).
+  if current_setting('app.claiming_invite', true) = 'on' then return false; end if;
   if not coalesce(p_direct, false) then
     if public.request_jwt_role() <> 'authenticated' then return false; end if;
     if pg_trigger_depth() > 1 then return false; end if;
