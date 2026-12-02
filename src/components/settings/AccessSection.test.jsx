@@ -93,7 +93,8 @@ test('a preset sets every area for the person in one go', async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'View only' }))
   await waitFor(() => expect(mockDb.writes).toHaveLength(1))
   expect(window.confirm).toHaveBeenCalled()
-  expect(mockDb.writes[0].payload).toHaveLength(19)
+  expect(mockDb.writes[0].payload).toHaveLength(14)
+  expect(mockDb.writes[0].payload.some(r => r.module_key === 'safeguarding')).toBe(false)
   expect(mockDb.writes[0].payload.every(r => r.user_id === 'u1')).toBe(true)
 })
 

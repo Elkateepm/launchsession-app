@@ -63,5 +63,7 @@ test('the chosen access goes with the invite', async () => {
   expect(await screen.findByText(/They'll be able to open: View only/)).toBeInTheDocument()
   const body = JSON.parse(global.fetch.mock.calls[0][1].body)
   expect(body).toMatchObject({ email: 'sam@example.com', role: 'staff', access_preset: 'View only' })
-  expect(body.access).toMatchObject({ registers: 'view', hr: 'none' })
+  expect(body.access).toMatchObject({ registers: 'view' })
+  // Sensitive information is never in a preset: an admin opens it afterwards.
+  expect(body.access.safeguarding).toBeUndefined()
 })

@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react'
 import AccessAreaList from './AccessAreaList'
 import {
-  PRESETS, ROLE_LABEL, LEVEL_LABEL, isAdminRole, roleNoun, effectiveAccess, roleAccess, accessSummary,
+  PRESETS, ROLE_LABEL, LEVEL_LABEL, isAdminRole, roleNoun, isSensitive, effectiveAccess, roleAccess, accessSummary,
   personalCount, matchingPreset,
 } from '../../../lib/accessModel'
 
@@ -117,7 +117,9 @@ function PersonEditor({ person, ctx, busy, isMobile, onBack, onSetLevel, onReset
       plan: 'Not on your plan',
       person: `Set for ${name.split(' ')[0]}`,
       role: `From the ${roleName} role`,
-      standard: `Standard for ${roleName}`,
+      standard: now.level === 'none' && isSensitive(key) && person.role === 'staff'
+        ? 'Sensitive: off until an admin turns it on'
+        : `Standard for ${roleName}`,
     }[now.source]
     return {
       level: now.level, chip, chipTone: now.source === 'person' ? 'own' : now.source === 'plan' ? 'warn' : 'muted',

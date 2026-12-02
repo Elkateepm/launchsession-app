@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 import AccessAreaList from './AccessAreaList'
-import { PRESETS, PERSON_ONLY, LEVEL_LABEL, roleAccess, standardLevel, orgHasModule } from '../../../lib/accessModel'
+import { PRESETS, PERSON_ONLY, LEVEL_LABEL, roleAccess, standardLevel, orgHasModule, isSensitive } from '../../../lib/accessModel'
 
 // Roles tab: what everyone on a role gets unless something is set for them
 // personally. Shows the real level in every row instead of "Default".
@@ -23,7 +23,8 @@ export default function AccessRoles({ ctx, members, onSetRole, onResetRole, onRo
     const now = roleAccess(role, key, ctx.defaults)
     return {
       level: now.level,
-      chip: now.source === 'role' ? 'Changed for this organisation' : 'Standard',
+      chip: now.source === 'role' ? (isSensitive(key) && now.level !== 'none' ? `Opened for every ${current.one} by an admin` : 'Changed for this organisation')
+        : isSensitive(key) && now.level === 'none' ? 'Standard: off until an admin turns it on' : 'Standard',
       chipTone: now.source === 'role' ? 'own' : 'muted',
       locked: false,
       canReset: now.source === 'role',

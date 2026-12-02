@@ -40,20 +40,31 @@ test('disciplinary records only open with a setting for that person', () => {
 
 test('summary reads like a sentence', () => {
   expect(accessSummary(admin, { org: trialOrg })).toBe('Everything')
-  expect(accessSummary(staff, { org: trialOrg })).toBe('Everything except HR')
-  expect(accessSummary(staff, { org: trialOrg, grants: { 'u1:payments': 'none', 'u1:reports': 'view' } })).toBe('15 full · 1 view only · 3 none')
+  expect(accessSummary(staff, { org: trialOrg })).toBe('Everything except sensitive information')
+  expect(accessSummary({ id: 'm', role: 'manager' }, { org: trialOrg })).toBe('Everything except HR')
+  expect(accessSummary(staff, { org: trialOrg, grants: { 'u1:payments': 'none', 'u1:reports': 'view' } })).toBe('13 full · 1 view only · 5 none')
 })
 
-test('presets cover every module, keep HR closed, and are recognised', () => {
+test('presets cover every area except sensitive information, and are recognised', () => {
+  const { SENSITIVE_KEYS } = require('./accessModel')
   PRESETS.forEach(p => {
-    ACCESS_MODULES.forEach(m => expect(['none', 'view', 'edit']).toContain(p.levels[m.key]))
-    expect(p.levels.hr).toBe('none')
-    expect(p.levels.hr_sensitive).toBe('none')
+    ACCESS_MODULES.filter(m => !SENSITIVE_KEYS.includes(m.key)).forEach(m => expect(['none', 'view', 'edit']).toContain(p.levels[m.key]))
+    SENSITIVE_KEYS.forEach(k => expect(p.levels[k]).toBeUndefined())
   })
   expect(matchingPreset(staff, { org: trialOrg })?.key).toBe('full')
   const grants = Object.fromEntries(presetGrantRows(PRESETS[2], { orgId: 'o', userId: 'u1' }).map(r => [`u1:${r.module_key}`, r.level]))
   expect(matchingPreset(staff, { org: trialOrg, grants })?.key).toBe('view')
-  expect(personalCount(staff, grants)).toBe(ACCESS_MODULES.length)
+  expect(personalCount(staff, grants)).toBe(ACCESS_MODULES.length - SENSITIVE_KEYS.length)
+})
+
+test('sensitive information is closed to staff until an admin opens it; managers keep theirs', () => {
+  const ctx = { org: trialOrg }
+  ;['safeguarding', 'medical_alerts', 'payments', 'hr', 'hr_sensitive'].forEach(k =>
+    expect(effectiveAccess(staff, k, ctx)).toEqual({ level: 'none', source: 'standard' }))
+  expect(effectiveAccess({ id: 'm', role: 'manager' }, 'safeguarding', ctx).level).toBe('edit')
+  expect(effectiveAccess(staff, 'safeguarding', { ...ctx, grants: { 'u1:safeguarding': 'view' } })).toEqual({ level: 'view', source: 'person' })
+  expect(effectiveAccess(staff, 'medical_alerts', { ...ctx, defaults: { 'staff:medical_alerts': 'view' } })).toEqual({ level: 'view', source: 'role' })
+  expect(ACCESS_GROUPS[ACCESS_GROUPS.length - 1]).toMatchObject({ key: 'sensitive', sensitive: true })
 })
 
 test('role presets never write per-person-only rows', () => {
@@ -75,7 +86,8 @@ test('invite choices: role or a preset, and only admins choose for managers and 
   expect(inviteAccessChoices('manager').map(c => c.key)).toEqual(['role', 'full', 'sessions', 'view'])
   expect(inviteAccessChoices('manager')[0].label).toBe('What every manager gets')
   expect(inviteAccessBody('role')).toEqual({})
-  expect(inviteAccessBody('view')).toMatchObject({ access_preset: 'View only', access: { registers: 'view', hr: 'none' } })
+  expect(inviteAccessBody('view')).toMatchObject({ access_preset: 'View only', access: { registers: 'view' } })
+  expect(inviteAccessBody('full').access.safeguarding).toBeUndefined()
   expect(can('admin', 'staff')).toBe(true)
   expect(can('manager', 'staff')).toBe(false)
 })
