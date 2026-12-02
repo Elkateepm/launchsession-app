@@ -21,6 +21,7 @@ import VolunteerInvites from './VolunteerInvites'
 import VolunteersToInvite from './VolunteersToInvite'
 import VolunteerRequestsCard from './VolunteerRequestsCard'
 import { openRequests } from '../../lib/volunteerRequests'
+import AddVolunteersToSessionModal from './AddVolunteersToSessionModal'
 
 const TABS = [
   { key: 'dashboard', label: 'Overview', icon: '❤️' },
@@ -50,7 +51,7 @@ const CHANNELS = [
   { key: 'push', label: 'Push', icon: '📲', wired: false },
 ]
 
-export default function VolunteersMain({ org, autoOpenInvite }) {
+export default function VolunteersMain({ org, autoOpenInvite, addToSession }) {
   const isMobile = useIsMobile()
   const [shareOpen, setShareOpen] = useState(false)
   const [volunteers, setVolunteers] = useState([])
@@ -69,6 +70,9 @@ export default function VolunteersMain({ org, autoOpenInvite }) {
   const [tab, setTab] = useState('dashboard')
 
   const [showInviteModal, setShowInviteModal] = useState(!!autoOpenInvite)
+  // Arrived from a session card's "Add volunteers": that session's picker,
+  // over the Coverage tab, which is where volunteers on sessions are shown.
+  const [addingToSession, setAddingToSession] = useState(null)
   const [showBroadcastModal, setShowBroadcastModal] = useState(false)
   const [showQR, setShowQR] = useState(false)
   const [showSignUpQR, setShowSignUpQR] = useState(false)
@@ -93,6 +97,18 @@ export default function VolunteersMain({ org, autoOpenInvite }) {
   const portalUrl = `${window.location.origin}/volunteer/${org?.slug}`
 
   useEffect(() => { if (org?.id) loadAll() }, [org?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!addToSession?.sessionId || !org?.id) return undefined
+    let alive = true
+    setTab('coverage')
+    // Read the one session rather than wait for the page's 60-day list.
+    supabase.from('sessions').select('*').eq('org_id', org.id).eq('id', addToSession.sessionId).limit(1)
+      .then(({ data }) => {
+        const match = (data || []).find(row => row.id === addToSession.sessionId)
+        if (alive && match) setAddingToSession(match)
+      })
+    return () => { alive = false }
+  }, [addToSession?.sessionId, addToSession?.token, org?.id])
   useEffect(() => { if (showQR && qrRef.current && !qrGenerated.current) generateQR() }, [showQR]) // eslint-disable-line react-hooks/exhaustive-deps
 
   async function loadAll() {
@@ -557,6 +573,19 @@ export default function VolunteersMain({ org, autoOpenInvite }) {
           )}
         </motion.div>
       </AnimatePresence>
+
+      {addingToSession && (
+        <AddVolunteersToSessionModal
+          session={addingToSession}
+          orgId={org?.id}
+          primary={primary}
+          secondary={org?.secondary_color || primary}
+          alreadyAssignedIds={sessionStaff.filter(r => r.session_id === addingToSession.id && r.volunteer_id).map(r => r.volunteer_id)}
+          isMobile={isMobile}
+          onClose={() => setAddingToSession(null)}
+          onDone={() => { setAddingToSession(null); loadAll() }}
+        />
+      )}
 
       {/* INVITE MODAL */}
       <AnimatePresence>

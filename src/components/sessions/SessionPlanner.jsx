@@ -1464,7 +1464,7 @@ function InsightsStrip({ completed, attendancePct, noShows, reached }) {
   )
 }
 
-export default function SessionPlanner({ org, session, onSessionSaved, initialReflectSessionId, autoOpenWizard, initialEditSessionId, initialPlanDate, initialPlanType, initialViewSessionId, autoOpenDuplicate, onNavigate, userRole }) {
+export default function SessionPlanner({ org, session, onSessionSaved, initialReflectSessionId, autoOpenWizard, initialEditSessionId, initialEditStep, initialPlanDate, initialPlanType, initialViewSessionId, autoOpenDuplicate, onNavigate, userRole }) {
   const orgId = org?.id
   const terms = useTerms()
   const preferencesKey = `ls_planner_view_${orgId}`
@@ -1514,6 +1514,8 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
   const [onlyNeedsVolunteers, setOnlyNeedsVolunteers] = useState(preferences.onlyNeedsVolunteers || false)
   const [search, setSearch] = useState(preferences.search || '')
   const [editing, setEditing] = useState(null)
+  // The wizard step an edit link asked for (Home's "Add staff" opens People).
+  const [editStartStep, setEditStartStep] = useState(null)
   const [saving, setSaving] = useState(false)
   const [selectedSession, setSelectedSession] = useState(null)
   const [viewingSession, setViewingSession] = useState(null)
@@ -1842,9 +1844,9 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
   useEffect(() => {
     if (!initialEditSessionId || loading) return
     const match = sessions.find(s => s.id === initialEditSessionId)
-    if (match) { setEditing(match); setView('wizard') }
+    if (match) { setEditing(match); setEditStartStep(initialEditStep || null); setView('wizard') }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialEditSessionId, loading, sessions])
+  }, [initialEditSessionId, initialEditStep, loading, sessions])
 
   // ── Derived lists for the redesigned tabs ──
   // "Needs review" is the operational inbox: any past session with an outstanding
@@ -1975,11 +1977,13 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
         initialPlan={!editing?.id ? editing : null}
         initialType={typeFilter === 'trips' ? 'trip' : undefined}
         editSession={editing?.id ? editing : null}
-        onCancel={() => { setView('list'); setInitialTemplate(null); setEditing(null) }}
+        initialStep={editing?.id ? editStartStep : null}
+        onCancel={() => { setView('list'); setInitialTemplate(null); setEditing(null); setEditStartStep(null) }}
         onNavigate={onNavigate}
         onPublished={async () => {
           setInitialTemplate(null)
           setEditing(null)
+          setEditStartStep(null)
           await loadData()
           await loadTemplates()
           if (onSessionSaved) onSessionSaved()
