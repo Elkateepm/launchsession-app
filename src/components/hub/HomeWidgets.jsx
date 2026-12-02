@@ -7,6 +7,8 @@ import { orgBrand } from '../shared/OrgPageHero'
 import { RiskRow, useSessionRisk } from '../riskassessments/SessionRiskRow'
 import { useCountUp } from './HubHomeSections'
 import { nextSession, countdownParts } from './homeWidgetData'
+import BirthdayEmailSheet, { useBirthdaySends } from './BirthdayEmailSheet'
+import { hasParentEmail } from '../../lib/birthdayEmail'
 
 // Home's widgets: the week at a glance, the next session counting down, the
 // birthdays coming up, what is worth planning for, and how many people came.
@@ -148,9 +150,15 @@ export function NextUpCard({ org, sessions, attendance, terms, after, canPlan, h
 // ── Birthdays ────────────────────────────────────────────────────────────────
 const AVATAR_HUES = ['#EC4899', '#F97316', '#8B5CF6', '#06B6D4', '#10B981', '#F59E0B']
 
-export function BirthdaysCard({ items, terms, onOpen }) {
+// canEmail: staff, managers, admins and owners can send each family one
+// birthday email from here (the server checks again). The email goes to the
+// parent or carer on file, so a row with no parent email has no button.
+export function BirthdaysCard({ items, terms, onOpen, org, canEmail = false, senderName }) {
+  const [showAll, setShowAll] = useState(false)
+  const [open, setOpen] = useState(null)
+  const shown = showAll ? items : items.slice(0, 4)
+  const [sends, markSent] = useBirthdaySends(canEmail ? items.map(b => b.person.id).filter(Boolean) : [])
   if (!items.length) return null
-  const shown = items.slice(0, 4)
   return (
     <section aria-label="Birthdays this week" style={card}>
       <div aria-hidden="true" style={{ position: 'absolute', left: 0, right: 0, top: 0, height: 5, background: 'linear-gradient(90deg, #EC4899, #F97316, #FACC15)' }} />
@@ -158,25 +166,46 @@ export function BirthdaysCard({ items, terms, onOpen }) {
         <span className="ls-wiggle" aria-hidden="true" style={{ width: 36, height: 36, borderRadius: 11, display: 'grid', placeItems: 'center', fontSize: 19, background: 'linear-gradient(135deg, #FCE7F3, #FFEDD5)', flexShrink: 0 }}>🎂</span>
         <div style={{ flex: 1, minWidth: 0 }}>
           <h2 style={heading}>Birthdays this week</h2>
-          <div style={{ fontSize: 12.5, color: 'var(--text3)', marginTop: 2 }}>{items.length} coming up. A card or a cheer goes a long way.</div>
+          <div style={{ fontSize: 12.5, color: 'var(--text3)', marginTop: 2 }}>{items.length} coming up. {canEmail ? 'Send the family a birthday email from you all.' : 'A card or a cheer goes a long way.'}</div>
         </div>
       </div>
       <div style={{ display: 'grid', gap: 8 }}>
         {shown.map((b, i) => {
           const hue = AVATAR_HUES[i % AVATAR_HUES.length]
           const name = [b.person.first_name, b.person.last_name].filter(Boolean).join(' ')
+          const sent = sends[`${b.person.id}:${b.date.slice(0, 4)}`]
+          const emailable = canEmail && b.person.id && hasParentEmail(b.person)
           return (
-            <div key={`${b.person.id || name}-${b.date}`} className="ls-rise" style={{ animationDelay: `${150 + i * 60}ms`, display: 'flex', alignItems: 'center', gap: 10, padding: '8px 10px', borderRadius: 14, background: b.isToday ? 'linear-gradient(90deg, #FDF2F8, #FFF7ED)' : 'var(--surface2)' }}>
-              <span aria-hidden="true" style={{ width: 36, height: 36, borderRadius: '50%', display: 'grid', placeItems: 'center', fontSize: 13, fontWeight: 900, color: '#fff', background: hue, boxShadow: `0 0 0 3px ${withAlpha(hue, '33')}`, flexShrink: 0 }}>{(b.person.first_name || '?')[0]}</span>
-              <span style={{ flex: 1, minWidth: 0 }}>
-                <span style={{ display: 'block', fontSize: 13.5, fontWeight: 800, color: b.isToday ? '#111827' : 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</span>
-                <span style={{ display: 'block', fontSize: 12, color: b.isToday ? '#9D174D' : 'var(--text3)', fontWeight: b.isToday ? 800 : 500 }}>{b.isToday ? `Turns ${b.age} today 🎉` : `Turns ${b.age} on ${fmt(b.date, { weekday: 'long' })}`}</span>
+            <div key={`${b.person.id || name}-${b.date}`} className="ls-rise" style={{ animationDelay: `${150 + i * 60}ms`, display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 10, padding: '8px 10px', borderRadius: 14, background: b.isToday ? 'linear-gradient(90deg, #FDF2F8, #FFF7ED)' : 'var(--surface2)' }}>
+              <span style={{ flex: '1 1 170px', minWidth: 0, display: 'flex', alignItems: 'center', gap: 10 }}>
+                <span aria-hidden="true" style={{ width: 36, height: 36, borderRadius: '50%', display: 'grid', placeItems: 'center', fontSize: 13, fontWeight: 900, color: '#fff', background: hue, boxShadow: `0 0 0 3px ${withAlpha(hue, '33')}`, flexShrink: 0 }}>{(b.person.first_name || '?')[0]}</span>
+                <span style={{ flex: 1, minWidth: 0 }}>
+                  <span style={{ display: 'block', fontSize: 13.5, fontWeight: 800, color: b.isToday ? '#111827' : 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</span>
+                  <span style={{ display: 'block', fontSize: 12, color: b.isToday ? '#9D174D' : 'var(--text3)', fontWeight: b.isToday ? 800 : 500 }}>{b.isToday ? `Turns ${b.age} today 🎉` : `Turns ${b.age} on ${fmt(b.date, { weekday: 'long' })}`}</span>
+                </span>
               </span>
+              {canEmail && (sent
+                ? <span role="status" title={sent.sent_by_name ? `Sent by ${sent.sent_by_name}` : 'Birthday email sent'}
+                    style={{ minHeight: 44, display: 'inline-flex', alignItems: 'center', gap: 6, padding: '0 12px', borderRadius: 12, fontSize: 13, fontWeight: 800, color: b.isToday ? '#047857' : 'var(--ok-text, #047857)', background: b.isToday ? '#ECFDF5' : 'var(--ok-bg, #ECFDF5)' }}>
+                    ✓ {sent.status === 'sending' ? 'Sending' : 'Sent'}
+                  </span>
+                : emailable
+                  ? <button type="button" onClick={() => setOpen(b)} aria-label={`Send ${b.person.first_name || 'them'} a birthday email`}
+                      style={{ minHeight: 44, padding: '0 14px', borderRadius: 12, border: 'none', background: 'var(--org-solid, var(--org-primary))', color: 'var(--org-on-solid, #fff)', fontSize: 13, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit', whiteSpace: 'nowrap' }}>
+                      🎉 Send birthday email
+                    </button>
+                  : <span style={{ fontSize: 12, color: b.isToday ? '#6B7280' : 'var(--text3)' }}>No parent email</span>)}
             </div>
           )
         })}
       </div>
-      {(items.length > shown.length || onOpen) && <button type="button" onClick={onOpen} style={{ ...linkBtn, marginTop: 6 }}>{items.length > shown.length ? `See all ${items.length} →` : `${terms.People} →`}</button>}
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 6 }}>
+        {items.length > 4 && <button type="button" onClick={() => setShowAll(v => !v)} aria-expanded={showAll} style={linkBtn}>{showAll ? 'Show fewer' : `See all ${items.length}`}</button>}
+        {onOpen && <button type="button" onClick={onOpen} style={linkBtn}>{terms.People} →</button>}
+      </div>
+      {open && <BirthdayEmailSheet org={org} item={open} terms={terms} senderName={senderName}
+        onClose={() => setOpen(null)}
+        onSent={row => markSent(open.person.id, open.date.slice(0, 4), row)} />}
     </section>
   )
 }

@@ -4281,7 +4281,8 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
           <ComingUpCard data={widgetComingUp} terms={terms} today={today} canPlan={canEdit('planner')} onPlan={date => go('planner', { autoOpenWizard: true, planDate: date })} />
         </div>
         {widgetBirthdays.length > 0 && <div {...rise(4)} style={{ ...rise(4).style, minWidth: 0 }}>
-          <BirthdaysCard items={widgetBirthdays} terms={terms} onOpen={() => go('children')} />
+          <BirthdaysCard items={widgetBirthdays} terms={terms} onOpen={() => go('children')} org={org}
+            canEmail={['owner', 'admin', 'manager', 'staff'].includes(userProfile?.role)} senderName={userProfile?.full_name} />
         </div>}
         {widgetArrivals.some(w => w.count) && <div {...rise(4)} style={{ ...rise(4).style, minWidth: 0 }}>
           <ArrivalsCard weeks={widgetArrivals} terms={terms} onOpen={hasModule('reports') ? () => go('reports') : null} />
