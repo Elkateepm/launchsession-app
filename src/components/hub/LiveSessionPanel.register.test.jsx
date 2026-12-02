@@ -149,3 +149,15 @@ test('a failed save says so and does not claim a sign-in', async () => {
   expect(screen.queryByText('LIVE SESSION')).not.toBeInTheDocument()
   supabase.from = realFrom
 })
+
+test.each(['click', 'enter'])('starts a walk-in from the register search by %s', method => {
+  renderPanel()
+  const search = screen.getByRole('searchbox', { name: 'Find someone to sign in or out' })
+  fireEvent.change(search, { target: { value: 'Alex Van Dyke' } })
+  if (method === 'enter') fireEvent.keyDown(search, { key: 'Enter' })
+  else fireEvent.click(screen.getByRole('button', { name: /Add walk-in for/ }))
+  expect(screen.getByPlaceholderText('Search by name...')).toHaveValue('Alex Van Dyke')
+  expect(screen.getByPlaceholderText('First name *')).toHaveValue('Alex')
+  expect(screen.getByPlaceholderText('Last name')).toHaveValue('Van Dyke')
+  expect(screen.getByRole('button', { name: 'Create & Sign In' })).toBeDisabled()
+})

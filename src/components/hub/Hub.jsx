@@ -1288,6 +1288,7 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
               activeSession={activeSession} isMobile={isMobile}
               onSignIn={handleRegSignIn} onSignOut={(child) => org?.collection_recording_required === false ? handleQuickSignOut(child) : setSignOutChild(child)}
               onAbsent={setAbsentChild}
+              onSearchWalkIn={() => setShowWalkIn(true)}
               regRows={regRows} searchAll={searchAll} onEnterSearch={handleEnterSearch} pendingIds={pendingIds}
               onBulkSignIn={handleBulkSignIn} onBulkSignOut={bulkSignOutAllowed(org) ? handleBulkSignOut : undefined}
               onPaperRegister={() => setShowPaper(true)}
@@ -1364,7 +1365,7 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
       <HubAbsentSheet child={absentChild} onClose={() => setAbsentChild(null)} onMark={handleMarkAbsent} />
     )}
     {showWalkIn && (
-      <HubWalkInModal allChildren={childList} onClose={() => setShowWalkIn(false)} onSelectExisting={handleSelectExistingWalkIn} onCreate={handleCreateWalkIn} />
+      <HubWalkInModal initialName={regSearch.trim()} allChildren={childList} onClose={() => setShowWalkIn(false)} onSelectExisting={handleSelectExistingWalkIn} onCreate={handleCreateWalkIn} />
     )}
     {showNotes && (
       <HubNotesPanel notes={sessionNotes} childList={targetedChildren} onClose={() => setShowNotes(false)} onAdd={handleAddRegNote} onRaiseSafeguarding={handleRaiseSafeguardingConcern} />
@@ -1504,7 +1505,7 @@ function RegisterAndStaffContent({
   bubbleGroups = [], bubbleFilter = 'all', setBubbleFilter,
   configuredGroupLabels, getBubbleColor, activeSession, isMobile,
   onSignIn, onSignOut, onAbsent,
-  regRows = [], searchAll, onEnterSearch, pendingIds, onBulkSignIn, onBulkSignOut, onPaperRegister,
+  regRows = [], searchAll, onEnterSearch, onSearchWalkIn, pendingIds, onBulkSignIn, onBulkSignOut, onPaperRegister,
   sessionStaff, staffProfiles, onStaffSignIn, onStaffSignOut,
   sessionNotes, onOpenNotes, canCloseRegister, onOpenClosure,
   showStatBar = true, processedCount, totalCount, hideHeading,
@@ -1575,13 +1576,23 @@ function RegisterAndStaffContent({
         </select>}
         <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
           <input value={regSearch} onChange={e => setRegSearch(e.target.value)} type="search" enterKeyHint="go" autoComplete="off" aria-label="Find someone to sign in or out"
-            onKeyDown={async e => { if (e.key === 'Enter' && onEnterSearch) { e.preventDefault(); await onEnterSearch() } }}
+            onKeyDown={async e => { if (e.key === 'Enter' && !closed && !e.nativeEvent.isComposing && onEnterSearch) {
+              e.preventDefault()
+              if (searching && !list.length && onSearchWalkIn) onSearchWalkIn()
+              else await onEnterSearch()
+            } }}
             placeholder={closed ? '🔍 Search young people...' : isMobile ? '🔍 Find a name' : '🔍 Type a name, Enter to sign in or out'}
             style={{ flex: 1, minWidth: 0, minHeight: 44, boxSizing: 'border-box', padding: '0 12px', borderRadius: 11, border: '1.5px solid rgba(255,255,255,0.18)', background: 'rgba(255,255,255,0.07)', color: '#fff', fontSize: 14, outline: 'none', fontFamily: 'inherit' }} />
           {(regSearch || bubbleFilter !== 'all') && (
             <button type="button" onClick={() => { setRegSearch(''); setBubbleFilter('all') }} style={{ ...btn, border: '1px solid rgba(255,255,255,0.18)', background: 'transparent', color: '#fff' }}>Clear</button>
           )}
         </div>
+
+        {searching && !closed && onSearchWalkIn && (
+          <button type="button" onClick={onSearchWalkIn} style={{ ...btn, marginBottom: 10, minHeight: 44, color: '#fff', background: 'rgba(255,255,255,.1)', border: '1px solid rgba(255,255,255,.25)', overflowWrap: 'anywhere', maxWidth: '100%' }}>
+            + Add walk-in for “{regSearch.trim()}”
+          </button>
+        )}
 
         {bulkKind && selectable.length > 1 && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
@@ -1608,7 +1619,7 @@ function RegisterAndStaffContent({
         <div style={{ maxHeight: isMobile ? 'none' : 420, overflowY: isMobile ? 'visible' : 'auto', display: 'flex', flexDirection: 'column', gap: 6 }}>
           {list.length === 0 ? (
             <div style={{ textAlign: 'center', padding: 20, color: 'rgba(255,255,255,0.5)', fontSize: 12.5 }}>
-              {searching ? 'Nobody on this register matches. Use + Walk-in to add someone new.' : `Nobody in this list${bubbleFilter !== 'all' ? ' in this group' : ''}.`}
+              {searching ? 'Nobody on this register matches.' : `Nobody in this list${bubbleFilter !== 'all' ? ' in this group' : ''}.`}
             </div>
           ) : list.map(({ child, att }) => {
             const initials = `${child.first_name?.[0] || ''}${child.last_name?.[0] || ''}`
@@ -2414,9 +2425,10 @@ function SessionInfoModal({ session, attendance, allChildren, primary, secondary
   )
 }
 
-function HubWalkInModal({ allChildren, onClose, onSelectExisting, onCreate }) {
-  const [search, setSearch] = useState('')
-  const [form, setForm] = useState({ first_name: '', last_name: '', emergency_contact_name: '', emergency_contact_phone: '', consent: false })
+function HubWalkInModal({ allChildren, onClose, onSelectExisting, onCreate, initialName = '' }) {
+  const [search, setSearch] = useState(initialName)
+  const [firstName, ...surname] = initialName.split(/\s+/)
+  const [form, setForm] = useState({ first_name: firstName, last_name: surname.join(' '), emergency_contact_name: '', emergency_contact_phone: '', consent: false })
   const [saving, setSaving] = useState(false)
   const matches = search.trim() ? allChildren.filter(c => `${c.first_name} ${c.last_name}`.toLowerCase().includes(search.toLowerCase())) : []
 
