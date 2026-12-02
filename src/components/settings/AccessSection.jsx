@@ -1,162 +1,159 @@
 import React, { useState, useEffect, useCallback } from 'react'
 import { supabase } from '../../lib/supabase'
-import { ACCESS_MODULES, TEMPLATABLE_ROLES, LEVEL_OPTIONS, allowedModules } from '../../lib/moduleAccess'
 import Icon from '../../lib/icons'
 import { useIsMobile } from '../../hooks/useIsMobile'
+import { TEAM_ROLES, presetGrantRows, presetDefaultRows, MODULES_BY_KEY, LEVEL_LABEL } from '../../lib/accessModel'
+import AccessPeople, { personName, sortTeam } from './access/AccessPeople'
+import AccessRoles from './access/AccessRoles'
+import AccessHistory from './access/AccessHistory'
 
-// The organisation's role template: what each role can reach by default.
-// Individual people are adjusted from their profile in HR; this is the baseline
-// everyone on a role inherits.
+// Team access: who can open which parts of the organisation.
 //
-// Writing no row at all is meaningful — it means "as it has always been", which
-// the database resolves through module_access_legacy_default. So the grid shows
-// an explicit "Default" option rather than silently pre-selecting Full access
-// and writing 20 rows the first time an admin opens this screen.
+// It used to be one grid of "Default" dropdowns for two roles, which said
+// nothing about what anyone could actually do, while the per-person controls
+// lived in a drawer in HR. Now:
+//   People  -- everyone on the dashboard, what they can open, and one person's
+//              areas with None / View / Full and where each level comes from
+//   Roles   -- what every manager or staff member gets unless set personally
+//   History -- every change to one person's access
+//
+// The rules are the database's (module_access(), the grant and default
+// triggers); src/lib/accessModel.js mirrors them for display. A refused save
+// shows the database's own message.
+
 export default function AccessSection({ org, isAdmin }) {
-  const isMobile = useIsMobile(1100)
-  const [rows, setRows] = useState({})
+  const isMobile = useIsMobile(900)
+  const [tab, setTab] = useState('people')
+  const [members, setMembers] = useState([])
+  const [grants, setGrants] = useState({})
+  const [defaults, setDefaults] = useState({})
+  const [history, setHistory] = useState([])
+  const [me, setMe] = useState(null)
+  const [selectedId, setSelectedId] = useState(null)
   const [loading, setLoading] = useState(true)
-  const [saving, setSaving] = useState(null)
-  const [error, setError] = useState('')
-  const orgModules = allowedModules(org)
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState(null)
 
   const load = useCallback(async () => {
     if (!org?.id) return
-    setLoading(true)
-    const { data, error: e } = await supabase
-      .from('module_access_defaults')
-      .select('role, module_key, level')
-      .eq('org_id', org.id)
-    if (e) setError(e.message)
-    setRows(Object.fromEntries((data || []).map(r => [`${r.role}:${r.module_key}`, r.level])))
+    const [p, g, d, h, u] = await Promise.all([
+      supabase.from('user_profiles').select('id, full_name, preferred_name, email, role, status, job_title').eq('org_id', org.id).in('role', TEAM_ROLES),
+      supabase.from('module_access_grants').select('user_id, module_key, level').eq('org_id', org.id),
+      supabase.from('module_access_defaults').select('role, module_key, level').eq('org_id', org.id),
+      supabase.from('module_access_audit').select('id, actor_id, target_user, module_key, old_level, new_level, action, created_at').eq('org_id', org.id).order('created_at', { ascending: false }).limit(40),
+      supabase.auth.getUser(),
+    ])
+    const firstError = [p, g, d].find(r => r.error)?.error
+    if (firstError) setNote({ ok: false, text: firstError.message })
+    const people = p.data || []
+    setMembers(people)
+    setGrants(Object.fromEntries((g.data || []).map(r => [`${r.user_id}:${r.module_key}`, r.level])))
+    setDefaults(Object.fromEntries((d.data || []).map(r => [`${r.role}:${r.module_key}`, r.level])))
+    setHistory(h.data || [])
+    setMe(u?.data?.user?.id || null)
+    // On a wide screen open the first person who can be limited, so the page
+    // shows what it is for straight away.
+    setSelectedId(prev => prev ?? (isMobile ? null : sortTeam(people)[0]?.id ?? null))
     setLoading(false)
-  }, [org?.id])
+  }, [org?.id, isMobile])
 
   useEffect(() => { load() }, [load])
 
-  const setCell = async (role, moduleKey, value) => {
-    const cell = `${role}:${moduleKey}`
-    setSaving(cell)
-    setError('')
-    let e
-    if (value === 'default') {
-      ({ error: e } = await supabase.from('module_access_defaults')
-        .delete().eq('org_id', org.id).eq('role', role).eq('module_key', moduleKey))
-      if (!e) setRows(r => { const n = { ...r }; delete n[cell]; return n })
-    } else {
-      ({ error: e } = await supabase.from('module_access_defaults')
-        .upsert({ org_id: org.id, role, module_key: moduleKey, level: value },
-                { onConflict: 'org_id,role,module_key' }))
-      if (!e) setRows(r => ({ ...r, [cell]: value }))
-    }
-    setSaving(null)
-    if (e) setError(e.message)
+  // Every save: run it, show the database's message if it refuses, reload.
+  const save = async (work, okText) => {
+    setBusy(true); setNote(null)
+    const { error } = await work()
+    if (error) setNote({ ok: false, text: error.message })
+    else if (okText) setNote({ ok: true, text: okText })
+    await load()
+    setBusy(false)
   }
+  const area = key => MODULES_BY_KEY[key]?.label || key
+
+  const onSetLevel = (person, key, level) => save(
+    () => supabase.from('module_access_grants').upsert(
+      { org_id: org.id, user_id: person.id, module_key: key, level, granted_by: me },
+      { onConflict: 'org_id,user_id,module_key' }),
+    `${personName(person)}: ${area(key)} is now ${LEVEL_LABEL[level].toLowerCase()}.`)
+  const onReset = (person, key) => save(
+    () => supabase.from('module_access_grants').delete().eq('org_id', org.id).eq('user_id', person.id).eq('module_key', key),
+    `${personName(person)}: ${area(key)} follows their role again.`)
+  const onPreset = (person, preset) => save(
+    () => preset
+      ? supabase.from('module_access_grants').upsert(presetGrantRows(preset, { orgId: org.id, userId: person.id, grantedBy: me }), { onConflict: 'org_id,user_id,module_key' })
+      : supabase.from('module_access_grants').delete().eq('org_id', org.id).eq('user_id', person.id),
+    preset ? `${personName(person)} now has “${preset.label}”.` : `${personName(person)} now gets what their role gets.`)
+
+  const onSetRole = (role, key, level) => save(
+    () => supabase.from('module_access_defaults').upsert({ org_id: org.id, role, module_key: key, level }, { onConflict: 'org_id,role,module_key' }),
+    `${role === 'manager' ? 'Managers' : 'Staff'}: ${area(key)} is now ${LEVEL_LABEL[level].toLowerCase()}.`)
+  const onResetRole = (role, key) => save(
+    () => supabase.from('module_access_defaults').delete().eq('org_id', org.id).eq('role', role).eq('module_key', key),
+    `${role === 'manager' ? 'Managers' : 'Staff'}: ${area(key)} is back to the standard.`)
+  const onRolePreset = (role, preset) => save(
+    () => preset
+      ? supabase.from('module_access_defaults').upsert(presetDefaultRows(preset, { orgId: org.id, role }), { onConflict: 'org_id,role,module_key' })
+      : supabase.from('module_access_defaults').delete().eq('org_id', org.id).eq('role', role),
+    preset ? `Every ${role === 'manager' ? 'manager' : 'staff member'} now has “${preset.label}”.` : `${role === 'manager' ? 'Managers are' : 'Staff are'} back to the standard.`)
 
   if (!isAdmin) {
     return (
-      <div style={{ textAlign: 'center', padding: '60px 24px', background: 'var(--surface2)', borderRadius: 16, border: '1.5px dashed #CBD5E1' }}>
+      <div style={{ textAlign: 'center', padding: '60px 24px', background: 'var(--surface2)', borderRadius: 16, border: '1.5px dashed var(--border)' }}>
         <div style={{ fontSize: 48, marginBottom: 16 }}><Icon name="🔒" /></div>
         <div style={{ fontSize: 20, fontWeight: 900, color: 'var(--text)', marginBottom: 8 }}>Admins only</div>
         <div style={{ fontSize: 14, color: 'var(--text3)' }}>
-          Role access defaults apply to everyone on a role, so only an admin can change them.
-          Managers can still adjust one person at a time from their profile in HR.
+          Only an admin can choose who can open what. Managers can still change one staff member at a time from their profile in HR.
         </div>
       </div>
     )
   }
 
+  const ctx = { org, grants, defaults }
+  const names = Object.fromEntries(members.map(m => [m.id, personName(m)]))
+  const tabs = [
+    { key: 'people', label: `People (${members.length})` },
+    { key: 'roles', label: 'Roles' },
+    { key: 'history', label: 'History' },
+  ]
+
   return (
-    <div>
-      <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 12, padding: '16px 20px', marginBottom: 16 }}>
-        <div style={{ fontSize: 15, fontWeight: 700, marginBottom: 4 }}>Role access</div>
+    <div style={{ display: 'grid', gap: 18 }}>
+      <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, padding: '16px 18px' }}>
+        <div style={{ fontSize: 16, fontWeight: 900, color: 'var(--text)', marginBottom: 4 }}>Who can open what</div>
         <div style={{ fontSize: 13, color: 'var(--text3)', lineHeight: 1.6 }}>
-          What each role can reach by default. Enforced in the database — a hidden menu item is also a blocked query.
-          Admins and owners always have full access and do not appear here, and neither do volunteers or
-          parents — they use their own portals rather than the dashboard.
+          Choose what each person on your team can open: <strong>Full</strong> to change things, <strong>View</strong> to look only, or <strong>None</strong> to hide it.
+          Admins can always open everything. Volunteers and parents use their own apps and aren't listed. Every choice is enforced by the database, not only hidden from the menu.
         </div>
       </div>
 
-      {error && (
-        <div style={{ background: 'var(--danger-bg)', border: '1px solid var(--danger-border)', color: 'var(--danger-text)', borderRadius: 10, padding: '10px 14px', fontSize: 13, marginBottom: 14 }}>
-          {error}
+      <div role="tablist" aria-label="Team access" style={{ display: 'flex', gap: 4, padding: 4, borderRadius: 12, border: '1px solid var(--border)', background: 'var(--surface)', overflowX: 'auto' }}>
+        {tabs.map(t => (
+          <button key={t.key} type="button" role="tab" aria-selected={tab === t.key} onClick={() => { setTab(t.key); setNote(null) }}
+            style={{ flex: '1 0 auto', minHeight: 44, padding: '0 16px', borderRadius: 9, border: 'none', fontSize: 13, fontWeight: 800, fontFamily: 'inherit', cursor: 'pointer', whiteSpace: 'nowrap',
+              background: tab === t.key ? 'var(--org-solid)' : 'transparent', color: tab === t.key ? 'var(--org-on-solid)' : 'var(--text2)' }}>
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {note && (
+        <div role={note.ok ? 'status' : 'alert'} style={{ borderRadius: 10, padding: '10px 14px', fontSize: 13, fontWeight: 700, lineHeight: 1.5,
+          color: note.ok ? 'var(--ok-text)' : 'var(--danger-text)', background: note.ok ? 'var(--ok-bg)' : 'var(--danger-bg)', border: `1px solid ${note.ok ? 'var(--ok-border)' : 'var(--danger-border)'}` }}>
+          {note.text}
         </div>
       )}
 
       {loading ? (
-        <div style={{ padding: 24, color: 'var(--text-faint)', fontSize: 13 }}>Loading…</div>
-      ) : isMobile ? (
-        <div style={{ display: 'grid', gap: 12 }}>
-          {ACCESS_MODULES.map(module => <section key={module.key} aria-label={module.label} style={{ padding: 16, border: '1px solid var(--border)', borderRadius: 14, background: 'var(--surface)' }}>
-            <h3 style={{ margin: '0 0 12px', display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, fontSize: 14, color: 'var(--text)' }}><Icon name={module.icon} /> {module.label}
-              {!orgModules.includes(module.key) && <span style={{ fontSize: 10, color: 'var(--warn-text)', background: 'var(--warn-bg)', padding: '4px 6px', borderRadius: 6 }}>Not on plan</span>}
-            </h3>
-            {TEMPLATABLE_ROLES.map(role => {
-              const cell = `${role.key}:${module.key}`
-              return <label key={role.key} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1.2fr)', alignItems: 'center', gap: 10, marginTop: 10, fontSize: 13, color: 'var(--text2)' }}>
-                {role.label}
-                <select aria-label={`${module.label}: ${role.label}`} value={rows[cell] ?? 'default'} disabled={saving !== null} onChange={e => setCell(role.key, module.key, e.target.value)} style={{ width: '100%', minWidth: 0, minHeight: 46, padding: '8px', fontSize: 16, borderRadius: 8, background: 'var(--surface)', color: 'var(--text)', border: '1px solid var(--border)' }}>
-                  <option value="default">Default</option>
-                  {LEVEL_OPTIONS.map(option => <option key={option.key} value={option.key}>{option.label}</option>)}
-                </select>
-              </label>
-            })}
-          </section>)}
-        </div>
+        <div style={{ padding: 24, color: 'var(--text-faint)', fontSize: 13 }}>Loading your team…</div>
+      ) : tab === 'people' ? (
+        <AccessPeople members={members} ctx={ctx} selectedId={selectedId} onSelect={setSelectedId} busy={busy} isMobile={isMobile}
+          onSetLevel={onSetLevel} onReset={onReset} onPreset={onPreset} />
+      ) : tab === 'roles' ? (
+        <AccessRoles ctx={ctx} members={members} busy={busy} isMobile={isMobile}
+          onSetRole={onSetRole} onResetRole={onResetRole} onRolePreset={onRolePreset} />
       ) : (
-        <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 12, overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 620 }}>
-            <thead>
-              <tr>
-                <th style={{ textAlign: 'left', padding: '12px 16px', fontSize: 11, fontWeight: 800, color: 'var(--text-faint)', textTransform: 'uppercase', letterSpacing: 1, borderBottom: '1px solid var(--border)' }}>Module</th>
-                {TEMPLATABLE_ROLES.map(r => (
-                  <th key={r.key} style={{ textAlign: 'left', padding: '12px 10px', fontSize: 11, fontWeight: 800, color: 'var(--text-faint)', textTransform: 'uppercase', letterSpacing: 1, borderBottom: '1px solid var(--border)' }}>{r.label}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {ACCESS_MODULES.map(m => (
-                <tr key={m.key}>
-                  <td style={{ padding: '10px 16px', borderBottom: '1px solid var(--border-soft)', whiteSpace: 'nowrap' }}>
-                    <span style={{ fontSize: 15, marginRight: 8 }}><Icon name={m.icon} /></span>
-                    <span style={{ fontSize: 13, fontWeight: 700 }}>{m.label}</span>
-                    {!orgModules.includes(m.key) && (
-                      <span style={{ marginLeft: 8, background: 'var(--warn-bg)', color: 'var(--warn-text)', borderRadius: 6, padding: '2px 6px', fontSize: 10, fontWeight: 800 }}>Not on plan</span>
-                    )}
-                  </td>
-                  {TEMPLATABLE_ROLES.map(r => {
-                    const cell = `${r.key}:${m.key}`
-                    const value = rows[cell] !== undefined ? rows[cell] : 'default'
-                    return (
-                      <td key={r.key} style={{ padding: '8px 10px', borderBottom: '1px solid var(--border-soft)' }}>
-                        <select
-                          value={value}
-                          aria-label={`${m.label}: ${r.label}`}
-                          disabled={saving !== null}
-                          onChange={e => setCell(r.key, m.key, e.target.value)}
-                          style={{
-                            minHeight: 44, padding: '6px 8px', borderRadius: 8, fontSize: 16, fontWeight: 600,
-                            border: `1px solid ${value === 'none' ? 'var(--danger-border)' : 'var(--border)'}`,
-                            background: 'var(--surface)', cursor: 'pointer', minWidth: 110,
-                          }}>
-                          <option value="default">Default</option>
-                          {LEVEL_OPTIONS.map(o => <option key={o.key} value={o.key}>{o.label}</option>)}
-                        </select>
-                      </td>
-                    )
-                  })}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <AccessHistory history={history} names={names} />
       )}
-
-      <div style={{ fontSize: 12, color: 'var(--text-faint)', marginTop: 14, lineHeight: 1.7 }}>
-        <strong style={{ color: 'var(--text3)' }}>Default</strong> leaves the role as it has always behaved — it does not
-        grant anything new. Individual people can be pinned above or below their role from their profile in HR,
-        and a person-level setting always wins.
-      </div>
     </div>
   )
 }
