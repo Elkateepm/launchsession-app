@@ -146,6 +146,59 @@ export function describeChange(row, names = {}) {
   const who = names[row.actor_id] || 'Someone'
   const whom = names[row.target_user] || 'a team member'
   const area = MODULES_BY_KEY[row.module_key]?.label || row.module_key
+  const level = (LEVEL_LABEL[row.new_level] || row.new_level || '').toLowerCase()
   if (row.action === 'DELETE') return `${who} put ${whom}'s ${area} back to their role`
-  return `${who} set ${whom}'s ${area} to ${(LEVEL_LABEL[row.new_level] || row.new_level || '').toLowerCase()}`
+  if (row.action === 'INVITE') return `${whom} joined with ${area} set to ${level}, chosen by ${who}`
+  return `${who} set ${whom}'s ${area} to ${level}`
+}
+
+/**
+ * History rows written together (a preset, or an invite being accepted, is
+ * one change to many areas) shown as one line rather than nineteen.
+ */
+export function groupHistory(rows = []) {
+  const groups = []
+  for (const row of rows) {
+    const last = groups[groups.length - 1]
+    const same = last && last.rows[0].actor_id === row.actor_id && last.rows[0].target_user === row.target_user
+      && last.rows[0].action === row.action && String(last.rows[0].created_at).slice(0, 19) === String(row.created_at).slice(0, 19)
+    if (same) last.rows.push(row)
+    else groups.push({ key: row.id || `${row.created_at}-${groups.length}`, rows: [row] })
+  }
+  return groups
+}
+
+export function describeGroup(group, names = {}) {
+  if (group.rows.length === 1) return describeChange(group.rows[0], names)
+  const first = group.rows[0]
+  const who = names[first.actor_id] || 'Someone'
+  const whom = names[first.target_user] || 'a team member'
+  const n = group.rows.length
+  if (first.action === 'INVITE') return `${whom} joined with ${n} areas set when ${who} invited them`
+  if (first.action === 'DELETE') return `${who} put ${n} of ${whom}'s areas back to their role`
+  return `${who} set ${n} areas for ${whom}`
+}
+
+// ── Choosing access while inviting ───────────────────────────────────────
+// Mirrors canChooseInviteAccess in src/server/inviteAccess.js: only admins
+// choose, and only for managers and staff (admins always get everything;
+// volunteers use their own app).
+export const canChooseInviteAccess = (inviterRole, inviteRole) =>
+  isAdminRole(inviterRole) && (inviteRole === 'manager' || inviteRole === 'staff')
+
+/** 'role' (what everyone on the role gets) or one of the presets. */
+/** 'staff member' / 'manager', for sentences. */
+export const roleNoun = role => (role === 'staff' ? 'staff member' : (ROLE_LABEL[role] || 'staff member').toLowerCase())
+
+export function inviteAccessChoices(inviteRole) {
+  return [
+    { key: 'role', label: `What every ${roleNoun(inviteRole)} gets`, hint: 'Follows the role in Team access' },
+    ...PRESETS.map(p => ({ key: p.key, label: p.label, hint: p.hint })),
+  ]
+}
+
+/** The extra fields for the invite request, or nothing for 'role'. */
+export function inviteAccessBody(choiceKey) {
+  const preset = PRESETS.find(p => p.key === choiceKey)
+  return preset ? { access: preset.levels, access_preset: preset.label } : {}
 }

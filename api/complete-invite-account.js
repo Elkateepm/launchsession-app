@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
+import { cleanInviteAccess, applyInviteAccess } from '../src/server/inviteAccess.js'
 
 // Handles the edge case where signUp fails with "already registered" during
 // invite acceptance — a stray auth.users row exists (e.g. left over from an
@@ -86,6 +87,13 @@ export default async function handler(req, res) {
       id: matchedUser.id, org_id: invite.org_id, email: cleanEmail,
       full_name: invite.full_name, role: invite.role || 'admin',
     }, { onConflict: 'id' })
+
+    // The access an admin chose while inviting them, as claim_invite_profile()
+    // applies it on the usual path.
+    if (invite.access && ['manager', 'staff'].includes(invite.role)) {
+      const accessErr = await applyInviteAccess(adminClient, { orgId: invite.org_id, userId: matchedUser.id, access: cleanInviteAccess(invite.access), actorId: invite.invited_by })
+      if (accessErr) console.error('complete-invite-account: applying chosen access failed (non-fatal)', accessErr)
+    }
 
     await adminClient.from('admin_invites').update({ status: 'accepted', accepted_at: new Date().toISOString() }).eq('id', invite.id)
 

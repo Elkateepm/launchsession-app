@@ -129,3 +129,17 @@ test('history reads as sentences', async () => {
   fireEvent.click(await screen.findByRole('tab', { name: 'History' }))
   expect(screen.getByText("Edviges Tavares Lima set Julia Tarajkowicz's Registers to view only")).toBeInTheDocument()
 })
+
+test('invited people show what they will get, and Invite someone opens the invite form', async () => {
+  mockDb.tables.admin_invites = [
+    { id: 'i1', email: 'new@example.com', full_name: 'New Person', role: 'staff', access_preset: 'Runs sessions', created_at: '2026-12-02T09:00:00Z' },
+    { id: 'i2', email: 'other@example.com', full_name: null, role: 'manager', access_preset: null, created_at: '2026-12-02T08:00:00Z' },
+  ]
+  render(<AccessSection org={org} isAdmin />)
+  const invited = await screen.findByRole('region', { name: 'Invited, not joined yet' })
+  expect(within(invited).getByText('Will get “Runs sessions”')).toBeInTheDocument()
+  expect(within(invited).getByText('Will get what every manager gets')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: '+ Invite someone' }))
+  expect(screen.getByRole('dialog', { name: 'Invite someone' })).toBeInTheDocument()
+  expect(screen.getByRole('group', { name: 'WHAT CAN THEY OPEN?' })).toBeInTheDocument()
+})

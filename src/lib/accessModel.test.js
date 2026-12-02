@@ -69,3 +69,28 @@ test('history lines', () => {
   expect(describeChange({ actor_id: 'a1', target_user: 'u1', module_key: 'payments', action: 'DELETE' }, names))
     .toBe("Edviges put Emilio's Payments back to their role")
 })
+
+test('invite choices: role or a preset, and only admins choose for managers and staff', () => {
+  const { inviteAccessChoices, inviteAccessBody, canChooseInviteAccess: can } = require('./accessModel')
+  expect(inviteAccessChoices('manager').map(c => c.key)).toEqual(['role', 'full', 'sessions', 'view'])
+  expect(inviteAccessChoices('manager')[0].label).toBe('What every manager gets')
+  expect(inviteAccessBody('role')).toEqual({})
+  expect(inviteAccessBody('view')).toMatchObject({ access_preset: 'View only', access: { registers: 'view', hr: 'none' } })
+  expect(can('admin', 'staff')).toBe(true)
+  expect(can('manager', 'staff')).toBe(false)
+})
+
+test('changes made together read as one line', () => {
+  const { groupHistory, describeGroup } = require('./accessModel')
+  const names = { a: 'Edviges', u: 'Julia' }
+  const at = '2026-12-02T10:00:00.123+00:00'
+  const rows = [
+    { id: 1, actor_id: 'a', target_user: 'u', module_key: 'registers', new_level: 'view', action: 'INVITE', created_at: at },
+    { id: 2, actor_id: 'a', target_user: 'u', module_key: 'payments', new_level: 'none', action: 'INVITE', created_at: at },
+    { id: 3, actor_id: 'a', target_user: 'u', module_key: 'reports', new_level: 'view', action: 'UPDATE', created_at: '2026-12-01T09:00:00Z' },
+  ]
+  const groups = groupHistory(rows)
+  expect(groups.map(g => g.rows.length)).toEqual([2, 1])
+  expect(describeGroup(groups[0], names)).toBe('Julia joined with 2 areas set when Edviges invited them')
+  expect(describeGroup(groups[1], names)).toBe("Edviges set Julia's Reports to view only")
+})

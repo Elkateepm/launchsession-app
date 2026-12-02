@@ -1,5 +1,5 @@
 import React from 'react'
-import { describeChange } from '../../../lib/accessModel'
+import { groupHistory, describeGroup } from '../../../lib/accessModel'
 
 // History tab: every change to one person's access, newest first, from
 // module_access_audit (written by the database trigger, so nothing is missed).
@@ -16,10 +16,10 @@ export default function AccessHistory({ history, names }) {
   }
   return (
     <ol aria-label="Access changes" style={{ listStyle: 'none', margin: 0, padding: 0, border: '1px solid var(--border)', borderRadius: 14, background: 'var(--surface)', overflow: 'hidden' }}>
-      {history.map((row, i) => (
-        <li key={row.id || i} style={{ display: 'flex', gap: 12, justifyContent: 'space-between', flexWrap: 'wrap', padding: '12px 14px', borderTop: i ? '1px solid var(--border-soft, var(--border))' : 'none' }}>
-          <span style={{ fontSize: 13, color: 'var(--text)', minWidth: 0 }}>{describeChange(row, names)}</span>
-          <span style={{ fontSize: 12, color: 'var(--text-faint)', whiteSpace: 'nowrap' }}>{when(row.created_at)}</span>
+      {groupHistory(history).map((group, i) => (
+        <li key={group.key} style={{ display: 'flex', gap: 12, justifyContent: 'space-between', flexWrap: 'wrap', padding: '12px 14px', borderTop: i ? '1px solid var(--border-soft, var(--border))' : 'none' }}>
+          <span style={{ fontSize: 13, color: 'var(--text)', minWidth: 0 }}>{describeGroup(group, names)}</span>
+          <span style={{ fontSize: 12, color: 'var(--text-faint)', whiteSpace: 'nowrap' }}>{when(group.rows[0].created_at)}</span>
         </li>
       ))}
     </ol>
