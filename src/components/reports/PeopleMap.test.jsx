@@ -1,20 +1,32 @@
 import React from 'react'
 import { render, screen, fireEvent, within, waitFor } from '@testing-library/react'
 import PeopleMap from './PeopleMap'
-import { geocodePostcodes, loadMapPeople, loadMapSessions, loadMapVisits } from '../../lib/peopleMapService'
+import { geocodePostcodes, loadMapNames, loadMapPeople, loadMapSessions, loadMapVisits } from '../../lib/peopleMapService'
 
 jest.mock('../../lib/supabase', () => ({ supabase: {} }))
 jest.mock('../../lib/peopleMapService', () => ({
   loadMapPeople: jest.fn(),
   loadMapVisits: jest.fn(),
   loadMapSessions: jest.fn(),
+  loadMapNames: jest.fn(),
   geocodePostcodes: jest.fn(),
 }))
 // Leaflet needs a real layout engine; the map surface is checked in the
 // browser. Here it reports what it was given.
-jest.mock('./MapCanvas', () => function MapCanvas({ mode, areas, dots, places }) {
-  return <div data-testid="map">{mode}:{mode === 'dots' ? dots.length : areas.map(a => `${a.label}=${a.count}`).join(',')}|places={places.filter(p => p.geo).length}</div>
+jest.mock('./MapCanvas', () => function MapCanvas({ mode, areas, dots, places, onSelect }) {
+  return (
+    <div>
+      <div data-testid="map">{mode}:{mode === 'dots' ? dots.length : areas.map(a => `${a.label}=${a.count}`).join(',')}|places={places.filter(p => p.geo).length}</div>
+      {mode === 'dots' && dots.map(d => <button key={d.id} type="button" onClick={() => onSelect(`person:${d.id}`)}>{`dot ${d.id}`}</button>)}
+    </div>
+  )
 })
+
+// Register marks per person, in loadMapVisits' shape: came to `present`,
+// absent from `absent`, last came on `last`.
+const marks = (entries) => new Map(entries.map(([id, present, absent = [], last = '2026-11-20']) => [id, {
+  present: new Set(present), marked: new Set([...present, ...absent]), last: present.length ? last : null,
+}]))
 
 const terms = { person: 'young person', people: 'young people', Person: 'Young Person', People: 'Young People', session: 'session', sessions: 'sessions', Session: 'Session', Sessions: 'Sessions', group: 'group', Group: 'Group', Groups: 'Groups' }
 const range = { from: '2026-09-01', to: '2026-11-30', label: 'Last 90 days', valid: true }
@@ -30,7 +42,8 @@ beforeEach(() => {
     kid('4', { postcode: '' }),
     kid('5', { created_at: '2026-10-02T10:00:00Z' }), // new, never came
   ])
-  loadMapVisits.mockResolvedValue(new Map([['1', new Set(['s1', 's2'])], ['2', new Set(['s1'])], ['3', new Set(['s2'])], ['4', new Set(['s1'])]]))
+  loadMapVisits.mockResolvedValue(marks([['1', ['s1', 's2'], ['s3']], ['2', ['s1']], ['3', ['s2']], ['4', ['s1']]]))
+  loadMapNames.mockResolvedValue(new Map([['1', { first: 'Amira', last: 'Hassan' }], ['2', { first: 'Bea', last: 'Lyons' }], ['3', { first: 'Cal', last: 'Moss' }], ['4', { first: 'Dee', last: 'Nunn' }], ['5', { first: 'Eli', last: 'Orr' }]]))
   loadMapSessions.mockResolvedValue({ sessions: [{ id: 's1', location: 'Hub, Edinburgh EH16 4ND' }, { id: 's2', location: 'Hub' }], venues: [], locations: [] })
   geocodePostcodes.mockResolvedValue(new Map([
     ['EH16 4ND', { lat: 55.93, lng: -3.13, ward: 'Portobello/Craigmillar', council: 'City of Edinburgh' }],
@@ -55,7 +68,8 @@ test('maps who came by ward, with filters that count, and never a name', async (
   fireEvent.click(screen.getByRole('radio', { name: 'Dots' }))
   expect(screen.getByTestId('map').textContent).toBe('dots:2|places=1')
 
-  expect(document.body.textContent).not.toMatch(/Name\d/)
+  // Nothing about anyone by name until someone taps for it.
+  expect(document.body.textContent).not.toMatch(/Amira|Hassan|Bea|Cal|Dee/)
   // Only postcodes go to the lookup.
   geocodePostcodes.mock.calls.forEach(([codes]) => codes.forEach(c => expect(c === '' || /^[A-Z0-9 ]+$/.test(c)).toBe(true)))
 })
@@ -71,8 +85,8 @@ test('says so when nobody came, and offers everyone instead', async () => {
 test('compares with the period before, highlights a group, and hands its choices to a report', async () => {
   // Person 1 also came in the period before.
   loadMapVisits.mockImplementation(async ({ from }) => (from === '2026-09-01'
-    ? new Map([['1', new Set(['s1', 's2'])], ['2', new Set(['s1'])], ['3', new Set(['s2'])]])
-    : new Map([['1', new Set(['p1'])]])))
+    ? marks([['1', ['s1', 's2']], ['2', ['s1']], ['3', ['s2']]])
+    : marks([['1', ['p1']]])))
   const onBuildReport = jest.fn()
   render(<PeopleMap org={{ id: 'org-t3', name: 'Club' }} terms={terms} isMobile={false} range={range} period={{ key: '90d' }} onBuildReport={onBuildReport} />)
   expect(await screen.findByText(/2 more on the map than the period before \(1\)/)).toBeInTheDocument()
@@ -113,4 +127,32 @@ test('arriving from a profile shows everyone on record and picks out their area'
   // Person 5 never came, so the map switches to everyone on record.
   await waitFor(() => expect(screen.getByRole('radio', { name: /Everyone on record\s*5/ })).toBeChecked())
   expect(await screen.findByRole('dialog', { name: 'Portobello/Craigmillar' })).toBeInTheDocument()
+})
+
+test('tap a dot to see who they are and how often they came, then open their profile', async () => {
+  const onOpenProfile = jest.fn()
+  render(<PeopleMap org={{ id: 'org-t6', name: 'Club' }} terms={terms} isMobile={false} range={range} onOpenProfile={onOpenProfile} />)
+  await screen.findByText('Portobello/Craigmillar=2', { exact: false })
+  fireEvent.click(screen.getByRole('radio', { name: 'Dots' }))
+  fireEvent.click(screen.getByRole('button', { name: 'dot 1' }))
+  const card = await screen.findByRole('dialog', { name: 'Amira Hassan' })
+  // Came to 2 of the 3 sessions they were marked for; last came 20 Nov.
+  expect(within(card).getByText('2')).toBeInTheDocument()
+  expect(within(card).getByText('67%')).toBeInTheDocument()
+  expect(within(card).getByText('of the 3 they were marked for')).toBeInTheDocument()
+  expect(within(card).getByText('20 Nov')).toBeInTheDocument()
+  expect(within(card).getByText(/Lives in/)).toHaveTextContent('Lives in Portobello/Craigmillar, City of Edinburgh.')
+  fireEvent.click(within(card).getByRole('button', { name: /Open profile/ }))
+  expect(onOpenProfile).toHaveBeenCalledWith('1')
+})
+
+test('an area card lists who lives there, most frequent first, and a name opens their card', async () => {
+  render(<PeopleMap org={{ id: 'org-t7', name: 'Club' }} terms={terms} isMobile={false} range={range} />)
+  fireEvent.click(await screen.findByRole('button', { name: /^1\s*Portobello\/Craigmillar/ }))
+  const area = await screen.findByRole('dialog', { name: 'Portobello/Craigmillar' })
+  const rows = await within(area).findAllByRole('listitem')
+  expect(rows.map(r => r.textContent)).toEqual(['AHAmira Hassan2×', 'CMCal Moss1×'])
+  fireEvent.click(within(rows[1]).getByRole('button'))
+  expect(await screen.findByRole('dialog', { name: 'Cal Moss' })).toBeInTheDocument()
+  expect(screen.getByTestId('map').textContent).toMatch(/^dots:/)
 })

@@ -95,16 +95,23 @@ export default function MapCanvas({ mode, areas, dots, places, showPlaces, highl
     g.clearLayers()
 
     if (mode === 'dots') {
-      // Canvas, not SVG: hundreds of dots stay smooth on an older phone.
-      const renderer = L.canvas({ padding: 0.3 })
+      // Canvas, not SVG: hundreds of dots stay smooth on an older phone. The
+      // tolerance makes a small dot easy to hit with a finger.
+      const renderer = L.canvas({ padding: 0.3, tolerance: 8 })
       const fill = getComputedStyle(el.current).getPropertyValue('--org-solid').trim() || '#3730a3'
       // With a highlight, everyone else is grey and drawn first, so the
       // highlighted dots sit on top.
-      const ordered = highlight ? [...dots].sort((a, b) => Number(a.hl) - Number(b.hl)) : dots
-      ordered.forEach(d => L.circleMarker([d.lat, d.lng], {
-        renderer, radius: 6, weight: 1.5, color: '#ffffff',
-        fillColor: highlight && !d.hl ? '#94a3b8' : fill, fillOpacity: highlight && !d.hl ? 0.55 : 0.82, interactive: false,
-      }).addTo(g))
+      const ordered = [...dots].sort((a, b) => (highlight ? Number(a.hl) - Number(b.hl) : 0) || Number(selected === `person:${a.id}`) - Number(selected === `person:${b.id}`))
+      ordered.forEach(d => {
+        const on = selected === `person:${d.id}`
+        const dot = L.circleMarker([d.lat, d.lng], {
+          renderer, radius: on ? 9 : 6, weight: on ? 3 : 1.5, color: on ? '#0f172a' : '#ffffff',
+          fillColor: highlight && !d.hl ? '#94a3b8' : fill, fillOpacity: on ? 1 : highlight && !d.hl ? 0.55 : 0.82,
+        })
+        dot.on('click', (e) => { L.DomEvent.stopPropagation(e); pick.current?.(`person:${d.id}`) })
+        if (d.name) dot.bindTooltip(escapeHtml(d.name), { direction: 'top', offset: [0, -6] })
+        dot.addTo(g)
+      })
     } else {
       const max = Math.max(1, ...areas.map(a => a.count))
       areas.forEach(a => {

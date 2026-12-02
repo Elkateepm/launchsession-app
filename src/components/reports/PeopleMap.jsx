@@ -2,11 +2,13 @@ import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'rea
 import { ImageDown, LocateFixed, MapPin, SlidersHorizontal } from 'lucide-react'
 import Icon from '../../lib/icons'
 import {
-  DIMENSIONS, LEVELS, WHO, activeFilterCount, areaOf, areasCsvBlocks, buildMapView, describeMapSettings, dimension, dotsFor,
-  facet, fmtMiles, focusBounds, highlightChoices, isHighlighted, milesBetween, nearest, recordGaps, sanitizeMapSettings,
-  splitBy, whoSet,
+  DIMENSIONS, LEVELS, WHO, activeFilterCount, areaOf, areasCsvBlocks, attendanceSummary, buildMapView, describeMapSettings, dimension, dotsFor,
+  facet, fmtMiles, focusBounds, highlightChoices, isHighlighted, milesBetween, nearest, peopleByVisits, recordGaps, sanitizeMapSettings,
+  shortName, splitBy, whoSet,
 } from '../../lib/peopleMap'
 import { usePeopleMapData } from '../../hooks/usePeopleMapData'
+import { loadMapNames } from '../../lib/peopleMapService'
+import { formatDay } from '../../lib/insights'
 import { downloadCsv } from '../../lib/insightsService'
 import { previousPeriod } from '../../lib/insights'
 import { csvFilename, toCsv } from '../../lib/reportStudio'
@@ -23,9 +25,10 @@ import { viewBounds } from './MapSections'
 // filters are Insights' own, so the map always describes the same slice of
 // work as the figures.
 //
-// Areas, not addresses: the default draws one bubble per ward with a count.
-// Dots are there for seeing the spread, but no name, address or detail about
-// anyone is ever shown or downloaded from here.
+// Areas by default: one bubble per ward with a count. Dots show one person
+// each; tapping a dot, or a name in an area card, shows who they are and how
+// often they came. Names are fetched only then, stay on this screen, and
+// never reach a picture, a download or a report.
 
 const MapCanvas = lazy(() => import('./MapCanvas'))
 
@@ -128,10 +131,106 @@ function SplitLine({ title, rows, total }) {
   )
 }
 
-function DetailCard({ area, place, mapped, places, terms, onZoom, onClose, isMobile, previous, highlight, onOpenPeople }) {
+const cardBox = (isMobile) => card({
+  padding: 14, boxShadow: '0 12px 32px rgba(15,23,42,0.18)', display: 'flex', flexDirection: 'column', gap: 10,
+  width: isMobile ? '100%' : 330, maxHeight: isMobile ? undefined : 520, overflowY: isMobile ? 'visible' : 'auto',
+})
+
+/** Who lives in an area, most frequent first: tap a name for their card. */
+function WhoLivesHere({ people, names, terms, onPick, who }) {
+  const [all, setAll] = useState(false)
+  if (!names) return <div style={{ fontSize: 12, color: 'var(--text3)' }}>Loading names…</div>
+  const list = peopleByVisits(people, names)
+  const shown = all ? list : list.slice(0, 6)
+  return (
+    <div>
+      <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: 0.4, marginBottom: 4 }}>Who lives here</div>
+      <div role="list">
+        {shown.map(p => {
+          const n = names.get(p.id)
+          return (
+            <div key={p.id} role="listitem">
+              <button type="button" onClick={() => onPick(p.id)} style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', minHeight: 38, padding: '4px 2px', border: 'none', borderTop: '1px solid var(--border-soft)', background: 'transparent', cursor: 'pointer', textAlign: 'left', fontFamily: 'inherit' }}>
+                <span style={{ width: 26, height: 26, borderRadius: '50%', flexShrink: 0, display: 'grid', placeItems: 'center', background: 'var(--org-a10, var(--surface2))', color: 'var(--org-ink)', fontSize: 11, fontWeight: 900 }}>{(n?.first?.[0] || '?').toUpperCase()}{(n?.last?.[0] || '').toUpperCase()}</span>
+                <span style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 700, color: 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{n ? `${n.first} ${n.last}`.trim() : terms.Person}</span>
+                <span style={{ fontSize: 12, fontWeight: 800, color: p.visits ? 'var(--text2)' : 'var(--text-faint)', fontVariantNumeric: 'tabular-nums', flexShrink: 0 }}>
+                  {p.visits ? `${p.visits}×` : who === 'came' ? '' : 'not this period'}
+                </span>
+              </button>
+            </div>
+          )
+        })}
+      </div>
+      {list.length > 6 && (
+        <button type="button" onClick={() => setAll(v => !v)} style={{ border: 'none', background: 'none', padding: '6px 0 0', color: 'var(--org-ink)', fontSize: 12, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit' }}>
+          {all ? 'Show fewer' : `Show all ${list.length}`}
+        </button>
+      )}
+    </div>
+  )
+}
+
+/**
+ * One young person, from a tap on their dot or their name: who they are, how
+ * often they came, and where they live against where sessions run. On this
+ * screen only; pictures, downloads and reports never show individuals.
+ */
+function PersonCard({ person, name, places, terms, isMobile, previous, rangeLabel, onOpenProfile, onClose, onZoom }) {
+  const a = attendanceSummary(person)
+  const placed = places.filter(p => p.geo)
+  const near = placed.length && person.geo ? nearest(person.geo, placed) : null
+  const ageLabel = dimension('age').options.find(o => o.value === person.age)?.label
+  const facts = [
+    ageLabel && person.age !== 'unknown' ? `Age ${ageLabel}` : null,
+    person.gender !== 'Not recorded' ? person.gender : null,
+    person.group,
+  ].filter(Boolean)
+  const stat = (value, label) => (
+    <div style={{ flex: 1, minWidth: 0, padding: '8px 10px', borderRadius: 10, background: 'var(--surface2)' }}>
+      <div style={{ fontSize: 18, fontWeight: 900, color: 'var(--text)', lineHeight: 1.1, fontVariantNumeric: 'tabular-nums' }}>{value}</div>
+      <div style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--text3)', marginTop: 2, lineHeight: 1.3 }}>{label}</div>
+    </div>
+  )
+  const display = name ? `${name.first} ${name.last}`.trim() : terms.Person
+  return (
+    <div role="dialog" aria-label={display} style={cardBox(isMobile)}>
+      <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+        <span aria-hidden="true" style={{ width: 38, height: 38, borderRadius: '50%', flexShrink: 0, display: 'grid', placeItems: 'center', background: 'var(--org-solid, var(--org-ink))', color: 'var(--org-on-solid, #fff)', fontSize: 14, fontWeight: 900 }}>
+          {(name?.first?.[0] || '?').toUpperCase()}{(name?.last?.[0] || '').toUpperCase()}
+        </span>
+        <div style={{ minWidth: 0 }}>
+          <div style={{ fontSize: 15, fontWeight: 900, color: 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{display}</div>
+          {facts.length > 0 && <div style={{ fontSize: 12, color: 'var(--text3)', marginTop: 1 }}>{facts.join(' · ')}</div>}
+        </div>
+      </div>
+      <div style={{ fontSize: 12.5, fontWeight: 800, color: a.visits >= 5 ? 'var(--ok-text)' : a.visits ? 'var(--text2)' : 'var(--text3)' }}>{a.pattern}</div>
+      <div style={{ display: 'flex', gap: 6 }}>
+        {stat(a.visits, `${a.visits === 1 ? terms.session : terms.sessions} came, ${rangeLabel.toLowerCase()}`)}
+        {stat(a.rate == null ? '—' : `${a.rate}%`, a.marked ? `of the ${a.marked} they were marked for` : 'not marked on a register')}
+        {stat(a.lastCame ? formatDay(a.lastCame) : '—', 'last came')}
+      </div>
+      {previous && (
+        <div style={{ fontSize: 12.5, color: 'var(--text3)' }}><Change d={a.change} /> on the period before ({a.prev})</div>
+      )}
+      <div style={{ fontSize: 12.5, color: 'var(--text2)', lineHeight: 1.5 }}>
+        {person.geo?.ward ? <>Lives in <strong>{person.geo.ward}</strong>{person.geo.council ? `, ${person.geo.council}` : ''}.</> : 'No place on the map.'}
+        {near && <> About {fmtMiles(near.miles)} from {near.place.name}.</>}
+      </div>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        {onOpenProfile && person.active && (
+          <button type="button" onClick={onOpenProfile} style={{ ...btn('primary', isMobile), minHeight: isMobile ? 44 : 36, fontSize: 12.5 }}><Icon name="children" size={15} />Open profile</button>
+        )}
+        <button type="button" onClick={onZoom} style={{ ...btn('ghost', isMobile), minHeight: isMobile ? 42 : 34, padding: '0 12px', fontSize: 12.5 }}><LocateFixed size={14} />Zoom in</button>
+        <button type="button" onClick={onClose} style={{ ...btn('quiet', isMobile), minHeight: isMobile ? 42 : 34, fontSize: 12.5 }}>Close</button>
+      </div>
+    </div>
+  )
+}
+
+function DetailCard({ area, place, mapped, places, terms, onZoom, onClose, isMobile, previous, highlight, onOpenPeople, names, who, onPickPerson }) {
   const placed = places.filter(p => p.geo)
   const shell = (children) => (
-    <div role="dialog" aria-label={area ? area.label : place?.name} style={card({ padding: 14, boxShadow: '0 12px 32px rgba(15,23,42,0.18)', display: 'flex', flexDirection: 'column', gap: 10, width: isMobile ? '100%' : 320 })}>
+    <div role="dialog" aria-label={area ? area.label : place?.name} style={cardBox(isMobile)}>
       {children}
       {area && onOpenPeople && (
         // Names live on the Young People page, behind its own access; the map
@@ -162,6 +261,7 @@ function DetailCard({ area, place, mapped, places, terms, onZoom, onClose, isMob
       <SplitLine title="Age" rows={splitBy(area.people, 'age')} total={area.count} />
       <SplitLine title="Ethnicity" rows={splitBy(area.people, 'ethnicity').map(r => ({ ...r, label: dimension('ethnicity').options.find(o => o.value === r.value)?.label || r.label }))} total={area.count} />
       {near && <div style={{ fontSize: 12.5, color: 'var(--text2)', lineHeight: 1.45 }}>Nearest place you ran {terms.sessions}: <strong>{near.place.name}</strong>, about {fmtMiles(near.miles)} away.</div>}
+      {onPickPerson && <WhoLivesHere people={area.people} names={names} terms={terms} who={who} onPick={onPickPerson} />}
     </>)
   }
   const within = mapped.filter(p => milesBetween(p.geo, place.geo) <= 1).length
@@ -209,7 +309,7 @@ function FilterSheet({ children, count, onClose, onClear, canClear }) {
   )
 }
 
-export default function PeopleMap({ org, terms, isMobile, range, period, projects = [], groups = [], filterLabels = [], onBuildReport, onOpenPeople, focusRequest }) {
+export default function PeopleMap({ org, terms, isMobile, range, period, projects = [], groups = [], filterLabels = [], onBuildReport, onOpenPeople, onOpenProfile, focusRequest }) {
   const [settings, setSettings] = useState(() => sanitizeMapSettings(remembered?.orgId === org?.id ? remembered.settings : {}))
   useEffect(() => { remembered = { orgId: org?.id, settings } }, [org?.id, settings])
   const [detail, setDetail] = useState(false)
@@ -287,6 +387,26 @@ export default function PeopleMap({ org, terms, isMobile, range, period, project
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settled, focusRequest])
 
+  // Names are fetched only once someone looks at individuals -- dots, or an
+  // area card -- and stay on this screen.
+  const [names, setNames] = useState(null)
+  const wantNames = mode === 'dots' || !!selected
+  useEffect(() => {
+    if (!wantNames || names || !org?.id) return undefined
+    let live = true
+    loadMapNames(org.id).then(m => { if (live) setNames(m) }).catch(() => { /* cards fall back to "Young person" */ })
+    return () => { live = false }
+  }, [wantNames, names, org?.id])
+
+  const namedDots = useMemo(() => (names ? dots.map(d => ({ ...d, name: shortName(names.get(d.id)) })) : dots), [dots, names])
+
+  const selPerson = selected?.startsWith('person:') ? mapped.find(p => `person:${p.id}` === selected) || null : null
+  const pickPerson = (id) => {
+    const p = mapped.find(x => x.id === id)
+    setMode('dots')
+    setSelected(`person:${id}`)
+    if (p?.geo) setFocus({ bounds: [[p.geo.lat, p.geo.lng], [p.geo.lat, p.geo.lng]], maxZoom: 15, token: `person|${id}|${Date.now()}` })
+  }
   const selArea = selected?.startsWith('area:') ? areas.find(a => `area:${a.key}` === selected) : null
   const selPlace = selected?.startsWith('place:') ? view.places.find(p => `place:${p.key}` === selected && p.geo) : null
 
@@ -401,7 +521,7 @@ export default function PeopleMap({ org, terms, isMobile, range, period, project
               </button>
             )}
             <Segmented label="Draw as" value={mode} isMobile={isMobile}
-              onChange={(v) => { setMode(v); if (v === 'dots' && selected?.startsWith('area:')) setSelected(null) }}
+              onChange={(v) => { setMode(v); if ((v === 'dots' && selected?.startsWith('area:')) || (v === 'areas' && selected?.startsWith('person:'))) setSelected(null) }}
               options={[{ value: 'areas', label: 'Areas' }, { value: 'dots', label: 'Dots' }]} />
             {mode === 'areas' && (
               <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 750, color: 'var(--text3)' }}>
@@ -434,7 +554,7 @@ export default function PeopleMap({ org, terms, isMobile, range, period, project
 
           <div style={{ position: 'relative' }}>
             <Suspense fallback={<div style={{ height: mapHeight, borderRadius: 14, background: 'var(--surface2)' }} />}>
-              <MapCanvas mode={mode} areas={areas} dots={dots} places={view.places} showPlaces={settings.showPlaces} highlight={!!highlight}
+              <MapCanvas mode={mode} areas={areas} dots={namedDots} places={view.places} showPlaces={settings.showPlaces} highlight={!!highlight}
                 selected={selected} onSelect={setSelected} focus={focus} height={mapHeight}
                 onView={(b) => { shownBounds.current = b }}
                 label={`Map of where ${mapped.length} ${terms.people} live`} />
@@ -482,9 +602,18 @@ export default function PeopleMap({ org, terms, isMobile, range, period, project
               </div>
             )}
 
+            {!isMobile && selPerson && (
+              <div style={{ position: 'absolute', left: 10, bottom: 10, zIndex: 1002 }}>
+                <PersonCard person={selPerson} name={names?.get(selPerson.id)} places={view.places} terms={terms} isMobile={false} previous={previous} rangeLabel={range.label}
+                  onOpenProfile={onOpenProfile ? () => onOpenProfile(selPerson.id) : null}
+                  onZoom={() => pickPerson(selPerson.id)} onClose={() => setSelected(null)} />
+              </div>
+            )}
+
             {!isMobile && (selArea || selPlace) && (
               <div style={{ position: 'absolute', left: 10, bottom: 10, zIndex: 1002 }}>
                 <DetailCard area={selArea} place={selPlace} mapped={mapped} places={view.places} terms={terms} isMobile={false} previous={previous} highlight={highlight}
+                  names={names} who={who} onPickPerson={pickPerson}
                   onOpenPeople={openPeople && selArea ? () => openPeople(selArea.people.map(p => p.id), `${selArea.label} · ${scopeLabel}`) : null}
                   onZoom={() => zoomTo(selected)} onClose={() => setSelected(null)} />
               </div>
@@ -498,8 +627,15 @@ export default function PeopleMap({ org, terms, isMobile, range, period, project
             </div>
           )}
 
+          {isMobile && selPerson && (
+            <PersonCard person={selPerson} name={names?.get(selPerson.id)} places={view.places} terms={terms} isMobile previous={previous} rangeLabel={range.label}
+              onOpenProfile={onOpenProfile ? () => onOpenProfile(selPerson.id) : null}
+              onZoom={() => pickPerson(selPerson.id)} onClose={() => setSelected(null)} />
+          )}
+
           {isMobile && (selArea || selPlace) && (
             <DetailCard area={selArea} place={selPlace} mapped={mapped} places={view.places} terms={terms} isMobile previous={previous} highlight={highlight}
+              names={names} who={who} onPickPerson={pickPerson}
               onOpenPeople={openPeople && selArea ? () => openPeople(selArea.people.map(p => p.id), `${selArea.label} · ${scopeLabel}`) : null}
               onZoom={() => zoomTo(selected)} onClose={() => setSelected(null)} />
           )}
@@ -511,7 +647,7 @@ export default function PeopleMap({ org, terms, isMobile, range, period, project
             </>}
             {mode === 'areas'
               ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>{!highlight && <span style={{ width: 14, height: 14, borderRadius: '50%', background: 'var(--org-solid, var(--org-ink))', border: '2px solid #fff', boxShadow: '0 0 0 1px var(--border)' }} />}Number of {terms.people} living in each {levelInfo.noun}. Tap one to see who.</span>
-              : <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><span style={{ width: 10, height: 10, borderRadius: '50%', background: 'var(--org-solid, var(--org-ink))' }} />One dot for each {terms.person}, at their postcode{highlight ? ` (${highlight.label} in full colour)` : ''}.</span>}
+              : <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><span style={{ width: 10, height: 10, borderRadius: '50%', background: 'var(--org-solid, var(--org-ink))' }} />One dot for each {terms.person}, at their postcode{highlight ? ` (${highlight.label} in full colour)` : ''}. Tap one to see who.</span>}
             {settings.showPlaces && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><span style={{ width: 12, height: 12, borderRadius: '50% 50% 50% 0', transform: 'rotate(-45deg)', background: '#0f172a', border: '2px solid #fff', boxShadow: '0 0 0 1px var(--border)' }} />Where you ran {terms.sessions}{data.unplaced ? ` (${data.unplaced} without a postcode not shown)` : ''}</span>}
           </div>
         </section>
@@ -614,7 +750,7 @@ export default function PeopleMap({ org, terms, isMobile, range, period, project
       )}
 
       <div style={{ fontSize: 11.5, color: 'var(--text-faint)', marginTop: 12, lineHeight: 1.55 }}>
-        No names appear on this map. Postcodes are placed using postcodes.io (Office for National Statistics data); only the postcodes are sent, nothing else about anyone. Ages are worked out at the end of the period{previous ? '; changes compare with the period before, of the same length' : ''}. Pictures and reports show areas, never one dot per person. Map © OpenStreetMap contributors.
+        Names show only when you tap a dot or an area, on this screen. Postcodes are placed using postcodes.io (Office for National Statistics data); only the postcodes are sent, nothing else about anyone. Ages are worked out at the end of the period{previous ? '; changes compare with the period before, of the same length' : ''}. Pictures, downloads and reports show areas only, never a name or one dot per person. Map © OpenStreetMap contributors.
       </div>
 
       {isMobile && sheet && (

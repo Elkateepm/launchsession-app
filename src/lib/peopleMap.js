@@ -115,7 +115,7 @@ export function visitBand(n) {
  * filters use. `visits` is how many sessions they came to in the period;
  * `geo` is their postcode's place on the map, when it was found.
  */
-export function toMapPerson(child, { onDate, visits = 0, prevVisits = 0, geo = null, joinedOn = null }) {
+export function toMapPerson(child, { onDate, visits = 0, marked = 0, lastCame = null, prevVisits = 0, geo = null, joinedOn = null }) {
   const pc = parsePostcode(child.postcode)
   const eth = ethnicityOf(child.ethnicity)
   return {
@@ -133,6 +133,10 @@ export function toMapPerson(child, { onDate, visits = 0, prevVisits = 0, geo = n
     needsAsked: CIRCUMSTANCE_OPTIONS.some(o => child[o.key] != null && child[o.key] !== ''),
     visits,
     visit_band: visitBand(visits),
+    // Sessions they were marked for, present or absent, and the last day they
+    // came: what a person card says about how often they come.
+    marked,
+    lastCame,
     prevVisits,
     group: child.group_name || null,
     active: child.active !== false,
@@ -689,4 +693,35 @@ export function recordGaps(people, terms) {
     { key: 'needs', label: 'circumstances never asked (free school meals, disability, young carer, care)', short: 'Circumstances not asked', ids: people.filter(x => !x.needsAsked).map(x => x.id) },
   ]
   return gaps.filter(g => g.ids.length).map(g => ({ ...g, text: `${g.ids.length} ${g.ids.length === 1 ? (terms?.person || 'young person') : p} with ${g.label}` }))
+}
+
+// ─────────────────────────────────────────────────────────── one person
+
+/** "Sam L." -- short enough for a hover label or a crowded list. */
+export function shortName(n) {
+  if (!n) return null
+  return [n.first, n.last ? `${n.last[0]}.` : ''].filter(Boolean).join(' ') || null
+}
+
+/**
+ * How often someone came, in the period, as a person card shows it. Their
+ * rate is present out of the sessions they were marked for, the Insights
+ * rule, so a register left unmarked never counts against them.
+ */
+export function attendanceSummary(person) {
+  const rate = person.marked > 0 ? Math.round((person.visits / person.marked) * 100) : null
+  const change = person.visits - (person.prevVisits || 0)
+  const band = visitBand(person.visits)
+  const pattern = !person.visits ? 'Did not come in this period'
+    : band === 'attended_once' ? 'Came once'
+      : band === 'attended_2_4' ? 'Comes now and then'
+        : band === 'attended_5_9' ? 'Comes regularly'
+          : 'One of your regulars'
+  return { visits: person.visits, marked: person.marked, rate, lastCame: person.lastCame, prev: person.prevVisits || 0, change, pattern }
+}
+
+/** The people in an area, most frequent first, for the area card's list. */
+export function peopleByVisits(people, names) {
+  const nameOf = (p) => { const n = names?.get(p.id); return n ? `${n.first} ${n.last}`.trim() : '' }
+  return [...people].sort((a, b) => b.visits - a.visits || nameOf(a).localeCompare(nameOf(b), 'en-GB'))
 }
