@@ -36,6 +36,7 @@ function fakeDb(seed) {
     t,
     from: query,
     rpc: async (fn, args) => {
+      if (fn === 'org_write_locked') return { data: !!(t.locked_orgs || []).includes(args.p_org_id), error: null }
       expect(fn).toBe('record_card_checkout')
       const row = t.payment_checkouts.find(r => r.checkout_session_id === args.p_checkout_session_id)
       if (row.status !== 'paid') {
@@ -181,6 +182,19 @@ describe('connecting Stripe', () => {
     const { status, json } = await call({ action: 'connect_status', org_id: ORG }, { db: fakeDb(seed()), stripe: null, auth: 'owner' })
     expect(status).toBe(200)
     expect(json).toEqual({ configured: false })
+  })
+  test('a read-only organisation cannot connect or forget an account, but status and reconcile still run', async () => {
+    const db = fakeDb({ ...seed({ stripe_connect_account_id: null }), locked_orgs: [ORG] })
+    const stripe = fakeStripe()
+    const start = await call({ action: 'connect_start', org_id: ORG }, { db, stripe, auth: 'owner' })
+    expect(start.status).toBe(403)
+    expect(start.json.error).toMatch(/read-only because its plan has ended/)
+    expect(stripe.calls.find(c => c[0] === 'accounts.create')).toBeUndefined()
+    const lockedDb = fakeDb({ ...seed(), locked_orgs: [ORG] })
+    expect((await call({ action: 'connect_forget', org_id: ORG }, { db: lockedDb, stripe: fakeStripe(), auth: 'owner' })).status).toBe(403)
+    expect(lockedDb.t.organisations[0].stripe_connect_account_id).toBe('acct_1')
+    expect((await call({ action: 'connect_status', org_id: ORG }, { db: lockedDb, stripe: fakeStripe(), auth: 'owner' })).status).toBe(200)
+    expect((await call({ action: 'fees_reconcile', org_id: ORG }, { db: lockedDb, stripe: fakeStripe(), auth: 'owner' })).status).toBe(200)
   })
   test('use a different account clears it', async () => {
     const db = fakeDb(seed())

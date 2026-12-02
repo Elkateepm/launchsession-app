@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js'
 import webpush from 'web-push'
+import { refuseIfReadOnly } from '../src/server/orgLock.js'
 import { birthdayEmail, canWishNow, cleanNote, hasParentEmail, londonToday, nextBirthday } from '../src/lib/birthdayEmail.js'
 
 
@@ -689,6 +690,9 @@ export default async function handler(req, res) {
     // person's id and an optional personal line; who is asking, whether they
     // may, and where the email goes are all decided here. ──
     if (req.body?.type === 'birthday_email') {
+      // Sent and logged with the service key, which skips the database's
+      // read-only lock, so it is checked here.
+      if (await refuseIfReadOnly(res, adminClient, profile.org_id, user.id)) return
       const childId = String(req.body.child_id || '')
       if (!/^[0-9a-f-]{36}$/i.test(childId)) return res.status(400).json({ error: 'Missing child_id' })
       const note = cleanNote(req.body.note)
@@ -885,6 +889,12 @@ export default async function handler(req, res) {
 
       return res.status(200).json({ success: true, sent, recipients: recipientIds.length, subscriptions: (subs || []).length })
     }
+
+    // Everything from here on is a registration invite or a form email. Both
+    // go out, and form recipients are recorded, with the service key, which
+    // skips the database's read-only lock. A read-only organisation sends
+    // neither.
+    if (await refuseIfReadOnly(res, adminClient, profile.org_id, user.id)) return
 
     // ── Child registration invite (shares this function to stay within the
     // Hobby plan's 12-serverless-functions-per-deployment limit) ──

@@ -23,9 +23,33 @@ marketing pages say "no card required" and the signup flow must keep that true.
 The organisation becomes **read-only**, it is not deleted and not suspended:
 
 - `org_write_locked(org_id)` in Postgres is the enforcement. The
-  `trg_org_write_lock` trigger on every org-scoped table refuses writes from
-  the `authenticated` role. service_role, the SECURITY DEFINER functions and
-  anon (public forms) are exempt -- see the migration for why.
+  `trg_org_write_lock` trigger on every org-scoped table refuses a signed-in
+  member's writes, whether they write to the table directly or through a
+  SECURITY DEFINER RPC (the RPC case is told apart by the request's JWT role,
+  since `current_user` is the function owner there). Since
+  `20261202120000_trial_end_read_only.sql` it also covers:
+  - `organisations` itself (`trg_org_settings_lock`), except the charity
+    claim in Billing and first-time onboarding, so nobody is wedged out of
+    paying;
+  - other people's `user_profiles` rows (`trg_profile_write_lock`): your own
+    row and removing someone stay possible, adding or changing anyone does not;
+  - new invites (`admin_invites`, insert only), join links and join requests,
+    bank details (`org_payment_settings`);
+  - every storage upload, replace and delete (three RESTRICTIVE policies).
+- Exempt on purpose: service_role (the Stripe webhook's write is what lifts
+  the lock), pg_cron, anon and signed-in non-members (public forms), and
+  LaunchSession staff. Taking access away (remove a member, cancel an invite,
+  remove the join link) is always allowed: the organisation still holds
+  children's records.
+- **service_role skips the lock, so every `api/` route that writes with the
+  service key for a signed-in member must call `refuseIfReadOnly()` from
+  `src/server/orgLock.js` first.** Done for import-children, invite-volunteer
+  (not accept/cancel), send-volunteer-broadcast, send-form-email (birthday,
+  registration and form emails) and Stripe connect/forget.
+- **A new org-scoped table needs the trigger.** Rerun the DO block at the end
+  of the read-only migration, or add the trigger in your own migration.
+  `supabase/tests/trial_read_only/run.sh` fails if a table with `org_id` has
+  neither the trigger nor a place on the documented exempt list.
 - `isPlanEnded(org)` is the client mirror of that function. It exists to
   explain the block, not to be the block. **If you change one, change both.**
 - `PlanEndedWall` covers the app, except over Settings -- that is where the

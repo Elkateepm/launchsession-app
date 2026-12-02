@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
+import { refuseIfReadOnly } from '../src/server/orgLock.js'
 
 // Columns a CSV import is allowed to write.
 //
@@ -56,6 +57,8 @@ export default async function handler(req, res) {
   if (profile.status !== 'active' || !['admin', 'staff'].includes(profile.role)) {
     return res.status(403).json({ error: 'Only active staff or admins can import children' })
   }
+  // The service key skips the database's read-only lock, so check it here.
+  if (await refuseIfReadOnly(res, adminClient, org_id, user.id)) return
 
   const clean = []
   for (const r of records) {

@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
+import { refuseIfReadOnly } from '../src/server/orgLock.js'
 
 // This route serves two senders, not one.
 //
@@ -267,6 +268,9 @@ export default async function handler(req, res) {
       .from('user_profiles').select('org_id, role, full_name, email, first_name').eq('id', user.id).single()
     if (profileErr || !profile) return res.status(403).json({ error: 'No profile found for this user' })
     if (!['admin', 'staff'].includes(profile.role)) return res.status(403).json({ error: 'Only staff or admins can send broadcasts' })
+    // Broadcasts and newsletters are sent and logged with the service key,
+    // which skips the database's read-only lock, so it is checked here.
+    if (await refuseIfReadOnly(res, adminClient, profile.org_id, user.id)) return
 
     if (isNewsletter) return await handleNewsletter(req, res, { adminClient, user, profile })
 

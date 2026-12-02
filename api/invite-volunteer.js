@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js'
 import { canChooseInviteAccess, cleanInviteAccess, cleanPresetLabel, applyInviteAccess } from '../src/server/inviteAccess.js'
+import { refuseIfReadOnly } from '../src/server/orgLock.js'
 
 // Where an invited volunteer lands to choose a password. Only this app's own
 // page: the live site, or the preview the invite was sent from.
@@ -139,6 +140,12 @@ export default async function handler(req, res) {
       if (delErr) return res.status(500).json({ error: 'Could not cancel the invite: ' + delErr.message })
       return res.status(200).json({ success: true, cancelled: true })
     }
+
+    // Everything below adds someone or sends an invite. A read-only
+    // organisation can still cancel an invite (above) and remove people from
+    // Team, but not let anyone new in. The service key skips the database's
+    // lock, so it is checked here.
+    if (await refuseIfReadOnly(res, adminClient, org_id, user.id)) return
 
     // ── Resend a pending invite from Team: same token, same email, same
     // role rules as sending it in the first place. ──
