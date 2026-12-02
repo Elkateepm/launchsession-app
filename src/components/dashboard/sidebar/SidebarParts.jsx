@@ -9,7 +9,7 @@ import Icon from '../../../lib/icons'
 
 export function SidebarItem({
   icon, label, active, onClick, badge, primary, collapsed, indent, muted,
-  expanded, hasPopup,
+  expanded, hasPopup, chevron,
 }) {
   const [hovered, setHovered] = useState(false)
   const [focused, setFocused] = useState(false)
@@ -24,7 +24,7 @@ export function SidebarItem({
       onBlur={() => setFocused(false)}
       aria-current={active && !hasPopup ? 'page' : undefined}
       aria-haspopup={hasPopup ? 'menu' : undefined}
-      aria-expanded={hasPopup ? !!expanded : undefined}
+      aria-expanded={hasPopup || chevron != null ? !!expanded : undefined}
       aria-label={collapsed ? label : undefined}
       title={collapsed ? label : undefined}
       style={{
@@ -67,7 +67,70 @@ export function SidebarItem({
       {badge != null && badge !== 0 && (
         <SidebarBadge value={badge} collapsed={collapsed} />
       )}
+
+      {chevron != null && !collapsed && (
+        <span aria-hidden="true" style={{
+          fontSize: 12, color: 'rgba(255,255,255,0.35)', flexShrink: 0,
+          transform: expanded ? 'rotate(90deg)' : 'rotate(0deg)',
+          transition: 'transform 180ms ease',
+        }}>›</span>
+      )}
     </button>
+  )
+}
+
+/**
+ * A nav row whose page has sections of its own (Office: Forms, Newsletter,
+ * HR...; Safeguarding Hub: Concerns, Cases...). Clicking it opens the page and
+ * drops the sections down underneath, so you can see what is in there and go
+ * straight to one. Clicking it again while you are on it folds them away.
+ * The icon-only rail has no room for them; the page's own tabs still show.
+ */
+export function SidebarParentItem({
+  icon, label, active, open, onClick, badge, primary, collapsed, subItems, isSubActive, onSelectSub,
+}) {
+  const showSubs = !collapsed && subItems.length > 0
+  return (
+    <div>
+      <SidebarItem
+        icon={icon}
+        label={label}
+        active={active}
+        badge={badge}
+        primary={primary}
+        collapsed={collapsed}
+        chevron={showSubs ? true : undefined}
+        expanded={showSubs && open}
+        onClick={onClick}
+      />
+      <AnimatePresence initial={false}>
+        {showSubs && open && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: 'auto', opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.2, ease: [0.4, 0, 0.2, 1] }}
+            style={{ overflow: 'hidden' }}
+          >
+            <div role="group" aria-label={label} style={{ paddingTop: 1, paddingBottom: 4 }}>
+              {subItems.map(sub => (
+                <SidebarItem
+                  key={sub.id}
+                  icon={sub.icon}
+                  label={sub.label}
+                  badge={sub.badge}
+                  active={isSubActive(sub)}
+                  primary={primary}
+                  indent
+                  muted
+                  onClick={() => onSelectSub(sub)}
+                />
+              ))}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
   )
 }
 

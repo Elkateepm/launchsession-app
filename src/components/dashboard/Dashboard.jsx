@@ -50,11 +50,11 @@ import CauseForConcernForm from '../safeguarding/CauseForConcernForm'
 import { useTerms, useOrg } from '../../context/OrgContext'
 import Today from './Today'
 import {
-  NAV_SECTIONS, NAV_GROUPS, ORG_ITEMS, CREATE_ACTIONS, OFFICE_TABS,
+  NAV_SECTIONS, NAV_GROUPS, ORG_ITEMS, CREATE_ACTIONS, OFFICE_TABS, SAFEGUARDING_VIEWS,
   visibleItems, groupContainingTab, isItemActive,
 } from './sidebar/navConfig'
 import {
-  SidebarItem, SidebarSection, SidebarCollapsibleGroup, CreateMenu, ProfileMenu,
+  SidebarItem, SidebarSection, SidebarCollapsibleGroup, SidebarParentItem, CreateMenu, ProfileMenu,
 } from './sidebar/SidebarParts'
 import { makeHasModule, isTrialActive, isPlanEnded, trialDaysRemaining } from '../../lib/moduleAccess'
 import { useTrialClock } from '../../hooks/useTrialClock'
@@ -547,6 +547,8 @@ export default function Dashboard({ session, org }) {
   // accident book shortcut on Home. Cleared on every other navigation so the
   // next shortcut press counts as a change and moves the hub again.
   const [safeguardingSubTab, setSafeguardingSubTab] = useState(null)
+  // The view the hub is showing, so the side menu can mark it.
+  const [safeguardingView, setSafeguardingView] = useState('overview')
   // A child's safeguarding file to open in the hub, and a child's profile to
   // open in the directory: the two link to each other.
   const [openSgChildId, setOpenSgChildId] = useState(null)
@@ -625,7 +627,9 @@ export default function Dashboard({ session, org }) {
     events_trips: 'events_trips', mentoring: 'mentoring',
   }
 
-  const handleSetTab = (t, payload) => {
+  // keepNavOpen: a side-menu row that drops its sections down leaves the
+  // tablet menu open, so you can see them and pick one.
+  const handleSetTab = (t, payload, { keepNavOpen } = {}) => {
     t = TAB_ALIASES[t] || t
     setShowMobileMore(false)
     // Your profile sits over the page you opened it from. On a phone the dock
@@ -670,7 +674,7 @@ export default function Dashboard({ session, org }) {
     setAutoOpenInviteVolunteer(t === 'volunteers' && !!payload?.autoOpenInvite)
     setTab(t)
     persistTab(t)
-    if (isTablet) setTabletNavOpen(false)
+    if (isTablet && !keepNavOpen) setTabletNavOpen(false)
   }
 
   React.useEffect(() => {
@@ -869,6 +873,20 @@ export default function Dashboard({ session, org }) {
   )
 
   const [unreadSubs, setUnreadSubs] = useState([])
+  // Rows in the side menu whose page has sections of its own, and those
+  // sections: they drop down under the row when you open it.
+  const navSubItems = {
+    office: {
+      items: visibleOfficeTabs.map(t => ({ ...t, badge: t.badgeKey === 'forms' && unreadSubs.length ? unreadSubs.length : undefined })),
+      isActive: sub => tab === sub.tab,
+      select: sub => handleSetTab(sub.tab),
+    },
+    safeguarding: {
+      items: SAFEGUARDING_VIEWS.map(v => ({ ...v, id: v.key })),
+      isActive: sub => tab === 'safeguarding' && safeguardingView === sub.key,
+      select: sub => handleSetTab('safeguarding', { subTab: { key: sub.key, token: Date.now() } }),
+    },
+  }
   useEffect(() => {
     if (!org?.id) return
     let cancelled = false
@@ -999,19 +1017,43 @@ export default function Dashboard({ session, org }) {
             if (!items.length) return null
             return (
               <SidebarSection key={section.id} title={section.label} collapsed={sidebarCollapsed}>
-                {items.map(item => (
-                  <SidebarItem
-                    key={item.id}
-                    icon={item.icon}
-                    label={item.label || terms[item.termKey] || item.id}
-                    active={isItemActive(item, tab)}
-                    primary={primary}
-                    collapsed={sidebarCollapsed}
-                    badge={item.badgeKey === 'forms' && unreadSubs.length ? unreadSubs.length
-                      : item.badgeKey === 'volunteers' && navBadges.volunteers ? navBadges.volunteers : undefined}
-                    onClick={() => handleSetTab(item.tab)}
-                  />
-                ))}
+                {items.map(item => {
+                  const label = item.label || terms[item.termKey] || item.id
+                  const active = isItemActive(item, tab)
+                  const badge = item.badgeKey === 'forms' && unreadSubs.length ? unreadSubs.length
+                    : item.badgeKey === 'volunteers' && navBadges.volunteers ? navBadges.volunteers : undefined
+                  const subItems = navSubItems[item.id]
+                  if (!subItems) {
+                    return (
+                      <SidebarItem key={item.id} icon={item.icon} label={label} active={active}
+                        primary={primary} collapsed={sidebarCollapsed} badge={badge}
+                        onClick={() => handleSetTab(item.tab)} />
+                    )
+                  }
+                  // Open while you are on the page, unless you folded it away.
+                  const openKey = `sub:${item.id}`
+                  const open = active && openGroups[openKey] !== false
+                  return (
+                    <SidebarParentItem
+                      key={item.id}
+                      icon={item.icon}
+                      label={label}
+                      active={active}
+                      open={open}
+                      badge={open ? undefined : badge}
+                      primary={primary}
+                      collapsed={sidebarCollapsed}
+                      subItems={subItems.items}
+                      isSubActive={subItems.isActive}
+                      onSelectSub={subItems.select}
+                      onClick={() => {
+                        if (active) { setOpenGroups(g => ({ ...g, [openKey]: !open })); return }
+                        setOpenGroups(g => ({ ...g, [openKey]: true }))
+                        handleSetTab(item.tab, undefined, { keepNavOpen: true })
+                      }}
+                    />
+                  )
+                })}
               </SidebarSection>
             )
           })}
@@ -1220,7 +1262,7 @@ export default function Dashboard({ session, org }) {
           {/* Newsletter is rendered inside Office below. */}
 
           {/* ── SAFEGUARDING PACK ── */}
-          {effectiveTab === 'safeguarding'    && (hasModule('safeguarding')    ? <SafeguardingHub org={org} session={session} isAdmin={isAdmin} onNavigate={handleSetTab} initialOpenConcernId={openConcernId} initialOpenCaseId={openCaseId} initialOpenChildId={openSgChildId} initialSubTab={safeguardingSubTab}
+          {effectiveTab === 'safeguarding'    && (hasModule('safeguarding')    ? <SafeguardingHub org={org} session={session} isAdmin={isAdmin} onNavigate={handleSetTab} initialOpenConcernId={openConcernId} initialOpenCaseId={openCaseId} initialOpenChildId={openSgChildId} initialSubTab={safeguardingSubTab} onTabChange={setSafeguardingView}
                 access={{
                   registers: hasModule('registers') && moduleLevel('registers') !== 'none' && !hiddenItems.includes('registers'),
                   medical: moduleLevel('medical_alerts') !== 'none' && !hiddenItems.includes('medical_alerts'),
