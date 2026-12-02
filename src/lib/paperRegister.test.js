@@ -1,4 +1,4 @@
-import {
+import { spareLines,
   londonIso, londonHHMM, sheetDates, defaultTimes, entryFromAttendance, entryProblem, patchFor,
   paperChanges, saveBatches, correctionRows, earliestIn, paperSheetFolder, printSheetHtml, sheetBrand, PAPER_ABSENCE, PAPER_NOTE,
 } from './paperRegister'
@@ -116,6 +116,20 @@ describe('printed sheet', () => {
     expect(html).toContain('Club &lt;b&gt;')
     expect(html).toContain('Livity &amp; Co')
     expect(html).not.toContain('nuts')
+  })
+  test('fills a page with spare lines by default, never fewer than 10', () => {
+    expect(spareLines(0)).toBe(25)
+    expect(spareLines(5)).toBe(20)
+    expect(spareLines(40)).toBe(10)
+    const sheet = printSheetHtml({ session: winter, org, people: [{ first_name: 'A', last_name: 'B' }] })
+    expect((sheet.match(/<tr class="blank">/g) || []).length).toBe(24)
+    expect(sheet).toContain('24 spare lines')
+  })
+  test('spare lines can be added or removed on screen, and the controls do not print', () => {
+    const controls = html.slice(html.indexOf('class="no-print"'), html.indexOf('<div class="band">'))
+    for (const call of ['lines(-5)', 'lines(5)', 'lines(10)', 'window.print()']) expect(controls).toContain(call)
+    expect(html).toContain("querySelectorAll('tr.blank')")
+    expect(html).toContain('@media print{.no-print{display:none!important}')
   })
   test('no logo: initials; unsafe logo URLs and colours are not used', () => {
     const b = sheetBrand({ name: 'Leith Youth Club', logo_url: 'javascript:alert(1)', primary_color: 'red;}' })

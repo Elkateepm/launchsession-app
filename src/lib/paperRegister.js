@@ -167,13 +167,19 @@ export function sheetBrand(org, brand = {}) {
   }
 }
 
-export function printSheetHtml({ session, org, brand, orgName, people, blankLines = 8 }) {
+// Spare lines for walk-ins: enough to fill a page (25 rows), never fewer
+// than 10. Eight was too few for a drop-in night, and a full list printed none
+// worth having.
+export const spareLines = expected => Math.max(10, 25 - (expected || 0))
+
+export function printSheetHtml({ session, org, brand, orgName, people, blankLines = spareLines(people?.length) }) {
   const b = sheetBrand(org || { name: orgName }, brand)
   const sorted = [...people].sort((a, c) => `${a.last_name} ${a.first_name}`.localeCompare(`${c.last_name} ${c.first_name}`))
   const cell = 'padding:9px 8px;border:1px solid #cbd5e1'
+  const btn = (bg, fg, border) => `min-height:44px;padding:0 16px;border-radius:10px;border:1px solid ${border};background:${bg};color:${fg};font-weight:700;font-size:14px;cursor:pointer;font-family:inherit`
   const flag = c => (c.allergies || c.medical_notes || c.has_epipen || c.has_asthma) ? ' <span style="color:#b91c1c;font-weight:800;font-size:11px">⚕ medical</span>' : ''
   const rows = sorted.map((c, i) => `<tr${i % 2 ? ' class="alt"' : ''}><td style="${cell};font-weight:700">${esc(c.first_name)} ${esc(c.last_name)}${flag(c)}</td><td style="${cell}"></td><td style="${cell}"></td><td style="${cell}"></td><td style="${cell};text-align:center">☐</td></tr>`).join('')
-  const blanks = Array.from({ length: blankLines }, () => `<tr><td style="${cell};height:22px"></td><td style="${cell}"></td><td style="${cell}"></td><td style="${cell}"></td><td style="${cell};text-align:center">☐</td></tr>`).join('')
+  const blanks = Array.from({ length: blankLines }, () => `<tr class="blank"><td style="${cell};height:22px"></td><td style="${cell}"></td><td style="${cell}"></td><td style="${cell}"></td><td style="${cell};text-align:center">☐</td></tr>`).join('')
   const when = session?.session_date ? new Date(`${session.session_date}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : ''
   const time = [hhmm(session?.start_time), hhmm(session?.end_time)].filter(Boolean).join('–')
   const logo = b.logo
@@ -187,12 +193,25 @@ h1{font-size:20px;margin:0}.org{font-size:12px;font-weight:700;opacity:.85;text-
 p{margin:0 0 12px;color:#475569;font-size:13px}table{width:100%;border-collapse:collapse;font-size:13px}
 th{${cell};text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.5px;background:${b.band};color:#fff;border-color:${b.band}}
 tr.alt td{background:${b.primary}0d}.foot{margin-top:12px;display:flex;justify-content:space-between;font-size:11px;color:#64748b;border-top:3px solid ${b.primary};padding-top:8px}
-@media print{.no-print{display:none}body{padding:0}tr{page-break-inside:avoid}thead{display:table-header-group}}</style>
+@media print{.no-print{display:none!important}body{padding:0}tr{page-break-inside:avoid}thead{display:table-header-group}}</style>
 </head><body>
-<button class="no-print" onclick="window.print()" style="float:right;margin:0 0 10px 10px;padding:10px 16px;border-radius:10px;border:none;background:${b.band};color:#fff;font-weight:700;cursor:pointer">Print</button>
+<div class="no-print" style="float:right;display:flex;gap:8px;align-items:center;margin:0 0 10px 10px;flex-wrap:wrap;justify-content:flex-end">
+<span id="spare" style="font-size:13px;color:#475569">${blankLines} spare lines</span>
+<button onclick="lines(-5)" style="${btn('#fff', '#334155', '#cbd5e1')}">− 5 lines</button>
+<button onclick="lines(5)" style="${btn('#fff', '#334155', '#cbd5e1')}">+ 5 lines</button>
+<button onclick="lines(10)" style="${btn('#fff', '#334155', '#cbd5e1')}">+ 10 lines</button>
+<button onclick="window.print()" style="${btn(b.band, '#fff', b.band)}">Print</button></div>
 <div class="band"><span class="plate">${logo}</span><div><div class="org">${esc(b.name)}</div><h1>${esc(session?.title)}</h1></div></div>
 <p>${esc(when)}${time ? ` · ${esc(time)}` : ''}${session?.location ? ` · ${esc(session.location)}` : ''} · ${sorted.length} expected. Write times as HH:MM. Type it up afterwards from the register's “Type up a paper register”.</p>
 <table><thead><tr><th style="width:34%">Name</th><th style="width:12%">In</th><th style="width:12%">Out</th><th>Collected by</th><th style="width:8%">Absent</th></tr></thead><tbody>${rows}${blanks}</tbody></table>
 <div class="foot"><span>${esc(b.name)} · paper register</span><span>Taken by: ______________________</span></div>
-</body></html>`
+<script>
+// Spare lines can be added or taken away before printing. Only blank lines
+// are removed, never anyone on the list.
+var spareRow=document.querySelector('tr.blank');spareRow=spareRow&&spareRow.cloneNode(true);
+function lines(n){var body=document.querySelector('tbody');if(!spareRow)return;
+if(n>0){for(var i=0;i<n;i++)body.appendChild(spareRow.cloneNode(true))}
+else{var b=body.querySelectorAll('tr.blank');for(var j=0;j<-n&&j<b.length;j++)b[b.length-1-j].remove()}
+document.getElementById('spare').textContent=body.querySelectorAll('tr.blank').length+' spare lines'}
+</script></body></html>`
 }
