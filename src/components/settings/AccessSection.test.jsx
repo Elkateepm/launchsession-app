@@ -93,7 +93,8 @@ test('a preset sets every area for the person in one go', async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'View only' }))
   await waitFor(() => expect(mockDb.writes).toHaveLength(1))
   expect(window.confirm).toHaveBeenCalled()
-  expect(mockDb.writes[0].payload).toHaveLength(19)
+  expect(mockDb.writes[0].payload).toHaveLength(14)
+  expect(mockDb.writes[0].payload.some(r => r.module_key === 'safeguarding')).toBe(false)
   expect(mockDb.writes[0].payload.every(r => r.user_id === 'u1')).toBe(true)
 })
 
@@ -128,4 +129,18 @@ test('history reads as sentences', async () => {
   render(<AccessSection org={org} isAdmin />)
   fireEvent.click(await screen.findByRole('tab', { name: 'History' }))
   expect(screen.getByText("Edviges Tavares Lima set Julia Tarajkowicz's Registers to view only")).toBeInTheDocument()
+})
+
+test('invited people show what they will get, and Invite someone opens the invite form', async () => {
+  mockDb.tables.admin_invites = [
+    { id: 'i1', email: 'new@example.com', full_name: 'New Person', role: 'staff', access_preset: 'Runs sessions', created_at: '2026-12-02T09:00:00Z' },
+    { id: 'i2', email: 'other@example.com', full_name: null, role: 'manager', access_preset: null, created_at: '2026-12-02T08:00:00Z' },
+  ]
+  render(<AccessSection org={org} isAdmin />)
+  const invited = await screen.findByRole('region', { name: 'Invited, not joined yet' })
+  expect(within(invited).getByText('Will get “Runs sessions”')).toBeInTheDocument()
+  expect(within(invited).getByText('Will get what every manager gets')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: '+ Invite someone' }))
+  expect(screen.getByRole('dialog', { name: 'Invite someone' })).toBeInTheDocument()
+  expect(screen.getByRole('group', { name: 'WHAT CAN THEY OPEN?' })).toBeInTheDocument()
 })

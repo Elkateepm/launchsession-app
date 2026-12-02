@@ -22,6 +22,8 @@ import BrandingCentre from './branding/BrandingCentre'
 import { withAlpha } from '../../lib/withAlpha'
 import SettingsWorkspace, { SETTINGS_NAV as NAV } from './SettingsWorkspace'
 import { CHARITY_DISCOUNT_PERCENT, REGULATORS, regulatorFor, normaliseCharityNumber, guessRegulator, charityNumberError, hasCharityDiscount, discountedPence } from '../../lib/charityDiscount'
+import InviteAccessChoice from './access/InviteAccessChoice'
+import { inviteAccessBody } from '../../lib/accessModel'
 
 // Shown everywhere an org logo would go, whenever the org hasn't set one (or has removed one)
 const FALLBACK_LOGO_URL = '/launchsession-badge.png'
@@ -2220,6 +2222,10 @@ function InviteUserModal({ org, session, onClose, onInvited }) {
   const [email, setEmail] = useState('')
   const [name, setName] = useState('')
   const [role, setRole] = useState('staff')
+  // Only admins reach this form, so for a manager or staff member they can
+  // choose what the person will be able to open.
+  const [accessChoice, setAccessChoice] = useState('role')
+  const choosingAccess = role === 'manager' || role === 'staff'
   const [sending, setSending] = useState(false)
   const [error, setError] = useState('')
 
@@ -2231,7 +2237,7 @@ function InviteUserModal({ org, session, onClose, onInvited }) {
       const res = await fetch('/api/invite-volunteer', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${session?.access_token}` },
-        body: JSON.stringify({ email: email.trim(), name: name.trim(), org_id: org.id, org_slug: org.slug, role }),
+        body: JSON.stringify({ email: email.trim(), name: name.trim(), org_id: org.id, org_slug: org.slug, role, ...(choosingAccess ? inviteAccessBody(accessChoice) : {}) }),
       })
       const json = await res.json()
       if (json.error) throw new Error(json.error)
@@ -2255,10 +2261,12 @@ function InviteUserModal({ org, session, onClose, onInvited }) {
         <Field label="Role">
           <select style={inp} value={role} onChange={e => setRole(e.target.value)}>
             <option value="admin">Admin — full access</option>
+            <option value="manager">Manager — runs the team</option>
             <option value="staff">Staff — day-to-day access</option>
             <option value="volunteer">Volunteer — limited access</option>
           </select>
         </Field>
+        {choosingAccess && <div style={{ marginTop: 4 }}><InviteAccessChoice role={role} value={accessChoice} onChange={setAccessChoice} name="settings-invite-access" /></div>}
 
         <div style={{ display: 'flex', gap: 10, marginTop: 20 }}>
           <button onClick={onClose} style={{ minHeight: 44, minWidth: 44,  flex: 1, padding: 11, borderRadius: 10, border: '1.5px solid var(--border)', background: 'var(--surface)', color: 'var(--text3)', fontWeight: 700, cursor: 'pointer' }}>Cancel</button>

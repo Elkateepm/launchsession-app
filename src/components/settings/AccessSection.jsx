@@ -6,6 +6,7 @@ import { TEAM_ROLES, presetGrantRows, presetDefaultRows, MODULES_BY_KEY, LEVEL_L
 import AccessPeople, { personName, sortTeam } from './access/AccessPeople'
 import AccessRoles from './access/AccessRoles'
 import AccessHistory from './access/AccessHistory'
+import { InviteStaffModal } from '../hr/HRCentre'
 
 // Team access: who can open which parts of the organisation.
 //
@@ -28,6 +29,8 @@ export default function AccessSection({ org, isAdmin }) {
   const [grants, setGrants] = useState({})
   const [defaults, setDefaults] = useState({})
   const [history, setHistory] = useState([])
+  const [invites, setInvites] = useState([])
+  const [showInvite, setShowInvite] = useState(false)
   const [me, setMe] = useState(null)
   const [selectedId, setSelectedId] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -36,12 +39,13 @@ export default function AccessSection({ org, isAdmin }) {
 
   const load = useCallback(async () => {
     if (!org?.id) return
-    const [p, g, d, h, u] = await Promise.all([
+    const [p, g, d, h, u, inv] = await Promise.all([
       supabase.from('user_profiles').select('id, full_name, preferred_name, email, role, status, job_title').eq('org_id', org.id).in('role', TEAM_ROLES),
       supabase.from('module_access_grants').select('user_id, module_key, level').eq('org_id', org.id),
       supabase.from('module_access_defaults').select('role, module_key, level').eq('org_id', org.id),
       supabase.from('module_access_audit').select('id, actor_id, target_user, module_key, old_level, new_level, action, created_at').eq('org_id', org.id).order('created_at', { ascending: false }).limit(40),
       supabase.auth.getUser(),
+      supabase.from('admin_invites').select('id, email, full_name, role, access_preset, created_at').eq('org_id', org.id).eq('status', 'pending').in('role', ['admin', 'manager', 'staff']).order('created_at', { ascending: false }),
     ])
     const firstError = [p, g, d].find(r => r.error)?.error
     if (firstError) setNote({ ok: false, text: firstError.message })
@@ -50,6 +54,7 @@ export default function AccessSection({ org, isAdmin }) {
     setGrants(Object.fromEntries((g.data || []).map(r => [`${r.user_id}:${r.module_key}`, r.level])))
     setDefaults(Object.fromEntries((d.data || []).map(r => [`${r.role}:${r.module_key}`, r.level])))
     setHistory(h.data || [])
+    setInvites(inv?.data || [])
     setMe(u?.data?.user?.id || null)
     // On a wide screen open the first person who can be limited, so the page
     // shows what it is for straight away.
@@ -147,12 +152,19 @@ export default function AccessSection({ org, isAdmin }) {
         <div style={{ padding: 24, color: 'var(--text-faint)', fontSize: 13 }}>Loading your team…</div>
       ) : tab === 'people' ? (
         <AccessPeople members={members} ctx={ctx} selectedId={selectedId} onSelect={setSelectedId} busy={busy} isMobile={isMobile}
+          invites={invites} onInvite={() => setShowInvite(true)}
           onSetLevel={onSetLevel} onReset={onReset} onPreset={onPreset} />
       ) : tab === 'roles' ? (
         <AccessRoles ctx={ctx} members={members} busy={busy} isMobile={isMobile}
           onSetRole={onSetRole} onResetRole={onResetRole} onRolePreset={onRolePreset} />
       ) : (
         <AccessHistory history={history} names={names} />
+      )}
+
+      {showInvite && (
+        <InviteStaffModal org={org} inviterRole="admin" title="Invite someone"
+          onClose={() => setShowInvite(false)}
+          onSent={who => { setShowInvite(false); setNote({ ok: true, text: `Invite sent to ${who}. They'll show here as invited until they join.` }); load() }} />
       )}
     </div>
   )

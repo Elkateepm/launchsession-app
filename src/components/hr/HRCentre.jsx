@@ -6,6 +6,8 @@ import { useIsMobile } from '../../hooks/useIsMobile'
 import Icon from '../../lib/icons'
 import JoinLinkPanel from '../team/JoinLinkPanel'
 import { INVITABLE, ROLE_NAMES, canManageTeam, sendTeamInvite } from '../team/teamJoin'
+import InviteAccessChoice from '../settings/access/InviteAccessChoice'
+import { canChooseInviteAccess, inviteAccessChoices } from '../../lib/accessModel'
 
 // HR Centre — the single place staff are managed.
 //
@@ -780,6 +782,10 @@ export function InviteStaffModal({ org, primary, onClose, onSent, inviterRole = 
   const [lastName, setLastName] = useState('')
   const [email, setEmail] = useState('')
   const [role, setRole] = useState(roles.includes('staff') ? 'staff' : roles[0] || 'volunteer')
+  // What they will be able to open: the role's own access unless an admin
+  // picks something else for a manager or staff member.
+  const [accessChoice, setAccessChoice] = useState('role')
+  const choosingAccess = canChooseInviteAccess(inviterRole, role)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
   const [sent, setSent] = useState(false)
@@ -814,7 +820,7 @@ export function InviteStaffModal({ org, primary, onClose, onSent, inviterRole = 
     }
 
     try {
-      const { existingUser } = await sendTeamInvite({ org, email: clean, name: fullName, role })
+      const { existingUser } = await sendTeamInvite({ org, email: clean, name: fullName, role, accessChoice: choosingAccess ? accessChoice : 'role' })
       setExistingUser(existingUser)
       setSent(true)
     } catch (err) {
@@ -835,6 +841,7 @@ export function InviteStaffModal({ org, primary, onClose, onSent, inviterRole = 
     >
       <div role="dialog" aria-modal="true" aria-labelledby={`${fieldId}-title`} onClick={e => e.stopPropagation()} style={{
         background: 'var(--surface)', width: isMobile ? '100%' : 440, maxWidth: '100%', boxSizing: 'border-box',
+        maxHeight: 'calc(100dvh - 24px)', overflowY: 'auto',
         borderRadius: isMobile ? '20px 20px 0 0' : 18, padding: '22px 22px calc(22px + env(safe-area-inset-bottom, 0px))',
       }}>
         {sent ? (
@@ -845,6 +852,9 @@ export function InviteStaffModal({ org, primary, onClose, onSent, inviterRole = 
               {existingUser
                 ? `${email} already had an account — they've been added to ${org?.name} and notified by email.`
                 : `${fullName || email} has been invited to join ${org?.name}. They'll get an email to set up their account.`}
+              {choosingAccess && accessChoice !== 'role' && (
+                <> {`They'll be able to open: ${inviteAccessChoices(role).find(c => c.key === accessChoice)?.label}.`}</>
+              )}
             </div>
             <div style={{ display: 'flex', gap: 10 }}>
               {/* Inviting a whole team is several of these in a row. Keeps the
@@ -908,6 +918,8 @@ export function InviteStaffModal({ org, primary, onClose, onSent, inviterRole = 
                 </select>
                 {ROLE_HELP[role] && <div style={{ fontSize: 12.5, color: 'var(--text3)', marginTop: 6, lineHeight: 1.5 }}>{ROLE_HELP[role]}</div>}
               </div>
+
+              {choosingAccess && <InviteAccessChoice role={role} value={accessChoice} onChange={setAccessChoice} name={`${fieldId}-access`} />}
 
               {error && (
                 <div style={{

@@ -21,6 +21,7 @@ import { allergyLabel } from '../../lib/allergyLabel'
 import { medicalFlag } from '../../lib/medicalFlag'
 import { useScrollFade } from '../../hooks/useScrollFade'
 import SessionRiskRow from '../riskassessments/SessionRiskRow'
+import { useModuleAccess } from '../../context/ModuleAccessContext'
 
 const COLLECTION_TYPES = [
   { key: 'approved_adult', label: 'Approved adult' },
@@ -72,6 +73,8 @@ function fmtTime(d) {
 }
 
 export default function LiveRegister({ session: initialSession, org, authUserId, userRole, onClose, onNavigate, backLabel = 'Back to registers' }) {
+  const { levels: accessLevels } = useModuleAccess() || {}
+  const canOpenSafeguarding = (accessLevels?.safeguarding || 'edit') !== 'none'
   const [session, setSession] = useState(initialSession)
   const [loadError, setLoadError] = useState('')
   const [starting, setStarting] = useState(false)
@@ -333,7 +336,7 @@ export default function LiveRegister({ session: initialSession, org, authUserId,
   const handleRaiseSafeguardingConcern = async (child, summary) => {
     const { data: profile } = await supabase.from('user_profiles').select('full_name').eq('id', authUserId).maybeSingle()
     const childName = child ? `${child.first_name} ${child.last_name}`.trim() : null
-    await supabase.from('cause_for_concern').insert({
+    const { error: raiseErr } = await supabase.from('cause_for_concern').insert({
       org_id: org.id, submitted_by: authUserId, submitter_name: profile?.full_name || 'Team member',
       child_name: childName, child_id: child?.id || null, concern_type: 'other', description: summary,
       date_of_incident: todayInLondon(),
@@ -341,7 +344,10 @@ export default function LiveRegister({ session: initialSession, org, authUserId,
       session_id: session?.id || null,
       status: 'open', priority: 'medium',
     })
-    if (isVolunteerView) { showToast('Concern sent to your safeguarding lead.'); return }
+    if (raiseErr) { showToast('The concern did not save. Try again, or tell your safeguarding lead straight away.'); return }
+    // Staff without safeguarding access can report a concern but not open the
+    // safeguarding file, so they get the same confirmation volunteers do.
+    if (isVolunteerView || !canOpenSafeguarding) { showToast('Concern sent to your safeguarding lead.'); return }
     showToast('Safeguarding concern raised — complete details in Safeguarding.')
     if (onNavigate) onNavigate('safeguarding', { subTab: 'concerns' })
   }

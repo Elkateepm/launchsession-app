@@ -18,7 +18,7 @@ import HandoverRegistration from "../children/HandoverRegistration";
 import AddVolunteersToSessionModal from "../volunteers/AddVolunteersToSessionModal";
 import { isPushSupported, getNotificationPermission, subscribeToPush } from "../../services/pushNotifications";
 import { notifyEvent } from "../../services/notifyEvent";
-import { makeModuleLevel, trialDaysRemaining, planLabel } from '../../lib/moduleAccess'
+import { makeModuleLevel, makeHasModule, trialDaysRemaining, planLabel } from '../../lib/moduleAccess'
 import { orgBrand, OrgLogo } from '../shared/OrgPageHero'
 import { darken } from '../../lib/brandColors'
 import { useTrialClock } from '../../hooks/useTrialClock'
@@ -2868,6 +2868,9 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
   const { levels: accessLevels } = useModuleAccess();
   const moduleLevel = makeModuleLevel(org, accessLevels);
   const hasModule = (key) => moduleLevel(key) !== 'none';
+  // Anyone on the team can report a worry, whether or not they may read the
+  // safeguarding file: it only needs the organisation to have Safeguarding.
+  const canRaiseConcern = makeHasModule(org)('safeguarding');
   const canEdit = (key) => moduleLevel(key) === 'edit';
   const orgName = org?.name || "LaunchSession";
   // The same colours, logo and type as the banners on Registers and Sessions,
@@ -3275,7 +3278,7 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
     if (canEdit('messaging')) list.push({ key: 'message', icon: 'messaging', hue: '#0369A1', label: 'Send a message', onClick: () => go('messaging') })
     if (canEdit('forms')) list.push({ key: 'forms', icon: 'forms', hue: '#B45309', label: 'Send a form', onClick: () => go('forms') })
     if (hasModule('planner') || hasModule('calendar')) list.push({ key: 'calendar', icon: 'calendar', hue: '#4338CA', label: 'Calendar', onClick: () => go('calendar') })
-    if (hasModule('safeguarding') && !heroHasReports) list.push({ key: 'concern', icon: '🚨', label: 'Report a concern', tone: 'alert', onClick: () => raiseConcern(null) })
+    if (canRaiseConcern && !heroHasReports) list.push({ key: 'concern', icon: '🚨', label: 'Report a concern', tone: 'alert', onClick: () => raiseConcern(null) })
     // The accident book lives in the Safeguarding Hub, three clicks from Home.
     // Asked for on the spot by an inspector or a parent, it should be one.
     if (hasModule('safeguarding')) list.push({ key: 'accident_book', icon: '🩹', hue: '#C2410C', label: 'Accident book', onClick: openAccidentBook })
@@ -3682,7 +3685,7 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
                 userProfile={userProfile}
                 people={children}
                 linkedSession={null}
-                canRaiseConcern={hasModule('safeguarding')}
+                canRaiseConcern={canRaiseConcern}
                 onRaiseConcern={raiseConcern}
                 isMobile={isMobile}
                 onOpenAccidentBook={hasModule('safeguarding') ? openAccidentBook : null}
@@ -4034,7 +4037,7 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
                           userProfile={userProfile}
                           people={children}
                           linkedSession={s}
-                          canRaiseConcern={hasModule('safeguarding')}
+                          canRaiseConcern={canRaiseConcern}
                           onRaiseConcern={raiseConcern}
                           isMobile={isMobile}
                           onOpenAccidentBook={hasModule('safeguarding') ? openAccidentBook : null}

@@ -21,12 +21,23 @@ export const LEVELS = ['none', 'view', 'edit']
 export const LEVEL_LABEL = { none: 'No access', view: 'View only', edit: 'Full access' }
 export const LEVEL_SHORT = { none: 'None', view: 'View', edit: 'Full' }
 
+// Sensitive information: safeguarding records, medical alerts, payments, HR
+// and disciplinary records. Closed to staff until an admin opens it (for one
+// person, or for every staff member), and only an admin can change it for
+// anyone -- module_access_legacy_default() and enforce_module_grant_rules()
+// in the database say the same. Raising a safeguarding concern is not
+// "seeing" it: anyone on the team can always raise one.
+export const SENSITIVE_KEYS = ['safeguarding', 'medical_alerts', 'payments', 'hr', 'hr_sensitive']
+export const isSensitive = key => SENSITIVE_KEYS.includes(key)
+
 export const ACCESS_GROUPS = [
-  { key: 'people', label: 'Young people & safety', modules: ['people', 'safeguarding', 'medical_alerts', 'risk_assessments'] },
-  { key: 'delivery', label: 'Sessions & delivery', modules: ['planner', 'registers', 'calendar', 'events_trips', 'resource_booking'] },
+  { key: 'delivery', label: 'Young people & sessions', modules: ['people', 'planner', 'registers', 'calendar', 'risk_assessments', 'events_trips', 'resource_booking'] },
   { key: 'team', label: 'Volunteers & communication', modules: ['volunteers', 'messaging', 'forms', 'gallery', 'mentoring'] },
-  { key: 'office', label: 'Money & insights', modules: ['payments', 'reports', 'impact_outcomes'] },
-  { key: 'hr', label: 'HR', modules: ['hr', 'hr_sensitive'] },
+  { key: 'insights', label: 'Insights', modules: ['reports', 'impact_outcomes'] },
+  {
+    key: 'sensitive', label: 'Sensitive information', sensitive: true, modules: SENSITIVE_KEYS,
+    note: 'Staff can only see these if an admin turns them on. Anyone can still raise a safeguarding concern, and sees only the concerns they raised.',
+  },
 ]
 
 export const MODULES_BY_KEY = Object.fromEntries(ACCESS_MODULES.map(m => [m.key, m]))
@@ -53,6 +64,7 @@ export function orgHasModule(org, key) {
 export function standardLevel(role, key) {
   if (isAdminRole(role)) return 'edit'
   if (key === 'hr' || key === 'hr_sensitive') return 'none'
+  if (role === 'staff' && isSensitive(key)) return 'none'
   return 'edit'
 }
 
@@ -86,6 +98,8 @@ export function accessSummary(person, ctx) {
   if (full === keys.length) return 'Everything'
   const hrKeys = keys.filter(k => k === 'hr' || k === 'hr_sensitive')
   if (hrKeys.every(k => level[k] === 'none') && full === keys.length - hrKeys.length) return 'Everything except HR'
+  const sensitiveKeys = keys.filter(isSensitive)
+  if (sensitiveKeys.every(k => level[k] === 'none') && full === keys.length - sensitiveKeys.length) return 'Everything except sensitive information'
   const parts = [`${full} full`]
   if (view) parts.push(`${view} view only`)
   const none = levels.length - full - view
@@ -100,45 +114,46 @@ export function personalCount(person, grants = {}) {
 
 const all = level => Object.fromEntries(ACCESS_MODULES.map(m => [m.key, level]))
 
-// Starting points an admin can apply in one go, then adjust. HR and
-// disciplinary records stay closed in every preset: those are handed out one
-// person at a time, on purpose.
+// Starting points an admin can apply in one go, then adjust. Presets never
+// touch sensitive information: that is opened deliberately, area by area, so a
+// preset can't hand out safeguarding or medical records along with the rest.
+const notSensitive = levels => Object.fromEntries(Object.entries(levels).filter(([k]) => !isSensitive(k)))
 export const PRESETS = [
   {
-    key: 'full', label: 'Full access', hint: 'Everything except HR',
-    levels: { ...all('edit'), hr: 'none', hr_sensitive: 'none' },
+    key: 'full', label: 'Full access', hint: 'Everything that isn\'t sensitive information',
+    levels: notSensitive(all('edit')),
   },
   {
-    key: 'sessions', label: 'Runs sessions', hint: 'Sessions, registers, safety and young people; no money or reports',
-    levels: {
+    key: 'sessions', label: 'Runs sessions', hint: 'Sessions, registers and young people; no reports',
+    levels: notSensitive({
       ...all('none'),
-      people: 'edit', safeguarding: 'edit', medical_alerts: 'view', risk_assessments: 'edit',
+      people: 'edit', risk_assessments: 'edit',
       planner: 'edit', registers: 'edit', calendar: 'edit', events_trips: 'edit', resource_booking: 'edit',
       volunteers: 'view', messaging: 'edit', forms: 'view', gallery: 'edit',
-    },
+    }),
   },
   {
-    key: 'view', label: 'View only', hint: 'Can look at everything except HR, change nothing',
-    levels: { ...all('view'), hr: 'none', hr_sensitive: 'none' },
+    key: 'view', label: 'View only', hint: 'Can look at everything that isn\'t sensitive, change nothing',
+    levels: notSensitive(all('view')),
   },
 ]
 
-/** The preset this person's current access matches exactly, if any. */
+/** The preset this person's current access matches (sensitive areas aside), if any. */
 export function matchingPreset(person, ctx) {
   if (isAdminRole(person?.role)) return null
-  const keys = ACCESS_MODULES.map(m => m.key).filter(k => !ctx?.org || orgHasModule(ctx.org, k))
+  const keys = ACCESS_MODULES.map(m => m.key).filter(k => !isSensitive(k) && (!ctx?.org || orgHasModule(ctx.org, k)))
   return PRESETS.find(p => keys.every(k => effectiveAccess(person, k, ctx).level === p.levels[k])) || null
 }
 
-/** Rows to upsert when a preset is applied to a person. */
+/** Rows to upsert when a preset is applied to a person: never sensitive areas. */
 export function presetGrantRows(preset, { orgId, userId, grantedBy }) {
-  return ACCESS_MODULES.map(m => ({ org_id: orgId, user_id: userId, module_key: m.key, level: preset.levels[m.key], granted_by: grantedBy || null }))
+  return Object.entries(preset.levels).map(([key, level]) => ({ org_id: orgId, user_id: userId, module_key: key, level, granted_by: grantedBy || null }))
 }
 
-/** Rows to upsert when a preset is applied to a role (never per-person-only keys). */
+/** Rows to upsert when a preset is applied to a role: never sensitive or per-person-only areas. */
 export function presetDefaultRows(preset, { orgId, role }) {
-  return ACCESS_MODULES.filter(m => !PERSON_ONLY.includes(m.key))
-    .map(m => ({ org_id: orgId, role, module_key: m.key, level: preset.levels[m.key] }))
+  return Object.entries(preset.levels).filter(([key]) => !PERSON_ONLY.includes(key))
+    .map(([key, level]) => ({ org_id: orgId, role, module_key: key, level }))
 }
 
 /** One line for the History tab. */
@@ -146,6 +161,59 @@ export function describeChange(row, names = {}) {
   const who = names[row.actor_id] || 'Someone'
   const whom = names[row.target_user] || 'a team member'
   const area = MODULES_BY_KEY[row.module_key]?.label || row.module_key
+  const level = (LEVEL_LABEL[row.new_level] || row.new_level || '').toLowerCase()
   if (row.action === 'DELETE') return `${who} put ${whom}'s ${area} back to their role`
-  return `${who} set ${whom}'s ${area} to ${(LEVEL_LABEL[row.new_level] || row.new_level || '').toLowerCase()}`
+  if (row.action === 'INVITE') return `${whom} joined with ${area} set to ${level}, chosen by ${who}`
+  return `${who} set ${whom}'s ${area} to ${level}`
+}
+
+/**
+ * History rows written together (a preset, or an invite being accepted, is
+ * one change to many areas) shown as one line rather than nineteen.
+ */
+export function groupHistory(rows = []) {
+  const groups = []
+  for (const row of rows) {
+    const last = groups[groups.length - 1]
+    const same = last && last.rows[0].actor_id === row.actor_id && last.rows[0].target_user === row.target_user
+      && last.rows[0].action === row.action && String(last.rows[0].created_at).slice(0, 19) === String(row.created_at).slice(0, 19)
+    if (same) last.rows.push(row)
+    else groups.push({ key: row.id || `${row.created_at}-${groups.length}`, rows: [row] })
+  }
+  return groups
+}
+
+export function describeGroup(group, names = {}) {
+  if (group.rows.length === 1) return describeChange(group.rows[0], names)
+  const first = group.rows[0]
+  const who = names[first.actor_id] || 'Someone'
+  const whom = names[first.target_user] || 'a team member'
+  const n = group.rows.length
+  if (first.action === 'INVITE') return `${whom} joined with ${n} areas set when ${who} invited them`
+  if (first.action === 'DELETE') return `${who} put ${n} of ${whom}'s areas back to their role`
+  return `${who} set ${n} areas for ${whom}`
+}
+
+// ── Choosing access while inviting ───────────────────────────────────────
+// Mirrors canChooseInviteAccess in src/server/inviteAccess.js: only admins
+// choose, and only for managers and staff (admins always get everything;
+// volunteers use their own app).
+export const canChooseInviteAccess = (inviterRole, inviteRole) =>
+  isAdminRole(inviterRole) && (inviteRole === 'manager' || inviteRole === 'staff')
+
+/** 'role' (what everyone on the role gets) or one of the presets. */
+/** 'staff member' / 'manager', for sentences. */
+export const roleNoun = role => (role === 'staff' ? 'staff member' : (ROLE_LABEL[role] || 'staff member').toLowerCase())
+
+export function inviteAccessChoices(inviteRole) {
+  return [
+    { key: 'role', label: `What every ${roleNoun(inviteRole)} gets`, hint: 'Follows the role in Team access' },
+    ...PRESETS.map(p => ({ key: p.key, label: p.label, hint: p.hint })),
+  ]
+}
+
+/** The extra fields for the invite request, or nothing for 'role'. */
+export function inviteAccessBody(choiceKey) {
+  const preset = PRESETS.find(p => p.key === choiceKey)
+  return preset ? { access: preset.levels, access_preset: preset.label } : {}
 }

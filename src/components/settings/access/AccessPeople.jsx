@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react'
 import AccessAreaList from './AccessAreaList'
 import {
-  PRESETS, ROLE_LABEL, LEVEL_LABEL, isAdminRole, effectiveAccess, roleAccess, accessSummary,
+  PRESETS, ROLE_LABEL, LEVEL_LABEL, isAdminRole, roleNoun, isSensitive, effectiveAccess, roleAccess, accessSummary,
   personalCount, matchingPreset,
 } from '../../../lib/accessModel'
 
@@ -25,7 +25,7 @@ export function RoleChip({ role }) {
   return <span style={{ fontSize: 10.5, fontWeight: 800, borderRadius: 999, padding: '2px 8px', background: admin ? 'var(--org-a05, var(--surface2))' : 'var(--surface2)', color: admin ? 'var(--org-ink)' : 'var(--text3)', border: '1px solid var(--border)' }}>{ROLE_LABEL[role] || role}</span>
 }
 
-export default function AccessPeople({ members, ctx, selectedId, onSelect, onSetLevel, onReset, onPreset, busy, isMobile }) {
+export default function AccessPeople({ members, ctx, selectedId, onSelect, onSetLevel, onReset, onPreset, busy, isMobile, invites = [], onInvite }) {
   const [search, setSearch] = useState('')
   const sorted = useMemo(() => sortTeam(members), [members])
   const shown = search.trim()
@@ -36,6 +36,12 @@ export default function AccessPeople({ members, ctx, selectedId, onSelect, onSet
 
   const list = (
     <div style={{ display: 'grid', gap: 10, alignContent: 'start' }}>
+      {onInvite && (
+        <button type="button" onClick={onInvite}
+          style={{ minHeight: 44, borderRadius: 12, border: 'none', background: 'var(--org-solid)', color: 'var(--org-on-solid)', fontSize: 13.5, fontWeight: 800, fontFamily: 'inherit', cursor: 'pointer' }}>
+          + Invite someone
+        </button>
+      )}
       {members.length > 6 && (
         <input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Find someone" aria-label="Find someone"
           style={{ minHeight: 44, padding: '0 12px', borderRadius: 10, border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', fontSize: 16, fontFamily: 'inherit' }} />
@@ -73,6 +79,7 @@ export default function AccessPeople({ members, ctx, selectedId, onSelect, onSet
         })}
         {!shown.length && <div style={{ fontSize: 12.5, color: 'var(--text-faint)', padding: 8 }}>Nobody matches.</div>}
       </div>
+      {invites.length > 0 && <InvitedList invites={invites} />}
     </div>
   )
 
@@ -110,7 +117,9 @@ function PersonEditor({ person, ctx, busy, isMobile, onBack, onSetLevel, onReset
       plan: 'Not on your plan',
       person: `Set for ${name.split(' ')[0]}`,
       role: `From the ${roleName} role`,
-      standard: `Standard for ${roleName}`,
+      standard: now.level === 'none' && isSensitive(key) && person.role === 'staff'
+        ? 'Sensitive: off until an admin turns it on'
+        : `Standard for ${roleName}`,
     }[now.source]
     return {
       level: now.level, chip, chipTone: now.source === 'person' ? 'own' : now.source === 'plan' ? 'warn' : 'muted',
@@ -169,6 +178,36 @@ function PersonEditor({ person, ctx, busy, isMobile, onBack, onSetLevel, onReset
             onChange={(key, level) => onSetLevel(person, key, level)} onReset={key => onReset(person, key)} />
         </>
       )}
+    </section>
+  )
+}
+
+// Invited but not joined yet: what each will be able to open once they set a
+// password. Their access becomes changeable here when their account exists.
+function InvitedList({ invites }) {
+  return (
+    <section aria-label="Invited, not joined yet" style={{ marginTop: 6 }}>
+      <h4 style={{ margin: '0 0 8px', fontSize: 11, fontWeight: 900, letterSpacing: 1, textTransform: 'uppercase', color: 'var(--text-faint)' }}>Invited, not joined yet</h4>
+      <div style={{ display: 'grid', gap: 6 }}>
+        {invites.map(inv => {
+          const name = inv.full_name || inv.email
+          const gets = isAdminRole(inv.role) ? 'Will be able to open everything'
+            : inv.access_preset ? `Will get “${inv.access_preset}”`
+            : `Will get what every ${roleNoun(inv.role)} gets`
+          return (
+            <div key={inv.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 11px', borderRadius: 12, border: '1px dashed var(--border)', background: 'var(--surface)' }}>
+              <Avatar name={name} size={32} />
+              <span style={{ flex: 1, minWidth: 0 }}>
+                <span style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: 13, fontWeight: 800, color: 'var(--text)', overflowWrap: 'anywhere' }}>{name}</span>
+                  <RoleChip role={inv.role} />
+                </span>
+                <span style={{ display: 'block', fontSize: 11.5, color: 'var(--text3)', marginTop: 2 }}>{gets}</span>
+              </span>
+            </div>
+          )
+        })}
+      </div>
     </section>
   )
 }

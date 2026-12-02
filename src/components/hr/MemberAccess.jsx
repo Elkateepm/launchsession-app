@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react'
 import { supabase } from '../../lib/supabase'
 import { ACCESS_MODULES, LEVEL_OPTIONS, UNGOVERNED_ROLES } from '../../lib/moduleAccess'
-import { orgHasModule } from '../../lib/accessModel'
+import { orgHasModule, isSensitive } from '../../lib/accessModel'
 import Icon from '../../lib/icons'
 
 // Per-member module access, shown in the staff drawer.
@@ -95,6 +95,8 @@ export default function MemberAccess({ member, org, viewerRole }) {
           const inherited = defaults[m.key]
           const current = grants[m.key] !== undefined ? grants[m.key] : 'inherit'
           const orgHas = orgHasModule(org, m.key)
+          // Sensitive information is an admin's call; the database refuses a manager's change.
+          const adminOnly = isSensitive(m.key) && !(viewerRole === 'admin' || viewerRole === 'owner')
           return (
             <div key={m.key} style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 12, padding: '11px 14px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
@@ -111,7 +113,7 @@ export default function MemberAccess({ member, org, viewerRole }) {
               </div>
               <select
                 value={current}
-                disabled={!viewerMayEdit || saving === m.key}
+                disabled={!viewerMayEdit || adminOnly || saving === m.key}
                 onChange={e => setLevel(m.key, e.target.value)}
                 style={{
                   width: '100%', padding: '8px 10px', borderRadius: 9,
@@ -125,6 +127,7 @@ export default function MemberAccess({ member, org, viewerRole }) {
                 </option>
                 {LEVEL_OPTIONS.map(o => <option key={o.key} value={o.key}>{o.label}</option>)}
               </select>
+              {adminOnly && viewerMayEdit && <div style={{ fontSize: 11.5, color: 'var(--text-faint)', marginTop: 6 }}>Sensitive information: only an admin can change this.</div>}
             </div>
           )
         })}

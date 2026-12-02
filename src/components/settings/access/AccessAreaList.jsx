@@ -14,8 +14,11 @@ export default function AccessAreaList({ rowFor, onChange, onReset, disabled, is
         if (!keys.length) return null
         return (
           <section key={group.key} aria-label={group.label}>
-            <h4 style={{ margin: '0 0 8px', fontSize: 11, fontWeight: 900, letterSpacing: 1, textTransform: 'uppercase', color: 'var(--text-faint)' }}>{group.label}</h4>
-            <div style={{ border: '1px solid var(--border)', borderRadius: 14, background: 'var(--surface)', overflow: 'hidden' }}>
+            <h4 style={{ margin: '0 0 8px', fontSize: 11, fontWeight: 900, letterSpacing: 1, textTransform: 'uppercase', color: group.sensitive ? 'var(--danger-text)' : 'var(--text-faint)' }}>
+              {group.sensitive && <span aria-hidden="true">🔒 </span>}{group.label}
+            </h4>
+            {group.note && <div style={{ fontSize: 12, color: 'var(--text3)', lineHeight: 1.5, margin: '-2px 0 8px' }}>{group.note}</div>}
+            <div style={{ border: `1px solid ${group.sensitive ? 'var(--danger-border)' : 'var(--border)'}`, borderRadius: 14, background: 'var(--surface)', overflow: 'hidden' }}>
               {keys.map((key, i) => {
                 const m = MODULES_BY_KEY[key]
                 const row = rowFor(key)

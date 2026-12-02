@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
+import { canChooseInviteAccess, cleanInviteAccess, cleanPresetLabel, applyInviteAccess } from '../src/server/inviteAccess.js'
 
 // Where an invited volunteer lands to choose a password. Only this app's own
 // page: the live site, or the preview the invite was sent from.
@@ -69,7 +70,7 @@ export default async function handler(req, res) {
     const { data: { user }, error: userErr } = await anonClient.auth.getUser(token)
     if (userErr || !user) return res.status(401).json({ error: 'Invalid session' })
 
-    const { email, name, org_id, org_slug, redirect_to, role, resend_invite_id, action, user_id: targetUserId, application_id } = req.body || {}
+    const { email, name, org_id, org_slug, redirect_to, role, resend_invite_id, action, user_id: targetUserId, application_id, access, access_preset } = req.body || {}
 
     // Use service role for all admin operations
     const adminClient = createClient(REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_SERVICE_KEY)
@@ -177,6 +178,12 @@ export default async function handler(req, res) {
       return res.status(403).json({ error: `Your role can't invite someone as ${inviteRole}` })
     }
 
+    // What they will be able to open, if an admin chose it while inviting a
+    // manager or staff member. Anyone else's choice is ignored, not refused:
+    // the invite still goes out with the role's own access.
+    const chosenAccess = canChooseInviteAccess(caller.role, inviteRole) ? cleanInviteAccess(access) : null
+    const chosenPreset = chosenAccess ? cleanPresetLabel(access_preset) : null
+
     // ── Check for an existing account up front. This applies the same way ──
     // regardless of which invite path (volunteer vs staff/admin) we take below.
     let existingUserId = null
@@ -264,6 +271,10 @@ export default async function handler(req, res) {
       }
 
       if (inviteRole === 'volunteer') await linkVolunteerRecord(adminClient, { applicationId: application_id, orgId: org_id, userId: existingUserId, reviewerId: user.id })
+      if (chosenAccess) {
+        const accessErr = await applyInviteAccess(adminClient, { orgId: org_id, userId: existingUserId, access: chosenAccess, actorId: user.id })
+        if (accessErr) console.error('invite-volunteer: applying chosen access failed (non-fatal)', accessErr)
+      }
 
       const orgDataForExisting = await fetchOrgData()
 
@@ -362,6 +373,9 @@ export default async function handler(req, res) {
         email: cleanEmail,
         full_name: fullName,
         role: inviteRole,
+        // Only sent when chosen, so an invite without a choice is the same
+        // row it always was.
+        ...(chosenAccess ? { access: chosenAccess, access_preset: chosenPreset, invited_by: user.id } : {}),
       })
       .select()
       .single()
