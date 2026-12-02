@@ -14,6 +14,7 @@ import ChildFileSheet from './ChildFileSheet'
 import useSafeguardingData from './useSafeguardingData'
 import { childSignals, flowCounts, hubAttention, hubSummary, injuryToFinish, isOpenCase } from './sgModel'
 import Icon from '../../lib/icons'
+import { SAFEGUARDING_VIEWS } from '../dashboard/sidebar/navConfig'
 
 // Safeguarding and Case Management used to be two sidebar tabs governed by two
 // module keys. They are one area because they are one workflow: a concern is
@@ -28,17 +29,8 @@ import Icon from '../../lib/icons'
 // It stays red whatever the organisation's colours, on purpose: this is the
 // one area where nobody should mistake where they are.
 
-const TABS = [
-  { key: 'overview',  label: 'Overview',      icon: '🏠' },
-  { key: 'concerns',  label: 'Concerns',      icon: '🛡' },
-  { key: 'cases',     label: 'Cases',         icon: '📁' },
-  { key: 'children',  label: 'Children',      icon: '🧒' },
-  // The accident book reads here rather than getting a sidebar row of its own:
-  // an injury and a concern are raised by the same person in the same moment.
-  { key: 'injuries',  label: 'Accident book', icon: '🩹' },
-  { key: 'documents', label: 'Documents',     icon: '📎' },
-  { key: 'audit',     label: 'Audit log',     icon: '🕐' },
-]
+// Shared with the side menu, which drops these down under the hub's row.
+const TABS = SAFEGUARDING_VIEWS
 const LIST_VIEWS = ['concerns', 'children', 'documents', 'audit']
 
 const SG_COLOURS = { primary_color: '#9F1239', secondary_color: '#FB7185', accent_color: '#FDA4AF' }
@@ -54,14 +46,17 @@ const GUIDANCE = [
 
 export default function SafeguardingHub({
   org, session, isAdmin, onNavigate, access = {},
-  initialOpenConcernId, initialOpenCaseId, initialOpenChildId, initialSubTab,
+  initialOpenConcernId, initialOpenCaseId, initialOpenChildId, initialSubTab, onTabChange,
 }) {
+  // A view to open on: a key, or { key, token } from the side menu so that
+  // picking the same view again still moves the hub back to it.
+  const requestedTab = initialSubTab && typeof initialSubTab === 'object' ? initialSubTab.key : initialSubTab
   const mobile = useIsMobile()
   const terms = useTerms()
   const data = useSafeguardingData(org)
   const userId = session?.user?.id
 
-  const [tab, setTab] = useState(initialSubTab || (initialOpenCaseId ? 'cases' : 'overview'))
+  const [tab, setTab] = useState(requestedTab || (initialOpenCaseId ? 'cases' : 'overview'))
   const [concernFilter, setConcernFilter] = useState('all')
   const [pendingCaseId, setPendingCaseId] = useState(initialOpenCaseId || null)
   const [openConcernId, setOpenConcernId] = useState(initialOpenConcernId || null)
@@ -75,7 +70,9 @@ export default function SafeguardingHub({
   useEffect(() => { if (initialOpenCaseId) { setPendingCaseId(initialOpenCaseId); setTab('cases') } }, [initialOpenCaseId])
   useEffect(() => { if (initialOpenConcernId) setOpenConcernId(initialOpenConcernId) }, [initialOpenConcernId])
   useEffect(() => { if (initialOpenChildId) setOpenChildId(initialOpenChildId) }, [initialOpenChildId])
-  useEffect(() => { if (initialSubTab) setTab(initialSubTab) }, [initialSubTab])
+  useEffect(() => { if (requestedTab) setTab(requestedTab) }, [initialSubTab]) // eslint-disable-line react-hooks/exhaustive-deps
+  // The side menu shows which view is open.
+  useEffect(() => { if (onTabChange) onTabChange(tab) }, [tab]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const { today } = data
   const attention = useMemo(() => hubAttention({ ...data, today }), [data, today])

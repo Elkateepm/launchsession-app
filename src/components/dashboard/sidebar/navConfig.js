@@ -163,6 +163,21 @@ export const OFFICE_TABS = [
   { id: 'parent_portal', label: 'Parent Portal', icon: 'parents', tab: 'parent_portal', moduleKey: 'parent_portal' },
 ]
 
+// The Safeguarding Hub's own views. The hub draws them as its tab bar and the
+// side menu drops them down under the Safeguarding Hub row, so both read from
+// here. `key` is what the hub calls each view.
+export const SAFEGUARDING_VIEWS = [
+  { key: 'overview',  label: 'Overview',      icon: '🏠' },
+  { key: 'concerns',  label: 'Concerns',      icon: '🛡' },
+  { key: 'cases',     label: 'Cases',         icon: '📁' },
+  { key: 'children',  label: 'Children',      icon: '🧒' },
+  // The accident book reads here rather than getting a sidebar row of its own:
+  // an injury and a concern are raised by the same person in the same moment.
+  { key: 'injuries',  label: 'Accident book', icon: '🩹' },
+  { key: 'documents', label: 'Documents',     icon: '📎' },
+  { key: 'audit',     label: 'Audit log',     icon: '🕐' },
+]
+
 /**
  * Every entry an organisation may switch off, in the order Settings lists them.
  *
