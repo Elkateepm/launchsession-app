@@ -94,7 +94,7 @@ const seriesTable = (points, format, label) => (
   />
 )
 
-export default function InsightsHome({ org, role, terms, isMobile, attention, onAttention, onBuildReport, onRangeChange, onOpenPeople, mapFocus }) {
+export default function InsightsHome({ org, role, terms, isMobile, attention, onAttention, onBuildReport, onRangeChange, onOpenPeople, onOpenProfile, mapFocus }) {
   const isAdmin = ['owner', 'admin'].includes(role)
   const [period, setPeriod] = useState({ key: '90d', from: '', to: '' })
   const [projects, setProjects] = useState([])
@@ -214,7 +214,7 @@ export default function InsightsHome({ org, role, terms, isMobile, attention, on
 
       {view === 'map' && (
         <PeopleMap org={org} terms={terms} isMobile={isMobile} range={range} period={period} projects={projects} groups={groups} filterLabels={filterLabels}
-          onBuildReport={onBuildReport} onOpenPeople={onOpenPeople} focusRequest={mapFocus} />
+          onBuildReport={onBuildReport} onOpenPeople={onOpenPeople} onOpenProfile={onOpenProfile} focusRequest={mapFocus} />
       )}
 
       {view === 'figures' && error && (

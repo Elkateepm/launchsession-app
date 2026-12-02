@@ -144,6 +144,7 @@ export default function Reports({ org, session, userProfile, onNavigate, initial
           attention={attention} onAttention={goto} onRangeChange={onRangeChange}
           mapFocus={initialMapFocus}
           onOpenPeople={onNavigate ? (focus) => onNavigate('children', { peopleFocus: focus }) : null}
+          onOpenProfile={onNavigate ? (id) => onNavigate('children', { openChildId: id }) : null}
           onBuildReport={(prefill) => setStudio({ initial: prefill })} />
       )}
 

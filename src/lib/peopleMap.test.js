@@ -346,3 +346,31 @@ test('record gaps list who is missing what, so they can be opened and filled in'
   expect(gaps[0].text).toBe('1 young person with no postcode, or one that could not be found')
   expect(recordGaps([person('9', { free_school_meals: 'yes' })], terms)).toEqual([])
 })
+
+
+describe('one person', () => {
+  const { attendanceSummary, peopleByVisits, shortName } = require('./peopleMap')
+
+  test('a person carries their register marks, still no name', () => {
+    const p = toMapPerson({ id: 'x', first_name: 'Sam', postcode: 'EH16 4ND' }, { onDate: '2026-11-30', visits: 4, marked: 5, lastCame: '2026-11-26', prevVisits: 1 })
+    expect(p).toMatchObject({ visits: 4, marked: 5, lastCame: '2026-11-26', prevVisits: 1 })
+    expect(JSON.stringify(p)).not.toContain('Sam')
+  })
+
+  test('attendance in words and figures, rate only over sessions they were marked for', () => {
+    expect(attendanceSummary({ visits: 4, marked: 5, lastCame: '2026-11-26', prevVisits: 1 })).toEqual({
+      visits: 4, marked: 5, rate: 80, lastCame: '2026-11-26', prev: 1, change: 3, pattern: 'Comes now and then',
+    })
+    expect(attendanceSummary({ visits: 12, marked: 12, lastCame: null, prevVisits: 0 }).pattern).toBe('One of your regulars')
+    expect(attendanceSummary({ visits: 0, marked: 0, lastCame: null }).rate).toBeNull()
+    expect(attendanceSummary({ visits: 0, marked: 3, lastCame: null }).pattern).toBe('Did not come in this period')
+  })
+
+  test('names: short form, and an area listed most frequent first then by name', () => {
+    expect(shortName({ first: 'Sam', last: 'Lee' })).toBe('Sam L.')
+    expect(shortName({ first: 'Sam', last: '' })).toBe('Sam')
+    expect(shortName(null)).toBeNull()
+    const names = new Map([['a', { first: 'Zoe', last: 'A' }], ['b', { first: 'Amy', last: 'B' }], ['c', { first: 'Cy', last: 'C' }]])
+    expect(peopleByVisits([{ id: 'a', visits: 2 }, { id: 'b', visits: 2 }, { id: 'c', visits: 5 }], names).map(p => p.id)).toEqual(['c', 'b', 'a'])
+  })
+})

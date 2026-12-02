@@ -57,7 +57,7 @@ export function usePeopleMapData({ orgId, from, to, valid = true, projects = [],
   const groupSessionIds = useMemo(() => {
     const ids = new Set()
     if (!groupList.length || !visits || !people) return ids
-    people.forEach(c => { if (groupList.includes(c.group_name)) visits.get(c.id)?.forEach(id => ids.add(id)) })
+    people.forEach(c => { if (groupList.includes(c.group_name)) visits.get(c.id)?.present.forEach(id => ids.add(id)) })
     return ids
   }, [groupList, visits, people])
 
@@ -77,8 +77,10 @@ export function usePeopleMapData({ orgId, from, to, valid = true, projects = [],
 
   const mapPeople = useMemo(() => (people || []).map(c => toMapPerson(c, {
     onDate: to,
-    visits: visits?.get(c.id)?.size || 0,
-    prevVisits: prevVisits?.get(c.id)?.size || 0,
+    visits: visits?.get(c.id)?.present.size || 0,
+    marked: visits?.get(c.id)?.marked.size || 0,
+    lastCame: visits?.get(c.id)?.last || null,
+    prevVisits: prevVisits?.get(c.id)?.present.size || 0,
     geo: geo?.get(parsePostcode(c.postcode)?.postcode) || null,
     joinedOn: dayInLondon(c.created_at),
   })), [people, visits, prevVisits, geo, to])

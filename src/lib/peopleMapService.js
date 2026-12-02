@@ -5,8 +5,10 @@ import { parsePostcode } from './peopleMap'
 //
 // Every query names the organisation as well as relying on RLS: a super admin
 // can read every organisation's children, and a map of all of them under one
-// organisation's name would be the worst kind of wrong. No query asks for a
-// name, a contact detail or a medical note -- only what the map draws from.
+// organisation's name would be the worst kind of wrong. Names come from their
+// own query (loadMapNames), fetched only when someone looks at individuals,
+// and never reach the pictures, downloads or reports; nothing here asks for a
+// contact detail or a medical note.
 
 const PAGE = 1000 // PostgREST's row cap per request
 
@@ -29,28 +31,43 @@ export function loadMapPeople(orgId) {
 }
 
 /**
- * Who came in the period: sessions attended per person (signed in, as the
- * Insights "reached" figure counts them), and which sessions each came to so
- * group filters can find the sessions their people went to.
+ * Each person's register marks in the period: the sessions they came to
+ * (signed in, as the Insights "reached" figure counts them), every session
+ * they were marked for (present or absent, for their attendance rate), and
+ * the last day they came. Keyed by child; people never marked are absent.
  */
 export async function loadMapVisits({ orgId, from, to, projects = [] }) {
   const rows = await everyRow(() => {
     let q = supabase.from('attendance')
-      .select('child_id, session_id, sessions!inner(session_date, project_id, cancelled_at)')
+      .select('child_id, session_id, status, sessions!inner(session_date, project_id, cancelled_at)')
       .eq('org_id', orgId)
-      .in('status', ['signed_in', 'signed_out'])
+      .in('status', ['signed_in', 'signed_out', 'absent'])
       .gte('sessions.session_date', from)
       .lte('sessions.session_date', to)
       .is('sessions.cancelled_at', null)
     if (projects.length) q = q.in('sessions.project_id', projects)
     return q.order('id')
   })
-  const sessionsByChild = new Map()
+  const byChild = new Map()
   rows.forEach(r => {
-    if (!sessionsByChild.has(r.child_id)) sessionsByChild.set(r.child_id, new Set())
-    sessionsByChild.get(r.child_id).add(r.session_id)
+    if (!byChild.has(r.child_id)) byChild.set(r.child_id, { present: new Set(), marked: new Set(), last: null })
+    const v = byChild.get(r.child_id)
+    v.marked.add(r.session_id)
+    if (r.status === 'absent') return
+    v.present.add(r.session_id)
+    const day = r.sessions?.session_date
+    if (day && (!v.last || day > v.last)) v.last = day
   })
-  return sessionsByChild
+  return byChild
+}
+
+/** First and last names, for the map's person cards and area lists only. */
+export async function loadMapNames(orgId) {
+  const rows = await everyRow(() => supabase.from('children')
+    .select('id, first_name, last_name')
+    .eq('org_id', orgId)
+    .order('id'))
+  return new Map(rows.map(r => [r.id, { first: (r.first_name || '').trim(), last: (r.last_name || '').trim() }]))
 }
 
 /** The period's sessions with where they ran, and the org's saved venues and locations. */

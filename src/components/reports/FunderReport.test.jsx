@@ -9,6 +9,7 @@ jest.mock('../../lib/peopleMapService', () => ({
   loadMapVisits: async () => new Map(),
   loadMapSessions: async () => ({ sessions: [], venues: [], locations: [] }),
   geocodePostcodes: async () => new Map(),
+  loadMapNames: async () => new Map(),
 }))
 jest.mock('../../lib/funderReport', () => ({
   ...jest.requireActual('../../lib/funderReport'),
