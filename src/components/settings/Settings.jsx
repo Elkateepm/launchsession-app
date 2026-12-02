@@ -312,7 +312,10 @@ function OrgTypeCard({ org }) {
   )
 }
 
-const profileFromOrg = org => Object.fromEntries(['name', 'charity_number', 'website', 'address', 'contact_email', 'contact_phone', 'description'].map(key => [key, org?.[key] || '']))
+const profileFromOrg = org => ({
+  ...Object.fromEntries(['name', 'charity_number', 'website', 'address', 'contact_email', 'contact_phone', 'description'].map(key => [key, org?.[key] || ''])),
+  show_sign_in_profile: org?.show_sign_in_profile === true,
+})
 
 function OrgSection({ org, onDirtyChange }) {
   const isMobile = useIsMobile()
@@ -349,8 +352,9 @@ function OrgSection({ org, onDirtyChange }) {
     if (!org?.id) { setError('Your organisation could not be found. Reload and try again.'); return }
     setSaving(true); setError(''); setMessage('')
     const draft = { ...form, name: form.name.trim() }
+    const patch = Object.fromEntries(Object.entries(draft).filter(([key]) => form[key] !== baseline[key]))
     try {
-      const { data, error: saveError } = await supabase.from('organisations').update(draft).eq('id', org.id).select('id').single()
+      const { data, error: saveError } = await supabase.from('organisations').update(patch).eq('id', org.id).select('id').single()
       if (saveError) throw saveError
       if (data?.id !== org.id) throw new Error('Your changes were not saved. Please check your access and try again.')
       setForm(draft); setBaseline(draft); onDirtyChange(false)
@@ -380,6 +384,10 @@ function OrgSection({ org, onDirtyChange }) {
               <Field label="Contact phone"><input autoComplete="tel" type="tel" style={inp} value={form.contact_phone} onChange={e => set('contact_phone', e.target.value)} placeholder="Phone number" /></Field>
             </div>
             <Field label="About your organisation"><textarea rows={3} style={{ ...inp, resize: 'vertical' }} value={form.description} onChange={e => set('description', e.target.value)} placeholder="A few words about what you do…" /></Field>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 44, marginBottom: 14, fontSize: 13, color: 'var(--text)' }}>
+              <input type="checkbox" checked={form.show_sign_in_profile} onChange={e => set('show_sign_in_profile', e.target.checked)} />
+              Show your description and website publicly on your sign-in page
+            </label>
           </fieldset>
           {error && <div role="alert" style={{ padding: 12, marginBottom: 14, borderRadius: 10, background: 'var(--danger-bg)', color: 'var(--danger-text)', fontSize: 13, lineHeight: 1.5 }}>{error}</div>}
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', justifyContent: 'space-between', paddingTop: 16, borderTop: '1px solid var(--border)' }}>

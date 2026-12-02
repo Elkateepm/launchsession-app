@@ -16,6 +16,22 @@ const passwordStep = () => {
   fireEvent.change(screen.getByLabelText('Password', { exact: true }), { target: { value: 'test-password' } })
 }
 
+test('the public sign-in profile works without premium branding', () => {
+  render(<Login org={{ ...org, branding_enabled: false, show_sign_in_profile: true, website: 'community.example.org', description: 'Youth activities every Saturday.' }} />)
+  expect(screen.getByRole('heading', { name: 'About Community Youth Project' })).toBeInTheDocument()
+  expect(screen.getByText('Youth activities every Saturday.')).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Visit organisation website' })).toHaveAttribute('href', 'https://community.example.org/')
+})
+
+test('private profiles and unsupported website URLs do not appear on sign-in', () => {
+  const profile = { ...org, website: 'javascript:void(0)', description: 'Members only' }
+  const { rerender } = render(<Login org={profile} />)
+  expect(screen.queryByText('Members only')).not.toBeInTheDocument()
+  rerender(<Login org={{ ...profile, show_sign_in_profile: true }} />)
+  expect(screen.getByText('Members only')).toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: 'Visit organisation website' })).not.toBeInTheDocument()
+})
+
 test('on a desktop, persistent sign-in is off by default', async () => {
   mockDesktop = true
   supabase.auth.signInWithPassword.mockResolvedValue({ error: null })
