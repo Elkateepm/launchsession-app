@@ -34,6 +34,9 @@ jest.mock('../../lib/supabase', () => ({
         single: () => api.result(true), maybeSingle: () => api.result(true),
         result: one => {
           mockCalls.push(q)
+          if (table === 'attendance' && q.op === 'insert') {
+            return Promise.resolve({ data: { id: 'added-' + q.payload.child_id, ...q.payload }, error: null })
+          }
           if (table === 'attendance' && q.op === 'update') {
             const ids = (q.filters.find(f => f[0] === 'in') || [])[2] || [(q.filters.find(f => f[1] === 'id') || [])[2]]
             const rows = mockAttendance.filter(a => ids.includes(a.id)).map(a => ({ ...a, ...q.payload }))
@@ -55,9 +58,9 @@ jest.mock('../../hooks/useOrgSettings', () => ({ useOrgSettings: () => ({ groups
 
 const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10)
 
-function renderPanel(role = 'volunteer', org = { id: 'o1' }) {
+function renderPanel(role = 'volunteer', org = { id: 'o1' }, people = children) {
   return render(
-    <LiveSessionPanel sessions={[mockSession]} childList={children} attendance={mockAttendance}
+    <LiveSessionPanel sessions={[mockSession]} childList={people} attendance={mockAttendance}
       primary="#123456" secondary="#654321" orgId="o1" org={org} authUserId="u1" userRole={role}
       reflections={[]} onNavigate={() => {}} getLiveSessionStats={() => ({})} />
   )
@@ -112,7 +115,7 @@ test('Undo puts the person back to expected', async () => {
 
 test('typing a name and pressing Enter signs that person in', async () => {
   renderPanel('staff')
-  const box = screen.getByRole('searchbox', { name: /Find someone/ })
+  const box = screen.getByRole('combobox', { name: /Find someone/ })
   fireEvent.change(box, { target: { value: 'ben' } })
   expect(screen.getAllByRole('button', { name: 'Sign in' })).toHaveLength(1)
   await act(async () => { fireEvent.keyDown(box, { key: 'Enter' }) })
@@ -152,7 +155,7 @@ test('a failed save says so and does not claim a sign-in', async () => {
 
 test.each(['click', 'enter'])('starts a walk-in from the register search by %s', method => {
   renderPanel()
-  const search = screen.getByRole('searchbox', { name: 'Find someone to sign in or out' })
+  const search = screen.getByRole('combobox', { name: 'Find someone to sign in or out' })
   fireEvent.change(search, { target: { value: 'Alex Van Dyke' } })
   if (method === 'enter') fireEvent.keyDown(search, { key: 'Enter' })
   else fireEvent.click(screen.getByRole('button', { name: /Add walk-in for/ }))
@@ -160,4 +163,65 @@ test.each(['click', 'enter'])('starts a walk-in from the register search by %s',
   expect(screen.getByPlaceholderText('First name *')).toHaveValue('Alex')
   expect(screen.getByPlaceholderText('Last name')).toHaveValue('Van Dyke')
   expect(screen.getByRole('button', { name: 'Create & Sign In' })).toBeDisabled()
+})
+
+test('opening an empty register shows existing people who can be signed in as walk-ins', async () => {
+  mockAttendance = []
+  renderPanel('staff')
+  const box = screen.getByRole('combobox')
+  fireEvent.focus(box)
+  const list = screen.getByRole('listbox', { name: 'Matching people' })
+  expect(box).toHaveAttribute('aria-controls', list.id)
+  expect(within(list).getAllByRole('option')).toHaveLength(3)
+  fireEvent.click(within(list).getByRole('option', { name: /Cal Ng.*Not on register.*Add & sign in/ }))
+  await screen.findByText('LIVE SESSION')
+  expect(mockCalls.filter(c => c.table === 'attendance' && c.op === 'insert')).toHaveLength(1)
+  expect(mockCalls.find(c => c.table === 'attendance' && c.op === 'insert').payload)
+    .toMatchObject({ org_id: 'o1', session_id: 's1', child_id: 'c3', status: 'signed_in' })
+  expect(mockCalls.some(c => c.table === 'children' && c.op === 'insert')).toBe(false)
+  fireEvent.click(box)
+  expect(screen.getByRole('option', { name: /Cal Ng.*Signed in.*Sign out/ })).toBeInTheDocument()
+  expect(screen.getAllByRole('option', { name: /Cal Ng/ })).toHaveLength(1)
+})
+
+test('duplicate names require a choice and keyboard selection acts on the chosen profile', async () => {
+  const otherBen = { id: 'other-ben', first_name: 'Ben', last_name: 'Okri', group_name: 'Swimmers' }
+  renderPanel('staff', { id: 'o1' }, [...children, otherBen])
+  const box = screen.getByRole('combobox')
+  fireEvent.change(box, { target: { value: 'Ben Okri' } })
+  const [onRegister, walkIn] = screen.getAllByRole('option')
+  expect(onRegister).toHaveTextContent('Expected')
+  expect(walkIn).toHaveTextContent('Swimmers')
+  fireEvent.keyDown(box, { key: 'Enter' })
+  expect(mockCalls.some(c => c.op !== 'select')).toBe(false)
+  fireEvent.keyDown(box, { key: 'ArrowDown' })
+  expect(box).toHaveAttribute('aria-activedescendant', onRegister.id)
+  fireEvent.keyDown(box, { key: 'ArrowDown' })
+  expect(box).toHaveAttribute('aria-activedescendant', walkIn.id)
+  await act(async () => { fireEvent.keyDown(box, { key: 'Enter' }) })
+  expect(mockCalls.find(c => c.table === 'attendance' && c.op === 'insert').payload.child_id).toBe(otherBen.id)
+  expect(mockCalls.some(c => c.table === 'attendance' && c.op === 'update')).toBe(false)
+})
+
+test('choosing a signed-in person opens their collection form', () => {
+  mockAttendance[0].status = 'signed_in'
+  renderPanel()
+  fireEvent.focus(screen.getByRole('combobox'))
+  fireEvent.click(screen.getByRole('option', { name: /Ada Lovelace.*Signed in.*Sign out/ }))
+  expect(screen.getByText('Who is Ada leaving with?')).toBeInTheDocument()
+  expect(mockCalls.some(c => c.op !== 'select')).toBe(false)
+})
+
+test('closed register suggestions are read-only and limited to the roster', () => {
+  mockSession.closed_at = '2026-12-02T12:00:00Z'
+  mockAttendance = [mockAttendance[0]]
+  renderPanel()
+  fireEvent.click(screen.getByRole('button', { name: /View session summary/ }))
+  const box = screen.getByRole('combobox')
+  fireEvent.focus(box)
+  expect(screen.getAllByRole('option')).toHaveLength(1)
+  fireEvent.click(screen.getByRole('option', { name: /Ada Lovelace.*View/ }))
+  expect(box).toHaveValue('Ada Lovelace')
+  expect(box).toHaveAttribute('aria-expanded', 'false')
+  expect(mockCalls.some(c => c.op !== 'select')).toBe(false)
 })

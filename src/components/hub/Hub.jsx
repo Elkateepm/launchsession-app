@@ -29,6 +29,7 @@ import { DaySpine, GlanceStats, QuickJump, LearningBrief, WeatherStrip, HeroStat
 import { RiskRow, useSessionRisk, SessionRiskChip } from '../riskassessments/SessionRiskRow'
 import { WeekStrip, NextUpCard, BirthdaysCard, ComingUpCard, ArrivalsCard } from './HomeWidgets'
 import AttentionList from './AttentionList'
+import RegisterNameSearch from './RegisterNameSearch'
 import { weekStrip, birthdaysSoon, comingUp, weeklyArrivals } from './homeWidgetData'
 import { monthAttendance as calcMonthAttendance, reachedThisMonth as calcReachedThisMonth } from './glanceStats'
 import { useTerms } from '../../context/OrgContext'
@@ -39,7 +40,7 @@ import { carryAssessmentToSession } from '../../lib/sessionRiskAssessment'
 import { withAlpha } from '../../lib/withAlpha'
 import { todayInLondon } from '../../lib/today'
 import { printSheetHtml } from '../../lib/paperRegister'
-import { registerIsOpen, startsOnSignIn, canStartSession, openedSession, startSessionOnFirstSignIn, searchRegister, rowAction, enterTarget, undoPatch, bulkSignOutAllowed, collectorCheck } from '../../lib/registerOpening'
+import { registerIsOpen, startsOnSignIn, canStartSession, openedSession, startSessionOnFirstSignIn, searchRegister, rowAction, undoPatch, bulkSignOutAllowed, collectorCheck } from '../../lib/registerOpening'
 import { openRequests, requestUrgency, requestHeadline, requestDetail } from '../../lib/volunteerRequests'
 
 
@@ -796,18 +797,23 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
   // Typing a name searches every list at once (lib/registerOpening).
   const inBubble = r => bubbleFilter === 'all' || configuredGroupLabels.get((r.child.group_name || '').trim().toLowerCase()) === bubbleFilter
   const searchAll = q => searchRegister(regRows.filter(inBubble), q)
-  // Enter in the search box: sign the one match in (or out), then clear the
-  // box ready for the next name.
-  const handleEnterSearch = async () => {
-    const target = enterTarget(regRows.filter(inBubble), regSearch)
-    if (!target) return false
-    const action = rowAction(target.att)
-    if (action === 'sign_in') { if (await handleRegSignIn(target.child)) setRegSearch('') }
-    else if (action === 'sign_out') {
-      if (org?.collection_recording_required === false) { await handleQuickSignOut(target.child); setRegSearch('') }
-      else setSignOutChild(target.child)
+  const findWalkInMatches = query => {
+    const available = childList.filter(child => !sessionChildIds.has(child.id)).map(child => ({ child, att: null }))
+    return searchRegister(available.filter(inBubble), query)
+  }
+
+  const handleSearchPick = async ({ child, att }) => {
+    const action = rowAction(att)
+    if (!registerIsOpen(activeSession) || !action) {
+      setRegSearch([child.first_name, child.last_name].filter(Boolean).join(' '))
+      return
     }
-    return true
+    if (action === 'sign_out' && org?.collection_recording_required !== false) {
+      setSignOutChild(child)
+      return
+    }
+    const saved = action === 'sign_out' ? await handleQuickSignOut(child) : await handleRegSignIn(child)
+    if (saved) setRegSearch(current => current === regSearch ? '' : current)
   }
 
   const showRegToast = (msg, undo) => setRegToast(msg, undo)
@@ -885,7 +891,7 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
 
   const handleQuickSignOut = async (child) => {
     const now = new Date().toISOString()
-    await markWithUndo(child, { status: 'signed_out', signed_out_at: now, signed_out_by: authUserId },
+    return markWithUndo(child, { status: 'signed_out', signed_out_at: now, signed_out_by: authUserId },
       `${child.first_name} signed out at ${hubFmtTime(now)}`)
   }
 
@@ -1251,7 +1257,7 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
             activeSession={activeSession} isMobile={isMobile}
             onSignIn={handleRegSignIn} onSignOut={(child) => org?.collection_recording_required === false ? handleQuickSignOut(child) : setSignOutChild(child)}
             onAbsent={setAbsentChild}
-            regRows={regRows} searchAll={searchAll} onEnterSearch={handleEnterSearch} pendingIds={pendingIds}
+            searchAll={searchAll} onSearchPick={handleSearchPick} pendingIds={pendingIds}
             onBulkSignIn={handleBulkSignIn} onBulkSignOut={bulkSignOutAllowed(org) ? handleBulkSignOut : undefined}
             onPaperRegister={() => setShowPaper(true)}
             sessionStaff={sessionStaff} staffProfiles={staffProfiles} onStaffSignIn={handleStaffSignIn} onStaffSignOut={handleStaffSignOut}
@@ -1279,7 +1285,7 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
               onAddYoungPeople={() => onNavigate && onNavigate('planner', { editSessionId: activeSession.id })}
             />
           )}
-          {registerOpen && (sessionPhase !== 'upcoming' || targetedChildren.length > 0) && (
+          {registerOpen && (
             <RegisterAndStaffContent
               regTab={regTab} setRegTab={setRegTab} regSearch={regSearch} setRegSearch={setRegSearch}
               regGrouped={regGrouped} regSearchFiltered={regSearchFiltered} stats={stats}
@@ -1288,8 +1294,8 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
               activeSession={activeSession} isMobile={isMobile}
               onSignIn={handleRegSignIn} onSignOut={(child) => org?.collection_recording_required === false ? handleQuickSignOut(child) : setSignOutChild(child)}
               onAbsent={setAbsentChild}
-              onSearchWalkIn={() => setShowWalkIn(true)}
-              regRows={regRows} searchAll={searchAll} onEnterSearch={handleEnterSearch} pendingIds={pendingIds}
+              findWalkInMatches={findWalkInMatches} onSearchWalkIn={() => setShowWalkIn(true)}
+              searchAll={searchAll} onSearchPick={handleSearchPick} pendingIds={pendingIds}
               onBulkSignIn={handleBulkSignIn} onBulkSignOut={bulkSignOutAllowed(org) ? handleBulkSignOut : undefined}
               onPaperRegister={() => setShowPaper(true)}
               sessionStaff={sessionStaff} staffProfiles={staffProfiles} onStaffSignIn={handleStaffSignIn} onStaffSignOut={handleStaffSignOut}
@@ -1505,7 +1511,7 @@ function RegisterAndStaffContent({
   bubbleGroups = [], bubbleFilter = 'all', setBubbleFilter,
   configuredGroupLabels, getBubbleColor, activeSession, isMobile,
   onSignIn, onSignOut, onAbsent,
-  regRows = [], searchAll, onEnterSearch, onSearchWalkIn, pendingIds, onBulkSignIn, onBulkSignOut, onPaperRegister,
+  searchAll, findWalkInMatches, onSearchPick, onSearchWalkIn, pendingIds, onBulkSignIn, onBulkSignOut, onPaperRegister,
   sessionStaff, staffProfiles, onStaffSignIn, onStaffSignOut,
   sessionNotes, onOpenNotes, canCloseRegister, onOpenClosure,
   showStatBar = true, processedCount, totalCount, hideHeading,
@@ -1574,25 +1580,11 @@ function RegisterAndStaffContent({
         {bubbleGroups.length > 1 && <select aria-label="Filter register by group" value={bubbleFilter} onChange={e => setBubbleFilter(e.target.value)} style={{ minHeight: 44, width: '100%', marginBottom: 10, padding: 10, borderRadius: 9, color: '#fff', background: '#172033', border: '1px solid rgba(255,255,255,.2)' }}>
           <option value="all">All groups</option>{bubbleGroups.map(group => <option key={group} value={group}>{group}</option>)}
         </select>}
-        <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
-          <input value={regSearch} onChange={e => setRegSearch(e.target.value)} type="search" enterKeyHint="go" autoComplete="off" aria-label="Find someone to sign in or out"
-            onKeyDown={async e => { if (e.key === 'Enter' && !closed && !e.nativeEvent.isComposing && onEnterSearch) {
-              e.preventDefault()
-              if (searching && !list.length && onSearchWalkIn) onSearchWalkIn()
-              else await onEnterSearch()
-            } }}
-            placeholder={closed ? '🔍 Search young people...' : isMobile ? '🔍 Find a name' : '🔍 Type a name, Enter to sign in or out'}
-            style={{ flex: 1, minWidth: 0, minHeight: 44, boxSizing: 'border-box', padding: '0 12px', borderRadius: 11, border: '1.5px solid rgba(255,255,255,0.18)', background: 'rgba(255,255,255,0.07)', color: '#fff', fontSize: 14, outline: 'none', fontFamily: 'inherit' }} />
-          {(regSearch || bubbleFilter !== 'all') && (
-            <button type="button" onClick={() => { setRegSearch(''); setBubbleFilter('all') }} style={{ ...btn, border: '1px solid rgba(255,255,255,0.18)', background: 'transparent', color: '#fff' }}>Clear</button>
-          )}
-        </div>
-
-        {searching && !closed && onSearchWalkIn && (
-          <button type="button" onClick={onSearchWalkIn} style={{ ...btn, marginBottom: 10, minHeight: 44, color: '#fff', background: 'rgba(255,255,255,.1)', border: '1px solid rgba(255,255,255,.25)', overflowWrap: 'anywhere', maxWidth: '100%' }}>
-            + Add walk-in for “{regSearch.trim()}”
-          </button>
-        )}
+        <RegisterNameSearch key={activeSession?.id}
+          value={regSearch} onChange={setRegSearch} rosterMatches={searching ? list : searchAll('')}
+          findWalkInMatches={findWalkInMatches} onPick={onSearchPick} onWalkIn={onSearchWalkIn}
+          onClear={regSearch || bubbleFilter !== 'all' ? () => { setRegSearch(''); setBubbleFilter('all') } : undefined}
+          pendingIds={pendingIds} closed={closed} isMobile={isMobile} />
 
         {bulkKind && selectable.length > 1 && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
