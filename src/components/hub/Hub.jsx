@@ -26,7 +26,7 @@ import { useModuleAccess } from '../../context/ModuleAccessContext'
 import { todayOverview, monthReflectionCount } from './homeOverview'
 import GettingStarted from './GettingStarted'
 import { DaySpine, GlanceStats, QuickJump, LearningBrief, WeatherStrip, HeroStats, hubHomeKeyframes } from './HubHomeSections'
-import { RiskRow, useSessionRisk } from '../riskassessments/SessionRiskRow'
+import { RiskRow, useSessionRisk, SessionRiskChip } from '../riskassessments/SessionRiskRow'
 import { WeekStrip, NextUpCard, BirthdaysCard, ComingUpCard, ArrivalsCard } from './HomeWidgets'
 import AttentionList from './AttentionList'
 import { weekStrip, birthdaysSoon, comingUp, weeklyArrivals } from './homeWidgetData'
@@ -3322,6 +3322,13 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
   }, [todaySessionIdsKey, loadSessionStaff]);
 
   const [addVolunteersSessionId, setAddVolunteersSessionId] = useState(null);
+  // Volunteers are added on the Volunteers page, with this session's picker
+  // already open. Without that page (module off, or no access to it) the
+  // picker opens here as before, so nobody loses the way to add them.
+  const addVolunteers = (s) => {
+    if (typeof onNavigate === 'function' && canEdit('volunteers')) onNavigate('volunteers', { addToSessionId: s.id })
+    else setAddVolunteersSessionId(s.id)
+  };
 
   // Search, the week list, closed cards and "Review register" open the same
   // register as today's session cards, through the dashboard (RegisterSheet).
@@ -3946,15 +3953,6 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
                       )}
                     </div>
 
-                    {/* The session's risk assessment as its own row: covered,
-                        draft, overdue or missing at a glance, emergency info
-                        one tap away. Shown before the start too, which is
-                        when there is still time to sort it. */}
-                    {!isClosed && (
-                      <div style={{ marginTop: 12 }}>
-                        <SessionQuickActions session={s} org={org} orgId={org?.id} authUserId={session?.user?.id} onNavigate={go} />
-                      </div>
-                    )}
                     {!isClosed && (
                       <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
                         <button
@@ -3993,10 +3991,31 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
                           )}
                         </div>
                       )}
+                      {/* The card's to-dos as chips beside Open register, each
+                          going to the page where that job is done: the risk
+                          assessment (or the session's Risk step when none is
+                          attached), the session's People step for staff, and
+                          the Volunteers page with this session's picker open. */}
+                      {!isClosed && (
+                        <SessionRiskChip session={s} orgId={org?.id} onNavigate={go} canPlan={canEdit('planner')} />
+                      )}
+                      {!isClosed && canEdit('planner') && (
+                        <button
+                          className="ls-tap"
+                          onClick={(e) => { e.stopPropagation(); go('planner', { editSessionId: s.id, editStep: 'people' }) }}
+                          title="Choose staff for this session"
+                          style={{
+                            display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 10.5, fontWeight: 800, color: staffOnly.length > 0 ? '#7DD3FC' : 'rgba(255,255,255,0.65)',
+                            background: staffOnly.length > 0 ? 'rgba(14,165,233,0.12)' : 'transparent',
+                            border: staffOnly.length > 0 ? '1px solid rgba(56,189,248,0.3)' : '1px dashed rgba(255,255,255,0.24)', borderRadius: 99, padding: '5px 10px', cursor: 'pointer',
+                          }}>
+                          {staffOnly.length > 0 ? `👥 ${staffOnly.length} staff · Add` : '+ Add staff'}
+                        </button>
+                      )}
                       {volunteerList.length > 0 ? (
                         <button
                           className="ls-tap"
-                          onClick={(e) => { e.stopPropagation(); setAddVolunteersSessionId(s.id) }}
+                          onClick={(e) => { e.stopPropagation(); addVolunteers(s) }}
                           style={{
                             display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 10.5, fontWeight: 800, color: '#FDA4AF',
                             background: 'rgba(244,63,94,0.12)', border: '1px solid rgba(244,63,94,0.28)', borderRadius: 99, padding: '5px 10px', cursor: 'pointer',
@@ -4006,7 +4025,7 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
                       ) : (
                         <button
                           className="ls-tap"
-                          onClick={(e) => { e.stopPropagation(); setAddVolunteersSessionId(s.id) }}
+                          onClick={(e) => { e.stopPropagation(); addVolunteers(s) }}
                           style={{
                             display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 10.5, fontWeight: 800, color: 'rgba(255,255,255,0.65)',
                             background: 'transparent', border: '1px dashed rgba(255,255,255,0.24)', borderRadius: 99, padding: '5px 10px', cursor: 'pointer',

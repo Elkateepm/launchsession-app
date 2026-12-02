@@ -576,7 +576,7 @@ function StepPeople({ form, setForm, staff, children, expectedCount, bubbleDefs,
         </div>
       </div>
 
-      <div style={card}>
+      <div id="session-wizard-staff" style={{ ...card, scrollMarginTop: 16 }}>
         <SectionHeader icon="🧑‍💼" title="Staff" subtitle="Who's running the session?" color="#0EA5E9" />
         <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: 12, marginBottom: 12 }}>
           <label style={{ display: 'block' }}><span style={label}>Minimum staff required</span><input type="number" style={inp} value={form.min_staff} onChange={e => set('min_staff', e.target.value)} /></label>
@@ -1208,7 +1208,7 @@ const sessionToForm = (s) => ({
   reflection_required: !!s.reflection_required,
 })
 
-export default function SessionWizard({ org, session, bubbleDefs, onCancel, onPublished, onNavigate, initialType, initialTemplate, initialPlan, editSession }) {
+export default function SessionWizard({ org, session, bubbleDefs, onCancel, onPublished, onNavigate, initialType, initialTemplate, initialPlan, editSession, initialStep }) {
   const isMobile = useIsMobile()
   const { isTablet, isDesktop } = useBreakpoint()
   // Sidebar only earns its keep once there's real width to spare (iPad landscape / desktop).
@@ -1396,6 +1396,22 @@ export default function SessionWizard({ org, session, bubbleDefs, onCancel, onPu
   const stepKey = STEP_DEFS[step - 1]?.key
   useEffect(() => { if (bodyRef.current) bodyRef.current.scrollTop = 0; headingRef.current?.focus({ preventScroll: true }) }, [step])
   const isLastStep = step >= totalSteps
+
+  // An edit link can name the step to open on, by key, so "Add staff" on a
+  // Home card lands on People and a missing risk assessment on Risk. Done
+  // once: after that the wizard is the user's to move through. People opens
+  // scrolled to its Staff section, since Young People sits above it.
+  const jumpedToStep = useRef(false)
+  useEffect(() => {
+    if (jumpedToStep.current || !initialStep) return
+    jumpedToStep.current = true
+    const index = STEP_DEFS.findIndex(s => s.key === initialStep)
+    if (index < 0) return
+    setStep(index + 1)
+    if (initialStep === 'people') {
+      setTimeout(() => document.getElementById('session-wizard-staff')?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 120)
+    }
+  }, [initialStep, STEP_DEFS])
 
   // Turning the requirement back off removes a step. If that happened while
   // standing on or past it, step would point past the end and the wizard would
