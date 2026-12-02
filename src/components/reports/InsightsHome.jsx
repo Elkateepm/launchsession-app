@@ -94,13 +94,15 @@ const seriesTable = (points, format, label) => (
   />
 )
 
-export default function InsightsHome({ org, role, terms, isMobile, attention, onAttention, onBuildReport, onRangeChange }) {
+export default function InsightsHome({ org, role, terms, isMobile, attention, onAttention, onBuildReport, onRangeChange, onOpenPeople, mapFocus }) {
   const isAdmin = ['owner', 'admin'].includes(role)
   const [period, setPeriod] = useState({ key: '90d', from: '', to: '' })
   const [projects, setProjects] = useState([])
   const [groups, setGroups] = useState([])
   const [sheet, setSheet] = useState(null)
   const [view, setView] = useState(readView)
+  // Sent here to look at someone's area: the map, whatever was last chosen.
+  useEffect(() => { if (mapFocus?.token) setView('map') }, [mapFocus?.token])
   const [model, setModel] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -211,7 +213,8 @@ export default function InsightsHome({ org, role, terms, isMobile, attention, on
       </div>
 
       {view === 'map' && (
-        <PeopleMap org={org} terms={terms} isMobile={isMobile} range={range} projects={projects} groups={groups} filterLabels={filterLabels} />
+        <PeopleMap org={org} terms={terms} isMobile={isMobile} range={range} period={period} projects={projects} groups={groups} filterLabels={filterLabels}
+          onBuildReport={onBuildReport} onOpenPeople={onOpenPeople} focusRequest={mapFocus} />
       )}
 
       {view === 'figures' && error && (

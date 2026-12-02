@@ -3,6 +3,13 @@ import { render, waitFor } from '@testing-library/react'
 import FunderReport from './FunderReport'
 import { getFunderMetrics } from '../../lib/funderReport'
 
+// Plain functions, not jest.fn: the test setup resets mocks between tests.
+jest.mock('../../lib/peopleMapService', () => ({
+  loadMapPeople: async () => [],
+  loadMapVisits: async () => new Map(),
+  loadMapSessions: async () => ({ sessions: [], venues: [], locations: [] }),
+  geocodePostcodes: async () => new Map(),
+}))
 jest.mock('../../lib/funderReport', () => ({
   ...jest.requireActual('../../lib/funderReport'),
   getFunderMetrics: jest.fn(),
@@ -63,7 +70,9 @@ describe('FunderReport document', () => {
     render(
       <FunderReport org={org} range={{ from: '2026-01-01', to: '2026-08-30' }} onClose={() => {}} />)
     await waitFor(() => expect(document.body.textContent).toContain('does not cover'))
-    expect(document.body.textContent).toContain('Ethnicity, gender, postcode')
+    // The old blanket "not recorded in this system" is gone: the form asks, and
+    // Who they are says how many answered.
+    expect(document.body.textContent).not.toContain('not recorded in this system')
     expect(document.body.textContent).toContain('not validated instruments')
   })
 

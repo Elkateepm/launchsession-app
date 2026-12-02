@@ -5,7 +5,11 @@ import { areaByKey } from '../impact/impact_shared'
 import {
   getFunderMetrics, buildNarrative, buildCaveats, formatPeriod, AGE_BANDS, DOSE_BANDS,
 } from '../../lib/funderReport'
-import { INK, MUTED, RULE, RULE_SOFT, PAPER, DocMasthead, DocFooter, toBody } from './docShared'
+import { INK, MUTED, RULE, RULE_SOFT, PAPER, DocMasthead, DocFooter, docPalette, toBody } from './docShared'
+import { usePeopleMapData } from '../../hooks/usePeopleMapData'
+import { buildMapView, recordingNotes } from '../../lib/peopleMap'
+import { previousPeriod } from '../../lib/insights'
+import { WhereTheyLive, WhoTheyAre, mapSectionHint } from './MapSections'
 import Icon from '../../lib/icons'
 
 // A funder report is a document, not a dashboard. It is printed, attached to an
@@ -116,8 +120,18 @@ export default function FunderReport({ org, range, onClose }) {
 
   useEffect(() => { load() }, [load])
 
+  // Who they are and where they live: the same people the map on Insights
+  // counts (signed in at least once in the period), with the period before
+  // for the change by area.
+  const validDates = /^\d{4}-\d{2}-\d{2}$/.test(from) && /^\d{4}-\d{2}-\d{2}$/.test(to) && from <= to
+  const prev = validDates ? previousPeriod({ from, to }) : null
+  const mapData = usePeopleMapData({ orgId: org?.id, from, to, valid: validDates, previous: prev })
+  const mapView = useMemo(() => (mapData.settled && validDates
+    ? buildMapView(mapData.people, mapData.places, { who: 'came', level: 'ward' }, { from, to, prevFrom: prev?.from, prevTo: prev?.to, terms })
+    : null), [mapData.settled, mapData.people, mapData.places, validDates, from, to, prev?.from, prev?.to, terms])
+
   const narrative = useMemo(() => buildNarrative(m, terms, org?.name || 'The organisation'), [m, terms, org])
-  const caveats = useMemo(() => buildCaveats(m, terms), [m, terms])
+  const caveats = useMemo(() => [...buildCaveats(m, terms), ...(mapView ? recordingNotes(mapView, terms) : [])], [m, terms, mapView])
 
   const reach = m?.reach || {}
   const eng = m?.engagement || {}
@@ -206,6 +220,20 @@ export default function FunderReport({ org, range, onClose }) {
                 </p>
               )}
             </Section>
+
+            {mapView && mapView.shown.length > 0 && <>
+              <Section title="Who they are" hint={mapSectionHint(mapView, terms, 'who')}>
+                <WhoTheyAre view={mapView} terms={terms} palette={docPalette(org)} isMobile={isMobile} />
+              </Section>
+              <Section title="Where they live" hint={mapSectionHint(mapView, terms, 'where')}>
+                <WhereTheyLive view={mapView} terms={terms} palette={docPalette(org)} />
+              </Section>
+            </>}
+            {!mapView && !mapData.error && validDates && (
+              <Section title="Who they are and where they live">
+                <div style={{ fontSize: 12.5, color: MUTED }}>{mapData.locating ? 'Finding postcodes on the map…' : 'Loading…'}</div>
+              </Section>
+            )}
 
             <Section title="How much they got"
               hint="How often each person actually came. Reaching many people once and working closely with a few are different programmes, and a headcount alone cannot tell them apart.">

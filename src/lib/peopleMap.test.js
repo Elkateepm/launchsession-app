@@ -246,3 +246,103 @@ describe('postcode lookup', () => {
     await expect(geocodePostcodes(['EH16 4ND'], { fetchImpl })).rejects.toThrow(/postcode lookup/)
   })
 })
+
+describe('reporting from the map', () => {
+  const {
+    buildMapView, describeMapSettings, demographicSplits, highlightChoices, parseHighlight, recordingNotes, sanitizeMapSettings,
+  } = require('./peopleMap')
+  const at = (lat, lng, ward) => geoAt(lat, lng, ward)
+  // Came now: 1, 2, 3 (EH16 ward) and 4 (Leith Walk). Came before: 1 and 5 (Leith Walk).
+  const people = [
+    person('1', { gender: 'Female', free_school_meals: 'yes' }, { visits: 2, prevVisits: 1, geo: at(55.93, -3.13) }),
+    person('2', { gender: 'Female', free_school_meals: 'no' }, { visits: 6, prevVisits: 0, geo: at(55.931, -3.131) }),
+    person('3', { gender: 'Male' }, { visits: 1, prevVisits: 0, geo: at(55.932, -3.132) }),
+    person('4', { gender: 'Male', postcode: 'EH7 5AA' }, { visits: 1, prevVisits: 0, geo: at(55.96, -3.17, 'Leith Walk') }),
+    person('5', { gender: 'Male', postcode: 'EH7 5AB' }, { visits: 0, prevVisits: 3, geo: at(55.961, -3.171, 'Leith Walk') }),
+  ]
+  const ctx = { from: '2026-09-01', to: '2026-11-30', prevFrom: '2026-06-03', prevTo: '2026-08-31', terms }
+
+  test('saved settings are checked and filled in', () => {
+    expect(sanitizeMapSettings(null)).toEqual({ who: 'came', level: 'ward', showPlaces: true, highlight: '', filters: {} })
+    const s = sanitizeMapSettings({ who: 'everyone', level: 'galaxy', highlight: 'shoe:size', filters: { gender: ['Female', 3, '', 'Female'], bogus: ['x'] }, showPlaces: false })
+    expect(s).toEqual({ who: 'came', level: 'ward', showPlaces: false, highlight: '', filters: { gender: ['Female'] } })
+    expect(sanitizeMapSettings({ highlight: 'gender:Female' }).highlight).toBe('gender:Female')
+    expect(parseHighlight('needs:free_school_meals')).toMatchObject({ dim: 'needs', value: 'free_school_meals', label: 'Free school meals' })
+    expect(parseHighlight('ethnicity_detail:African')).toBeNull() // only the main groups
+  })
+
+  test('each area carries the period before, by the same rule', () => {
+    const v = buildMapView(people, [], {}, ctx)
+    expect(v.areas.map(a => [a.label, a.count, a.prev])).toEqual([['Portobello/Craigmillar', 3, 1], ['Leith Walk', 1, 1]])
+    expect(v.previous).toMatchObject({ mapped: 2, newAreas: 0 })
+    const text = v.facts.map(f => f.text).join(' | ')
+    expect(text).toContain('2 more on the map than the period before (2)')
+    expect(text).toContain('Biggest rise: Portobello/Craigmillar, 3 up from 1')
+  })
+
+  test('"everyone on record" has no period before to compare with', () => {
+    expect(buildMapView(people, [], { who: 'all' }, ctx).previous).toBeNull()
+  })
+
+  test('filters apply to the period before too', () => {
+    const v = buildMapView(people, [], { filters: { gender: ['Male'] } }, ctx)
+    expect(v.areas.map(a => [a.label, a.count, a.prev])).toEqual([['Leith Walk', 1, 1], ['Portobello/Craigmillar', 1, 0]])
+  })
+
+  test('a highlight counts the group in each area and says where its share is highest', () => {
+    const many = [
+      ...Array.from({ length: 6 }, (_, i) => person(`a${i}`, { gender: i < 4 ? 'Female' : 'Male' }, { geo: at(55.93, -3.13) })),
+      ...Array.from({ length: 5 }, (_, i) => person(`b${i}`, { gender: i < 1 ? 'Female' : 'Male', postcode: 'EH7 5AA' }, { geo: at(55.96, -3.17, 'Leith Walk') })),
+    ]
+    const v = buildMapView(many, [], { highlight: 'gender:Female' }, ctx)
+    expect(v.areas.map(a => [a.label, a.hl])).toEqual([['Portobello/Craigmillar', 4], ['Leith Walk', 1]])
+    const text = v.facts.map(f => f.text).join(' | ')
+    expect(text).toContain('Female (gender): 5 of 11 on the map (45%)')
+    expect(text).toContain('highest in Portobello/Craigmillar (67%) and lowest in Leith Walk (20%)')
+    expect(highlightChoices(many).find(g => g.key === 'gender').options.map(o => o.value)).toEqual(['gender:Female', 'gender:Male'])
+  })
+
+  test('who they are: every answer counted, not recorded kept, circumstances asked or not', () => {
+    const v = buildMapView(people, [], {}, ctx)
+    const s = demographicSplits(v.shown, { who: 'came' })
+    expect(s.total).toBe(4)
+    expect(s.gender.map(r => [r.label, r.count])).toEqual([['Female', 2], ['Male', 2]])
+    expect(s.needs.map(r => [r.value, r.count])).toEqual([['free_school_meals', 1]])
+    expect(s.needsAsked).toBe(2)
+    expect(s.visits.map(r => [r.value, r.count])).toEqual([['attended_once', 2], ['attended_2_4', 1], ['attended_5_9', 1]])
+    expect(demographicSplits(v.shown, { who: 'all' }).visits).toEqual([])
+  })
+
+  test('recording notes say how complete the answers are, never "not recorded in this system"', () => {
+    const v = buildMapView([...people, person('6', { gender: '', ethnicity: '', postcode: '' }, { visits: 1 })], [], {}, ctx)
+    const notes = recordingNotes(v, terms).join(' | ')
+    expect(notes).toContain('1 of the 5 young people have no gender recorded')
+    expect(notes).toContain('1 of the 5 young people have no ethnicity recorded')
+    expect(notes).toContain('1 of the 5 have no postcode recorded')
+    expect(notes).toContain('recorded for 2 of the 5')
+    expect(notes).not.toMatch(/in this system/)
+  })
+
+  test('settings in words, for hints and downloads', () => {
+    expect(describeMapSettings({ who: 'new', level: 'district', filters: { gender: ['Female'], age: ['age_12_15'] } }, terms)).toEqual({
+      who: 'New in this period', whoText: 'young people new in the period', level: 'Postcode district', filters: ['Gender: Female', 'Age: 12–15'],
+    })
+    // "How often they came" only means something for people who came.
+    expect(describeMapSettings({ who: 'all', filters: { visits: ['attended_once'] } }, terms).filters).toEqual([])
+  })
+})
+
+test('record gaps list who is missing what, so they can be opened and filled in', () => {
+  const { recordGaps } = require('./peopleMap')
+  const people = [
+    person('1', { free_school_meals: 'no' }),
+    person('2', { postcode: '', gender: '', ethnicity: '' }),
+    person('3', { date_of_birth: null }),
+  ]
+  const gaps = recordGaps(people, terms)
+  expect(gaps.map(g => [g.key, g.ids])).toEqual([
+    ['postcode', ['2']], ['gender', ['2']], ['ethnicity', ['2']], ['age', ['3']], ['needs', ['2', '3']],
+  ])
+  expect(gaps[0].text).toBe('1 young person with no postcode, or one that could not be found')
+  expect(recordGaps([person('9', { free_school_meals: 'yes' })], terms)).toEqual([])
+})

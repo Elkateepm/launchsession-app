@@ -141,9 +141,10 @@ export function buildCaveats(m, terms) {
     out.push(`Nobody attended during the first half of the period, so there is no group to measure retention against and that figure is omitted.`)
   }
 
-  // Named plainly rather than left for the funder to notice. These are the
-  // fields grant reports most often ask for and the app does not hold them.
-  out.push('Ethnicity, gender, postcode and free school meal eligibility are not recorded in this system, so no breakdown of those is included.')
+  // How complete the gender, ethnicity, postcode and circumstances answers
+  // are is said under "Who they are" (recordingNotes in peopleMap.js), from
+  // the people themselves: the form asks all four now, so the honest line is
+  // how many have been answered, not that none can be.
 
   out.push('Outcome scores are staff judgements on a ten-point scale, not validated instruments. A change of less than half a point is treated as no change.')
 

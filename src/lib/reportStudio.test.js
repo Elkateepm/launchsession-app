@@ -216,3 +216,47 @@ describe('includesSafeguarding', () => {
     expect(csv).not.toMatch(/safeguarding concern/i)
   })
 })
+
+
+describe('the map in reports', () => {
+  const { buildMapView, toMapPerson } = require('./peopleMap')
+  const terms2 = { person: 'young person', people: 'young people', People: 'Young People', Person: 'Young Person', session: 'session', sessions: 'sessions', Sessions: 'Sessions', group: 'group', Group: 'Group', Groups: 'Groups' }
+  const geo = { lat: 55.93, lng: -3.13, ward: 'Portobello/Craigmillar', council: 'City of Edinburgh' }
+  const kid = (id, extra = {}) => toMapPerson({ id, first_name: 'Secret', postcode: 'EH16 4ND', gender: 'Female', ethnicity: 'African', date_of_birth: '2013-01-01', active: true, ...extra }, { onDate: '2026-11-30', visits: 2, prevVisits: 1, geo })
+
+  test('the funder template now has who they are and where they live; the termly one the map', () => {
+    const { definitionFromTemplate, usesMap } = require('./reportStudio')
+    const f = definitionFromTemplate('funder')
+    expect(f.sections).toEqual(expect.arrayContaining(['map_people', 'map_where']))
+    expect(f.sections).not.toContain('by_age') // age is inside "Who they are"
+    expect(usesMap(f)).toBe(true)
+    expect(definitionFromTemplate('termly').sections).toContain('map_where')
+    expect(usesMap(definitionFromTemplate('board'))).toBe(false)
+  })
+
+  test('a definition keeps its map choices, checked', () => {
+    const { sanitizeDefinition } = require('./reportStudio')
+    const d = sanitizeDefinition({ template: 'blank', sections: ['map_where'], map: { who: 'new', level: 'sector', highlight: 'gender:Female', filters: { age: ['age_12_15'] } } })
+    expect(d.map).toEqual({ who: 'new', level: 'sector', showPlaces: true, highlight: 'gender:Female', filters: { age: ['age_12_15'] } })
+    expect(sanitizeDefinition({ template: 'blank' }).map.who).toBe('came')
+  })
+
+  test('the CSV carries the areas and the splits, never a name', () => {
+    const { reportCsvBlocks, sanitizeDefinition } = require('./reportStudio')
+    const def = sanitizeDefinition({ template: 'blank', title: 'Map', sections: ['map_where', 'map_people'], map: { highlight: 'gender:Female' } })
+    const view = buildMapView([kid('1'), kid('2', { gender: 'Male' })], [], def.map, { from: '2026-09-01', to: '2026-11-30', prevFrom: '2026-06-03', prevTo: '2026-08-31', terms: terms2 })
+    const blocks = reportCsvBlocks(def, { model: null, mapView: view, terms: terms2, org: { name: 'Club' }, range: { valid: false } })
+    const titles = blocks.map(b => b.title)
+    expect(titles).toEqual(expect.arrayContaining([
+      'Where they live: young people who came in the period',
+      'Where they live: what stands out',
+      'Who they are: Gender',
+      'Who they are: Age',
+      'Who they are: Ethnicity',
+    ]))
+    const where = blocks.find(b => b.title === 'Where they live: young people who came in the period')
+    expect(where.columns.map(c => c.label)).toEqual(['Council ward', 'Council', 'Young People', 'Share %', 'Period before', 'Change', 'Female', 'Female %', 'Within a mile of a session place'])
+    expect(where.rows).toEqual([['Portobello/Craigmillar', 'City of Edinburgh', 2, 100, 2, 0, 1, 50, '']])
+    expect(JSON.stringify(blocks)).not.toContain('Secret')
+  })
+})

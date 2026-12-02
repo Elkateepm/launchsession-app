@@ -45,13 +45,15 @@ const CATEGORY_TONE = {
   Impact: 'amber', Team: 'blue', Safeguarding: 'red', Funding: 'green',
 }
 
-export default function Reports({ org, session, userProfile, onNavigate, initialReport }) {
+export default function Reports({ org, session, userProfile, onNavigate, initialReport, initialMapFocus }) {
   const isMobile = useIsMobile()
   const terms = useTerms()
   const orgId = org?.id
   const role = userProfile?.role || 'staff'
 
   const [view, setView] = useState('insights')
+  // A young person's profile can send someone to their area on the map.
+  useEffect(() => { if (initialMapFocus?.token) setView('insights') }, [initialMapFocus?.token])
   const [range, setRange] = useState(() => rangeFor('90d'))
   const [attention, setAttention] = useState([])
   const [savedReports, setSavedReports] = useState([])
@@ -140,6 +142,8 @@ export default function Reports({ org, session, userProfile, onNavigate, initial
       {view === 'insights' && (
         <InsightsHome org={org} role={role} terms={terms} isMobile={isMobile}
           attention={attention} onAttention={goto} onRangeChange={onRangeChange}
+          mapFocus={initialMapFocus}
+          onOpenPeople={onNavigate ? (focus) => onNavigate('children', { peopleFocus: focus }) : null}
           onBuildReport={(prefill) => setStudio({ initial: prefill })} />
       )}
 

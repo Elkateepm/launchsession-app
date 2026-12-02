@@ -551,6 +551,11 @@ export default function Dashboard({ session, org }) {
   // open in the directory: the two link to each other.
   const [openSgChildId, setOpenSgChildId] = useState(null)
   const [openProfileChildId, setOpenProfileChildId] = useState(null)
+  // The map on Insights and a young person's profile link to each other: a
+  // list of who to show on Young People, or whose area to show on the map.
+  // A token makes the same request twice still count as a new one.
+  const [peopleFocus, setPeopleFocus] = useState(null)
+  const [mapFocus, setMapFocus] = useState(null)
   const [initialThreadId, setInitialThreadId] = useState(null)
   const [autoOpenWizard, setAutoOpenWizard] = useState(false)
   const [editSessionId, setEditSessionId] = useState(null)
@@ -646,6 +651,8 @@ export default function Dashboard({ session, org }) {
     setSafeguardingSubTab(t === 'safeguarding' && payload?.subTab ? payload.subTab : null)
     setOpenSgChildId(t === 'safeguarding' && payload?.openChildId ? payload.openChildId : null)
     setOpenProfileChildId(t === 'children' && payload?.openChildId ? payload.openChildId : null)
+    setPeopleFocus(t === 'children' && payload?.peopleFocus ? { ...payload.peopleFocus, token: Date.now() } : null)
+    setMapFocus(t === 'reports' && payload?.mapFocus ? { ...payload.mapFocus, token: Date.now() } : null)
     // Only a link that names a section moves Settings; plain navigation keeps
     // whatever it last showed.
     if (t === 'settings' && payload?.section) setSettingsSection(payload.section)
@@ -1197,7 +1204,8 @@ export default function Dashboard({ session, org }) {
                   funding: hasModule('fundraising') && moduleLevel('fundraising') !== 'none' && !hiddenItems.includes('fundraising'),
                 }} />}
           {effectiveTab === 'events_trips' && <EventsTrips org={org} session={session} onNavigate={handleSetTab} />}
-          {effectiveTab === 'children'    && <ChildrenGate org={org} session={session}><ChildrenDirectory org={org} session={session} onNavigate={handleSetTab} initialOpenRequestsTab={openRegRequestsTab} initialOpenChildId={openProfileChildId}
+          {effectiveTab === 'children'    && <ChildrenGate org={org} session={session}><ChildrenDirectory org={org} session={session} onNavigate={handleSetTab} initialOpenRequestsTab={openRegRequestsTab} initialOpenChildId={openProfileChildId} initialFocus={peopleFocus}
+                canOpenMap={hasModule('reports') && moduleLevel('reports') !== 'none' && !hiddenItems.includes('reports')}
                 canOpenSafeguarding={hasModule('safeguarding') && moduleLevel('safeguarding') !== 'none' && !hiddenItems.includes('safeguarding')} /></ChildrenGate>}
           {effectiveTab === 'medical_alerts' && <MedicalAlerts org={org} session={session} onNavigate={handleSetTab} />}
           {/* Rendered inside Office below. */}
@@ -1223,7 +1231,7 @@ export default function Dashboard({ session, org }) {
           {effectiveTab === 'risk_assessments' && (hasModule('risk_assessments') ? <RiskAssessments org={org} session={session} initialOpenAssessmentId={openAssessmentId} userProfile={userProfile} />                    : <LockedModule moduleKey="risk_assessments" label="Risk Assessments" icon="🛡️" onNavigate={handleSetTab} onTrial={onTrial} />)}
 
           {/* ── GROWTH PACK ── */}
-          {effectiveTab === 'reports'         && (hasModule('reports')         ? <Reports org={org} session={session} userProfile={userProfile} onNavigate={handleSetTab} initialReport={openReportKey} />                                : <LockedModule moduleKey="reports"         label="Reports"           icon="📊" onNavigate={handleSetTab} onTrial={onTrial} />)}
+          {effectiveTab === 'reports'         && (hasModule('reports')         ? <Reports org={org} session={session} userProfile={userProfile} onNavigate={handleSetTab} initialReport={openReportKey} initialMapFocus={mapFocus} />                                : <LockedModule moduleKey="reports"         label="Reports"           icon="📊" onNavigate={handleSetTab} onTrial={onTrial} />)}
           {effectiveTab === 'impact_outcomes' && (hasModule('impact_outcomes') ? <ImpactOutcomes org={org} session={session} isAdmin={isAdmin} onNavigate={handleSetTab} canSeeReports={hasModule('reports')} />                        : <LockedModule moduleKey="impact_outcomes" label="Impact & Outcomes" icon="🌱" onNavigate={handleSetTab} onTrial={onTrial} />)}
           {effectiveTab === 'fundraising'     && (hasModule('fundraising')     ? <FundraisingGate org={org} session={session}><Fundraising org={org} session={session} isAdmin={isAdmin} /></FundraisingGate>                           : <LockedModule moduleKey="fundraising"     label="Fundraising"       icon="💷" onNavigate={handleSetTab} onTrial={onTrial} />)}
 
