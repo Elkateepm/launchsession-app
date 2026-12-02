@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js'
 import webpush from 'web-push'
+import { birthdayEmail, canWishNow, cleanNote, hasParentEmail, londonToday, nextBirthday } from '../src/lib/birthdayEmail.js'
 
 
 // Server-generated notification copy — the frontend only ever sends an
@@ -682,6 +683,105 @@ export default async function handler(req, res) {
     const adminClient = createClient(REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_SERVICE_KEY)
     const { data: profile, error: profileErr } = await adminClient.from('user_profiles').select('org_id, full_name').eq('id', user.id).maybeSingle()
     if (profileErr || !profile?.org_id) return res.status(403).json({ error: 'No organisation found for this account' })
+
+    // ── Birthday email from Home's "Birthdays this week" card. Lives here for
+    // the same 12-function Hobby cap. The browser sends only the young
+    // person's id and an optional personal line; who is asking, whether they
+    // may, and where the email goes are all decided here. ──
+    if (req.body?.type === 'birthday_email') {
+      const childId = String(req.body.child_id || '')
+      if (!/^[0-9a-f-]{36}$/i.test(childId)) return res.status(400).json({ error: 'Missing child_id' })
+      const note = cleanNote(req.body.note)
+
+      // Checked as the caller, with their own token, so every database rule
+      // applies: get_my_org_id() is null for a suspended account, one that
+      // owes two-step sign-in, one awaiting approval or a lapsed support
+      // grant; is_org_staff() admits owners, admins, managers and staff only,
+      // never volunteers or portal accounts.
+      const userClient = createClient(REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_ANON_KEY, {
+        global: { headers: { Authorization: `Bearer ${token}` } },
+        auth: { persistSession: false, autoRefreshToken: false },
+      })
+      const [{ data: myOrg }, { data: isStaff }] = await Promise.all([
+        userClient.rpc('get_my_org_id'),
+        userClient.rpc('is_org_staff', { p_org: profile.org_id }),
+      ])
+      if (!myOrg || myOrg !== profile.org_id || isStaff !== true) {
+        return res.status(403).json({ error: 'Only staff can send birthday emails.' })
+      }
+
+      // The young person must belong to the caller's own organisation. The
+      // address comes from this row, never from the request.
+      const { data: child } = await adminClient.from('children')
+        .select('id, org_id, first_name, date_of_birth, parent_name, parent_email')
+        .eq('id', childId).eq('org_id', profile.org_id).maybeSingle()
+      if (!child) return res.status(404).json({ error: 'Not found in your organisation.' })
+      if (!hasParentEmail(child)) return res.status(400).json({ error: 'There is no parent or carer email on file.' })
+
+      const today = londonToday()
+      const birthday = nextBirthday(child.date_of_birth, today)
+      if (!birthday || !canWishNow(child.date_of_birth, today)) {
+        return res.status(400).json({ error: 'Birthday emails can be sent in the week of the birthday.' })
+      }
+
+      // Claim first. The unique (child_id, birthday_year) is what stops a
+      // double-tap or a second member of staff sending the family two.
+      const { data: claim, error: claimErr } = await adminClient.from('birthday_emails').insert({
+        org_id: profile.org_id, child_id: child.id, birthday_year: birthday.year, birthday_date: birthday.date,
+        status: 'sending', sent_by: user.id, sent_by_name: profile.full_name || null,
+      }).select('id').single()
+      if (claimErr) {
+        if (claimErr.code === '23505') {
+          const { data: prior } = await adminClient.from('birthday_emails')
+            .select('status, sent_at, sent_by_name').eq('child_id', child.id).eq('birthday_year', birthday.year).maybeSingle()
+          return res.status(409).json({ error: 'A birthday email has already gone to this family.', already: true, ...(prior || {}) })
+        }
+        console.error('send-form-email(birthday_email): claim failed', claimErr.message)
+        return res.status(500).json({ error: 'Birthday emails are not set up yet.' })
+      }
+
+      const { data: org } = await adminClient.from('organisations')
+        .select('name, primary_color, logo_url, email_logo_url, branding_enabled, email_sender_name, email_footer_text, contact_email')
+        .eq('id', profile.org_id).maybeSingle()
+      const email = birthdayEmail({ child, orgName: org?.name, primaryColor: org?.primary_color, senderName: profile.full_name, note, today })
+
+      let ok = false
+      try {
+        // send-volunteer-broadcast is the org-branded wrapper (logo, colour,
+        // footer, reply-to). No recipient id, so no unsubscribe link: this is
+        // a one-off message, not a mailing list.
+        const { data: r, error: fnErr } = await adminClient.functions.invoke('send-volunteer-broadcast', {
+          body: {
+            recipients: [{ email: String(child.parent_email).trim() }],
+            subject: email.subject,
+            preheader: `Birthday wishes from ${org?.name || 'us'}`,
+            body_html: email.html,
+            prerendered: true,
+            org_name: org?.name || 'Your organisation',
+            org_color: org?.primary_color,
+            org_logo: org?.email_logo_url || org?.logo_url,
+            branded: org?.branding_enabled === true,
+            org_sender_name: org?.email_sender_name || '',
+            org_footer_text: org?.email_footer_text || '',
+            ...(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(org?.contact_email || '') ? { reply_to: org.contact_email } : {}),
+          },
+        })
+        ok = !fnErr && (r?.results || [])[0]?.ok === true
+        if (!ok) console.error('send-form-email(birthday_email): send failed', fnErr?.message || (r?.results || [])[0]?.error)
+      } catch (sendErr) {
+        console.error('send-form-email(birthday_email): send threw', sendErr?.message || sendErr)
+      }
+
+      if (!ok) {
+        // Nothing went out, so release the claim and let them try again.
+        await adminClient.from('birthday_emails').delete().eq('id', claim.id)
+        return res.status(502).json({ error: 'The email could not be sent. Please try again in a minute.' })
+      }
+
+      const sentAt = new Date().toISOString()
+      await adminClient.from('birthday_emails').update({ status: 'sent', sent_at: sentAt }).eq('id', claim.id)
+      return res.status(200).json({ success: true, sent_at: sentAt, sent_by_name: profile.full_name || null })
+    }
 
     // ── Push notifications (shares this function to stay within the Hobby
     // plan's 12-serverless-functions-per-deployment limit) ──
