@@ -126,7 +126,7 @@ export const PRINT_CSS = `
   body > #ls-doc-print-root { display: block !important; }
   #ls-doc-print-root { position: static !important; inset: auto !important;
     background: #fff !important; overflow: visible !important; }
-  #ls-doc-toolbar { display: none !important; }
+  #ls-doc-toolbar, .ls-doc-noprint { display: none !important; }
   #ls-doc-paper { box-shadow: none !important; border: none !important;
     margin: 0 !important; padding: 0 !important; max-width: none !important; }
   .ls-doc-section { break-inside: avoid; page-break-inside: avoid; }
@@ -341,6 +341,7 @@ export function SpecSections({ sections, isMobile, org }) {
 export function DocShell({
   title, org, docTitle, from, to, onFrom, onTo, onClose, onPrint,
   loading, error, generatedAt, children, isMobile, footerNote,
+  subtitle, toolbar,
 }) {
   const ctl = {
     padding: '9px 11px', borderRadius: 9, border: '1.5px solid var(--border)',
@@ -356,8 +357,10 @@ export function DocShell({
       }}>
         <button onClick={onClose} style={{ ...ctl, cursor: 'pointer', fontWeight: 800, border: 'none', background: 'var(--surface-hover)' }}>← Back</button>
         <div style={{ fontSize: 13.5, fontWeight: 900, color: INK, marginRight: 'auto' }}>{title}</div>
-        <input type="date" value={from} onChange={e => onFrom(e.target.value)} style={ctl} aria-label="Period start" />
-        <input type="date" value={to} onChange={e => onTo(e.target.value)} style={ctl} aria-label="Period end" />
+        {/* A one-session report has no period to pick. */}
+        {onFrom && <input type="date" value={from} onChange={e => onFrom(e.target.value)} style={ctl} aria-label="Period start" />}
+        {onTo && <input type="date" value={to} onChange={e => onTo(e.target.value)} style={ctl} aria-label="Period end" />}
+        {toolbar}
         <button onClick={onPrint} disabled={loading || !!error} style={{
           ...ctl, cursor: loading || error ? 'default' : 'pointer', fontWeight: 800, border: 'none',
           background: loading || error ? 'var(--text-faint)' : INK, color: '#fff',
@@ -378,7 +381,7 @@ export function DocShell({
           </div>
         ) : (
           <>
-            <DocMasthead org={org} docTitle={docTitle} subtitle={formatPeriod(from, to)} isMobile={isMobile} />
+            <DocMasthead org={org} docTitle={docTitle} subtitle={subtitle ?? formatPeriod(from, to)} isMobile={isMobile} />
             {children}
             <DocFooter org={org} generatedAt={generatedAt} note={footerNote} />
           </>

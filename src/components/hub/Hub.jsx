@@ -27,7 +27,10 @@ import { todayOverview, monthReflectionCount } from './homeOverview'
 import GettingStarted from './GettingStarted'
 import { DaySpine, GlanceStats, QuickJump, LearningBrief, WeatherStrip, HeroStats, hubHomeKeyframes } from './HubHomeSections'
 import { RiskRow, useSessionRisk, SessionRiskChip } from '../riskassessments/SessionRiskRow'
-import { WeekStrip, NextUpCard, BirthdaysCard, ComingUpCard, ArrivalsCard } from './HomeWidgets'
+import { WeekStrip, NextUpCard, BirthdaysCard, ComingUpCard, ArrivalsCard, PostSessionReviewCard } from './HomeWidgets'
+import { postSessionReviewItems, countBySession } from './postSessionReview'
+import { AUDIENCES } from '../forms/sessionFeedback'
+import SessionReport from '../reports/SessionReport'
 import AttentionList from './AttentionList'
 import RegisterNameSearch from './RegisterNameSearch'
 import { weekStrip, birthdaysSoon, comingUp, weeklyArrivals } from './homeWidgetData'
@@ -42,6 +45,9 @@ import { todayInLondon } from '../../lib/today'
 import { printSheetHtml } from '../../lib/paperRegister'
 import { registerIsOpen, startsOnSignIn, canStartSession, openedSession, startSessionOnFirstSignIn, searchRegister, rowAction, undoPatch, bulkSignOutAllowed, collectorCheck } from '../../lib/registerOpening'
 import { openRequests, requestUrgency, requestHeadline, requestDetail } from '../../lib/volunteerRequests'
+
+// Participants first: the card is mainly for asking the people who came.
+const REVIEW_AUDIENCES = ['young', 'parents', 'volunteers', 'staff'].map(k => AUDIENCES.find(a => a.key === k)).filter(Boolean)
 
 
 const ANNOUNCEMENT_EMOJIS = ['📣', '🎉', '⭐', '🔥', '💡', '📌', '🚨', '🙌', '❤️', '🏆']
@@ -3373,6 +3379,25 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
   const widgetWeek = useMemo(() => weekStrip(sessions, today), [sessions, today]);
   const widgetBirthdays = useMemo(() => hasModule('people') ? birthdaysSoon(children, today) : [], [children, today]); // eslint-disable-line react-hooks/exhaustive-deps
   const widgetComingUp = useMemo(() => comingUp(today), [today]);
+  // Post session review: recent finished sessions, and how many questionnaires
+  // went out and came back for each. Counts are read for those sessions only.
+  const [reviewCounts, setReviewCounts] = useState({ asked: {}, replies: {} });
+  const [reportSession, setReportSession] = useState(null);
+  const reviewBase = useMemo(() => postSessionReviewItems(sessions, { reflections, today, limit: 50 }), [sessions, reflections, today]);
+  const reviewIds = reviewBase.map(i => i.session.id).join(',');
+  useEffect(() => {
+    if (!orgId || !reviewIds || !hasModule('forms')) return undefined;
+    let cancelled = false;
+    const ids = reviewIds.split(',');
+    Promise.all([
+      supabase.from('session_forms').select('session_id').eq('org_id', orgId).in('session_id', ids),
+      supabase.from('form_submissions').select('session_id').eq('org_id', orgId).in('session_id', ids),
+    ]).then(([asked, replies]) => {
+      if (!cancelled) setReviewCounts({ asked: countBySession(asked.data), replies: countBySession(replies.data) });
+    }).catch(() => {});
+    return () => { cancelled = true };
+  }, [orgId, reviewIds]); // eslint-disable-line react-hooks/exhaustive-deps
+  const reviewItems = useMemo(() => postSessionReviewItems(sessions, { reflections, today, ...reviewCounts }), [sessions, reflections, today, reviewCounts]);
   const widgetArrivals = useMemo(() => hasModule('registers') ? weeklyArrivals(attendance, sessions, today) : [], [attendance, sessions, today]); // eslint-disable-line react-hooks/exhaustive-deps
   if (loading) return <div style={styles.page}><div style={styles.loading}>Loading...</div></div>;
 
@@ -4308,6 +4333,15 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
             return <AttentionList items={items} today={today} isMobile={isMobile} storageKey={`ls_attention_hidden_${orgId}_${session?.user?.id || 'me'}`} />
           })()}
         </div>
+        {reviewItems.length > 0 && (hasModule('forms') || hasModule('planner')) && <div {...rise(1)} style={{ ...rise(1).style, gridColumn: '1 / -1', minWidth: 0 }}>
+          <PostSessionReviewCard items={reviewItems} terms={terms}
+            audiences={hasModule('forms') ? REVIEW_AUDIENCES : []}
+            onAsk={(s, audience) => go('forms', { feedbackSessionId: s.id, feedbackAudience: audience })}
+            onReflect={canEdit('planner') ? s => go('planner', { reflectSessionId: s.id }) : null}
+            onReport={hasModule('planner') ? s => setReportSession(s) : null} />
+        </div>}
+        {reportSession && <SessionReport org={org} sessionId={reportSession.id} onClose={() => setReportSession(null)}
+          onReflect={canEdit('planner') ? s => { setReportSession(null); go('planner', { reflectSessionId: s.id }) } : null} />}
         {/* Widgets: the week at a glance, the next session counting down,
             what is worth planning for, birthdays and arrivals. Each one opens
             the page that deals with it. */}

@@ -640,9 +640,10 @@ export default function Forms({ org, session, isAdmin, askAbout, onNavigate }) {
     if (!askAbout || loading || askedFor.current === askAbout.token) return
     askedFor.current = askAbout.token
     const target = sessions.find(s => s.id === askAbout.id)
-    if (target) { setAsking({ session: target }); return }
+    const audience = askAbout.audience || null
+    if (target) { setAsking({ session: target, audience }); return }
     supabase.from('sessions').select('*').eq('org_id', org.id).eq('id', askAbout.id).maybeSingle()
-      .then(({ data }) => { setAsking({ session: data || null }) })
+      .then(({ data }) => { setAsking({ session: data || null, audience }) })
   }, [askAbout, loading, sessions, org.id])
 
   const ranSessions = React.useMemo(() => sessionsThatRan(sessions), [sessions])
@@ -847,6 +848,7 @@ export default function Forms({ org, session, isAdmin, askAbout, onNavigate }) {
           asked={asked}
           sent={sent}
           initialSession={asking.session}
+          initialAudience={asking.audience}
           onClose={() => setAsking(null)}
           onFormCreated={form => setForms(list => [form, ...list])}
           onSent={noteSent}
