@@ -290,3 +290,67 @@ export function ArrivalsCard({ weeks, terms, onOpen }) {
     </section>
   )
 }
+
+// ── Post session review ──────────────────────────────────────────────────────
+// Sessions that have just finished, with the three things that follow one:
+// send participants a questionnaire, write the lead's reflection, and read the
+// session report. Questionnaires go through the Forms sender, opened on this
+// session with the group already picked.
+const reviewDay = iso => fmt(iso, { weekday: 'short', day: 'numeric', month: 'short' })
+
+export function PostSessionReviewCard({ items, terms, audiences, onAsk, onReflect, onReport }) {
+  const [open, setOpen] = useState(null)
+  if (!items.length) return null
+  const due = items.filter(i => i.todo > 0).length
+  const chip = (ok, text) => <span style={{ fontSize: 11.5, fontWeight: 800, padding: '3px 8px', borderRadius: 99, background: ok ? 'var(--ok-bg)' : 'var(--warn-bg)', color: ok ? 'var(--ok-text)' : 'var(--warn-text)', whiteSpace: 'nowrap' }}>{text}</span>
+  const pill = { minHeight: 40, padding: '0 12px', borderRadius: 10, border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', fontSize: 12.5, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit', display: 'inline-flex', alignItems: 'center', gap: 6 }
+  return (
+    <section aria-label="Post session review" style={card}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
+        <WidgetBadge icon="✅" from="var(--org-primary, #1B9AAA)" to="#BE185D" />
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <h2 style={heading}>Post session review</h2>
+          <div style={{ fontSize: 12.5, color: 'var(--text3)', marginTop: 2 }}>
+            {due ? `${due} recent ${due === 1 ? terms.session : terms.sessions} still to review` : `Recent ${terms.sessions} all reviewed`}
+          </div>
+        </div>
+      </div>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        {items.map(({ session: s, hasReflection, reflectionDue, sent, replies }) => {
+          const showing = open === s.id
+          return (
+            <div key={s.id} style={{ border: '1px solid var(--border)', borderRadius: 14, padding: 12, background: 'var(--surface2, var(--surface))' }}>
+              <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start', flexWrap: 'wrap' }}>
+                <div style={{ flex: 1, minWidth: 160 }}>
+                  <div style={{ fontSize: 14, fontWeight: 850, color: 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.title}</div>
+                  <div style={{ fontSize: 12, color: 'var(--text3)', marginTop: 2 }}>{reviewDay(s.session_date)}{s.location ? ` · ${s.location}` : ''}</div>
+                </div>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  {chip(hasReflection || !reflectionDue, hasReflection ? 'Reflected' : reflectionDue ? 'Reflection due' : 'No reflection needed')}
+                  {audiences.length > 0 && chip(sent > 0, sent ? `${replies} ${replies === 1 ? 'reply' : 'replies'}` : 'No questionnaire yet')}
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
+                {audiences.length > 0 && <button type="button" aria-expanded={showing} onClick={() => setOpen(showing ? null : s.id)}
+                  style={{ ...pill, border: 'none', background: 'var(--org-solid, var(--org-primary))', color: 'var(--org-on-solid, #fff)' }}>
+                  Send questionnaire {showing ? '▴' : '▾'}
+                </button>}
+                {onReflect && <button type="button" onClick={() => onReflect(s)} style={pill}>{hasReflection ? 'Update reflection' : 'Reflect'}</button>}
+                {onReport && <button type="button" onClick={() => onReport(s)} style={pill}>Report</button>}
+              </div>
+              {showing && <div role="group" aria-label={`Who to send the questionnaire to for ${s.title}`} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 8, marginTop: 10 }}>
+                {audiences.map(a => (
+                  <button key={a.key} type="button" onClick={() => onAsk(s, a.key)}
+                    style={{ minHeight: 52, padding: '8px 10px', borderRadius: 11, border: `1.5px solid ${withAlpha(a.color, '55')}`, background: withAlpha(a.color, '12'), color: 'var(--text)', textAlign: 'left', cursor: 'pointer', fontFamily: 'inherit' }}>
+                    <span style={{ display: 'block', fontSize: 13, fontWeight: 850 }}><Icon name={a.icon} /> {a.label(terms)}</span>
+                    <span style={{ display: 'block', fontSize: 11.5, color: 'var(--text3)', marginTop: 2 }}>{a.hint}</span>
+                  </button>
+                ))}
+              </div>}
+            </div>
+          )
+        })}
+      </div>
+    </section>
+  )
+}

@@ -105,3 +105,13 @@ describe('by WhatsApp', () => {
     expect(sent).toEqual({ type: 'whatsapp_form', form_id: 'f1', session_id: 's1', phones: ['447123456789'] })
   })
 })
+
+test('Home can open it on a session with the group already picked', async () => {
+  open({ initialSession: ran, initialAudience: 'parents' })
+  expect(await screen.findByRole('checkbox', { name: /Ali/ })).toBeInTheDocument()
+})
+
+test('an unknown group from a link is ignored', () => {
+  open({ initialSession: ran, initialAudience: 'nobody' })
+  expect(screen.getByRole('button', { name: /Parents and carers/ })).toBeInTheDocument()
+})

@@ -17,9 +17,11 @@ import { withAlpha } from '../../lib/withAlpha'
 import OrgPageHero, { orgBrand, heroButtons } from '../shared/OrgPageHero'
 import VolunteerRequestStrip from './VolunteerRequestStrip'
 import SessionBuilder from './builder/SessionBuilder'
+import SessionReport from '../reports/SessionReport'
 import ActivityLibrary from './builder/ActivityLibrary'
 import { planSummary } from '../../lib/sessionPlan'
 import { useScrollFade } from '../../hooks/useScrollFade'
+import { loadDraft, saveDraft, clearDraft, pruneDrafts } from '../../lib/reflectionDraft'
 
 const SESSION_TYPES = [
   { key: 'activity',  label: 'Activity',  icon: '🏃', color: '#1B9AAA' },
@@ -557,13 +559,107 @@ const RATING_REACTIONS = {
   5: { emoji: '🤩', text: 'Brilliant! Absolutely smashed it.' },
 }
 
+// The one-page reflection: a rating, one thing that worked, one thing to
+// change, one follow-up and the safeguarding tick. About a minute on a phone
+// at the end of a session. Everything it writes is the same row the full
+// reflection writes, so "Add more detail" carries on rather than starting again.
+function QuickReflectionBody({ form, set, actions, setActions, primary, secondary, isMobile, error, saving, existing, restored, onStartOver, onMore, onSave, ta, label, hint, setFocused }) {
+  const [hover, setHover] = useState(0)
+  const first = actions[0] || null
+  const setAction = patch => setActions(a => (a.length ? a.map((x, i) => (i === 0 ? { ...x, ...patch } : x)) : [{ title: '', owner_id: '', due_date: '', status: 'open', ...patch }]))
+  const ready = form.overall_rating > 0
+  const shown = hover || form.overall_rating
+  return (
+    <>
+      <div style={{ padding: '14px 20px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
+        <span style={{ fontSize: 11, fontWeight: 800, color: 'var(--org-ink)', textTransform: 'uppercase', letterSpacing: 0.5, flex: 1 }}>⚡ Quick reflection · about a minute</span>
+        <button onClick={onMore} style={{ border: 'none', background: 'none', color: 'var(--org-ink)', fontWeight: 800, fontSize: 12, cursor: 'pointer', minHeight: 32 }}>Full version →</button>
+      </div>
+      {restored && <div role="status" style={{ padding: '9px 20px', background: 'var(--org-a05)', borderBottom: '1px solid var(--border)', fontSize: 12, color: 'var(--text2)', display: 'flex', gap: 10, alignItems: 'center', flexShrink: 0 }}>
+        <span style={{ flex: 1 }}>Picked up where you left off on this device.</span>
+        <button onClick={onStartOver} style={{ border: 'none', background: 'none', color: 'var(--org-ink)', fontWeight: 800, cursor: 'pointer', minHeight: 32 }}>Start over</button>
+      </div>}
+      <div style={{ overflowY: 'auto', flex: 1, minHeight: 0, padding: isMobile ? 16 : 24, WebkitOverflowScrolling: 'touch' }}>
+        {error && <div role="alert" style={{ background: 'var(--danger-bg)', border: '1px solid var(--danger-border)', color: 'var(--danger-text)', borderRadius: 8, padding: '8px 12px', marginBottom: 16, fontSize: 12, fontWeight: 600 }}><Icon name="⚠️" /> {error}</div>}
+
+        <ReflectionField i={0}>
+          <label style={label} id="quick-rating">How did it go?</label>
+          <div role="radiogroup" aria-labelledby="quick-rating" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            {[1, 2, 3, 4, 5].map(n => {
+              const lit = shown >= n
+              return (
+                <motion.button key={n} role="radio" aria-checked={form.overall_rating === n} aria-label={`${n} out of 5`}
+                  whileTap={{ scale: 0.9 }} onMouseEnter={() => setHover(n)} onMouseLeave={() => setHover(0)} onClick={() => set('overall_rating', n)}
+                  style={{ width: 48, height: 48, borderRadius: 13, border: `1.5px solid ${lit ? '#F59E0B' : 'var(--border, #E5E7EB)'}`, background: lit ? 'linear-gradient(135deg,var(--warn-bg),#FDE68A)' : 'var(--surface, #fff)', cursor: 'pointer', fontSize: 20 }}>⭐</motion.button>
+              )
+            })}
+            <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text2)', marginLeft: 4 }}>{RATING_REACTIONS[shown]?.emoji} {shown ? RATING_REACTIONS[shown].text : ''}</span>
+          </div>
+        </ReflectionField>
+
+        <ReflectionField i={1}>
+          <label style={label} htmlFor="quick-well">One thing that went well</label>
+          <textarea id="quick-well" style={{ ...ta('qwell'), minHeight: 72 }} onFocus={() => setFocused('qwell')} onBlur={() => setFocused(null)} value={form.what_went_well} onChange={e => set('what_went_well', e.target.value)} placeholder="What is worth doing again?" />
+        </ReflectionField>
+
+        <ReflectionField i={2}>
+          <label style={label} htmlFor="quick-change">One thing to change</label>
+          <textarea id="quick-change" style={{ ...ta('qchange'), minHeight: 72 }} onFocus={() => setFocused('qchange')} onBlur={() => setFocused(null)} value={form.what_could_improve} onChange={e => set('what_could_improve', e.target.value)} placeholder="What would you do differently next time?" />
+        </ReflectionField>
+
+        <ReflectionField i={3}>
+          <label style={label} htmlFor="quick-action">Anything to follow up? <span style={{ fontWeight: 600, color: 'var(--text3)' }}>(optional)</span></label>
+          <div style={hint}>It becomes an action with you as owner, and shows in Needs review until it is done.</div>
+          <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 160px', gap: 8 }}>
+            <input id="quick-action" style={{ ...ta('qaction'), minHeight: 44, height: 44, resize: 'none' }} onFocus={() => setFocused('qaction')} onBlur={() => setFocused(null)} value={first?.title || ''} onChange={e => setAction({ title: e.target.value })} placeholder="e.g. Call home about two missed weeks" />
+            <input type="date" aria-label="Follow-up due date" value={first?.due_date || ''} onChange={e => setAction({ due_date: e.target.value })} style={{ ...ta('qdue'), minHeight: 44, height: 44, padding: '6px 9px' }} />
+          </div>
+          {actions.length > 1 && <div style={{ ...hint, marginTop: 6, marginBottom: 0 }}>+ {actions.length - 1} more in the full version.</div>}
+        </ReflectionField>
+
+        <ReflectionField i={4}>
+          <label style={label}>Run it again as it was?</label>
+          <div style={{ display: 'flex', gap: 8 }}>
+            {[{ key: true, text: '👍 Yes' }, { key: false, text: '✏️ With changes' }].map(o => {
+              const on = form.would_repeat === o.key
+              return <button key={String(o.key)} aria-pressed={on} onClick={() => set('would_repeat', on ? null : o.key)} style={{ flex: 1, minHeight: 44, borderRadius: 11, border: on ? `2px solid ${primary}` : '1px solid var(--border)', background: on ? 'var(--org-a10)' : 'var(--surface)', color: on ? 'var(--org-ink)' : 'var(--text2)', fontWeight: 800, cursor: 'pointer' }}>{o.text}</button>
+            })}
+          </div>
+        </ReflectionField>
+
+        <ReflectionField i={5}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '12px 14px', borderRadius: 12, border: `1.5px solid ${form.safeguarding_flag ? '#DC2626' : 'var(--border, #E5E7EB)'}`, background: form.safeguarding_flag ? 'var(--danger-bg)' : 'var(--surface2, #F9FAFB)', cursor: 'pointer' }}>
+            <input type="checkbox" checked={form.safeguarding_flag} onChange={e => set('safeguarding_flag', e.target.checked)} style={{ width: 18, height: 18, accentColor: 'var(--danger-text)' }} />
+            <span>
+              <span style={{ display: 'block', fontSize: 13, fontWeight: 700, color: form.safeguarding_flag ? '#DC2626' : 'var(--text, #111)' }}>🛡️ Flag for safeguarding follow-up</span>
+              <span style={{ display: 'block', fontSize: 11, color: 'var(--text3, #9CA3AF)' }}>Log the concern itself in the Safeguarding Hub.</span>
+            </span>
+          </label>
+        </ReflectionField>
+      </div>
+      <div style={{ padding: '14px 20px calc(14px + env(safe-area-inset-bottom, 0px))', borderTop: '1px solid var(--border)', display: 'flex', gap: 10, flexShrink: 0, background: 'var(--surface, #fff)' }}>
+        <button onClick={onMore} style={{ minHeight: 44, padding: '12px 14px', borderRadius: 12, border: '1.5px solid var(--border)', background: 'var(--surface, #fff)', color: 'var(--text2, #374151)', fontWeight: 700, cursor: 'pointer' }}>Add more detail</button>
+        <motion.button whileTap={{ scale: 0.97 }} onClick={onSave} disabled={!ready || saving} style={{ minHeight: 44, flex: 1, padding: 12, borderRadius: 12, border: 'none', background: !ready || saving ? 'var(--text-faint)' : `linear-gradient(135deg, ${primary}, ${secondary})`, color: '#fff', fontWeight: 800, fontSize: 14, cursor: ready && !saving ? 'pointer' : 'default' }}>
+          {saving ? 'Saving…' : !ready ? 'Pick a rating to save' : existing ? 'Update reflection' : 'Save reflection'}
+        </motion.button>
+      </div>
+    </>
+  )
+}
+
 function ReflectionModal({ session, org, onClose, existing, plannedOutcomes = [], existingActions = [], teamMembers = [], onSaved }) {
   const primary = org?.primary_color || '#1B9AAA'
   const secondary = org?.secondary_color || '#7C3AED'
   const isMobile = useIsMobile()
+  // A new reflection opens as the one-page quick version; a saved one opens in
+  // full, since that is where its detail lives. A draft on this phone wins over
+  // both, so a half-written reflection comes back as it was left.
+  const [draft] = useState(() => { pruneDrafts(); return loadDraft(org?.id, session?.id, { existingUpdatedAt: existing?.updated_at }) })
+  const [mode, setMode] = useState(draft?.mode || (existing ? 'full' : 'quick'))
+  const [restored, setRestored] = useState(!!draft)
   const [step, setStep] = useState(0)
   const [direction, setDirection] = useState(1)
-  const [form, setForm] = useState({
+  const blankForm = () => ({
     overall_rating: existing?.overall_rating || 0,
     engagement_rating: existing?.engagement_rating || 0,
     inclusion_rating: existing?.inclusion_rating || 0,
@@ -580,13 +676,28 @@ function ReflectionModal({ session, org, onClose, existing, plannedOutcomes = []
     safeguarding_flag: existing?.safeguarding_flag || false,
     reflection: existing?.reflection || '',
   })
-  const [actions, setActions] = useState(existingActions.length ? existingActions : [])
+  const [form, setForm] = useState(() => (draft?.form ? { ...blankForm(), ...draft.form } : blankForm()))
+  const [actions, setActions] = useState(() => (draft?.actions ? draft.actions : existingActions.length ? existingActions : []))
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
   const [hoverStar, setHoverStar] = useState(0)
   const [focused, setFocused] = useState(null)
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }))
+
+  // Keep a draft on this device while writing; it goes once the reflection saves.
+  useEffect(() => {
+    if (saved || saving) return undefined
+    const t = setTimeout(() => saveDraft(org?.id, session?.id, { form, actions, mode }), 400)
+    return () => clearTimeout(t)
+  }, [form, actions, mode, saved, saving, org?.id, session?.id])
+
+  const startOver = () => {
+    clearDraft(org?.id, session?.id)
+    setForm(blankForm())
+    setActions(existingActions.length ? existingActions : [])
+    setRestored(false)
+  }
 
   const goTo = (n) => { setDirection(n > step ? 1 : -1); setStep(Math.max(0, Math.min(REFLECT_STEPS.length - 1, n))) }
   const goNext = () => goTo(step + 1)
@@ -599,7 +710,14 @@ function ReflectionModal({ session, org, onClose, existing, plannedOutcomes = []
     setError('')
     try {
       const { data: { user } } = await supabase.auth.getUser()
-      const payload = { ...form, session_id: session.id, org_id: org.id, created_by: user?.id, updated_at: new Date().toISOString() }
+      // An unpicked score is 0 on screen but must be null in the table, whose
+      // check only allows 1-5 or nothing.
+      const payload = {
+        ...form,
+        engagement_rating: form.engagement_rating || null,
+        inclusion_rating: form.inclusion_rating || null,
+        session_id: session.id, org_id: org.id, created_by: user?.id, updated_at: new Date().toISOString(),
+      }
       const { data: savedReflection, error: err } = existing
         ? await supabase.from('session_reflections').update(payload).eq('id', existing.id).eq('org_id', org.id).select('id').single()
         : await supabase.from('session_reflections').insert(payload).select('id').single()
@@ -625,8 +743,9 @@ function ReflectionModal({ session, org, onClose, existing, plannedOutcomes = []
         const { error: actionError } = await actionQuery
         if (actionError) throw actionError
       }
+      clearDraft(org.id, session.id)
       setSaved(true)
-      setTimeout(onSaved, 1400)
+      setSaving(false)
     } catch (e) {
       setError(e.message || 'Failed to save reflection')
       setSaving(false)
@@ -661,7 +780,7 @@ function ReflectionModal({ session, org, onClose, existing, plannedOutcomes = []
   }
 
   return (
-    <SessionSheet title="Reflection" subtitle={session.title} onClose={onClose} busy={saving} bodyStyle={{ padding: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+    <SessionSheet title="Reflection" subtitle={session.title} onClose={saved ? () => onSaved() : onClose} busy={saving} bodyStyle={{ padding: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
         {saved ? (
           /* ── CELEBRATION SCREEN ── */
           <div style={{ padding: '56px 32px', textAlign: 'center', background: `linear-gradient(160deg, var(--org-a05), ${withAlpha(secondary, '08')})` }}>
@@ -670,10 +789,26 @@ function ReflectionModal({ session, org, onClose, existing, plannedOutcomes = []
             </motion.div>
             <div style={{ fontSize: 20, fontWeight: 900, color: 'var(--text, #111)', fontFamily: 'var(--font-display, sans-serif)' }}>Reflection saved!</div>
             <div style={{ fontSize: 13, color: 'var(--text3, #9CA3AF)', marginTop: 6 }}>Nice work capturing today's session.</div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10, maxWidth: 320, margin: '24px auto 0' }}>
+              <motion.button whileTap={{ scale: 0.97 }} onClick={() => onSaved({ report: true })} style={{ minHeight: 48, borderRadius: 12, border: 'none', background: `linear-gradient(135deg, ${primary}, ${secondary})`, color: '#fff', fontWeight: 800, fontSize: 14, cursor: 'pointer' }}>See the session report →</motion.button>
+              <button onClick={() => onSaved()} style={{ minHeight: 44, borderRadius: 12, border: '1.5px solid var(--border)', background: 'var(--surface, #fff)', color: 'var(--text2, #374151)', fontWeight: 700, cursor: 'pointer' }}>Done</button>
+            </div>
             {org?.logo_url && <img src={org.logo_url} alt={org?.name || ''} style={{ height: 22, maxWidth: 160, objectFit: 'contain', marginTop: 20, opacity: 0.7 }} />}
           </div>
+        ) : mode === 'quick' ? (
+          <QuickReflectionBody
+            form={form} set={set} actions={actions} setActions={setActions}
+            primary={primary} secondary={secondary} isMobile={isMobile} error={error}
+            saving={saving} existing={existing} restored={restored} onStartOver={startOver}
+            onMore={() => { setDirection(1); setStep(0); setMode('full') }} onSave={handleSave}
+            ta={ta} label={label} hint={hint} setFocused={setFocused}
+          />
         ) : (
           <>
+            {restored && <div role="status" style={{ padding: '9px 20px', background: 'var(--org-a05)', borderBottom: '1px solid var(--border)', fontSize: 12, color: 'var(--text2)', display: 'flex', gap: 10, alignItems: 'center' }}>
+              <span style={{ flex: 1 }}>Picked up where you left off on this device.</span>
+              <button onClick={startOver} style={{ border: 'none', background: 'none', color: 'var(--org-ink)', fontWeight: 800, cursor: 'pointer', minHeight: 32 }}>Start over</button>
+            </div>}
             <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border)', flexShrink: 0 }}>
               {/* Progress dots */}
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, position: 'relative', zIndex: 1 }}>
@@ -683,7 +818,7 @@ function ReflectionModal({ session, org, onClose, existing, plannedOutcomes = []
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 8, position: 'relative', zIndex: 1 }}>
                 <span style={{ fontSize: 11, fontWeight: 800, color: 'var(--org-ink)', textTransform: 'uppercase', letterSpacing: 0.5 }}>{REFLECT_STEPS[step].emoji} {REFLECT_STEPS[step].title}</span>
-                <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text3, #9CA3AF)' }}>Step {step + 1} of {REFLECT_STEPS.length}</span>
+                <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text3, #9CA3AF)' }}>Step {step + 1} of {REFLECT_STEPS.length}{!existing && <> · <button onClick={() => setMode('quick')} style={{ border: 'none', background: 'none', padding: 0, color: 'var(--org-ink)', fontWeight: 800, fontSize: 11, cursor: 'pointer' }}>Quick version</button></>}</span>
               </div>
             </div>
 
@@ -904,7 +1039,7 @@ function Chipline({ icon, text }) {
   )
 }
 
-function SessionDetailDrawer({ session, org, onClose, onEdit, onVolunteers, volCount, attendanceCounts, hasReflection, project, onOpenProject, onOpenRegister, onReflect, hasRiskAssessment, onRisk, onPlan, onAskFeedback }) {
+function SessionDetailDrawer({ session, org, onClose, onEdit, onVolunteers, volCount, attendanceCounts, hasReflection, project, onOpenProject, onOpenRegister, onReflect, hasRiskAssessment, onRisk, onPlan, onAskFeedback, onReport }) {
   const terms = useTerms(), primary = org?.primary_color || '#1B9AAA'
   const phase = sessionPhase(session), isPast = phase === 'completed'
   const needed = session.volunteer_limit || 0, covered = needed === 0 || volCount >= needed
@@ -1022,7 +1157,7 @@ function SessionDetailDrawer({ session, org, onClose, onEdit, onVolunteers, volC
             </div>
           )}
 
-    <div style={{ borderTop: '1px solid var(--border)', paddingTop: 16, marginTop: 16, display: 'grid', gap: 10 }}><div style={{ fontSize: 13, fontWeight: 800 }}>Next steps</div><button onClick={() => { onVolunteers(session); onClose() }} style={{ ...flowButton, textAlign: 'left' }}>Manage volunteer cover · {volCount} assigned →</button>{session.risk_assessment_required && <button onClick={onRisk} style={{ ...flowButton, textAlign: 'left' }}>{hasRiskAssessment ? 'View linked risk assessment' : 'Add a risk assessment'} →</button>}{isPast && <button onClick={() => { onReflect(session); onClose() }} style={{ ...flowButton, textAlign: 'left' }}>{hasReflection ? 'View or update reflection' : `Reflect on this ${terms.session}`} →</button>}{isPast && onAskFeedback && <button onClick={() => { onClose(); onAskFeedback(session) }} style={{ ...flowButton, textAlign: 'left' }}>Ask people how it went →</button>}</div>
+    <div style={{ borderTop: '1px solid var(--border)', paddingTop: 16, marginTop: 16, display: 'grid', gap: 10 }}><div style={{ fontSize: 13, fontWeight: 800 }}>Next steps</div><button onClick={() => { onVolunteers(session); onClose() }} style={{ ...flowButton, textAlign: 'left' }}>Manage volunteer cover · {volCount} assigned →</button>{session.risk_assessment_required && <button onClick={onRisk} style={{ ...flowButton, textAlign: 'left' }}>{hasRiskAssessment ? 'View linked risk assessment' : 'Add a risk assessment'} →</button>}{isPast && <button onClick={() => { onReflect(session); onClose() }} style={{ ...flowButton, textAlign: 'left' }}>{hasReflection ? 'View or update reflection' : `Reflect on this ${terms.session}`} →</button>}{isPast && onAskFeedback && <button onClick={() => { onClose(); onAskFeedback(session) }} style={{ ...flowButton, textAlign: 'left' }}>Ask people how it went →</button>}{isPast && onReport && <button onClick={() => { onClose(); onReport(session) }} style={{ ...flowButton, textAlign: 'left' }}>{terms.Session} report · print or share →</button>}</div>
   </SessionSheet>
 }
 
@@ -1367,11 +1502,12 @@ function MetaStat({ value, label }) {
 
 // Row-level ••• menu. Destructive actions are withheld for live sessions so we
 // can't leave attendance pointing at a session that's mid-flight.
-function CardMenu({ status, onView, onEdit, onDuplicate, onDelete, onSaveTemplate, onAskFeedback, onClose }) {
+function CardMenu({ status, onView, onEdit, onDuplicate, onDelete, onSaveTemplate, onAskFeedback, onReport, onClose }) {
   const items = [
     { label: 'View', onClick: onView },
     ...(status !== 'completed' ? [{ label: 'Edit', onClick: onEdit }] : []),
     ...(onAskFeedback && (status === 'completed' || status === 'review') ? [{ label: 'Ask how it went', onClick: onAskFeedback }] : []),
+    ...(onReport && (status === 'completed' || status === 'review') ? [{ label: 'Session report', onClick: onReport }] : []),
     { label: 'Duplicate', onClick: onDuplicate },
     { label: 'Save as template', onClick: onSaveTemplate },
     ...(status !== 'live' ? [{ label: 'Delete', onClick: onDelete, danger: true }] : []),
@@ -1399,7 +1535,7 @@ function CardMenu({ status, onView, onEdit, onDuplicate, onDelete, onSaveTemplat
   )
 }
 
-function SessionRowCard({ s, status, counts, volCount, hasReflection, issues, project, onOpenProject, isMobile, onView, onEdit, onDelete, onDuplicate, onSaveTemplate, onVolunteers, onReflect, onOpenRegister, primary, brandGradient, hasRiskAssessment, requests, names, userId, onRequestsChanged, onPlan, onAskFeedback }) {
+function SessionRowCard({ s, status, counts, volCount, hasReflection, issues, project, onOpenProject, isMobile, onView, onEdit, onDelete, onDuplicate, onSaveTemplate, onVolunteers, onReflect, onOpenRegister, primary, brandGradient, hasRiskAssessment, requests, names, userId, onRequestsChanged, onPlan, onAskFeedback, onReport }) {
   const [menuOpen, setMenuOpen] = useState(false)
   const terms = useTerms()
   const past = status === 'completed' || status === 'review'
@@ -1422,7 +1558,7 @@ function SessionRowCard({ s, status, counts, volCount, hasReflection, issues, pr
         {s.location && <div style={{ fontSize: 13, color: 'var(--text3)', marginTop: 3, overflowWrap: 'anywhere' }}><Icon name="📍" /> {s.location}</div>}
         {project && <button onClick={() => onOpenProject(project)} style={{ ...flowButton, border: 0, background: 'none', color: 'var(--org-ink)', padding: '6px 0', textAlign: 'left', fontSize: 12 }}>{project.name}{s.project_day_number ? ` · Day ${s.project_day_number}` : ''} →</button>}
       </div>
-      <div style={{ position: 'relative', flexShrink: 0 }}><button aria-label={`Actions for ${s.title}`} aria-expanded={menuOpen} onClick={() => setMenuOpen(v => !v)} style={{ ...flowButton, width: 44, padding: 0, border: 0, fontSize: 18 }}>•••</button>{menuOpen && <CardMenu status={status} onClose={() => setMenuOpen(false)} onView={onView} onEdit={onEdit} onDuplicate={onDuplicate} onDelete={onDelete} onSaveTemplate={onSaveTemplate} onAskFeedback={onAskFeedback} />}</div>
+      <div style={{ position: 'relative', flexShrink: 0 }}><button aria-label={`Actions for ${s.title}`} aria-expanded={menuOpen} onClick={() => setMenuOpen(v => !v)} style={{ ...flowButton, width: 44, padding: 0, border: 0, fontSize: 18 }}>•••</button>{menuOpen && <CardMenu status={status} onClose={() => setMenuOpen(false)} onView={onView} onEdit={onEdit} onDuplicate={onDuplicate} onDelete={onDelete} onSaveTemplate={onSaveTemplate} onAskFeedback={onAskFeedback} onReport={onReport} />}</div>
     </div>
     <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', padding: '14px 0', marginTop: 10, borderTop: '1px solid var(--border-soft)' }}><MetaStat value={status === 'live' || past ? counts?.signedIn || 0 : counts?.total || 0} label={status === 'live' ? 'signed in' : past ? 'attended' : 'expected'} />{status === 'live' && <MetaStat value={counts?.expected || 0} label="to arrive" />}<MetaStat value={volCount} label={volCount === 1 ? 'volunteer' : 'volunteers'} />{past && <MetaStat value={counts?.absent || 0} label="absent" />}</div>
     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: issues?.length || needsVols || s.risk_assessment_required ? 12 : 0 }}>{(issues || []).map((issue, i) => <span key={i} style={{ fontSize: 12, color: (REVIEW_TONES[issue.kind] || REVIEW_TONES.admin).color, background: (REVIEW_TONES[issue.kind] || REVIEW_TONES.admin).bg, padding: '5px 8px', borderRadius: 6 }}>{issue.label}</span>)}{!past && needsVols && <StatusPill tone="amber">{s.volunteer_limit - volCount} {s.volunteer_limit - volCount === 1 ? 'volunteer' : 'volunteers'} needed</StatusPill>}{!past && s.risk_assessment_required && !hasRiskAssessment && <StatusPill tone="amber">Risk assessment needed</StatusPill>}</div>
@@ -1491,6 +1627,7 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
   const [openConcerns, setOpenConcerns] = useState({}) // session_id -> count of unresolved concerns
   const [raSessions, setRaSessions] = useState({}) // session_id -> true when a risk assessment is attached
   const [reflectingSession, setReflectingSession] = useState(null)
+  const [reportingSession, setReportingSession] = useState(null)
   const [loading, setLoading] = useState(true)
   const [view, setView] = useState(preferences.view || 'list') // 'list' | 'week' | 'form' | 'wizard'
   const [tab, setTab] = useState(preferences.tab || 'upcoming') // 'upcoming' | 'live' | 'completed' | 'needs_review'
@@ -2207,6 +2344,7 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
                     requests={volRequests[s.id]} names={memberNames} userId={session?.user?.id} onRequestsChanged={loadData}
                     onPlan={() => setBuildingSession(s)}
                     onAskFeedback={onNavigate && (() => onNavigate('forms', { feedbackSessionId: s.id }))}
+                    onReport={() => setReportingSession(s)}
                   />
                 ))}
               </div>
@@ -2383,6 +2521,7 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
             onOpenRegister={(sess) => { setViewingSession(null); onNavigate && onNavigate('registers', { sessionId: sess.id, returnTo: 'planner' }) }}
             onPlan={(sess) => { setViewingSession(null); setBuildingSession(sess) }}
             onAskFeedback={onNavigate && (sess => onNavigate('forms', { feedbackSessionId: sess.id }))}
+            onReport={setReportingSession}
           />
         )}
       </AnimatePresence>
@@ -2402,10 +2541,18 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
           existingActions={followUpActions[reflectingSession.id] || []}
           teamMembers={teamMembers}
           onClose={() => setReflectingSession(null)}
-          onSaved={() => { setReflectingSession(null); loadData() }}
+          onSaved={(next) => { const done = reflectingSession; setReflectingSession(null); loadData(); if (next?.report) setReportingSession(done) }}
         />
       )}
       </AnimatePresence>
+      {reportingSession && (
+        <SessionReport
+          org={org}
+          sessionId={reportingSession.id}
+          onClose={() => setReportingSession(null)}
+          onReflect={s => { setReportingSession(null); setReflectingSession(sessions.find(x => x.id === s.id) || s) }}
+        />
+      )}
       {editingTemplate && (
         <TemplateFormModal
             primary={primary}

@@ -646,7 +646,7 @@ export default function Dashboard({ session, org }) {
     }
     if (t === 'registers') setRegistersKey(k => k + 1)
     setReflectSessionId(t === 'planner' && payload?.reflectSessionId ? payload.reflectSessionId : null)
-    setFeedbackSession(t === 'forms' && payload?.feedbackSessionId ? { id: payload.feedbackSessionId, token: Date.now() } : null)
+    setFeedbackSession(t === 'forms' && payload?.feedbackSessionId ? { id: payload.feedbackSessionId, audience: payload.feedbackAudience || null, token: Date.now() } : null)
     setOpenAssessmentId(t === 'risk_assessments' && payload?.openAssessmentId ? payload.openAssessmentId : null)
     // t has already been aliased to 'safeguarding' by this point, so the
     // payload is what identifies a case deep link.

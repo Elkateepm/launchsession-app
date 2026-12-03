@@ -49,11 +49,12 @@ function SessionList({ sessions, asked, onPick }) {
   )
 }
 
-export default function SessionFeedbackSheet({ org, userId, isAdmin, forms, sessions, asked, sent, initialSession, onClose, onFormCreated, onSent, onReflect, onSetUpWhatsapp }) {
+export default function SessionFeedbackSheet({ org, userId, isAdmin, forms, sessions, asked, sent, initialSession, initialAudience, onClose, onFormCreated, onSent, onReflect, onSetUpWhatsapp }) {
   const isMobile = useIsMobile()
   const terms = useTerms()
   const [session, setSession] = useState(initialSession || null)
-  const [audience, setAudience] = useState(null)
+  // Home's Post session review can open the sheet with the group already picked.
+  const [audience, setAudience] = useState(initialSession && audienceByKey(initialAudience) ? initialAudience : null)
   const [formId, setFormId] = useState(null)
   const [by, setBy] = useState('email') // email | phone (WhatsApp)
   const whatsapp = useWhatsapp(by === 'phone')

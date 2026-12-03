@@ -1,0 +1,144 @@
+import { attendanceSummary, teamList, feedbackSummary, buildSessionReport, sessionReportText } from './sessionReport'
+
+const kid = (first, last) => ({ first_name: first, last_name: last })
+
+const data = {
+  session: {
+    id: 's1', title: 'Friday football', session_date: '2026-11-28', start_time: '18:00:00', end_time: '20:00:00',
+    location: 'Westway', lead_staff_id: 'u1',
+    plan: [{ id: 'b1', kind: 'warmup', title: 'Rondo', minutes: 15 }, { id: 'b2', kind: 'activity', title: 'Small-sided games', minutes: 60 }],
+  },
+  project: { id: 'p1', name: 'Winter league' },
+  attendance: [
+    { status: 'signed_out', signed_in_at: '2026-11-28T18:00:00Z', signed_out_at: '2026-11-28T19:30:00Z', children: kid('Amira', 'Khan') },
+    { status: 'signed_in', signed_in_at: '2026-11-28T18:10:00Z', signed_out_at: null, children: kid('Ben', 'Ode') },
+    { status: 'absent', absence_reason: 'Ill', children: kid('Cal', 'Ray') },
+    { status: 'absent', absence_reason: 'No reason provided', children: kid('Dee', 'Fox') },
+  ],
+  staff: [{ user_id: 'u1', role: 'Coach' }, { user_id: 'u2', role: 'Coach' }, { volunteer_id: 'v1' }, { user_id: 'u3', attended: false }],
+  people: [{ id: 'u1', full_name: 'Sam Lead' }, { id: 'u2', full_name: 'Jo Coach' }, { id: 'u3', full_name: 'Not There' }],
+  volunteers: [{ id: 'v1', first_name: 'Val', last_name: 'Unteer' }],
+  reflection: {
+    overall_rating: 4, engagement_rating: 5, inclusion_rating: null, would_repeat: true,
+    what_went_well: 'Everyone joined the games', what_could_improve: 'Start on time',
+    participant_voice: '"Best Friday yet"', outcomes_observed: ['Teamwork'], evidence_notes: 'Two quieter players captained',
+    safeguarding_flag: true, learning_tags: ['Strong engagement'],
+  },
+  actions: [
+    { title: 'Book the hall earlier', owner_id: 'u2', due_date: '2026-11-30', status: 'open' },
+    { title: 'Order bibs', owner_id: 'u1', due_date: '2026-12-10', status: 'open' },
+    { title: 'Text parents', owner_id: 'u1', status: 'completed' },
+  ],
+  outcomes: ['Teamwork', 'Confidence'],
+  submissions: [
+    { form_id: 'f1', submitted_name: 'Amira', data: { 'Your name (optional)': 'Amira', 'How much did you enjoy it?': 'Loved it', 'What was the best bit?': 'Scoring' } },
+    { form_id: 'f1', data: { 'How much did you enjoy it?': 'Liked it', 'What was the best bit?': '' } },
+  ],
+  forms: [{ id: 'f1', name: 'How was it?', fields: [
+    { type: 'text', label: 'Your name (optional)' },
+    { type: 'select', label: 'How much did you enjoy it?', options: ['Loved it', 'Liked it', 'It was OK', 'Not for me'] },
+    { type: 'textarea', label: 'What was the best bit?' },
+  ] }],
+  injuries: 1,
+  concerns: 0,
+}
+
+const allText = spec => JSON.stringify(spec.sections)
+
+describe('attendanceSummary', () => {
+  it('counts present, absent and unmarked, and averages stays with both times', () => {
+    const a = attendanceSummary([...data.attendance, { status: 'expected' }])
+    expect(a).toMatchObject({ booked: 5, present: 2, absent: 2, unmarked: 1, rate: 40, avgStay: 90 })
+    expect(a.absenceReasons).toEqual([{ label: 'Ill', n: 1 }])
+    expect(a.presentNames).toEqual(['Amira Khan', 'Ben Ode'])
+  })
+  it('has no rate without a register', () => {
+    expect(attendanceSummary([]).rate).toBeNull()
+  })
+})
+
+describe('teamList', () => {
+  it('puts the lead first, skips people marked not attending and duplicates', () => {
+    expect(teamList(data)).toEqual([
+      { name: 'Sam Lead', role: 'Lead' },
+      { name: 'Jo Coach', role: 'Coach' },
+      { name: 'Val Unteer', role: 'Volunteer' },
+    ])
+  })
+})
+
+describe('feedbackSummary', () => {
+  it('counts choices in the form order and quotes written answers without names', () => {
+    const [f] = feedbackSummary(data.submissions, data.forms)
+    expect(f.replies).toBe(2)
+    expect(f.counts[0].rows).toEqual([{ label: 'Loved it', n: 1 }, { label: 'Liked it', n: 1 }])
+    expect(f.quotes).toEqual([{ question: 'What was the best bit?', text: 'Scoring', who: '' }])
+  })
+  it('names the person only in the internal copy', () => {
+    const [f] = feedbackSummary(data.submissions, data.forms, { includeNames: true })
+    expect(f.quotes[0].who).toBe('Amira')
+  })
+})
+
+describe('buildSessionReport', () => {
+  const today = '2026-12-03'
+
+  it('builds the shareable copy with no names, owners or incidents', () => {
+    const spec = buildSessionReport(data, { today })
+    const text = allText(spec)
+    expect(spec.docTitle).toBe('Friday football')
+    expect(spec.subtitle).toContain('Westway')
+    expect(spec.subtitle).toContain('Winter league')
+    expect(text).not.toContain('Amira')
+    expect(text).not.toContain('Ben Ode')
+    expect(text).not.toMatch(/safeguarding/i)
+    expect(text).not.toContain('accident book')
+    const next = spec.sections.find(s => s.title === 'Next steps')
+    expect(next.table.columns.map(c => c.key)).not.toContain('owner')
+    expect(next.table.rows.map(r => r.status)).toEqual(['Overdue', 'Open', 'Done'])
+  })
+
+  it('adds names, owners and incidents to the internal copy', () => {
+    const spec = buildSessionReport(data, { today, includeNames: true })
+    const text = allText(spec)
+    expect(text).toContain('Amira Khan')
+    expect(text).toContain('Jo Coach')
+    expect(spec.sections.find(s => s.title === 'Incidents and safeguarding').bullets.filter(Boolean)).toHaveLength(2)
+  })
+
+  it('shows planned against observed outcomes and the running order', () => {
+    const spec = buildSessionReport(data, { today })
+    const outcomes = spec.sections.find(s => s.title === 'Outcomes')
+    expect(outcomes.table.rows).toEqual([
+      { label: 'Teamwork', planned: 'Yes', seen: 'Seen' },
+      { label: 'Confidence', planned: 'Yes', seen: 'Not seen' },
+    ])
+    const ran = spec.sections.find(s => s.title === 'What ran')
+    expect(ran.table.rows[1]).toMatchObject({ label: 'Small-sided games', time: '18:15–19:15' })
+  })
+
+  it('says plainly when there is no reflection or register', () => {
+    const spec = buildSessionReport({ session: data.session }, { today })
+    const glance = spec.sections[0].prose.join(' ')
+    expect(glance).toContain('No register was taken')
+    expect(glance).toContain('has not written a reflection yet')
+    expect(spec.sections.find(s => s.title === 'How it went')).toBeUndefined()
+  })
+
+  it('uses the organisation’s own words', () => {
+    const spec = buildSessionReport(data, { today, terms: { session: 'class', Session: 'Class', person: 'member', people: 'members', People: 'Members' } })
+    expect(spec.sections[0].prose[0]).toMatch(/^Class held/)
+    expect(spec.sections[0].prose[1]).toContain('2 members attended')
+  })
+})
+
+describe('sessionReportText', () => {
+  it('never names anyone and lists only open actions', () => {
+    const text = sessionReportText(data)
+    expect(text).toContain('Attendance: 2 of 4')
+    expect(text).toContain('They said: “Best Friday yet”')
+    expect(text).toContain('Next steps: Book the hall earlier; Order bibs')
+    expect(text).not.toContain('Text parents')
+    expect(text).not.toContain('Amira')
+  })
+})
