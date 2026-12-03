@@ -1,0 +1,132 @@
+/* The page for planning and editing a session. Colours are the app's tokens,
+   so light, dark and each organisation's brand all follow from them. */
+.sf { display: flex; flex-direction: column; overflow: hidden; background: var(--surface2); color: var(--text); height: 100%; min-height: 0; }
+.sf--full { position: fixed; inset: 0; z-index: 10700; height: 100dvh; }
+.sf button, .sf input, .sf select, .sf textarea { font-family: inherit; }
+
+.sf-head { display: flex; align-items: center; gap: 12px; padding: 12px 28px; background: var(--surface); border-bottom: 1px solid var(--border); flex-shrink: 0; }
+.sf--full .sf-head { padding: max(8px, env(safe-area-inset-top)) 16px 8px; }
+.sf-head h1 { margin: 0; font-size: 19px; line-height: 1.25; letter-spacing: -.3px; outline: none; overflow-wrap: anywhere; }
+.sf-head p { margin: 2px 0 0; font-size: 12.5px; color: var(--text3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.sf-body { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 20px 28px 28px; }
+.sf--full .sf-body { padding: 12px 12px 24px; }
+.sf-cols { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 20px; align-items: start; max-width: 1080px; margin: 0 auto; }
+.sf--full .sf-cols { grid-template-columns: minmax(0, 1fr); max-width: 720px; gap: 12px; }
+.sf-main { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.sf-side { position: sticky; top: 0; }
+
+.sf-card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 20px; min-width: 0; }
+.sf--full .sf-card { padding: 16px; }
+.sf-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
+.sf-row { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.sf-row--when { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr); }
+@media (min-width: 561px) { .sf-row--days { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 560px) {
+  .sf-row { grid-template-columns: minmax(0, 1fr); }
+  .sf-row--when, .sf-row--pair { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .sf-row--when:not(.sf-row--days) > :first-child { grid-column: 1 / -1; }
+}
+
+.sf-label { display: block; font-size: 13px; font-weight: 700; color: var(--text2); margin-bottom: 6px; }
+.sf-label small { font-size: 12.5px; font-weight: 400; color: var(--text3); }
+.sf-input { width: 100%; min-width: 0; min-height: 46px; box-sizing: border-box; padding: 10px 12px; border-radius: 10px; border: 1.5px solid var(--border2); background: var(--surface); color: var(--text); font-size: 16px; transition: border-color .15s, box-shadow .15s; }
+textarea.sf-input { min-height: 80px; resize: vertical; line-height: 1.5; }
+.sf-input--title { font-size: 18px; font-weight: 700; min-height: 52px; }
+.sf-input--title::placeholder { font-weight: 400; }
+.sf-input:focus { outline: none; border-color: var(--org-ink); box-shadow: 0 0 0 3px color-mix(in srgb, var(--org-ink) 18%, transparent); }
+.sf-input[aria-invalid="true"] { border-color: var(--danger-text); }
+.sf-error { margin: 6px 0 0; font-size: 12.5px; font-weight: 600; color: var(--danger-text); }
+.sf-hint { margin: 6px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--text3); }
+
+.sf-link { min-height: 32px; padding: 4px 0; border: 0; background: none; color: var(--org-ink); font-size: 13px; font-weight: 700; cursor: pointer; text-align: left; }
+.sf-btn { min-height: 46px; padding: 10px 18px; border-radius: 11px; border: 1px solid var(--border2); background: var(--surface); color: var(--text2); font-size: 14.5px; font-weight: 700; cursor: pointer; transition: transform .12s, filter .15s, background .15s; }
+.sf-btn:hover:not(:disabled) { background: var(--surface-hover); }
+.sf-btn:disabled { opacity: .55; cursor: default; }
+.sf-btn--main, .sf-btn--main:hover:not(:disabled) { border-color: transparent; background: var(--org-solid); color: var(--org-on-solid); }
+.sf-btn--main:hover:not(:disabled) { filter: brightness(1.07); }
+.sf-btn--plain { border-color: transparent; background: none; color: var(--text3); }
+.sf-link:focus-visible, .sf-btn:focus-visible, .sf-chip:focus-visible, .sf-again:focus-visible, .sf-fold-head:focus-visible, .sf-todo button:focus-visible { outline: 3px solid color-mix(in srgb, var(--org-ink) 45%, transparent); outline-offset: 2px; }
+
+.sf-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.sf-chip { display: inline-flex; align-items: center; gap: 7px; min-height: 44px; padding: 8px 14px; border-radius: 99px; border: 1.5px solid var(--border2); background: var(--surface); color: var(--text2); font-size: 13.5px; font-weight: 600; cursor: pointer; transition: background .15s, border-color .15s, color .15s, transform .12s; }
+.sf-chip:hover { background: var(--surface-hover); }
+.sf-chip[aria-pressed="true"] { border-color: var(--org-ink); background: color-mix(in srgb, var(--org-ink) 12%, var(--surface)); color: var(--org-ink); font-weight: 700; }
+.sf-chip--add { border-style: dashed; color: var(--org-ink); }
+.sf-dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
+
+/* Plans run before. Scrolls sideways so it never pushes the form down. */
+.sf-again-row { display: flex; gap: 8px; margin: 0 -16px; padding: 2px 16px 4px; overflow-x: auto; scrollbar-width: none; }
+.sf-again-row::-webkit-scrollbar { display: none; }
+.sf-again { flex: 0 0 auto; max-width: 230px; min-height: 56px; padding: 9px 14px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--org-ink) 24%, var(--border)); background: color-mix(in srgb, var(--org-ink) 6%, var(--surface)); color: var(--text); text-align: left; cursor: pointer; transition: transform .14s, background .15s; }
+.sf-again:hover { background: color-mix(in srgb, var(--org-ink) 12%, var(--surface)); }
+.sf-again strong, .sf-again span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sf-again strong { font-size: 13.5px; }
+.sf-again span { margin-top: 2px; font-size: 12px; color: var(--text3); }
+
+.sf-note { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 14px; padding: 8px 14px; border-radius: 12px; background: var(--ok-bg); border: 1px solid var(--ok-border); color: var(--ok-text); font-size: 13px; line-height: 1.45; }
+.sf-note--info { background: color-mix(in srgb, var(--org-ink) 7%, var(--surface)); border-color: color-mix(in srgb, var(--org-ink) 22%, var(--border)); color: var(--text2); }
+.sf-note--warn { background: var(--warn-bg); border-color: var(--warn-border); color: var(--warn-text); }
+.sf-note > span { flex: 1 1 180px; padding: 5px 0; }
+
+/* One row per rarer part of the plan, saying what it holds while shut. */
+.sf-fold { padding: 0; overflow: hidden; scroll-margin-top: 12px; }
+.sf--full .sf-fold { padding: 0; }
+.sf-fold h2 { margin: 0; font-size: inherit; font-weight: inherit; }
+.sf-fold-head { display: flex; align-items: center; gap: 13px; width: 100%; min-height: 66px; padding: 11px 18px; border: 0; background: none; color: var(--text); text-align: left; cursor: pointer; }
+.sf-fold-head:focus-visible { outline-offset: -4px; border-radius: 16px; }
+.sf-fold-head:hover { background: var(--surface-hover); }
+.sf-fold-icon { width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center; flex-shrink: 0; font-size: 17px; color: var(--org-ink); background: color-mix(in srgb, var(--org-ink) 10%, var(--surface)); }
+.sf-fold-text { flex: 1; min-width: 0; }
+.sf-fold-text strong { display: block; font-size: 14.5px; }
+.sf-fold-text > span { display: block; margin-top: 2px; font-size: 12.5px; color: var(--text3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sf-badge { flex-shrink: 0; padding: 3px 9px; border-radius: 99px; font-size: 11.5px; font-weight: 700; background: var(--warn-bg); color: var(--warn-text); border: 1px solid var(--warn-border); }
+.sf-badge--urgent { background: var(--danger-bg); color: var(--danger-text); border-color: var(--danger-border); }
+.sf-chev { flex-shrink: 0; color: var(--text3); transition: transform .2s; }
+.sf-fold-head[aria-expanded="true"] .sf-chev { transform: rotate(180deg); }
+.sf-fold-body { padding: 6px 18px 20px; }
+
+.sf-list { max-height: 280px; overflow-y: auto; border: 1px solid var(--border); border-radius: 12px; padding: 4px; }
+.sf-check { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 5px 10px; border-radius: 8px; font-size: 14px; cursor: pointer; }
+.sf-check:hover { background: var(--surface-hover); }
+.sf-check input { width: 20px; height: 20px; margin: 0; flex-shrink: 0; accent-color: var(--org-solid); }
+.sf-check small { font-size: 12px; color: var(--text3); }
+.sf-check[data-off] { cursor: default; }
+.sf-check[data-off] > span { color: var(--text3); }
+
+.sf-side h2, .sf-todo h2 { margin: 0; font-size: 14px; font-weight: 800; }
+.sf-facts { display: grid; gap: 9px; margin: 0 0 16px; padding: 0 0 16px; border-bottom: 1px solid var(--border); font-size: 13px; line-height: 1.4; color: var(--text2); list-style: none; }
+.sf-facts li { display: flex; gap: 9px; overflow-wrap: anywhere; }
+.sf-facts li > svg, .sf-facts li > :first-child:not(strong) { flex-shrink: 0; margin-top: 2px; color: var(--text3); }
+.sf-facts strong { font-size: 16px; line-height: 1.3; color: var(--text); }
+.sf-todo ul { list-style: none; margin: 8px -8px -6px; padding: 0; }
+.sf-todo button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 7px 8px; border: 0; border-radius: 9px; background: none; color: var(--text2); font-size: 13px; line-height: 1.35; text-align: left; cursor: pointer; }
+.sf-todo button:hover { background: var(--surface-hover); }
+.sf-todo i { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; background: #D97706; }
+.sf-todo i[data-urgent] { background: #DC2626; }
+
+.sf-foot { flex-shrink: 0; background: var(--surface); border-top: 1px solid var(--border); padding: 12px 28px; }
+.sf--full .sf-foot { padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px)); }
+.sf-foot-row { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
+.sf-foot-row > p { flex: 1; min-width: 0; margin: 0; font-size: 13px; line-height: 1.35; color: var(--text3); }
+.sf-foot [role="alert"] { margin: 0 0 10px; font-size: 13px; font-weight: 600; line-height: 1.45; color: var(--danger-text); }
+.sf--full .sf-btn--grow { flex: 1; }
+
+.sf-done { display: grid; place-items: center; padding: 24px; overflow-y: auto; }
+.sf-done > div { width: 100%; max-width: 440px; text-align: center; }
+.sf-done h1 { margin: 18px 0 6px; font-size: 26px; letter-spacing: -.5px; outline: none; }
+.sf-done p { margin: 0 0 22px; color: var(--text3); line-height: 1.6; }
+.sf-done nav { display: grid; gap: 10px; }
+.sf-tick { width: 64px; height: 64px; margin: 0 auto; border-radius: 50%; display: grid; place-items: center; font-size: 30px; background: var(--org-solid); color: var(--org-on-solid); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .sf-fold-body, .sf-note, .sf-pop { animation: sf-in .22s cubic-bezier(.22, 1, .36, 1); }
+  .sf-again:hover { transform: translateY(-2px); }
+  .sf-btn:active:not(:disabled), .sf-chip:active, .sf-again:active { transform: scale(.97); }
+  .sf-tick { animation: sf-tick .45s cubic-bezier(.34, 1.56, .64, 1); }
+}
+@media (prefers-reduced-motion: reduce) { .sf *, .sf *::before { transition: none !important; } }
+@keyframes sf-in { from { opacity: 0; transform: translateY(-6px); } }
+@keyframes sf-tick { from { opacity: 0; transform: scale(.4); } }
+/* The browser draws the tick boxes and the calendar buttons; tell it which theme. */
+[data-theme="dark"] .sf-input, [data-theme="dark"] .sf-check input { color-scheme: dark; }
