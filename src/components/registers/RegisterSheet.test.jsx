@@ -39,11 +39,13 @@ test('opens Home\'s register for the session, with its own data', async () => {
   expect(onClose).toHaveBeenCalled()
 })
 
-test('Escape and the close button close it', async () => {
+test('only the close button closes it: not Escape, not a click outside', async () => {
   const onClose = jest.fn()
   render(<RegisterSheet sessionId="s1" org={{ id: 'o1' }} onClose={onClose} />)
   await screen.findByText(/panel for/)
   fireEvent.keyDown(window, { key: 'Escape' })
+  fireEvent.click(screen.getByRole('dialog', { name: 'Register' }))
+  expect(onClose).not.toHaveBeenCalled()
   fireEvent.click(screen.getByRole('button', { name: 'Close register' }))
-  expect(onClose).toHaveBeenCalledTimes(2)
+  expect(onClose).toHaveBeenCalledTimes(1)
 })
