@@ -540,6 +540,7 @@ export default function Dashboard({ session, org }) {
   // The register a button opened, shown over the current page.
   const [registerSheetId, setRegisterSheetId] = useState(null)
   const [reflectSessionId, setReflectSessionId] = useState(null)
+  const [feedbackSession, setFeedbackSession] = useState(null)
   const [openAssessmentId, setOpenAssessmentId] = useState(null)
   const [openCaseId, setOpenCaseId] = useState(null)
   const [openConcernId, setOpenConcernId] = useState(null)
@@ -651,6 +652,7 @@ export default function Dashboard({ session, org }) {
     }
     if (t === 'registers') setRegistersKey(k => k + 1)
     setReflectSessionId(t === 'planner' && payload?.reflectSessionId ? payload.reflectSessionId : null)
+    setFeedbackSession(t === 'forms' && payload?.feedbackSessionId ? { id: payload.feedbackSessionId, token: Date.now() } : null)
     setOpenAssessmentId(t === 'risk_assessments' && payload?.openAssessmentId ? payload.openAssessmentId : null)
     // t has already been aliased to 'safeguarding' by this point, so the
     // payload is what identifies a case deep link.
@@ -1309,7 +1311,7 @@ export default function Dashboard({ session, org }) {
     <OfficeOverview org={org} tabs={visibleOfficeTabs} onSelect={handleSetTab} newResponses={unreadSubs.length} unread={unreadSubs} userRole={userProfile?.role} />
   )}
   {effectiveTab === 'newsletter' && (hasModule('messaging')  ? <NewsletterStudio org={org} session={session} />            : <LockedModule moduleKey="messaging"  label="Newsletter" icon="📨" onNavigate={handleSetTab} onTrial={onTrial} />)}
-  {effectiveTab === 'forms'           && (hasModule('forms')           ? <Forms org={org} session={session} isAdmin={isAdmin} />                                  : <LockedModule moduleKey="forms"           label="Forms"           icon="📝" onNavigate={handleSetTab} onTrial={onTrial} />)}
+  {effectiveTab === 'forms'           && (hasModule('forms')           ? <Forms org={org} session={session} isAdmin={isAdmin} askAbout={feedbackSession} onNavigate={handleSetTab} />                                  : <LockedModule moduleKey="forms"           label="Forms"           icon="📝" onNavigate={handleSetTab} onTrial={onTrial} />)}
 
   {/* HR is part of the Office add-on. Team and Volunteers keep their own
       rows under People for every plan. */}

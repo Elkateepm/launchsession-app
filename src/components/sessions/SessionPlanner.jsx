@@ -903,7 +903,7 @@ function Chipline({ icon, text }) {
   )
 }
 
-function SessionDetailDrawer({ session, org, onClose, onEdit, onVolunteers, volCount, attendanceCounts, hasReflection, project, onOpenProject, onOpenRegister, onReflect, hasRiskAssessment, onRisk, onPlan }) {
+function SessionDetailDrawer({ session, org, onClose, onEdit, onVolunteers, volCount, attendanceCounts, hasReflection, project, onOpenProject, onOpenRegister, onReflect, hasRiskAssessment, onRisk, onPlan, onAskFeedback }) {
   const terms = useTerms(), primary = org?.primary_color || '#1B9AAA'
   const phase = sessionPhase(session), isPast = phase === 'completed'
   const needed = session.volunteer_limit || 0, covered = needed === 0 || volCount >= needed
@@ -1021,7 +1021,7 @@ function SessionDetailDrawer({ session, org, onClose, onEdit, onVolunteers, volC
             </div>
           )}
 
-    <div style={{ borderTop: '1px solid var(--border)', paddingTop: 16, marginTop: 16, display: 'grid', gap: 10 }}><div style={{ fontSize: 13, fontWeight: 800 }}>Next steps</div><button onClick={() => { onVolunteers(session); onClose() }} style={{ ...flowButton, textAlign: 'left' }}>Manage volunteer cover · {volCount} assigned →</button>{session.risk_assessment_required && <button onClick={onRisk} style={{ ...flowButton, textAlign: 'left' }}>{hasRiskAssessment ? 'View linked risk assessment' : 'Add a risk assessment'} →</button>}{isPast && <button onClick={() => { onReflect(session); onClose() }} style={{ ...flowButton, textAlign: 'left' }}>{hasReflection ? 'View or update reflection' : `Reflect on this ${terms.session}`} →</button>}</div>
+    <div style={{ borderTop: '1px solid var(--border)', paddingTop: 16, marginTop: 16, display: 'grid', gap: 10 }}><div style={{ fontSize: 13, fontWeight: 800 }}>Next steps</div><button onClick={() => { onVolunteers(session); onClose() }} style={{ ...flowButton, textAlign: 'left' }}>Manage volunteer cover · {volCount} assigned →</button>{session.risk_assessment_required && <button onClick={onRisk} style={{ ...flowButton, textAlign: 'left' }}>{hasRiskAssessment ? 'View linked risk assessment' : 'Add a risk assessment'} →</button>}{isPast && <button onClick={() => { onReflect(session); onClose() }} style={{ ...flowButton, textAlign: 'left' }}>{hasReflection ? 'View or update reflection' : `Reflect on this ${terms.session}`} →</button>}{isPast && onAskFeedback && <button onClick={() => { onClose(); onAskFeedback(session) }} style={{ ...flowButton, textAlign: 'left' }}>Ask people how it went →</button>}</div>
   </SessionSheet>
 }
 
@@ -1366,10 +1366,11 @@ function MetaStat({ value, label }) {
 
 // Row-level ••• menu. Destructive actions are withheld for live sessions so we
 // can't leave attendance pointing at a session that's mid-flight.
-function CardMenu({ status, onView, onEdit, onDuplicate, onDelete, onSaveTemplate, onClose }) {
+function CardMenu({ status, onView, onEdit, onDuplicate, onDelete, onSaveTemplate, onAskFeedback, onClose }) {
   const items = [
     { label: 'View', onClick: onView },
     ...(status !== 'completed' ? [{ label: 'Edit', onClick: onEdit }] : []),
+    ...(onAskFeedback && (status === 'completed' || status === 'review') ? [{ label: 'Ask how it went', onClick: onAskFeedback }] : []),
     { label: 'Duplicate', onClick: onDuplicate },
     { label: 'Save as template', onClick: onSaveTemplate },
     ...(status !== 'live' ? [{ label: 'Delete', onClick: onDelete, danger: true }] : []),
@@ -1397,7 +1398,7 @@ function CardMenu({ status, onView, onEdit, onDuplicate, onDelete, onSaveTemplat
   )
 }
 
-function SessionRowCard({ s, status, counts, volCount, hasReflection, issues, project, onOpenProject, isMobile, onView, onEdit, onDelete, onDuplicate, onSaveTemplate, onVolunteers, onReflect, onOpenRegister, primary, brandGradient, hasRiskAssessment, requests, names, userId, onRequestsChanged, onPlan }) {
+function SessionRowCard({ s, status, counts, volCount, hasReflection, issues, project, onOpenProject, isMobile, onView, onEdit, onDelete, onDuplicate, onSaveTemplate, onVolunteers, onReflect, onOpenRegister, primary, brandGradient, hasRiskAssessment, requests, names, userId, onRequestsChanged, onPlan, onAskFeedback }) {
   const [menuOpen, setMenuOpen] = useState(false)
   const terms = useTerms()
   const past = status === 'completed' || status === 'review'
@@ -1420,7 +1421,7 @@ function SessionRowCard({ s, status, counts, volCount, hasReflection, issues, pr
         {s.location && <div style={{ fontSize: 13, color: 'var(--text3)', marginTop: 3, overflowWrap: 'anywhere' }}><Icon name="📍" /> {s.location}</div>}
         {project && <button onClick={() => onOpenProject(project)} style={{ ...flowButton, border: 0, background: 'none', color: 'var(--org-ink)', padding: '6px 0', textAlign: 'left', fontSize: 12 }}>{project.name}{s.project_day_number ? ` · Day ${s.project_day_number}` : ''} →</button>}
       </div>
-      <div style={{ position: 'relative', flexShrink: 0 }}><button aria-label={`Actions for ${s.title}`} aria-expanded={menuOpen} onClick={() => setMenuOpen(v => !v)} style={{ ...flowButton, width: 44, padding: 0, border: 0, fontSize: 18 }}>•••</button>{menuOpen && <CardMenu status={status} onClose={() => setMenuOpen(false)} onView={onView} onEdit={onEdit} onDuplicate={onDuplicate} onDelete={onDelete} onSaveTemplate={onSaveTemplate} />}</div>
+      <div style={{ position: 'relative', flexShrink: 0 }}><button aria-label={`Actions for ${s.title}`} aria-expanded={menuOpen} onClick={() => setMenuOpen(v => !v)} style={{ ...flowButton, width: 44, padding: 0, border: 0, fontSize: 18 }}>•••</button>{menuOpen && <CardMenu status={status} onClose={() => setMenuOpen(false)} onView={onView} onEdit={onEdit} onDuplicate={onDuplicate} onDelete={onDelete} onSaveTemplate={onSaveTemplate} onAskFeedback={onAskFeedback} />}</div>
     </div>
     <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', padding: '14px 0', marginTop: 10, borderTop: '1px solid var(--border-soft)' }}><MetaStat value={status === 'live' || past ? counts?.signedIn || 0 : counts?.total || 0} label={status === 'live' ? 'signed in' : past ? 'attended' : 'expected'} />{status === 'live' && <MetaStat value={counts?.expected || 0} label="to arrive" />}<MetaStat value={volCount} label={volCount === 1 ? 'volunteer' : 'volunteers'} />{past && <MetaStat value={counts?.absent || 0} label="absent" />}</div>
     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: issues?.length || needsVols || s.risk_assessment_required ? 12 : 0 }}>{(issues || []).map((issue, i) => <span key={i} style={{ fontSize: 12, color: (REVIEW_TONES[issue.kind] || REVIEW_TONES.admin).color, background: (REVIEW_TONES[issue.kind] || REVIEW_TONES.admin).bg, padding: '5px 8px', borderRadius: 6 }}>{issue.label}</span>)}{!past && needsVols && <StatusPill tone="amber">{s.volunteer_limit - volCount} {s.volunteer_limit - volCount === 1 ? 'volunteer' : 'volunteers'} needed</StatusPill>}{!past && s.risk_assessment_required && !hasRiskAssessment && <StatusPill tone="amber">Risk assessment needed</StatusPill>}</div>
@@ -2204,6 +2205,7 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
                     onOpenRegister={() => onNavigate && onNavigate('registers', { sessionId: s.id, returnTo: 'planner' })}
                     requests={volRequests[s.id]} names={memberNames} userId={session?.user?.id} onRequestsChanged={loadData}
                     onPlan={() => setBuildingSession(s)}
+                    onAskFeedback={onNavigate && (() => onNavigate('forms', { feedbackSessionId: s.id }))}
                   />
                 ))}
               </div>
@@ -2376,6 +2378,7 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
             onOpenProject={(pr) => { setViewingSession(null); onNavigate && onNavigate('projects', { projectId: pr.id }) }}
             onOpenRegister={(sess) => { setViewingSession(null); onNavigate && onNavigate('registers', { sessionId: sess.id, returnTo: 'planner' }) }}
             onPlan={(sess) => { setViewingSession(null); setBuildingSession(sess) }}
+            onAskFeedback={onNavigate && (sess => onNavigate('forms', { feedbackSessionId: sess.id }))}
           />
         )}
       </AnimatePresence>

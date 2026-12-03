@@ -5,6 +5,7 @@ import { useIsMobile } from '../../hooks/useIsMobile'
 import FormQuestionRenderer, { QUESTION_TYPES, SMART_FIELDS, typeLabel } from './FormQuestionRenderer'
 import Icon from '../../lib/icons'
 import { withAlpha } from '../../lib/withAlpha'
+import { AUDIENCES } from './sessionFeedback'
 
 // Form builder.
 //
@@ -19,7 +20,7 @@ const AUTOSAVE_MS = 800
 
 const PURPOSES = [
   'Registration', 'Consent', 'Medical Information', 'Emergency Contacts',
-  'Feedback', 'Survey', 'Session / Trip', 'Staff / Volunteer', 'General',
+  'Feedback', 'Survey', ...AUDIENCES.map(a => a.purpose), 'Session / Trip', 'Staff / Volunteer', 'General',
 ]
 
 const newId = () => `f_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`

@@ -36,3 +36,22 @@ test('long written answers count for more than a tick box', () => {
   expect(minutesFor(concern.fields)).toBe(4)
   expect(minutesFor([{ type: 'checkbox' }])).toBe(1)
 })
+
+const SESSION = '11111111-2222-4333-8444-555555555555'
+test('a session link says which session, and the reply still arrives on a database without the column', async () => {
+  window.history.pushState({}, '', `/forms/riverside/f1?s=${SESSION}`)
+  const calls = []
+  supabase.rpc.mockImplementation((fn, args) => {
+    calls.push([fn, args])
+    if (fn === 'get_public_form') return Promise.resolve({ data: [{ id: 'f1', name: 'How was it?', fields: [], org_name: 'Riverside' }], error: null })
+    if (fn === 'get_public_form_session') return Promise.resolve({ data: [{ title: 'Football Fridays', session_date: '2026-11-27' }], error: null })
+    return Promise.resolve(args.p_session_id ? { error: { code: 'PGRST202' } } : { error: null })
+  })
+  render(<PublicForm />)
+  expect(await screen.findByText('Football Fridays')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Start' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Submit' }))
+  expect(await screen.findByText('Thank you')).toBeInTheDocument()
+  const sends = calls.filter(([fn]) => fn === 'submit_public_form').map(([, a]) => a.p_session_id)
+  expect(sends).toEqual([SESSION, undefined])
+})
