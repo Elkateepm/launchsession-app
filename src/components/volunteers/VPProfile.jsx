@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react'
+import VolunteerPolicies from '../policies/VolunteerPolicies'
 import { supabase } from '../../lib/supabase'
 import { glassCard, DAYS, SLOTS } from './vp_shared'
 import SignedImg from '../shared/SignedImg'
@@ -19,6 +20,7 @@ const SEGMENTS = [
   { key: 'overview', label: 'Overview' },
   { key: 'availability', label: 'Availability' },
   { key: 'training', label: 'Training' },
+  { key: 'policies', label: 'Policies' },
   { key: 'documents', label: 'Documents' },
 ]
 
@@ -58,6 +60,7 @@ export default function VPProfile({ org, user, profile, teamRows = [], sessionsB
         {seg === 'overview' && <Overview profile={profile} hours={hours} onSignOut={onSignOut} onNavigate={onNavigate} />}
         {seg === 'availability' && <Availability profile={profile} org={org} user={user} primary={primary} onProfileUpdated={onProfileUpdated} />}
         {seg === 'training' && <Training org={org} user={user} primary={primary} />}
+        {seg === 'policies' && <VolunteerPolicies org={org} user={user} />}
         {seg === 'documents' && <Documents org={org} profile={profile} primary={primary} />}
       </div>
     </div>

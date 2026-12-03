@@ -3,7 +3,7 @@ import Icon from '../../lib/icons'
 import SignedImg from '../shared/SignedImg'
 import AttentionList from '../hub/AttentionList'
 import { useCountUp } from '../hub/HubHomeSections'
-import { signOne } from '../../lib/storageUrl'
+import { SafeguardingPolicyButton } from '../policies/SafeguardingPolicyParts'
 import { childrenToWatch, fullName, moodOf, recentActivity, relativeDay } from './sgModel'
 
 // The hub's front page: what needs someone, where every open concern sits on
@@ -145,10 +145,6 @@ function LatestActivity({ data, today, onOpen, mobile }) {
 
 // ── Side column ────────────────────────────────────────
 function LeadCard({ org, isAdmin, onNavigate }) {
-  const openPolicy = async () => {
-    const url = await signOne('safeguarding-docs', org.safeguarding_policy_url, 300)
-    if (url) window.open(url, '_blank', 'noopener,noreferrer')
-  }
   return (
     <section aria-labelledby="sg-lead-head" style={{ ...card, padding: 16 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12 }}>
@@ -170,9 +166,8 @@ function LeadCard({ org, isAdmin, onNavigate }) {
             : 'Ask an admin to add them in Settings.'}
         </div>
       )}
-      {org.safeguarding_policy_url && (
-        <button type="button" onClick={openPolicy} style={{ ...quietBtn, width: '100%', marginTop: 8, justifyContent: 'flex-start' }}><Icon name="📄" /> Read our safeguarding policy</button>
-      )}
+      <SafeguardingPolicyButton orgId={org.id} style={{ ...quietBtn, width: '100%', marginTop: 8, justifyContent: 'flex-start' }}
+        fallback={isAdmin ? <button type="button" onClick={() => onNavigate && onNavigate('policies')} style={{ ...quietBtn, width: '100%', marginTop: 8, justifyContent: 'flex-start', color: 'var(--danger-text)' }}><Icon name="⬆️" /> Upload your safeguarding policy</button> : null} />
     </section>
   )
 }

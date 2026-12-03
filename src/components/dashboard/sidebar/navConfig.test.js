@@ -114,7 +114,7 @@ describe('Office', () => {
     // middle plan sells (Platform + Office: HR, resource booking, payments).
     // It had been moved out to its own row; the pricing is the reason to undo
     // that, so the sidebar matches what an organisation buys.
-    expect(officeIds).toEqual(['forms', 'newsletter', 'hr', 'payments', 'resource_booking', 'templates', 'parent_portal'])
+    expect(officeIds).toEqual(['forms', 'newsletter', 'hr', 'payments', 'resource_booking', 'templates', 'policies', 'parent_portal'])
   })
 
   it('opens on Forms, the one with work arriving in it', () => {
@@ -199,7 +199,7 @@ describe('Office', () => {
 
   it('shows an admin every module', () => {
     const ctx = { hasModule: () => true, isAdmin: true, moduleLevel: () => 'edit', hiddenItems: [] }
-    expect(visibleItems(OFFICE_TABS, ctx)).toHaveLength(7)
+    expect(visibleItems(OFFICE_TABS, ctx)).toHaveLength(8)
   })
 
   it('hides the admin-only modules from everyone else', () => {
@@ -219,9 +219,11 @@ describe('Office', () => {
     expect(visibleItems(OFFICE_TABS, ctx).map(i => i.id)).not.toContain('templates')
   })
 
-  it('can end up empty, which is what the row checks before showing itself', () => {
+  it('always keeps Policies, which every member reads, unless it is switched off', () => {
+    // The row still checks for empty: an organisation can hide Policies too.
     const ctx = { hasModule: () => false, isAdmin: false, moduleLevel: () => 'none', hiddenItems: [] }
-    expect(visibleItems(OFFICE_TABS, ctx)).toHaveLength(0)
+    expect(visibleItems(OFFICE_TABS, ctx).map(i => i.id)).toEqual(['policies'])
+    expect(visibleItems(OFFICE_TABS, { ...ctx, hiddenItems: ['policies'] })).toHaveLength(0)
   })
 })
 

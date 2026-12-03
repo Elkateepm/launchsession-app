@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react'
+import { savePolicy, checkPolicyFile, titleFromFileName, defaultReviewDate, POLICY_ACCEPT } from '../../lib/policies'
 import { motion, AnimatePresence } from 'framer-motion'
 import { supabase } from '../../lib/supabase'
 import { useIsMobile } from '../../hooks/useIsMobile'
@@ -38,7 +39,7 @@ const FOCUSES = [
   { value: 'multiple',   label: 'Multiple Focus Areas',           icon: 'compass' },
 ]
 
-const STEP_TITLES = { welcome: 'Welcome', type: 'Organisation type', size: 'Organisation size', location: 'Location', focus: 'Primary focus', groups: 'Groups', contact: 'Main contact' }
+const STEP_TITLES = { welcome: 'Welcome', type: 'Organisation type', size: 'Organisation size', location: 'Location', focus: 'Primary focus', groups: 'Groups', safeguarding: 'Safeguarding policy', contact: 'Main contact' }
 
 export default function Onboarding({ session, org, onComplete }) {
   const isMobile = useIsMobile()
@@ -48,7 +49,7 @@ export default function Onboarding({ session, org, onComplete }) {
   // on the organisation, so asking again was a repeat question. Workspaces
   // made some other way still get the step. It can be changed in Settings.
   const [askType] = useState(() => !org?.type)
-  const keys = ['welcome', ...(askType ? ['type'] : []), 'size', 'location', 'focus', 'groups', 'contact']
+  const keys = ['welcome', ...(askType ? ['type'] : []), 'size', 'location', 'focus', 'groups', 'safeguarding', 'contact']
   const key = keys[step]
   const TOTAL_STEPS = keys.length
   const [orgType, setOrgType] = useState(org?.type || '')
@@ -66,6 +67,25 @@ export default function Onboarding({ session, org, onComplete }) {
   const [contactEmail, setContactEmail] = useState(org?.contact_email || session?.user?.email || '')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  // The safeguarding policy goes straight into the Policies library, as the
+  // organisation's chosen one, the moment a file is picked.
+  const [sgFile, setSgFile] = useState(null)
+  const [sgBusy, setSgBusy] = useState(false)
+  const [sgError, setSgError] = useState('')
+  const uploadSafeguarding = async file => {
+    if (!file) return
+    const problem = checkPolicyFile(file)
+    if (problem) { setSgError(problem); return }
+    setSgBusy(true); setSgError('')
+    try {
+      await savePolicy({ orgId: org.id, policy: null, file, fields: {
+        title: titleFromFileName(file.name) || 'Safeguarding policy', category: 'safeguarding',
+        is_safeguarding_policy: true, audience: 'everyone', review_due: defaultReviewDate(),
+      } })
+      setSgFile(file.name)
+    } catch (e) { setSgError(e.message) }
+    setSgBusy(false)
+  }
 
   // The main contact is usually the founder, who typed their name and email
   // at sign-up: start from those rather than an empty form.
@@ -129,6 +149,7 @@ export default function Onboarding({ session, org, onComplete }) {
     location: city.trim().length > 0,
     focus: !!focus,
     groups: true,                      // optional
+    safeguarding: true,                // optional, but asked for
     contact: contactName.trim().length > 0,
   }[key]
 
@@ -279,6 +300,23 @@ export default function Onboarding({ session, org, onComplete }) {
               </div>
             )}
 
+            {key === 'safeguarding' && (
+              <div style={{ maxWidth: 460 }}>
+                <h2 style={cardTitle}>Upload your safeguarding policy</h2>
+                <p style={cardSub}>Every member of staff and every volunteer at {org.name} will be able to open it: from the Safeguarding Hub, and from the volunteer portal when they sign up. You can do this later in Office → Policies.</p>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 14, padding: 18, borderRadius: 16, cursor: sgBusy ? 'default' : 'pointer', border: `1.5px dashed ${sgFile ? 'rgba(74,222,128,0.6)' : 'rgba(255,255,255,0.25)'}`, background: sgFile ? 'rgba(74,222,128,0.08)' : 'rgba(255,255,255,0.05)' }}>
+                  <input type="file" accept={POLICY_ACCEPT} disabled={sgBusy} onChange={e => uploadSafeguarding(e.target.files?.[0])} style={{ position: 'absolute', width: 1, height: 1, opacity: 0 }} aria-label="Choose your safeguarding policy" />
+                  <span aria-hidden="true" style={{ width: 46, height: 46, borderRadius: 14, display: 'grid', placeItems: 'center', fontSize: 20, flexShrink: 0, background: sgFile ? 'rgba(74,222,128,0.18)' : 'rgba(255,255,255,0.1)', color: sgFile ? '#86EFAC' : '#fff' }}><Icon name={sgFile ? '✓' : '🛡️'} /></span>
+                  <span style={{ minWidth: 0 }}>
+                    <span style={{ display: 'block', fontSize: 15, fontWeight: 800, color: '#fff', overflowWrap: 'anywhere' }}>{sgBusy ? 'Uploading…' : sgFile ? sgFile : 'Choose a file'}</span>
+                    <span style={{ display: 'block', fontSize: 12.5, color: 'rgba(255,255,255,0.6)' }}>{sgFile ? 'Uploaded. Pick another file to replace it.' : 'PDF or Word, up to 20MB'}</span>
+                  </span>
+                </label>
+                {sgError && <div role="alert" style={{ marginTop: 10, fontSize: 13, color: '#FCA5A5', fontWeight: 700 }}>{sgError}</div>}
+                <Teach>🛡️ Don't have one yet? The NSPCC publishes guidance on writing a safeguarding policy. Skip this step and upload it whenever it's ready.</Teach>
+              </div>
+            )}
+
             {key === 'contact' && (
               <div style={{ maxWidth: 460 }}>
                 <h2 style={cardTitle}>Who's the main contact?</h2>
@@ -296,8 +334,8 @@ export default function Onboarding({ session, org, onComplete }) {
       <ActionBar mobile={isMobile} style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 24, maxWidth: stepWide ? 460 : 'none' }}>
         <div style={{ display: 'flex', gap: 10 }}>
           <button type="button" onClick={back} style={ghostBtn}><Icon name="←" /> Back</button>
-          {key === 'groups' ? (
-            <button type="button" onClick={next} className="ls-primary-btn" style={{ ...primaryBtn, flex: 1 }}>Continue <span className="ls-btn-arrow"><Icon name="→" /></span></button>
+          {key === 'groups' || key === 'safeguarding' ? (
+            <button type="button" onClick={next} disabled={sgBusy} className="ls-primary-btn" style={{ ...primaryBtn, flex: 1, opacity: sgBusy ? 0.6 : 1 }}>{key === 'safeguarding' && !sgFile ? 'Skip for now' : 'Continue'} <span className="ls-btn-arrow"><Icon name="→" /></span></button>
           ) : key === 'contact' ? (
             <button type="button" onClick={handleComplete} disabled={!canContinue || saving} className="ls-primary-btn" style={{ ...primaryBtn, flex: 1, opacity: !canContinue || saving ? 0.6 : 1 }}>
               {saving ? 'Setting up…' : <>Launch My Workspace <span className="ls-btn-arrow"><Icon name="🚀" /></span></>}

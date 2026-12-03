@@ -11,6 +11,7 @@ const hiddenKey = orgId => `ls_getting_started_hidden_${orgId}`
 export function gettingStartedSteps(org, counts) {
   return [
     org?.branding_enabled && { key: 'brand', done: !!org?.logo_url, icon: '🎨', label: 'Add your logo and colours', hint: 'The whole app, and your emails, follow', tab: 'branding' },
+    { key: 'safeguarding', done: counts.safeguardingPolicy > 0, icon: '🛡️', label: 'Upload your safeguarding policy', hint: 'Staff and volunteers can open it from anywhere', tab: 'policies' },
     { key: 'session', done: counts.sessions > 0, icon: '📅', label: 'Plan your first session', hint: 'Its register is ready the moment you save', tab: 'planner', payload: { autoOpenWizard: true } },
     { key: 'people', done: counts.children > 0, icon: '🧒', label: 'Add your young people', hint: 'One at a time, or import a spreadsheet', tab: 'registers' },
     { key: 'team', done: counts.people > 1, icon: '👋', label: 'Invite your team', hint: 'Staff and volunteers, each with the right access', tab: 'team' },
@@ -26,8 +27,9 @@ export default function GettingStarted({ org, userRole, onNavigate, pad = 16 }) 
     if (!org?.id || !canSetUp || hidden) return
     let cancelled = false
     const count = table => supabase.from(table).select('id', { count: 'exact', head: true }).eq('org_id', org.id)
-    Promise.all([count('sessions'), count('children'), count('user_profiles')])
-      .then(([s, c, p]) => { if (!cancelled) setCounts({ sessions: s.count || 0, children: c.count || 0, people: p.count || 0 }) })
+    const policy = supabase.from('org_policies').select('id', { count: 'exact', head: true }).eq('org_id', org.id).eq('is_safeguarding_policy', true)
+    Promise.all([count('sessions'), count('children'), count('user_profiles'), policy])
+      .then(([s, c, p, sg]) => { if (!cancelled) setCounts({ sessions: s.count || 0, children: c.count || 0, people: p.count || 0, safeguardingPolicy: sg.error ? 1 : (sg.count || 0) }) })
       .catch(() => {})
     return () => { cancelled = true }
   }, [org?.id, canSetUp, hidden])

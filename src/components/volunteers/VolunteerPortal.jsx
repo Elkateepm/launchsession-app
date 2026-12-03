@@ -1,5 +1,7 @@
 
 import React, { useState, useEffect, useRef } from 'react'
+import { useSafeguardingPolicy } from '../policies/useSafeguardingPolicy'
+import { openPolicy } from '../../lib/policies'
 import { motion, AnimatePresence } from 'framer-motion'
 import { supabase } from '../../lib/supabase'
 import { requestPasswordReset } from '../../lib/passwordReset'
@@ -79,6 +81,8 @@ function ProgressBar({ step, total, color }) {
 // ─── ONBOARDING WIZARD ───────────────────────────────────────────────────────
 function OnboardingWizard({ user, org, onComplete }) {
   const [step, setStep] = useState(0)
+  // The safeguarding policy they agree to can be opened right where they tick it.
+  const { policy: sgPolicy } = useSafeguardingPolicy(org?.id)
   const [saving, setSaving] = useState(false)
   const [photoUploading, setPhotoUploading] = useState(false)
   const [photoUrl, setPhotoUrl] = useState(null)
@@ -323,11 +327,16 @@ function OnboardingWizard({ user, org, onComplete }) {
       <div style={{ fontSize:18, fontWeight:900, color:'var(--text)', marginBottom:4 }}>Agreements</div>
       <div style={{ fontSize:13, color: 'var(--text3)', marginBottom:16 }}>Please read and agree to the following</div>
       <div style={{ display:'flex', flexDirection:'column', gap:10, marginBottom:18 }}>
-        {[['volunteer_agreement','Volunteer agreement'],['safeguarding_policy','Safeguarding policy'],['privacy_policy','Privacy policy'],['photo_consent','Photo consent']].map(([k,label])=>(
-          <label key={k} style={{ display:'flex', alignItems:'center', gap:12, padding:'12px 14px', borderRadius:12, border:`1.5px solid ${f.agreements[k]?primary:'var(--border)'}`, background:f.agreements[k]?primary+'08':'var(--surface2)', cursor:'pointer' }}>
-            <input type="checkbox" checked={f.agreements[k]} onChange={()=>togAgree(k)} style={{ accentColor:primary, width:16, height:16 }} />
-            <span style={{ fontSize:14, fontWeight:600, color:'var(--text)' }}>{label}</span>
-          </label>
+        {[['volunteer_agreement','Volunteer agreement'],['safeguarding_policy', sgPolicy ? 'I have read the safeguarding policy' : 'Safeguarding policy'],['privacy_policy','Privacy policy'],['photo_consent','Photo consent']].map(([k,label])=>(
+          <div key={k} style={{ display:'flex', alignItems:'center', gap:8, padding:'4px 6px 4px 14px', borderRadius:12, border:`1.5px solid ${f.agreements[k]?primary:'var(--border)'}`, background:f.agreements[k]?primary+'08':'var(--surface2)' }}>
+            <label style={{ display:'flex', alignItems:'center', gap:12, flex:1, minHeight:44, cursor:'pointer' }}>
+              <input type="checkbox" checked={f.agreements[k]} onChange={()=>togAgree(k)} style={{ accentColor:primary, width:16, height:16 }} />
+              <span style={{ fontSize:14, fontWeight:600, color:'var(--text)' }}>{label}</span>
+            </label>
+            {k==='safeguarding_policy' && sgPolicy && (
+              <button type="button" onClick={()=>openPolicy(sgPolicy)} style={{ minHeight:40, padding:'0 12px', borderRadius:10, border:'1px solid var(--border)', background:'var(--surface)', color:primary, fontSize:13, fontWeight:800, cursor:'pointer', fontFamily:'inherit', flexShrink:0 }}>Read it <Icon name="↗" /></button>
+            )}
+          </div>
         ))}
       </div>
       <label style={s.label}>Electronic signature</label>

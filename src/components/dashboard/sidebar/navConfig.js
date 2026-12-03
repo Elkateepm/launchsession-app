@@ -44,7 +44,7 @@ export const NAV_SECTIONS = [
       // does between sessions, not things anybody opens on a phone mid-
       // delivery. Its own visibility is decided by its contents -- see
       // OFFICE_TABS and visibleOfficeTabs.
-      { id: 'office', label: 'Office', icon: 'operations', tab: 'office', badgeKey: 'forms', matchTabs: ['office', 'forms', 'newsletter', 'hr', 'payments', 'resource_booking', 'templates', 'parent_portal'] },
+      { id: 'office', label: 'Office', icon: 'operations', tab: 'office', badgeKey: 'forms', matchTabs: ['office', 'forms', 'newsletter', 'hr', 'payments', 'resource_booking', 'templates', 'policies', 'parent_portal'] },
     ],
   },
   {
@@ -160,6 +160,9 @@ export const OFFICE_TABS = [
   { id: 'payments', label: 'Payments', icon: 'payments', tab: 'payments', moduleKey: 'payments' },
   { id: 'resource_booking', label: 'Resource Booking', icon: 'resources', tab: 'resource_booking', moduleKey: 'resource_booking' },
   { id: 'templates', label: 'Templates', icon: 'templates', tab: 'templates', adminOnly: true },
+  // Every plan, every member: volunteers read the "everyone" policies here and
+  // in their portal; owners, admins and managers manage the library.
+  { id: 'policies', label: 'Policies', icon: 'policies', tab: 'policies' },
   { id: 'parent_portal', label: 'Parent Portal', icon: 'parents', tab: 'parent_portal', moduleKey: 'parent_portal' },
 ]
 
