@@ -34,11 +34,8 @@ export default function RegisterSheet({ sessionId, org, authUserId, userRole, on
     return () => { live = false }
   }, [org.id, sessionId, retry])
 
-  useEffect(() => {
-    const onKey = e => { if (e.key === 'Escape') onClose() }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  // Only the × closes the register: no Escape key and no click outside, so
+  // it cannot be shut by accident while a session is being run.
 
   const stats = useCallback(item => {
     const records = (state.attendance || []).filter(a => a.session_id === item.id)
@@ -88,7 +85,7 @@ export default function RegisterSheet({ sessionId, org, authUserId, userRole, on
       background: isMobile ? '#0B1023' : 'rgba(8,11,23,0.7)',
       alignItems: isMobile ? 'stretch' : 'center', justifyContent: isMobile ? 'flex-start' : 'center',
       padding: isMobile ? 0 : 24, boxSizing: 'border-box',
-    }} onClick={isMobile ? undefined : e => { if (e.target === e.currentTarget) onClose() }}>
+    }}>
       <div style={{
         position: 'relative', width: '100%', maxWidth: isMobile ? 'none' : 720, maxHeight: isMobile ? 'none' : '90vh',
         display: 'flex', flexDirection: 'column', overflow: 'hidden', borderRadius: isMobile ? 0 : 26, flex: isMobile ? 1 : undefined,

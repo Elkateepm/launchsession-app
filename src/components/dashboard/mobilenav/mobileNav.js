@@ -44,6 +44,9 @@ export const DOCK_CANDIDATES = [
 // Home and More are fixed, Launch is the centre, so two are left.
 export const DOCK_SLOTS = 2
 
+// For everyone: the header's "?" is not shown on a phone.
+const HELP_ITEMS = [{ id: 'help', label: 'Help & support', icon: 'help', tab: 'help' }]
+
 /** The dock's two flanking destinations for this viewer. */
 export function dockDestinations(ctx) {
   return visibleItems(DOCK_CANDIDATES, ctx).slice(0, DOCK_SLOTS)
@@ -81,6 +84,7 @@ export function moreSections(ctx, { exclude = [], officeTabCount = 0 } = {}) {
     })),
     ...NAV_GROUPS.map(g => ({ id: g.id, label: g.label, items: keep(g.items) })),
     { id: 'organisation', label: 'Organisation', items: keep(ORG_ITEMS) },
+    { id: 'help', label: 'Help', items: keep(HELP_ITEMS) },
   ]
 
   return sections.filter(s => s.items.length > 0)

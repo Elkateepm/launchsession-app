@@ -443,9 +443,7 @@ function FloatingHeader({ org, orgName, primary, tab, ALL_MODULES, userName, use
           {!isMobile && (
             <>
               <HeaderIconButton icon="➕" label="Quick Add" primary={primary} onClick={() => onNavigate('planner')} />
-              <a href="mailto:hello@launchsession.co.uk?subject=Help" style={{ textDecoration: 'none' }}>
-                <HeaderIconButton icon="❓" label="Help" primary={primary} onClick={() => {}} />
-              </a>
+              <HeaderIconButton icon="❓" label="Help" primary={primary} onClick={() => onNavigate('help')} />
             </>
           )}
         </div>
@@ -503,11 +501,13 @@ const PROFILE_MENU_ITEMS = [
   { id: 'profile', label: 'My profile', icon: '👤' },
   { id: 'notifications', label: 'Notifications', icon: '🔔', tab: 'settings', adminOnly: true },
   { id: 'org', label: 'Organisation settings', icon: '⚙️', tab: 'settings', adminOnly: true },
+  { id: 'help', label: 'Help & support', icon: 'help', tab: 'help' },
   { id: 'signout', label: 'Sign out', icon: '↪️', danger: true, dividerBefore: true },
 ]
 
 // Only the people who are shown the welcome tour pay for loading it.
 const WelcomeTour = lazy(() => import('../tour/WelcomeTour'))
+const HelpCentre = lazy(() => import('../help/HelpCentre'))
 
 export default function Dashboard({ session, org }) {
   const [tab, setTab] = useState(() => {
@@ -567,6 +567,9 @@ export default function Dashboard({ session, org }) {
   const [openDuplicate, setOpenDuplicate] = useState(false)
   // A ready-made report to open on arrival, e.g. Impact & Outcomes' link to the impact report.
   const [openReportKey, setOpenReportKey] = useState(null)
+  // The page someone was on when they asked for help, sent with their message.
+  const [helpFrom, setHelpFrom] = useState(null)
+  const [helpKey, setHelpKey] = useState(0)
   const [calendarDate, setCalendarDate] = useState(null)
   const [openProjectId, setOpenProjectId] = useState(null)
   const [autoOpenAddChild, setAutoOpenAddChild] = useState(false)
@@ -600,6 +603,8 @@ export default function Dashboard({ session, org }) {
       sessionStorage.setItem('ls_dashboard_tab', t)
       const params = new URLSearchParams(window.location.search)
       params.set('tab', t)
+      params.delete('article') // the help article that was open
+      if (t === 'help') params.delete('section') // or Settings would come straight back here
       window.history.replaceState(null, '', `${window.location.pathname}?${params.toString()}`)
     } catch (e) { /* best-effort only — never block navigation on this */ }
   }
@@ -630,6 +635,14 @@ export default function Dashboard({ session, org }) {
   // tablet menu open, so you can see them and pick one.
   const handleSetTab = (t, payload, { keepNavOpen } = {}) => {
     t = TAB_ALIASES[t] || t
+    // Help & support is in Settings' own menu, but is its own page: only admins
+    // can open Settings. Asking for it again goes back to its front page.
+    if (t === 'settings' && payload?.section === 'help') t = 'help'
+    if (t === 'help') {
+      setHelpKey(k => k + 1)
+      if (tab !== 'help') setHelpFrom(tab)
+      setSettingsSection(null)
+    }
     setShowMobileMore(false)
     // Your profile sits over the page you opened it from. On a phone the dock
     // stays on top of it, so going somewhere used to change the page
@@ -867,6 +880,12 @@ export default function Dashboard({ session, org }) {
     [org?.id, org?.modules, isAdmin, terms, accessLevels, createHiddenTabs]
   )
 
+  const helpAccess = React.useMemo(
+    () => ({ hasModule, isAdmin, isManager, moduleLevel, hiddenItems }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [org, isAdmin, isManager, accessLevels, hiddenItems]
+  )
+
   const [unreadSubs, setUnreadSubs] = useState([])
   // Rows in the side menu whose page has sections of its own, and those
   // sections: they drop down under the row when you open it.
@@ -927,7 +946,7 @@ export default function Dashboard({ session, org }) {
 
       {/* Not rendered over Settings: that is where the plan is chosen, and a
           wall covering the way out of it would be a trap. */}
-      {planEnded && !wallDismissed && effectiveTab !== 'settings' && (
+      {planEnded && !wallDismissed && effectiveTab !== 'settings' && effectiveTab !== 'help' && (
         <PlanEndedWall
           org={org}
           isAdmin={isAdmin}
@@ -1246,7 +1265,13 @@ export default function Dashboard({ session, org }) {
                 canOpenSafeguarding={hasModule('safeguarding') && moduleLevel('safeguarding') !== 'none' && !hiddenItems.includes('safeguarding')} /></ChildrenGate>}
           {effectiveTab === 'medical_alerts' && <MedicalAlerts org={org} session={session} onNavigate={handleSetTab} />}
           {/* Rendered inside Office below. */}
-          {effectiveTab === 'settings'   && (isAdmin ? <Settings key={settingsSection || 'default'} org={org} session={session} userProfile={userProfile} initialSection={settingsSection || undefined} /> : <RestrictedModule label="Settings" icon="⚙️" onNavigate={handleSetTab} onTrial={onTrial} />)}
+          {effectiveTab === 'settings'   && (isAdmin ? <Settings key={settingsSection || 'default'} org={org} session={session} userProfile={userProfile} initialSection={settingsSection || undefined} onOpenHelp={() => handleSetTab('help')} /> : <RestrictedModule label="Settings" icon="⚙️" onNavigate={handleSetTab} onTrial={onTrial} />)}
+          {effectiveTab === 'help' && (
+            <Suspense fallback={null}>
+              <HelpCentre key={helpKey} access={helpAccess} email={userEmail} fromPage={helpFrom ? pageLabel(helpFrom, ALL_MODULES) : ''}
+                onNavigate={handleSetTab} onStartTour={isAdmin ? () => setTourRole('owner') : undefined} />
+            </Suspense>
+          )}
           {effectiveTab === 'team' && (isManager ? <TeamCentre org={org} session={session} userProfile={userProfile} onNavigate={handleSetTab} hasHR={canUsePeopleHR} /> : <RestrictedModule label="Team" icon="👥" onNavigate={handleSetTab} />)}
           {effectiveTab === 'branding'   && (isAdmin ? <Settings org={org} session={session} userProfile={userProfile} initialSection="branding" /> : <RestrictedModule label="Branding" icon="🎨" onNavigate={handleSetTab} onTrial={onTrial} />)}
 
@@ -1318,7 +1343,7 @@ export default function Dashboard({ session, org }) {
 
 
           {/* ── CATCH-ALL ── */}
-          {!['home','planner','calendar','events_trips','children','medical_alerts','team','templates','settings','branding','registers','volunteers','messaging','newsletter','safeguarding','forms','risk_assessments','reports','impact_outcomes','fundraising','hr','payments','resource_booking','mentoring','parent_portal','projects','projects_list','today','office','__no_access'].includes(effectiveTab) && (
+          {!['home','help','planner','calendar','events_trips','children','medical_alerts','team','templates','settings','branding','registers','volunteers','messaging','newsletter','safeguarding','forms','risk_assessments','reports','impact_outcomes','fundraising','hr','payments','resource_booking','mentoring','parent_portal','projects','projects_list','today','office','__no_access'].includes(effectiveTab) && (
             <ComingSoonModule icon={ALL_MODULES.find(m => m.key === tab)?.icon || '🚧'} label={ALL_MODULES.find(m => m.key === tab)?.label || tab} desc="This module is being built." />
           )}
           </TabTransition>
@@ -1496,6 +1521,7 @@ export default function Dashboard({ session, org }) {
           onSignOut={() => { setShowProfile(false); handleSignOut() }}
           onProfileUpdate={refreshUserProfile}
           onStartTour={isAdmin ? () => { setShowProfile(false); setTourRole('owner') } : undefined}
+          onOpenHelp={() => handleSetTab('help')}
           dockClearance={isMobileBottomNav ? 'calc(76px + env(safe-area-inset-bottom, 0px))' : null}
         />
       )}
