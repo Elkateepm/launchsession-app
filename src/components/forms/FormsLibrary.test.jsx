@@ -75,12 +75,22 @@ test('twin forms are pointed out, and Compare shows just the two', () => {
   expect(screen.getAllByRole('article')).toHaveLength(4)
 })
 
-test('"Other" is gone: forms sit under what they are for', () => {
+test('pick a type by what forms are for, and again to clear it', () => {
   setup()
-  const headings = screen.getAllByRole('heading', { level: 2 }).map(h => h.textContent)
-  expect(headings.some(t => /^Other/.test(t))).toBe(false)
-  expect(headings.some(t => t.startsWith('Staff & volunteers'))).toBe(true)
-  expect(headings.some(t => t.startsWith('Requests & claims'))).toBe(true)
+  const types = within(screen.getByRole('group', { name: 'Type of form' }))
+  expect(types.getAllByRole('button').map(b => b.textContent.trim())).toEqual(['All types 4', 'Safety & health 1', 'Staff & volunteers 2', 'Requests & claims 1'])
+  fireEvent.click(types.getByRole('button', { name: /Staff & volunteers/ }))
+  expect(screen.getAllByRole('article')).toHaveLength(2)
+  fireEvent.click(types.getByRole('button', { name: /Staff & volunteers/ }))
+  expect(screen.getAllByRole('article')).toHaveLength(4)
+})
+
+test('sessions that have just run are one tap from asking about them', () => {
+  const onAsk = jest.fn()
+  const ran = { id: 's1', title: 'Football Fridays', session_date: '2026-11-27' }
+  setup({ ranSessions: [ran], onAsk, askedLabel: () => 'Not asked yet' })
+  fireEvent.click(screen.getByRole('button', { name: /Ask how Football Fridays/ }))
+  expect(onAsk).toHaveBeenCalledWith(ran)
 })
 
 test('More holds the rarer jobs, and Archive archives', () => {

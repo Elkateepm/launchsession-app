@@ -1,8 +1,12 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react'
+import { MotionConfig } from 'framer-motion'
 import { supabase } from '../../lib/supabase'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { ResponseInbox } from './FormsOverview'
 import FormsLibrary, { BTN_BRAND } from './FormsLibrary'
+import SessionFeedbackSheet, { askedLabel } from './SessionFeedbackSheet'
+import { SESSION_TEMPLATES, askedBySession, sessionsThatRan } from './sessionFeedback'
+import { londonDate } from '../../lib/sessionPhase'
 import { replyStats } from './formsRules'
 import { mergeTemplates } from './formTemplates'
 import NewFormBuilder, { CHILD_TAG } from './FormBuilder'
@@ -12,6 +16,7 @@ import { withAlpha } from '../../lib/withAlpha'
 
 const CATEGORIES = [
   { key: 'all',          label: 'All',          icon: '✨' },
+  { key: 'after',        label: 'After a session', icon: '💬' },
   { key: 'youth',        label: 'Youth Work',   icon: '🧒' },
   { key: 'parents',      label: 'Parents',      icon: '👪' },
   { key: 'safeguarding', label: 'Safeguarding', icon: '🛡️' },
@@ -22,8 +27,8 @@ const CATEGORIES = [
 ]
 
 const CATEGORY_COLOR = {
-  youth: '#2563EB', parents: '#DB2777', safeguarding: '#DC2626',
-  volunteers: '#F16063', staff: '#7C3AED', trips: '#D97706', organisation: '#059669',
+  after: '#7C3AED', youth: '#2563EB', parents: '#BE185D', safeguarding: '#DC2626',
+  volunteers: '#B45309', staff: '#4338CA', trips: '#0F766E', organisation: '#047857',
 }
 
 // Tags an imported form may keep. The list no longer groups by tag (see
@@ -284,7 +289,7 @@ const BASE_TEMPLATES = [
 ]
 
 // Built-in set plus the expanded library, deduped on name.
-const TEMPLATES = mergeTemplates(BASE_TEMPLATES)
+const TEMPLATES = mergeTemplates([...SESSION_TEMPLATES, ...BASE_TEMPLATES])
 
 export function EmailFormModal({ form, primary, onClose, recipients }) {
   const withEmail = (recipients || []).filter(r => r.email)
@@ -561,12 +566,15 @@ function NewFormMenu({ onBlank, onTemplates, onCopy, onImport, fullWidth }) {
   )
 }
 
-export default function Forms({ org, session, isAdmin }) {
+export default function Forms({ org, session, isAdmin, askAbout, onNavigate }) {
   const isMobile = useIsMobile()
   const authUserId = session?.user?.id
   const [forms, setForms] = useState([])
   const [submissions, setSubmissions] = useState([])
   const [staff, setStaff] = useState([])
+  const [sessions, setSessions] = useState([])
+  const [sent, setSent] = useState([]) // session_forms rows
+  const [asking, setAsking] = useState(null) // { session } while "Ask how it went" is open
   const [loading, setLoading] = useState(true)
   const [view, setView] = useState('list') // 'list' | 'builder'
   const [selectedForm, setSelectedForm] = useState(null)
@@ -602,19 +610,41 @@ export default function Forms({ org, session, isAdmin }) {
   // whole list back to "Loading".
   const load = useCallback(async (quiet) => {
     if (quiet !== true) setLoading(true)
-    const [{ data: formRows }, { data: subRows }, { data: staffRows }] = await Promise.all([
+    const [{ data: formRows }, { data: subRows }, { data: staffRows }, { data: sessionRows }, { data: sentRows }] = await Promise.all([
       supabase.from('org_forms').select('*').eq('org_id', org.id).order('updated_at', { ascending: false }),
-      supabase.from('form_submissions').select('id, form_id, data, created_at, viewed_at, review_status, flags, submitted_name').eq('org_id', org.id).order('created_at', { ascending: false }).limit(3000),
+      // '*' because session_id only exists once its migration has run, and naming
+      // a missing column would empty the page.
+      supabase.from('form_submissions').select('*').eq('org_id', org.id).order('created_at', { ascending: false }).limit(3000),
       supabase.from('user_profiles').select('id, full_name, role').eq('org_id', org.id),
+      supabase.from('sessions').select('id, title, session_date, end_date, start_time, end_time, status, session_type, cancelled_at, closed_at, lead_staff_id')
+        .eq('org_id', org.id).lte('session_date', londonDate()).order('session_date', { ascending: false }).limit(300),
+      supabase.from('session_forms').select('session_id, form_id, created_at').eq('org_id', org.id).order('created_at', { ascending: false }).limit(1000),
     ])
     setForms(formRows || [])
     setSubmissions(subRows || [])
     setStaff(staffRows || [])
+    setSessions(sessionRows || [])
+    setSent(sentRows || [])
     setLoading(false)
   }, [org.id])
 
   useEffect(() => { load() }, [load])
   const refreshQuietly = useCallback(() => load(true), [load])
+
+  // Sent here from a session's own menu: open on that session, once it has loaded.
+  const askedFor = useRef(null)
+  useEffect(() => {
+    if (!askAbout || loading || askedFor.current === askAbout.token) return
+    askedFor.current = askAbout.token
+    const target = sessions.find(s => s.id === askAbout.id)
+    if (target) { setAsking({ session: target }); return }
+    supabase.from('sessions').select('*').eq('org_id', org.id).eq('id', askAbout.id).maybeSingle()
+      .then(({ data }) => { setAsking({ session: data || null }) })
+  }, [askAbout, loading, sessions, org.id])
+
+  const ranSessions = React.useMemo(() => sessionsThatRan(sessions), [sessions])
+  const asked = React.useMemo(() => askedBySession({ sessions, forms, sent, submissions, canView: canViewSubmissions }), [sessions, forms, sent, submissions, canViewSubmissions])
+  const noteSent = useCallback(row => setSent(list => [row, ...list.filter(r => r.session_id !== row.session_id || r.form_id !== row.form_id)]), [])
 
   const deleteForm = async (form) => {
     if (!window.confirm(`Delete "${form.name}"? All submissions will be lost, and it will be detached from any sessions it's linked to.`)) return
@@ -659,7 +689,7 @@ export default function Forms({ org, session, isAdmin }) {
   })
 
   const applyTemplate = (t) => {
-    setSelectedForm({ name: t.name, description: t.desc, tag: 'Registration', fields: t.fields.map((f, i) => ({ ...f, id: Date.now() + i })) })
+    setSelectedForm({ name: t.name, description: t.desc, purpose: t.purpose || null, tag: 'Registration', fields: t.fields.map((f, i) => ({ ...f, id: Date.now() + i })) })
     setView('builder')
   }
 
@@ -694,6 +724,7 @@ export default function Forms({ org, session, isAdmin }) {
   ].filter(Boolean)
 
   return (
+    <MotionConfig reducedMotion="user">
     <div style={{ background: 'var(--bg)', minHeight: '100%', padding: isMobile ? 16 : 24, boxSizing: 'border-box' }}>
 
       <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'flex-end', gap: 14, marginBottom: 18 }}>
@@ -736,6 +767,10 @@ export default function Forms({ org, session, isAdmin }) {
           loading={loading}
           isAdmin={isAdmin}
           canViewSubmissions={canViewSubmissions}
+          ranSessions={ranSessions}
+          asked={asked}
+          askedLabel={askedLabel}
+          onAsk={s => setAsking({ session: s })}
           onCreate={openBlank}
           onTemplates={() => setSection('templates')}
           onEdit={openForEdit}
@@ -753,6 +788,7 @@ export default function Forms({ org, session, isAdmin }) {
           key={replyTarget.n}
           org={org}
           forms={forms.filter(canViewSubmissions)}
+          sessions={sessions}
           initialFilter={replyTarget.filter}
           initialFormId={replyTarget.formId}
           initialOpenId={replyTarget.openId}
@@ -784,11 +820,11 @@ export default function Forms({ org, session, isAdmin }) {
                 const color = CATEGORY_COLOR[t.category] || primary
                 return (
                   <button key={t.name} type="button" onClick={() => applyTemplate(t)}
-                    style={{ padding: 16, borderRadius: 16, border: `1px solid ${withAlpha(color, '25')}`, background: `${withAlpha(color, '08')}`, cursor: 'pointer', textAlign: 'left', fontFamily: 'inherit' }}>
-                    <div style={{ width: 34, height: 34, borderRadius: 10, background: `linear-gradient(135deg, ${color}, ${withAlpha(color, 'CC')})`, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 16, marginBottom: 10 }}><Icon name={t.icon} /></div>
+                    style={{ padding: 16, borderRadius: 16, border: 'none', background: withAlpha(color, '1F'), cursor: 'pointer', textAlign: 'left', fontFamily: 'inherit' }}>
+                    <div style={{ width: 34, height: 34, borderRadius: 10, background: color, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 16, marginBottom: 10 }}><Icon name={t.icon} /></div>
                     <div style={{ fontSize: 13.5, fontWeight: 800, color: 'var(--text)', marginBottom: 4 }}>{t.name}</div>
-                    <div style={{ fontSize: 11.5, color: 'var(--text3)', lineHeight: 1.4, marginBottom: 10 }}>{t.desc}</div>
-                    <div style={{ fontSize: 10.5, fontWeight: 700, color, background: withAlpha(color, '14'), borderRadius: 99, padding: '3px 9px', display: 'inline-block' }}>{t.fields.length} questions</div>
+                    <div style={{ fontSize: 12.5, color: 'var(--text2, var(--text3))', lineHeight: 1.45, marginBottom: 10 }}>{t.desc}</div>
+                    <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text2, var(--text))' }}>{t.fields.length} questions</div>
                   </button>
                 )
               })}
@@ -797,6 +833,22 @@ export default function Forms({ org, session, isAdmin }) {
         </div>
       )}
 
+      {asking && (
+        <SessionFeedbackSheet
+          org={org}
+          userId={authUserId}
+          isAdmin={isAdmin}
+          forms={forms}
+          sessions={ranSessions}
+          asked={asked}
+          sent={sent}
+          initialSession={asking.session}
+          onClose={() => setAsking(null)}
+          onFormCreated={form => setForms(list => [form, ...list])}
+          onSent={noteSent}
+          onReflect={onNavigate && (id => { setAsking(null); onNavigate('planner', { reflectSessionId: id }) })}
+        />
+      )}
       {emailModalFor && (
         <EmailFormModal form={emailModalFor} primary={primary} onClose={() => setEmailModalFor(null)} />
       )}
@@ -817,5 +869,6 @@ export default function Forms({ org, session, isAdmin }) {
         />
       )}
     </div>
+    </MotionConfig>
   )
 }

@@ -6,6 +6,7 @@ import Icon from '../../lib/icons'
 import { relative } from '../office/officeHub'
 import { replierName } from './formsRules'
 import { CARD, BTN, BTN_BRAND } from './FormsLibrary'
+import { sessionDay } from './sessionFeedback'
 
 // Replies to every form, in one inbox.
 //
@@ -42,10 +43,11 @@ const show = v => {
   return v === null || v === undefined || v === '' ? '—' : String(v)
 }
 
-export function ResponseInbox({ org, forms = [], initialFilter = 'all', initialFormId = null, initialOpenId = null, onChanged }) {
+export function ResponseInbox({ org, forms = [], sessions = [], initialFilter = 'all', initialFormId = null, initialOpenId = null, onChanged }) {
   const isMobile = useIsMobile()
   const [filter, setFilter] = useState(initialFilter)
   const [formId, setFormId] = useState(initialFormId || 'all')
+  const [sessionId, setSessionId] = useState('all')
   const [rows, setRows] = useState([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
@@ -78,7 +80,9 @@ export function ResponseInbox({ org, forms = [], initialFilter = 'all', initialF
     if (open && !open.viewed_at) markRead([open.id])
   }, [open, markRead])
 
-  const inForm = useMemo(() => rows.filter(r => formId === 'all' || r.form_id === formId), [rows, formId])
+  const inForm = useMemo(() => rows.filter(r => (formId === 'all' || r.form_id === formId) && (sessionId === 'all' || r.session_id === sessionId)), [rows, formId, sessionId])
+  const sessionOf = r => (r.session_id ? sessions.find(s => s.id === r.session_id) : null)
+  const sessionsWithReplies = sessions.filter(s => rows.some(r => r.session_id === s.id))
   const counts = useMemo(() => ({
     all: inForm.length,
     new: inForm.filter(r => !r.viewed_at).length,
@@ -124,6 +128,7 @@ export function ResponseInbox({ org, forms = [], initialFilter = 'all', initialF
               day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London',
             })}
           </div>
+          {sessionOf(open) && <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--text)', marginTop: 3 }}>About {sessionOf(open).title}, {sessionDay(sessionOf(open))}</div>}
 
           {open.flags?.length > 0 && (
             <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap', marginTop: 14 }}>
@@ -179,6 +184,16 @@ export function ResponseInbox({ org, forms = [], initialFilter = 'all', initialF
           <option value="all">Every form</option>
           {formsWithReplies.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
         </select>
+        {sessionsWithReplies.length > 0 && (
+          <select aria-label="Replies about" value={sessionId} onChange={e => setSessionId(e.target.value)} style={{
+            minHeight: 44, padding: '0 12px', borderRadius: 11, border: '1px solid var(--border)', background: 'var(--surface)',
+            color: 'var(--text2, #334155)', fontSize: 13, fontWeight: 700, fontFamily: 'inherit', maxWidth: '100%',
+            flex: isMobile ? '1 1 100%' : '0 1 260px', minWidth: 0,
+          }}>
+            <option value="all">Any session</option>
+            {sessionsWithReplies.map(s => <option key={s.id} value={s.id}>{s.title}, {sessionDay(s)}</option>)}
+          </select>
+        )}
         {unreadHere.length > 0 && (
           <button type="button" onClick={() => markRead(unreadHere)} style={{ ...BTN, marginLeft: isMobile ? 0 : 'auto', width: isMobile ? '100%' : 'auto' }}>
             <Icon name="✓" /> Mark {unreadHere.length === 1 ? 'it' : `all ${unreadHere.length}`} as read
@@ -236,7 +251,7 @@ export function ResponseInbox({ org, forms = [], initialFilter = 'all', initialF
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: 14.5, fontWeight: fresh ? 900 : 700, color: 'var(--text)', overflowWrap: 'anywhere' }}>{replierName(r)}</div>
-                  <div style={{ fontSize: 12.5, color: 'var(--text3)', marginTop: 2 }}>{form?.name || 'Form'} · {relative(r.created_at)}</div>
+                  <div style={{ fontSize: 12.5, color: 'var(--text3)', marginTop: 2 }}>{form?.name || 'Form'}{sessionOf(r) ? ` · ${sessionOf(r).title}` : ''} · {relative(r.created_at)}</div>
                 </div>
                 {flagged && <span style={{ padding: '4px 10px', borderRadius: 99, fontSize: 11.5, fontWeight: 700, background: 'var(--danger-bg)', color: 'var(--danger-text)', flexShrink: 0 }}>To check</span>}
                 {fresh && <span style={{ padding: '4px 10px', borderRadius: 99, fontSize: 11.5, fontWeight: 800, background: 'var(--org-solid)', color: 'var(--org-on-solid)', flexShrink: 0 }}>New</span>}

@@ -929,7 +929,7 @@ export default async function handler(req, res) {
     }
 
     // ── Existing form-email flow ──
-    const { form_id, emails } = req.body || {}
+    const { form_id, emails, session_id } = req.body || {}
     if (!form_id || !Array.isArray(emails) || emails.length === 0) {
       return res.status(400).json({ error: 'Missing form_id or emails' })
     }
@@ -947,6 +947,17 @@ export default async function handler(req, res) {
     if (orgErr || !org?.slug) return res.status(404).json({ error: 'Organisation not found' })
 
     const baseFormUrl = `https://app.launchsession.co.uk/forms/${org.slug}/${form.id}`
+
+    // Asking about a session that has run: the link names the session, so the
+    // reply is kept with it. Looked up here so the email can only ever name a
+    // session of the caller's own organisation.
+    let about = null
+    if (session_id) {
+      const { data: ran } = await adminClient.from('sessions').select('id, title, session_date').eq('id', session_id).eq('org_id', profile.org_id).maybeSingle()
+      if (!ran) return res.status(404).json({ error: 'Session not found for your organisation' })
+      const day = ran.session_date ? new Date(`${ran.session_date}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }) : null
+      about = { id: ran.id, title: ran.title, line: `It is about ${ran.title}${day ? ` on ${day}` : ''}.` }
+    }
 
     // Each link carries the recipient row it was sent to, so a response ticks
     // off the right invite instead of being matched back by whichever
@@ -967,6 +978,9 @@ export default async function handler(req, res) {
     )
     // cleanEmails are already trimmed and lowercased, so this matches directly.
     const formUrlFor = email => {
+      // No recipient on a session link: feedback asks for a name only if people
+      // want to give one, and the recipient row would name them anyway.
+      if (about) return `${baseFormUrl}?s=${encodeURIComponent(about.id)}`
       const recipientId = recipientIdByEmail.get(email)
       return recipientId ? `${baseFormUrl}?r=${encodeURIComponent(recipientId)}` : baseFormUrl
     }
@@ -984,8 +998,8 @@ export default async function handler(req, res) {
           org_reply_to: org.contact_email,
             // From the plan, via branding_enabled: no LaunchSession marks.
             branded: org.branding_enabled === true,
-          form_name: form.name,
-          form_description: form.description,
+          form_name: about ? `${form.name}${/[?!.]$/.test(form.name) ? '' : ':'} ${about.title}` : form.name,
+          form_description: about ? about.line : form.description,
           form_url: formUrlFor(email),
           sender_name: profile.full_name,
         },
