@@ -88,9 +88,9 @@ describe('caveats', () => {
     expect(c.join(' ')).toContain('too short to report retention')
   })
 
-  it('always names the demographics the system does not hold', () => {
-    // A funder who spots an unstated gap distrusts the whole document.
-    expect(buildCaveats(base, terms).join(' ')).toContain('Ethnicity, gender, postcode')
+  it('no longer claims demographics are not recorded: the form asks, and gaps are counted under Who they are', () => {
+    // A funder who spots a false statement distrusts the whole document.
+    expect(buildCaveats(base, terms).join(' ')).not.toMatch(/not recorded in this system/)
   })
 
   it('always states that scores are staff judgements', () => {

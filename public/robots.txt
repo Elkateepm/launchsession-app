@@ -11,4 +11,7 @@ Disallow: /invite
 Disallow: /reset-password
 Disallow: /create-password
 
+# Pay links for one family's charge. Private by being unguessable; never index them.
+Disallow: /fees/
+
 Sitemap: https://www.launchsession.co.uk/sitemap.xml

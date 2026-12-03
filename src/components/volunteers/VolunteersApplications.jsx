@@ -51,7 +51,7 @@ export default function VolunteersApplications({ org, applicants, onDataChange, 
                     )}
                     {a.dbs_number && <div style={{ fontSize: 10.5, color: 'var(--text-faint)', marginTop: 2 }}>DBS: {a.dbs_number}{a.dbs_expiry ? ` (expires ${new Date(a.dbs_expiry).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })})` : ''}</div>}
                     {a.notes && <div style={{ fontSize: 11.5, color: 'var(--text2)', marginTop: 6, fontStyle: 'italic' }}>"{a.notes}"</div>}
-                    <div style={{ fontSize: 10, color: 'var(--text-faint)', marginTop: 6 }}>Applied {new Date(a.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</div>
+                    <div style={{ fontSize: 10, color: 'var(--text-faint)', marginTop: 6 }}>Applied {new Date(a.submitted_at || a.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</div>
                   </div>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 6, flexShrink: 0 }}>
                     <button onClick={() => onApprovePublic?.(a)} style={{ fontSize: 11.5, fontWeight: 800, padding: '6px 12px', borderRadius: 8, border: 'none', background: 'rgba(34,197,94,0.12)', color: 'var(--ok-text)', cursor: 'pointer', whiteSpace: 'nowrap' }}><Icon name="✓" /> Approve & Invite</button>

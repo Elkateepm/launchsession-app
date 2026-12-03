@@ -13,6 +13,7 @@ import Icon from '../../lib/icons'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { withAlpha } from '../../lib/withAlpha'
 import { todayInLondon } from '../../lib/today'
+import { startsOnSignIn, startSessionOnFirstSignIn } from '../../lib/registerOpening'
 import RegisterHero, { BandPill, ON_BAND, bandBar } from './RegisterHero'
 import { orgBrand } from '../shared/OrgPageHero'
 import RegisterTeam from './RegisterTeam'
@@ -20,6 +21,7 @@ import { allergyLabel } from '../../lib/allergyLabel'
 import { medicalFlag } from '../../lib/medicalFlag'
 import { useScrollFade } from '../../hooks/useScrollFade'
 import SessionRiskRow from '../riskassessments/SessionRiskRow'
+import { useModuleAccess } from '../../context/ModuleAccessContext'
 
 const COLLECTION_TYPES = [
   { key: 'approved_adult', label: 'Approved adult' },
@@ -57,8 +59,9 @@ function computeRegisterState(session, attendanceRows) {
   const now = `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`
   const end = session.end_time ? `${session.end_date || session.session_date}T${session.end_time.slice(0, 5)}` : null
   if (started) return end && now >= end ? 'ending' : 'live'
-  const start = session.start_time ? `${session.session_date}T${session.start_time.slice(0, 5)}` : null
-  return session.register_opened_at || (start && now >= start) ? 'register_open' : 'upcoming'
+  // Open for arrivals before the start time too (lib/registerOpening); the
+  // first sign-in starts the session.
+  return 'register_open'
 }
 
 const STATE_LABEL = { upcoming: 'Upcoming', register_open: 'Register open', live: 'Live', ending: 'Ending', closed: 'Closed' }
@@ -70,10 +73,20 @@ function fmtTime(d) {
 }
 
 export default function LiveRegister({ session: initialSession, org, authUserId, userRole, onClose, onNavigate, backLabel = 'Back to registers' }) {
+  const { levels: accessLevels } = useModuleAccess() || {}
+  const canOpenSafeguarding = (accessLevels?.safeguarding || 'edit') !== 'none'
   const [session, setSession] = useState(initialSession)
   const [loadError, setLoadError] = useState('')
   const [starting, setStarting] = useState(false)
   const loadingRef = useRef(false)
+  // Every local attendance save bumps this. A refresh that began before a save
+  // reads the row as it was, so its result is thrown away rather than painted
+  // over the save -- otherwise a child just signed out showed as on site until
+  // the next poll, with a Sign out button that recorded the departure twice.
+  const writeSeq = useRef(0)
+  // A reload asked for while one is in flight is queued, not dropped.
+  const reloadQueued = useRef(false)
+  const loadRef = useRef(null)
   const pendingAttendance = useRef(new Set())
   const isMobile = useIsMobile()
   const { groups: orgGroups } = useOrgSettings(org?.id)
@@ -131,8 +144,10 @@ export default function LiveRegister({ session: initialSession, org, authUserId,
   useEffect(() => { loadPaymentBalances() }, [loadPaymentBalances])
 
   const load = useCallback(async () => {
-    if (!session?.id || !org?.id || loadingRef.current) return
+    if (!session?.id || !org?.id) return
+    if (loadingRef.current) { reloadQueued.current = true; return }
     loadingRef.current = true
+    const startSeq = writeSeq.current
     try {
     const results = await Promise.all([
       supabase.from('children').select('*').eq('org_id', org.id).order('first_name'),
@@ -146,6 +161,7 @@ export default function LiveRegister({ session: initialSession, org, authUserId,
     const failed = [results[0], results[1], results[2], results[6]].find(result => result.error)
     if (failed) throw failed.error
     const [{ data: childData }, { data: attData }, { data: ssData }, { data: noteData }, { data: auditData }, { count: sgCount }, { data: freshSession }] = results
+    if (writeSeq.current !== startSeq) { reloadQueued.current = true; return }
     setSession(freshSession)
     setLoadError('')
     setChildren(childData || [])
@@ -169,8 +185,13 @@ export default function LiveRegister({ session: initialSession, org, authUserId,
       setTeamPeople(people)
     }
     } catch (error) { setLoadError('Could not refresh the register. Check your connection and retry.') }
-    finally { loadingRef.current = false; setLoading(false) }
+    finally {
+      loadingRef.current = false
+      setLoading(false)
+      if (reloadQueued.current) { reloadQueued.current = false; setTimeout(() => loadRef.current?.(), 0) }
+    }
   }, [session?.id, session?.closed_by, session?.reopened_by, org?.id])
+  loadRef.current = load
 
   useEffect(() => { load() }, [load])
 
@@ -254,6 +275,7 @@ export default function LiveRegister({ session: initialSession, org, authUserId,
   async function upsertAttendance(childId, patch) {
     if (pendingAttendance.current.has(childId) || loadError || session.closed_at) return false
     pendingAttendance.current.add(childId)
+    writeSeq.current += 1
     try {
       const existing = attendanceByChild[childId]
       const query = existing
@@ -261,6 +283,7 @@ export default function LiveRegister({ session: initialSession, org, authUserId,
         : supabase.from('attendance').insert({ org_id: org.id, session_id: session.id, child_id: childId, ...patch })
       const { data, error } = await query.select('*').single()
       if (error || !data) throw error || new Error('Not saved')
+      writeSeq.current += 1
       setAttendance(prev => [...prev.filter(row => row.child_id !== childId), data])
       return true
     } catch (error) {
@@ -271,9 +294,14 @@ export default function LiveRegister({ session: initialSession, org, authUserId,
 
   const handleSignIn = async (child) => {
     const now = new Date().toISOString()
-    await markWithUndo(child,
+    const ok = await markWithUndo(child,
       { status: 'signed_in', signed_in_at: now, signed_in_by: authUserId },
       `${child.first_name} signed in at ${fmtTime(now)}`)
+    // The first sign-in starts the session (the database does the same).
+    if (ok && startsOnSignIn(session)) {
+      const saved = await startSessionOnFirstSignIn({ supabase, session, orgId: org.id, userId: authUserId, role: userRole, nowIso: now })
+      if (saved?.opened_at) setSession(prev => ({ ...prev, ...saved }))
+    }
   }
 
   const handleQuickSignOut = async (child) => {
@@ -308,7 +336,7 @@ export default function LiveRegister({ session: initialSession, org, authUserId,
   const handleRaiseSafeguardingConcern = async (child, summary) => {
     const { data: profile } = await supabase.from('user_profiles').select('full_name').eq('id', authUserId).maybeSingle()
     const childName = child ? `${child.first_name} ${child.last_name}`.trim() : null
-    await supabase.from('cause_for_concern').insert({
+    const { error: raiseErr } = await supabase.from('cause_for_concern').insert({
       org_id: org.id, submitted_by: authUserId, submitter_name: profile?.full_name || 'Team member',
       child_name: childName, child_id: child?.id || null, concern_type: 'other', description: summary,
       date_of_incident: todayInLondon(),
@@ -316,7 +344,10 @@ export default function LiveRegister({ session: initialSession, org, authUserId,
       session_id: session?.id || null,
       status: 'open', priority: 'medium',
     })
-    if (isVolunteerView) { showToast('Concern sent to your safeguarding lead.'); return }
+    if (raiseErr) { showToast('The concern did not save. Try again, or tell your safeguarding lead straight away.'); return }
+    // Staff without safeguarding access can report a concern but not open the
+    // safeguarding file, so they get the same confirmation volunteers do.
+    if (isVolunteerView || !canOpenSafeguarding) { showToast('Concern sent to your safeguarding lead.'); return }
     showToast('Safeguarding concern raised — complete details in Safeguarding.')
     if (onNavigate) onNavigate('safeguarding', { subTab: 'concerns' })
   }

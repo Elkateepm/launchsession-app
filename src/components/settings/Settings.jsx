@@ -8,6 +8,7 @@ import { makeHasModule, trialDaysRemaining, isPlanEnded, ACCESS_MODULES } from '
 import { getThemeChoice, setThemeChoice, resolveTheme } from '../../lib/theme'
 import OrgSettingsPanel from './OrgSettingsPanel'
 import AccessSection from './AccessSection'
+import SupportSection from '../support/SupportSection'
 import {
   isPushSupported, getNotificationPermission, subscribeToPush, unsubscribeFromPush,
   getCurrentSubscription, listMySubscriptions, revokeSubscriptionById, sendTestNotification,
@@ -19,8 +20,11 @@ import { signOne } from '../../lib/storageUrl'
 import Icon from '../../lib/icons'
 import BrandingCentre from './branding/BrandingCentre'
 import { withAlpha } from '../../lib/withAlpha'
+import WhatsAppConnection from './WhatsAppConnection'
 import SettingsWorkspace, { SETTINGS_NAV as NAV } from './SettingsWorkspace'
 import { CHARITY_DISCOUNT_PERCENT, REGULATORS, regulatorFor, normaliseCharityNumber, guessRegulator, charityNumberError, hasCharityDiscount, discountedPence } from '../../lib/charityDiscount'
+import InviteAccessChoice from './access/InviteAccessChoice'
+import { inviteAccessBody } from '../../lib/accessModel'
 
 // Shown everywhere an org logo would go, whenever the org hasn't set one (or has removed one)
 const FALLBACK_LOGO_URL = '/launchsession-badge.png'
@@ -311,7 +315,10 @@ function OrgTypeCard({ org }) {
   )
 }
 
-const profileFromOrg = org => Object.fromEntries(['name', 'charity_number', 'website', 'address', 'contact_email', 'contact_phone', 'description'].map(key => [key, org?.[key] || '']))
+const profileFromOrg = org => ({
+  ...Object.fromEntries(['name', 'charity_number', 'website', 'address', 'contact_email', 'contact_phone', 'description'].map(key => [key, org?.[key] || ''])),
+  show_sign_in_profile: org?.show_sign_in_profile === true,
+})
 
 function OrgSection({ org, onDirtyChange }) {
   const isMobile = useIsMobile()
@@ -348,8 +355,9 @@ function OrgSection({ org, onDirtyChange }) {
     if (!org?.id) { setError('Your organisation could not be found. Reload and try again.'); return }
     setSaving(true); setError(''); setMessage('')
     const draft = { ...form, name: form.name.trim() }
+    const patch = Object.fromEntries(Object.entries(draft).filter(([key]) => form[key] !== baseline[key]))
     try {
-      const { data, error: saveError } = await supabase.from('organisations').update(draft).eq('id', org.id).select('id').single()
+      const { data, error: saveError } = await supabase.from('organisations').update(patch).eq('id', org.id).select('id').single()
       if (saveError) throw saveError
       if (data?.id !== org.id) throw new Error('Your changes were not saved. Please check your access and try again.')
       setForm(draft); setBaseline(draft); onDirtyChange(false)
@@ -379,6 +387,10 @@ function OrgSection({ org, onDirtyChange }) {
               <Field label="Contact phone"><input autoComplete="tel" type="tel" style={inp} value={form.contact_phone} onChange={e => set('contact_phone', e.target.value)} placeholder="Phone number" /></Field>
             </div>
             <Field label="About your organisation"><textarea rows={3} style={{ ...inp, resize: 'vertical' }} value={form.description} onChange={e => set('description', e.target.value)} placeholder="A few words about what you do…" /></Field>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 44, marginBottom: 14, fontSize: 13, color: 'var(--text)' }}>
+              <input type="checkbox" checked={form.show_sign_in_profile} onChange={e => set('show_sign_in_profile', e.target.checked)} />
+              Show your description and website publicly on your sign-in page
+            </label>
           </fieldset>
           {error && <div role="alert" style={{ padding: 12, marginBottom: 14, borderRadius: 10, background: 'var(--danger-bg)', color: 'var(--danger-text)', fontSize: 13, lineHeight: 1.5 }}>{error}</div>}
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', justifyContent: 'space-between', paddingTop: 16, borderTop: '1px solid var(--border)' }}>
@@ -1070,7 +1082,7 @@ function NotificationsSection({ org, session: authSession }) {
   )
 }
 
-function IntegrationsSection() {
+function IntegrationsSection({ isAdmin }) {
   const isMobile = useIsMobile()
   const integrations = [
     { name: 'Google Calendar', icon: '📅', status: 'available', desc: 'Sync sessions with Google Calendar' },
@@ -1081,6 +1093,10 @@ function IntegrationsSection() {
     { name: 'Stripe', icon: '💳', status: 'coming_soon', desc: 'Accept payments and donations' },
   ]
   return (
+    <>
+    <SettingCard title="WhatsApp" description="Send forms to families, staff and volunteers on WhatsApp">
+      <WhatsAppConnection isAdmin={isAdmin} />
+    </SettingCard>
     <SettingCard title="Integrations" description="Connect LaunchSession with your other tools">
       <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: 10 }}>
         {integrations.map(i => (
@@ -1101,6 +1117,7 @@ function IntegrationsSection() {
         ))}
       </div>
     </SettingCard>
+    </>
   )
 }
 
@@ -1559,32 +1576,11 @@ function AppearanceSection() {
   )
 }
 
-function HelpSection() {
-  const links = [
-    { icon: '📖', title: 'Knowledge Base', desc: 'Guides and how-to articles', href: '#' },
-    { icon: '🎥', title: 'Training Videos', desc: 'Step-by-step video tutorials', href: '#' },
-    { icon: '💬', title: 'Contact Support', desc: 'Get help from our team', href: 'mailto:hello@launchsession.co.uk' },
-    { icon: '💡', title: 'Feature Requests', desc: 'Suggest new features', href: 'mailto:hello@launchsession.co.uk?subject=Feature Request' },
-    { icon: '🐛', title: 'Report a Bug', desc: 'Let us know something is broken', href: 'mailto:hello@launchsession.co.uk?subject=Bug Report' },
-  ]
-  return (
-    <SettingCard title="Help & Support">
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        {links.map(l => (
-          <a key={l.title} href={l.href} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 14px', border: '1px solid var(--border)', borderRadius: 10, textDecoration: 'none', transition: 'background 0.15s' }}
-            onMouseEnter={e => e.currentTarget.style.background = 'var(--surface2)'}
-            onMouseLeave={e => e.currentTarget.style.background = 'var(--surface)'}>
-            <span style={{ fontSize: 22 }}><Icon name={l.icon} /></span>
-            <div>
-              <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text)' }}>{l.title}</div>
-              <div style={{ fontSize: 12, color: 'var(--text-faint)' }}>{l.desc}</div>
-            </div>
-            <span style={{ marginLeft: 'auto', color: 'var(--text-faint)', fontSize: 16 }}>›</span>
-          </a>
-        ))}
-      </div>
-    </SettingCard>
-  )
+// The help centre is its own page, because only admins can open Settings. This
+// row and any saved ?section=help link lead there.
+function GoToHelp({ onOpen }) {
+  useEffect(() => { onOpen?.() }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  return null
 }
 
 function SafeguardingSection({ org }) {
@@ -2211,6 +2207,10 @@ function InviteUserModal({ org, session, onClose, onInvited }) {
   const [email, setEmail] = useState('')
   const [name, setName] = useState('')
   const [role, setRole] = useState('staff')
+  // Only admins reach this form, so for a manager or staff member they can
+  // choose what the person will be able to open.
+  const [accessChoice, setAccessChoice] = useState('role')
+  const choosingAccess = role === 'manager' || role === 'staff'
   const [sending, setSending] = useState(false)
   const [error, setError] = useState('')
 
@@ -2222,7 +2222,7 @@ function InviteUserModal({ org, session, onClose, onInvited }) {
       const res = await fetch('/api/invite-volunteer', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${session?.access_token}` },
-        body: JSON.stringify({ email: email.trim(), name: name.trim(), org_id: org.id, org_slug: org.slug, role }),
+        body: JSON.stringify({ email: email.trim(), name: name.trim(), org_id: org.id, org_slug: org.slug, role, ...(choosingAccess ? inviteAccessBody(accessChoice) : {}) }),
       })
       const json = await res.json()
       if (json.error) throw new Error(json.error)
@@ -2246,10 +2246,12 @@ function InviteUserModal({ org, session, onClose, onInvited }) {
         <Field label="Role">
           <select style={inp} value={role} onChange={e => setRole(e.target.value)}>
             <option value="admin">Admin — full access</option>
+            <option value="manager">Manager — runs the team</option>
             <option value="staff">Staff — day-to-day access</option>
             <option value="volunteer">Volunteer — limited access</option>
           </select>
         </Field>
+        {choosingAccess && <div style={{ marginTop: 4 }}><InviteAccessChoice role={role} value={accessChoice} onChange={setAccessChoice} name="settings-invite-access" /></div>}
 
         <div style={{ display: 'flex', gap: 10, marginTop: 20 }}>
           <button onClick={onClose} style={{ minHeight: 44, minWidth: 44,  flex: 1, padding: 11, borderRadius: 10, border: '1.5px solid var(--border)', background: 'var(--surface)', color: 'var(--text3)', fontWeight: 700, cursor: 'pointer' }}>Cancel</button>
@@ -2262,7 +2264,7 @@ function InviteUserModal({ org, session, onClose, onInvited }) {
   )
 }
 
-export default function Settings({ org, session, userProfile, initialSection }) {
+export default function Settings({ org, session, userProfile, initialSection, onOpenHelp }) {
   const isMobile = useIsMobile()
   const { refreshOrg } = useOrg()
   const brandingEnabled = org?.branding_enabled !== false
@@ -2329,13 +2331,14 @@ export default function Settings({ org, session, userProfile, initialSection }) 
       case 'users':           return <UsersSection org={org} session={session} isAdmin={isAdmin} currentUserId={session?.user?.id} />
       case 'access':         return <AccessSection org={org} isAdmin={isAdmin} />
       case 'security':       return <SecuritySection />
+      case 'support':        return isAdmin ? <SupportSection /> : null
       case 'notifications':  return <NotificationsSection org={org} session={session} />
-      case 'integrations':   return <IntegrationsSection />
+      case 'integrations':   return <IntegrationsSection isAdmin={isAdmin} />
       case 'billing':        return <BillingSection org={org} session={session} isAdmin={isAdmin} refreshOrg={refreshOrg} />
       case 'registers':      return <GroupsSection org={org} refreshOrg={refreshOrg} />
       case 'sessions':       return <VenuesSection org={org} isAdmin={isAdmin} />
       case 'safeguarding':   return <SafeguardingSection org={org} />
-      case 'help':           return <HelpSection />
+      case 'help':           return <GoToHelp onOpen={onOpenHelp} />
       default:               return <ComingSoon label={NAV.find(n => n.key === active)?.label || active} />
     }
   }

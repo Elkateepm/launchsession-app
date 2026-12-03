@@ -4,6 +4,8 @@ import { useIsMobile } from '../../hooks/useIsMobile'
 import { useOrgSettings } from '../../hooks/useOrgSettings'
 import { PeopleHeader, PeopleTabs, PeopleSummary, PeopleRoster, PeopleProfileDrawer } from './PeopleWorkspace'
 import QRShareSheet from '../shared/QRShareSheet'
+import { orgBrand } from '../shared/OrgPageHero'
+import { withAlpha } from '../../lib/withAlpha'
 import AddPersonChooser from './AddPersonChooser'
 import HandoverRegistration from './HandoverRegistration'
 import { Avatar, glass, inputStyle, btnGhost, btnPrimary } from '../volunteers/vh_shared'
@@ -12,6 +14,9 @@ import { useTerms } from '../../context/OrgContext'
 import Icon from '../../lib/icons'
 import { readableDbError } from '../../lib/dbErrors'
 import { uploadChildPhoto } from '../../lib/childPhoto'
+import AddYoungPeopleModal from './AddYoungPeopleModal'
+import { aboutLines } from '../../lib/youngPersonFields'
+import { useAreaFor } from '../../hooks/useAreaFor'
 
 const CONSENT_TYPES = [
   { key: 'photo', label: 'Photo consent' },
@@ -39,9 +44,10 @@ function hasMedicalAlert(child) {
   return medicalAlerts(child).length > 0
 }
 
-export default function ChildrenDirectory({ org, session, onNavigate, initialOpenRequestsTab, initialOpenChildId, canOpenSafeguarding = false }) {
+export default function ChildrenDirectory({ org, session, onNavigate, initialOpenRequestsTab, initialOpenChildId, initialFocus = null, canOpenSafeguarding = false, canOpenMap = false }) {
   const isMobile = useIsMobile()
   const primary = org?.primary_color || '#7C5CFC'
+  const brand = orgBrand(org)
   const authUserId = session?.user?.id
   const { groups: orgGroups } = useOrgSettings(org?.id)
 
@@ -65,6 +71,15 @@ export default function ChildrenDirectory({ org, session, onNavigate, initialOpe
   const [showInvite, setShowInvite] = useState(false)
   const [showQR, setShowQR] = useState(false)
   const [mainTab, setMainTab] = useState(initialOpenRequestsTab ? 'requests' : 'directory')
+  // Sent from the map on Insights: just the people in an area, or the ones
+  // missing a detail, until "Show everyone". Other filters are cleared so the
+  // list is exactly who the map meant.
+  const [focus, setFocus] = useState(null)
+  useEffect(() => {
+    if (!initialFocus?.ids) return
+    setFocus({ ids: new Set(initialFocus.ids), label: initialFocus.label || '' })
+    setSearch(''); setGroupFilter('all'); setQuickFilter(null); setMainTab('directory')
+  }, [initialFocus])
 
   // A bell/push tap for a new registration lands here with the flag set —
   // jump straight to the Requests tab instead of making the admin find it.
@@ -136,7 +151,7 @@ export default function ChildrenDirectory({ org, session, onNavigate, initialOpe
   }, [orgGroups, children])
 
   const filtered = useMemo(() => {
-    let list = children
+    let list = focus ? children.filter(c => focus.ids.has(c.id)) : children
     if (groupFilter === '__ungrouped') list = list.filter(c => !(c.group_name || '').trim())
     else if (groupFilter !== 'all') list = list.filter(c => (c.group_name || '').trim().toLowerCase() === groupFilter.toLowerCase())
     if (quickFilter === 'onsite') list = list.filter(c => latestAttByChild[c.id]?.status === 'signed_in')
@@ -169,26 +184,53 @@ export default function ChildrenDirectory({ org, session, onNavigate, initialOpe
       }
       return nameOf(a).localeCompare(nameOf(b), 'en-GB')
     })
-  }, [children, groupFilter, quickFilter, search, latestAttByChild, consentIssue, activeThisMonthIds, sort])
+  }, [children, focus, groupFilter, quickFilter, search, latestAttByChild, consentIssue, activeThisMonthIds, sort])
+  // Inactive records are not in this list, so some of the map's people may
+  // not be here; say so rather than let the count quietly disagree.
+  const focusFound = focus ? children.filter(c => focus.ids.has(c.id)).length : 0
 
   const selected = children.find(c => c.id === selectedId) || null
 
   return (
-    <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', background: 'var(--bg, #F6F8FC)', padding: isMobile ? 16 : 28, boxSizing: 'border-box' }}>
+    // The same page frame as Sessions and Registers: the brand stripe, a
+    // faint wash of the brand colour behind the banner, and a centred column.
+    <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', background: `radial-gradient(ellipse at 0% 0%, ${withAlpha(brand.primary, '14')}, transparent 48%), var(--bg, #F6F8FC)`, boxSizing: 'border-box' }}>
+      <div aria-hidden="true" style={{ height: 4, background: brand.stripe }} />
+      <div style={{ maxWidth: 1280, margin: '0 auto', padding: isMobile ? '20px 16px 24px' : '28px 28px 32px', boxSizing: 'border-box' }}>
       <PeopleHeader
-        terms={terms} primary={primary} stats={stats} loading={loading}
+        org={org} terms={terms} stats={stats} loading={loading}
         onAdd={() => setShowChooser(true)} onInvite={() => setShowInvite(true)}
         onQR={() => setShowQR(true)} onOnSite={() => setMainTab('onsite')}
       />
       <PeopleTabs terms={terms} stats={stats} value={mainTab} onChange={setMainTab} />
       <div style={{ paddingTop: 22 }}>
         {mainTab === 'directory' && <>
-          <PeopleSummary terms={terms} stats={stats} primary={primary} loading={loading} value={quickFilter} onChange={setQuickFilter} />
+          <PeopleSummary terms={terms} stats={stats} loading={loading} value={quickFilter} onChange={setQuickFilter} />
+          {focus ? (
+            <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', margin: '0 0 14px', padding: '12px 14px', borderRadius: 14, background: 'var(--org-a05, var(--info-bg))', border: '1px solid var(--org-border, var(--info-border))' }}>
+              <Icon name="location" size={18} style={{ color: 'var(--org-ink)', flexShrink: 0 }} />
+              <div style={{ flex: 1, minWidth: 200 }}>
+                <div style={{ fontSize: 13.5, fontWeight: 800, color: 'var(--text)' }}>From the map: {focusFound} {focusFound === 1 ? terms.person : terms.people}</div>
+                <div style={{ fontSize: 12, color: 'var(--text3)', marginTop: 2, lineHeight: 1.45 }}>
+                  {focus.label}{focus.ids.size > focusFound ? ` · ${focus.ids.size - focusFound} more are no longer active, so not listed` : ''}
+                </div>
+              </div>
+              {canOpenMap && <button type="button" onClick={() => onNavigate?.('reports', { mapFocus: { back: true } })} style={{ ...btnGhost, minHeight: 40 }}>Back to the map</button>}
+              <button type="button" onClick={() => setFocus(null)} style={{ ...btnGhost, minHeight: 40 }}>Show everyone</button>
+            </div>
+          ) : canOpenMap && (
+            <div style={{ display: 'flex', justifyContent: 'flex-end', margin: '-6px 0 10px' }}>
+              <button type="button" onClick={() => onNavigate?.('reports', { mapFocus: { back: true } })}
+                style={{ border: 'none', background: 'none', color: 'var(--org-ink)', fontSize: 12.5, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit', display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 36, padding: '0 4px' }}>
+                <Icon name="location" size={15} />Where your {terms.people} live, on the map
+              </button>
+            </div>
+          )}
           <PeopleRoster
             records={filtered} total={children.length} terms={terms} primary={primary} loading={loading}
             search={search} onSearch={setSearch} groupFilter={groupFilter} groups={groupOptions} onGroup={setGroupFilter}
             quickFilter={quickFilter} onFilter={setQuickFilter} sort={sort} onSort={setSort}
-            onClear={() => { setSearch(''); setGroupFilter('all'); setQuickFilter(null) }}
+            onClear={() => { setSearch(''); setGroupFilter('all'); setQuickFilter(null); setFocus(null) }}
             onOpen={setSelectedId} onAdd={() => setShowChooser(true)} groupLabel={groupLabel}
             latestAttByChild={latestAttByChild} medicalAlerts={medicalAlerts} consentIssue={consentIssue} age={age}
           />
@@ -209,14 +251,17 @@ export default function ChildrenDirectory({ org, session, onNavigate, initialOpe
           <RegistrationRequestsTab registrations={registrations} org={org} authUserId={authUserId} primary={primary} onReload={load} />
         )}
       </div>
+      </div>
       {selected && <PeopleProfileDrawer name={`${selected.first_name} ${selected.last_name}`} onClose={() => setSelectedId(null)}>
         <ChildProfile
-          key={selected.id} child={selected} org={org} session={session} primary={primary} authUserId={authUserId}
+          key={selected.id} child={selected} org={org}
+          siblings={selected.family_id ? children.filter(c => c.family_id === selected.family_id && c.id !== selected.id) : []}
+          onOpenChild={setSelectedId} session={session} primary={primary} authUserId={authUserId}
           groupLabel={groupLabel(selected.group_name)} consentRec={consentsByChild[selected.id] || {}}
           latestAtt={latestAttByChild[selected.id]}
           notes={sessionNotes.filter(n => n.child_id === selected.id).slice(0, 5)}
           attendanceForChild={attendance.filter(a => a.child_id === selected.id)}
-          onNavigate={onNavigate} onConsentChanged={load} isMobile={isMobile} canOpenSafeguarding={canOpenSafeguarding}
+          onNavigate={onNavigate} onConsentChanged={load} isMobile={isMobile} canOpenSafeguarding={canOpenSafeguarding} canOpenMap={canOpenMap}
           onPhotoChanged={(id, path) => setChildren(prev => prev.map(c => (c.id === id ? { ...c, photo_url: path } : c)))}
         />
       </PeopleProfileDrawer>}
@@ -229,14 +274,15 @@ export default function ChildrenDirectory({ org, session, onNavigate, initialOpe
       {/* Reload on the way out so anything the parent submitted shows up in
           Registration Requests without a refresh. */}
       {showHandover && <HandoverRegistration org={org} onExit={() => { setShowHandover(false); load() }} />}
-      {showAdd && <AddChildQuickModal org={org} onClose={() => setShowAdd(false)} onAdded={() => { setShowAdd(false); load() }} />}
+      {showAdd && <AddChildQuickModal org={org} groups={groupOptions} onClose={() => setShowAdd(false)} onAdded={() => { setShowAdd(false); load() }} />}
       {showInvite && <InviteParentModal org={org} onClose={() => setShowInvite(false)} />}
       {showQR && <QRShareSheet org={org} onClose={() => setShowQR(false)} />}
     </div>
   )
 }
 
-function ChildProfile({ child, org, session, primary, authUserId, groupLabel, consentRec, latestAtt, notes, attendanceForChild, onNavigate, onConsentChanged, onPhotoChanged, isMobile, canOpenSafeguarding }) {
+function ChildProfile({ child, siblings = [], onOpenChild, org, session, primary, authUserId, groupLabel, consentRec, latestAtt, notes, attendanceForChild, onNavigate, onConsentChanged, onPhotoChanged, isMobile, canOpenSafeguarding, canOpenMap = false }) {
+  const area = useAreaFor(child.postcode)
   const [savingConsent, setSavingConsent] = useState(null)
   const [uploadingPhoto, setUploadingPhoto] = useState(false)
   const [photoError, setPhotoError] = useState('')
@@ -300,7 +346,7 @@ function ChildProfile({ child, org, session, primary, authUserId, groupLabel, co
   ) : null
 
   return (
-    <div style={{ background: 'var(--surface)', borderRadius: 16, border: '1px solid #E3E8F0', padding: isMobile ? 16 : 22 }}>
+    <div style={{ background: 'var(--surface)', borderRadius: 16, border: '1px solid var(--border)', padding: isMobile ? 16 : 22 }}>
 
       <div style={{ display: 'flex', gap: 14, alignItems: 'flex-start', marginBottom: 16, flexWrap: 'wrap' }}>
         <div style={{ position: 'relative', flexShrink: 0 }}>
@@ -365,9 +411,39 @@ function ChildProfile({ child, org, session, primary, authUserId, groupLabel, co
           <div style={{ fontSize: 12, fontWeight: 800, color: 'var(--text)', marginBottom: 4 }}><Icon name="👤" /> About</div>
           <Row label="School / Setting" value={child.school} />
           <Row label="SEN" value={child.sen} />
+          {aboutLines(child).map(([l, v]) => <Row key={l} label={l} value={v} />)}
+          {area?.ward && (
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, padding: '6px 0', fontSize: 12.5 }}>
+              <span style={{ color: 'var(--text3)' }}>Area</span>
+              <span style={{ textAlign: 'right' }}>
+                <span style={{ display: 'block', fontWeight: 700, color: 'var(--text)' }}>{area.ward}{area.council ? `, ${area.council}` : ''}</span>
+                {canOpenMap && (
+                  <button type="button" onClick={() => onNavigate?.('reports', { mapFocus: { childId: child.id } })}
+                    style={{ border: 'none', background: 'none', padding: '2px 0 0', color: 'var(--org-ink)', fontSize: 12, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit' }}>
+                    See their area on the map ›
+                  </button>
+                )}
+              </span>
+            </div>
+          )}
           <Row label="Membership" value={child.is_walk_in ? 'Walk-in' : 'Standard'} />
-          {child.notes && <div style={{ fontSize: 12, color: 'var(--text2)', marginTop: 8, paddingTop: 8, borderTop: '1px solid rgba(15,23,42,0.06)' }}>{child.notes}</div>}
+          {child.notes && <div style={{ fontSize: 12, color: 'var(--text2)', marginTop: 8, paddingTop: 8, borderTop: '1px solid var(--border-soft)' }}>{child.notes}</div>}
         </div>
+
+        {siblings.length > 0 && (
+          <div style={{ background: 'var(--surface2)', borderRadius: 14, padding: 16, gridColumn: '1 / -1' }}>
+            <div style={{ fontSize: 12, fontWeight: 800, color: 'var(--text)', marginBottom: 8 }}><Icon name="👥" /> Brothers and sisters here</div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+              {siblings.map(s => (
+                <button key={s.id} type="button" onClick={() => onOpenChild?.(s.id)}
+                  style={{ minHeight: 44, display: 'inline-flex', alignItems: 'center', gap: 8, padding: '0 14px 0 6px', borderRadius: 99, border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>
+                  <Avatar name={`${s.first_name} ${s.last_name}`} photoUrl={s.photo_url} size={30} />
+                  {s.first_name}{age(s.date_of_birth) != null ? <span style={{ color: 'var(--text3)', fontWeight: 600 }}>{age(s.date_of_birth)}</span> : null}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Contacts */}
         <div style={{ background: 'var(--surface2)', borderRadius: 14, padding: 16 }}>
@@ -390,7 +466,7 @@ function ChildProfile({ child, org, session, primary, authUserId, groupLabel, co
                 <button onClick={() => { setContact({ parent_name: child.parent_name || '', parent_phone: child.parent_phone || '', parent_email: child.parent_email || '' }); setEditingContact(false) }}
                   style={{ flex: 1, padding: '7px 0', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text3)', fontSize: 11.5, fontWeight: 700, cursor: 'pointer' }}>Cancel</button>
                 <button onClick={saveContact} disabled={savingContact}
-                  style={{ flex: 1, padding: '7px 0', borderRadius: 8, border: 'none', background: primary, color: '#fff', fontSize: 11.5, fontWeight: 700, cursor: 'pointer' }}>{savingContact ? 'Saving…' : 'Save'}</button>
+                  style={{ flex: 1, padding: '7px 0', borderRadius: 8, border: 'none', background: 'var(--org-solid)', color: 'var(--org-on-solid)', fontSize: 11.5, fontWeight: 700, cursor: 'pointer' }}>{savingContact ? 'Saving…' : 'Save'}</button>
               </div>
             </div>
           ) : (
@@ -438,7 +514,7 @@ function ChildProfile({ child, org, session, primary, authUserId, groupLabel, co
         <div style={{ background: 'var(--surface2)', borderRadius: 14, padding: 16 }}>
           <div style={{ fontSize: 12, fontWeight: 800, color: 'var(--text)', marginBottom: 8 }}><Icon name="📝" /> Session Notes</div>
           {notes.length === 0 ? <div style={{ fontSize: 12, color: 'var(--text-faint)' }}>No notes recorded yet.</div> : notes.map(n => (
-            <div key={n.id} style={{ padding: '7px 0', borderTop: '1px solid rgba(15,23,42,0.06)' }}>
+            <div key={n.id} style={{ padding: '7px 0', borderTop: '1px solid var(--border-soft)' }}>
               <div style={{ fontSize: 11.5, color: 'var(--text2)' }}>{n.content}</div>
               <div style={{ fontSize: 10, color: 'var(--text-faint)', marginTop: 2 }}>{new Date(n.created_at).toLocaleDateString('en-GB')}</div>
             </div>
@@ -458,52 +534,15 @@ function ChildProfile({ child, org, session, primary, authUserId, groupLabel, co
       </div>
 
       {child.parent_phone && (
-        <a href={`sms:${child.parent_phone}`} style={{ display: 'inline-block', marginTop: 16, padding: '10px 18px', borderRadius: 10, textDecoration: 'none', ...btnPrimary(primary) }}><Icon name="✉️" /> Message parent</a>
+        <a href={`sms:${child.parent_phone}`} style={{ display: 'inline-block', marginTop: 16, padding: '10px 18px', borderRadius: 10, textDecoration: 'none', ...btnPrimary('var(--org-solid)'), color: 'var(--org-on-solid)' }}><Icon name="✉️" /> Message parent</a>
       )}
     </div>
   )
 }
 
-export function AddChildQuickModal({ org, onClose, onAdded }) {
-  const [form, setForm] = useState({ first_name: '', last_name: '', date_of_birth: '', group_name: '', parent_name: '', parent_phone: '', parent_email: '', school: '' })
-  const [saving, setSaving] = useState(false)
-  const set = (k, v) => setForm(f => ({ ...f, [k]: v }))
-
-  const save = async () => {
-    if (!form.first_name.trim()) return
-    setSaving(true)
-    const { error } = await supabase.from('children').insert({
-      org_id: org.id, first_name: form.first_name.trim(), last_name: form.last_name.trim(),
-      date_of_birth: form.date_of_birth || null, group_name: form.group_name || null,
-      parent_name: form.parent_name || null, parent_phone: form.parent_phone || null,
-      parent_email: form.parent_email.trim() || null, school: form.school || null,
-      active: true, profile_incomplete: !form.date_of_birth || !form.parent_phone,
-    })
-    setSaving(false)
-    if (!error) onAdded()
-  }
-
-  return (
-    <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.5)', backdropFilter: 'blur(4px)', zIndex: 200, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
-      <div onClick={e => e.stopPropagation()} style={{ background: 'var(--surface)', borderRadius: 20, padding: 24, width: '100%', maxWidth: 420, maxHeight: '85vh', overflowY: 'auto' }}>
-        <div style={{ fontSize: 16, fontWeight: 900, color: 'var(--text)', marginBottom: 14 }}>Add young person</div>
-        {[
-          ['first_name', 'First name *'], ['last_name', 'Last name'], ['date_of_birth', 'Date of birth', 'date'],
-          ['group_name', 'Group'], ['school', 'School'], ['parent_name', 'Parent / carer name'], ['parent_phone', 'Parent / carer phone'],
-          ['parent_email', 'Parent / carer email', 'email'],
-        ].map(([key, label, type]) => (
-          <div key={key} style={{ marginBottom: 10 }}>
-            <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--text2)', display: 'block', marginBottom: 4 }}>{label}</label>
-            <input type={type || 'text'} value={form[key]} onChange={e => set(key, e.target.value)} style={inputStyle} />
-          </div>
-        ))}
-        <div style={{ display: 'flex', gap: 10, marginTop: 16 }}>
-          <button onClick={onClose} style={{ flex: 1, ...btnGhost }}>Cancel</button>
-          <button onClick={save} disabled={saving || !form.first_name.trim()} style={{ flex: 1, ...btnPrimary('#7C5CFC'), border: 'none', cursor: 'pointer', opacity: saving ? 0.6 : 1 }}>{saving ? 'Saving…' : 'Add'}</button>
-        </div>
-      </div>
-    </div>
-  )
+// Kept under this name: the Hub opens the same form.
+export function AddChildQuickModal(props) {
+  return <AddYoungPeopleModal {...props} />
 }
 
 function OnSiteTab({ children, latestAttByChild, groupLabel, primary, org, authUserId, onReload }) {
@@ -518,7 +557,7 @@ function OnSiteTab({ children, latestAttByChild, groupLabel, primary, org, authU
 
   return (
     <div style={glass({ padding: 0, overflow: 'hidden' })}>
-      <div style={{ padding: '14px 18px', borderBottom: '1px solid rgba(15,23,42,0.06)', fontWeight: 800, fontSize: 15, color: 'var(--text)' }}>
+      <div style={{ padding: '14px 18px', borderBottom: '1px solid var(--border-soft)', fontWeight: 800, fontSize: 15, color: 'var(--text)' }}>
         {onSite.length} young {onSite.length === 1 ? 'person' : 'people'} currently on site
       </div>
       {onSite.length === 0 ? (
@@ -526,7 +565,7 @@ function OnSiteTab({ children, latestAttByChild, groupLabel, primary, org, authU
       ) : onSite.map(c => {
         const att = latestAttByChild[c.id]
         return (
-          <div key={c.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 18px', borderBottom: '1px solid rgba(15,23,42,0.05)' }}>
+          <div key={c.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 18px', borderBottom: '1px solid var(--border-soft)' }}>
             <Avatar name={`${c.first_name} ${c.last_name}`} photoUrl={c.photo_url} size={36} />
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: 13.5, fontWeight: 800, color: 'var(--text)' }}>{c.first_name} {c.last_name}</div>
@@ -578,7 +617,7 @@ function GroupsTab({ children, orgGroups, latestAttByChild, primary, onSelectGro
 function ConsentsTab({ children, consentsByChild, groupLabel, primary, onOpenChild }) {
   return (
     <div style={glass({ padding: 0, overflow: 'hidden' })}>
-      <div style={{ padding: '14px 18px', borderBottom: '1px solid rgba(15,23,42,0.06)', fontWeight: 800, fontSize: 15, color: 'var(--text)' }}>
+      <div style={{ padding: '14px 18px', borderBottom: '1px solid var(--border-soft)', fontWeight: 800, fontSize: 15, color: 'var(--text)' }}>
         {children.length} {children.length === 1 ? 'record needs' : 'records need'} consent follow-up
       </div>
       {children.length === 0 ? (
@@ -587,7 +626,7 @@ function ConsentsTab({ children, consentsByChild, groupLabel, primary, onOpenChi
         const rec = consentsByChild[c.id] || {}
         const missing = CONSENT_TYPES.filter(t => rec[t.key]?.status !== 'granted')
         return (
-          <div key={c.id} onClick={() => onOpenChild(c.id)} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 18px', borderBottom: '1px solid rgba(15,23,42,0.05)', cursor: 'pointer' }}>
+          <div key={c.id} onClick={() => onOpenChild(c.id)} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 18px', borderBottom: '1px solid var(--border-soft)', cursor: 'pointer' }}>
             <Avatar name={`${c.first_name} ${c.last_name}`} photoUrl={c.photo_url} size={36} />
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: 13.5, fontWeight: 800, color: 'var(--text)' }}>{c.first_name} {c.last_name}</div>
@@ -607,13 +646,13 @@ function ConsentsTab({ children, consentsByChild, groupLabel, primary, onOpenChi
 function MedicalTab({ children, groupLabel, primary, onOpenChild }) {
   return (
     <div style={glass({ padding: 0, overflow: 'hidden' })}>
-      <div style={{ padding: '14px 18px', borderBottom: '1px solid rgba(15,23,42,0.06)', fontWeight: 800, fontSize: 15, color: 'var(--text)' }}>
+      <div style={{ padding: '14px 18px', borderBottom: '1px solid var(--border-soft)', fontWeight: 800, fontSize: 15, color: 'var(--text)' }}>
         {children.length} {children.length === 1 ? 'record has' : 'records have'} a medical alert
       </div>
       {children.length === 0 ? (
         <div style={{ padding: 40, textAlign: 'center', color: 'var(--text-faint)', fontSize: 13 }}>No medical alerts recorded.</div>
       ) : children.map(c => (
-        <div key={c.id} onClick={() => onOpenChild(c.id)} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 18px', borderBottom: '1px solid rgba(15,23,42,0.05)', cursor: 'pointer' }}>
+        <div key={c.id} onClick={() => onOpenChild(c.id)} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 18px', borderBottom: '1px solid var(--border-soft)', cursor: 'pointer' }}>
           <Avatar name={`${c.first_name} ${c.last_name}`} photoUrl={c.photo_url} size={36} />
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontSize: 13.5, fontWeight: 800, color: 'var(--text)' }}>{c.first_name} {c.last_name}</div>
@@ -691,14 +730,14 @@ function RegistrationRequestsTab({ registrations, org, authUserId, primary, onRe
   return (
     <div style={{ display: 'grid', gridTemplateColumns: open ? '1fr 1.3fr' : '1fr', gap: 16, alignItems: 'start' }}>
       <div style={glass({ padding: 0, overflow: 'hidden' })}>
-        <div style={{ padding: '14px 18px', borderBottom: '1px solid rgba(15,23,42,0.06)', fontWeight: 800, fontSize: 15, color: pending.length ? 'var(--danger-text)' : 'var(--text)', display: 'flex', alignItems: 'center', gap: 8 }}>
+        <div style={{ padding: '14px 18px', borderBottom: '1px solid var(--border-soft)', fontWeight: 800, fontSize: 15, color: pending.length ? 'var(--danger-text)' : 'var(--text)', display: 'flex', alignItems: 'center', gap: 8 }}>
           {pending.length > 0 && <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#DC2626', animation: 'pulse-live 1.5s infinite', flexShrink: 0 }} />}
           {pending.length} pending registration{pending.length === 1 ? '' : 's'}
         </div>
         {pending.length === 0 ? (
           <div style={{ padding: 30, textAlign: 'center', color: 'var(--text-faint)', fontSize: 13 }}>No pending registrations.</div>
         ) : pending.map(r => (
-          <div key={r.id} onClick={() => setOpenId(r.id)} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 18px', borderBottom: '1px solid rgba(15,23,42,0.05)', cursor: 'pointer', background: openId === r.id ? 'var(--org-a05)' : '#FFFBFA', borderLeft: '3px solid var(--danger-border)' }}>
+          <div key={r.id} onClick={() => setOpenId(r.id)} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 18px', borderBottom: '1px solid var(--border-soft)', cursor: 'pointer', background: openId === r.id ? 'var(--org-a05)' : 'var(--surface)', borderLeft: '3px solid var(--danger-border)' }}>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: 13.5, fontWeight: 800, color: 'var(--text)' }}>{r.first_name} {r.last_name}</div>
               <div style={{ fontSize: 11, color: 'var(--text-faint)' }}>Submitted {new Date(r.submitted_at).toLocaleDateString('en-GB')} · {r.parent_name}</div>
@@ -711,9 +750,9 @@ function RegistrationRequestsTab({ registrations, org, authUserId, primary, onRe
         ))}
         {reviewed.length > 0 && (
           <>
-            <div style={{ padding: '10px 18px', fontSize: 11, fontWeight: 800, color: 'var(--text-faint)', textTransform: 'uppercase', letterSpacing: 0.5, borderTop: '1px solid rgba(15,23,42,0.06)' }}>Reviewed</div>
+            <div style={{ padding: '10px 18px', fontSize: 11, fontWeight: 800, color: 'var(--text-faint)', textTransform: 'uppercase', letterSpacing: 0.5, borderTop: '1px solid var(--border-soft)' }}>Reviewed</div>
             {reviewed.slice(0, 20).map(r => (
-              <div key={r.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 18px', borderBottom: '1px solid rgba(15,23,42,0.05)' }}>
+              <div key={r.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 18px', borderBottom: '1px solid var(--border-soft)' }}>
                 <div style={{ flex: 1, minWidth: 0, fontSize: 12.5, color: 'var(--text2)' }}>{r.first_name} {r.last_name}</div>
                 <span style={{ fontSize: 10, fontWeight: 800, color: r.status === 'approved' ? 'var(--ok-text)' : 'var(--danger-text)', background: r.status === 'approved' ? 'var(--ok-bg)' : 'var(--danger-bg)', borderRadius: 99, padding: '2px 9px' }}>{r.status}</span>
               </div>
@@ -817,7 +856,7 @@ export function InviteParentModal({ org, onClose }) {
         <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
           <input value={parentEmail} onChange={e => setParentEmail(e.target.value)} type="email" placeholder="parent@example.com" style={{ ...inputStyle, flex: 1, fontSize: 12.5 }} />
           <button onClick={sendEmail} disabled={sending || !parentEmail.trim()}
-            style={{ padding: '0 18px', borderRadius: 10, border: 'none', background: org.primary_color || '#7C5CFC', color: '#fff', fontWeight: 700, fontSize: 12.5, cursor: sending ? 'default' : 'pointer', opacity: sending || !parentEmail.trim() ? 0.6 : 1, whiteSpace: 'nowrap' }}>
+            style={{ padding: '0 18px', borderRadius: 10, border: 'none', background: 'var(--org-solid, #7C5CFC)', color: 'var(--org-on-solid, #fff)', fontWeight: 700, fontSize: 12.5, cursor: sending ? 'default' : 'pointer', opacity: sending || !parentEmail.trim() ? 0.6 : 1, whiteSpace: 'nowrap' }}>
             {sending ? 'Sending…' : 'Send'}
           </button>
         </div>

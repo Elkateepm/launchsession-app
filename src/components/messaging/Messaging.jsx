@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { supabase } from '../../lib/supabase'
 import { useRealtimeTable } from '../../lib/useRealtimeTable'
+import { useCoalescedReload } from '../../lib/coalescedReload'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { notifyEvent } from '../../services/notifyEvent'
 import SignedImg from '../shared/SignedImg'
@@ -458,8 +459,10 @@ export default function Messaging({ org, session: authSession, initialThreadId, 
   }, [org.id, ensureProfiles])
 
   useEffect(() => { load(false) }, [load])
-  useRealtimeTable('message_threads', () => load(true), { filter: `org_id=eq.${org.id}`, pollInterval: 6000 })
-  useRealtimeTable('message_thread_messages', () => load(true), { filter: `org_id=eq.${org.id}`, pollInterval: 6000 })
+  // Both tables, one list reload, at most one every 4 seconds (lib/coalescedReload.js).
+  const requestListReload = useCoalescedReload(() => load(true), 4000)
+  useRealtimeTable('message_threads', requestListReload, { filter: `org_id=eq.${org.id}`, pollInterval: 8000 })
+  useRealtimeTable('message_thread_messages', requestListReload, { filter: `org_id=eq.${org.id}`, pollInterval: 8000 })
 
   useEffect(() => {
     if (initialThreadId && threads.some(t => t.id === initialThreadId)) setActiveId(initialThreadId)

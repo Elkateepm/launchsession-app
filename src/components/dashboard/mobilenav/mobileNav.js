@@ -38,11 +38,14 @@ export const DOCK_CANDIDATES = [
   { id: 'registers', label: 'Registers', icon: 'registers', tab: 'registers', moduleKey: 'registers', badgeKey: 'registers' },
   { id: 'children', label: null, termKey: 'People', icon: 'children', tab: 'children', accessKey: 'people' },
   { id: 'calendar', label: 'Calendar', icon: 'calendar', tab: 'calendar', moduleKey: 'calendar' },
-  { id: 'volunteers', label: 'Volunteers', icon: 'volunteers', tab: 'volunteers', moduleKey: 'volunteers' },
+  { id: 'volunteers', label: 'Volunteers', icon: 'volunteers', tab: 'volunteers', moduleKey: 'volunteers', badgeKey: 'volunteers' },
 ]
 
 // Home and More are fixed, Launch is the centre, so two are left.
 export const DOCK_SLOTS = 2
+
+// For everyone: the header's "?" is not shown on a phone.
+const HELP_ITEMS = [{ id: 'help', label: 'Help & support', icon: 'help', tab: 'help' }]
 
 /** The dock's two flanking destinations for this viewer. */
 export function dockDestinations(ctx) {
@@ -81,6 +84,7 @@ export function moreSections(ctx, { exclude = [], officeTabCount = 0 } = {}) {
     })),
     ...NAV_GROUPS.map(g => ({ id: g.id, label: g.label, items: keep(g.items) })),
     { id: 'organisation', label: 'Organisation', items: keep(ORG_ITEMS) },
+    { id: 'help', label: 'Help', items: keep(HELP_ITEMS) },
   ]
 
   return sections.filter(s => s.items.length > 0)
@@ -96,6 +100,7 @@ export function moreSections(ctx, { exclude = [], officeTabCount = 0 } = {}) {
 export function badgeCount(item, badges = {}) {
   if (item.id === 'mentoring') return badges.mentoring || 0
   if (item.badgeKey === 'forms') return badges.forms || 0
+  if (item.badgeKey === 'volunteers') return badges.volunteers || 0
   return 0
 }
 

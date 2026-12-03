@@ -1,115 +1,62 @@
-import React, { useState, useMemo } from 'react'
-import { CATEGORIES } from '../../lib/resourceHelpers'
-import ResourceCard from './ResourceCard'
-import ResourceEmptyState from './ResourceEmptyState'
+import React, { useMemo, useState } from 'react'
 import Icon from '../../lib/icons'
+import { CATEGORIES } from '../../lib/resourceHelpers'
+import { resourceNow } from '../../lib/resourceBoard'
+import ResourceCard from './ResourceCard'
+import { card, SectionHead, field, quietBtn, smallBtn, softBtn } from './resourceUi'
 
-export default function ResourceInventory({ resources, bookings, venues, onBook, onOpen, onQuickAction, onAddResource }) {
+/**
+ * Every resource as a card. Search and category chips only appear once there
+ * are enough resources to need them; a club with a minibus and a hall does
+ * not need five dropdowns.
+ */
+export default function ResourceInventory({ resources, bookings, checkouts, venues, isMobile, onBook, onOpen, onEdit, onToggleAvailable, onMaintenance, onAdd }) {
   const [search, setSearch] = useState('')
   const [category, setCategory] = useState('all')
-  const [availability, setAvailability] = useState('all')
-  const [location, setLocation] = useState('all')
-  const [venueId, setVenueId] = useState('all')
-  const [view, setView] = useState('grid')
-  const [sort, setSort] = useState('name')
-
-  // Resources at a saved venue are filtered by venue_id; ad-hoc resources (no venue_id)
-  // still fall back to the free-text location filter.
-  const usedVenueIds = useMemo(() => new Set(resources.map(r => r.venue_id).filter(Boolean)), [resources])
-  const venueOptions = useMemo(() => (venues || []).filter(v => usedVenueIds.has(v.id)), [venues, usedVenueIds])
-  const locations = useMemo(() => [...new Set(resources.filter(r => !r.venue_id).map(r => r.location).filter(Boolean))], [resources])
-
-  const filtered = useMemo(() => {
-    let list = resources.filter(r => !r.archived_at)
-    if (search.trim()) {
-      const q = search.toLowerCase()
-      list = list.filter(r => r.name.toLowerCase().includes(q) || (r.description || '').toLowerCase().includes(q))
-    }
-    if (category !== 'all') list = list.filter(r => r.category === category)
-    if (availability !== 'all') list = list.filter(r => r.status === availability)
-    if (venueId !== 'all') list = list.filter(r => r.venue_id === venueId)
-    if (location !== 'all') list = list.filter(r => r.location === location)
-    if (sort === 'name') list = [...list].sort((a, b) => a.name.localeCompare(b.name))
-    if (sort === 'category') list = [...list].sort((a, b) => a.category.localeCompare(b.category))
-    if (sort === 'status') list = [...list].sort((a, b) => a.status.localeCompare(b.status))
-    return list
-  }, [resources, search, category, availability, venueId, location, sort])
-
-  const nextBookingFor = (resourceId) => {
-    const now = Date.now()
-    return bookings
-      .filter(b => b.resource_id === resourceId && ['pending', 'confirmed'].includes(b.status) && new Date(b.start_time).getTime() > now)
-      .sort((a, b) => new Date(a.start_time) - new Date(b.start_time))[0]
-  }
+  const venueNames = useMemo(() => new Map((venues || []).map(v => [v.id, v.name])), [venues])
+  const venueName = id => venueNames.get(id)
+  const cats = useMemo(() => CATEGORIES.filter(c => resources.some(r => r.category === c.key)), [resources])
+  const many = resources.length > 6
+  const shown = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    return resources
+      .filter(r => category === 'all' || r.category === category)
+      .filter(r => !q || `${r.name} ${r.description || ''} ${r.location || ''} ${venueNames.get(r.venue_id) || ''}`.toLowerCase().includes(q))
+      .sort((a, b) => a.name.localeCompare(b.name))
+  }, [resources, category, search, venueNames])
+  const now = new Date()
 
   return (
-    <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 18, padding: 20 }}>
-      <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--text)', marginBottom: 14 }}>Resource Inventory</div>
+    <section aria-labelledby="rc-all" style={card}>
+      <SectionHead id="rc-all" title="Your resources" count={resources.length}
+        action={<button type="button" onClick={onAdd} style={{ ...quietBtn, ...smallBtn }}><Icon name="add" size={14} />Add</button>} />
 
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 16 }}>
-        <input value={search} onChange={e => setSearch(e.target.value)} placeholder="🔍 Search resources..." style={{ flex: '1 1 180px', padding: '9px 12px', borderRadius: 9, border: '1.5px solid var(--border)', fontSize: 13 }} />
-        <select value={category} onChange={e => setCategory(e.target.value)} style={selStyle}>
-          <option value="all">All categories</option>
-          {CATEGORIES.map(c => <option key={c.key} value={c.key}>{c.icon} {c.label}</option>)}
-        </select>
-        <select value={availability} onChange={e => setAvailability(e.target.value)} style={selStyle}>
-          <option value="all">All statuses</option>
-          <option value="available">Available</option>
-          <option value="booked">Booked</option>
-          <option value="low_stock">Low Stock</option>
-          <option value="maintenance">Maintenance</option>
-          <option value="unavailable">Unavailable</option>
-        </select>
-        {venueOptions.length > 0 && (
-          <select value={venueId} onChange={e => setVenueId(e.target.value)} style={selStyle}>
-            <option value="all">All venues</option>
-            {venueOptions.map(v => <option key={v.id} value={v.id}><Icon name="📍" /> {v.name}</option>)}
-          </select>
-        )}
-        {locations.length > 0 && (
-          <select value={location} onChange={e => setLocation(e.target.value)} style={selStyle}>
-            <option value="all">All other locations</option>
-            {locations.map(l => <option key={l} value={l}>{l}</option>)}
-          </select>
-        )}
-        <select value={sort} onChange={e => setSort(e.target.value)} style={selStyle}>
-          <option value="name">Sort: Name</option>
-          <option value="category">Sort: Category</option>
-          <option value="status">Sort: Status</option>
-        </select>
-        <div style={{ display: 'flex', border: '1.5px solid var(--border)', borderRadius: 9, overflow: 'hidden' }}>
-          <button onClick={() => setView('grid')} style={{ padding: '8px 12px', border: 'none', background: view === 'grid' ? '#7C3AED' : 'var(--surface)', color: view === 'grid' ? '#fff' : 'var(--text3)', cursor: 'pointer' }}>▦</button>
-          <button onClick={() => setView('list')} style={{ padding: '8px 12px', border: 'none', background: view === 'list' ? '#7C3AED' : 'var(--surface)', color: view === 'list' ? '#fff' : 'var(--text3)', cursor: 'pointer' }}><Icon name="☰" /></button>
+      {many && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 14 }}>
+          <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search by name or place…" aria-label="Search resources" style={field} />
+          {cats.length > 1 && (
+            <div role="group" aria-label="Category" style={{ display: 'flex', gap: 6, flexWrap: isMobile ? 'nowrap' : 'wrap', overflowX: isMobile ? 'auto' : undefined, paddingBottom: 2 }}>
+              {[{ key: 'all', label: 'All' }, ...cats].map(c => (
+                <button key={c.key} type="button" aria-pressed={category === c.key} onClick={() => setCategory(c.key)}
+                  style={{ ...(category === c.key ? softBtn : quietBtn), ...smallBtn, flexShrink: 0 }}>
+                  {c.icon && <Icon name={c.icon} size={14} />}{c.label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
-      </div>
+      )}
 
-      {filtered.length === 0 ? (
-        <ResourceEmptyState
-          icon="📦" title={resources.length === 0 ? 'No resources yet' : 'No matching resources'}
-          description={resources.length === 0 ? "Add rooms, vehicles and equipment so your team can manage availability and bookings from one place." : 'Try adjusting your search or filters.'}
-          actionLabel={resources.length === 0 ? 'Add First Resource' : undefined}
-          onAction={onAddResource}
-        />
-      ) : view === 'grid' ? (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 14 }}>
-          {filtered.map(r => (
-            <ResourceCard key={r.id} resource={r} nextBooking={nextBookingFor(r.id)} onBook={onBook} onOpen={onOpen} onQuickAction={onQuickAction} view="grid" />
-          ))}
-          <button onClick={onAddResource} style={{ border: '2px dashed var(--border)', borderRadius: 16, background: 'var(--surface2)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 180, cursor: 'pointer' }}>
-            <div style={{ width: 40, height: 40, borderRadius: '50%', background: 'var(--info-bg)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 20, color: 'var(--violet-text)' }}>+</div>
-            <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--violet-text)' }}>Add New Resource</div>
-            <div style={{ fontSize: 11, color: 'var(--text-faint)', textAlign: 'center', padding: '0 20px' }}>Add rooms, vehicles or equipment to your inventory</div>
-          </button>
-        </div>
+      {shown.length === 0 ? (
+        <div style={{ fontSize: 13, color: 'var(--text3)', padding: 8 }}>Nothing matches. <button type="button" onClick={() => { setSearch(''); setCategory('all') }} style={{ background: 'none', border: 'none', padding: 0, color: 'var(--org-ink, var(--text2))', fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit', fontSize: 13 }}>Show everything</button></div>
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          {filtered.map(r => (
-            <ResourceCard key={r.id} resource={r} nextBooking={nextBookingFor(r.id)} onBook={onBook} onOpen={onOpen} onQuickAction={onQuickAction} view="list" />
+        <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(auto-fill, minmax(260px, 1fr))', gap: 12 }}>
+          {shown.map(r => (
+            <ResourceCard key={r.id} resource={r} now={resourceNow(r, bookings, checkouts, now)} venueName={venueName(r.venue_id)}
+              onBook={onBook} onOpen={onOpen} onEdit={onEdit} onToggleAvailable={onToggleAvailable} onMaintenance={onMaintenance} />
           ))}
         </div>
       )}
-    </div>
+    </section>
   )
 }
-
-const selStyle = { padding: '9px 10px', borderRadius: 9, border: '1.5px solid var(--border)', fontSize: 12.5, background: 'var(--surface)', color: 'var(--text2)' }

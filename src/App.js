@@ -11,6 +11,7 @@ import { fetchAccessBlock, rememberSuspension } from './lib/accessBlock'
 import { ModuleAccessProvider } from './context/ModuleAccessContext'
 import { applyTheme, watchSystemTheme } from './lib/theme'
 import { startTour } from './components/tour/tourStorage'
+import { readTwoStep, twoStepGate, laterThisVisit, setLaterThisVisit } from './lib/twoStep'
 
 // Route-level code splitting: each of these becomes its own JS chunk, only
 // downloaded when that route is actually visited, instead of all being
@@ -19,6 +20,8 @@ import { startTour } from './components/tour/tourStorage'
 // alone keeps the login/signup screens from having to download all of that
 // before they can even render.
 const Login = lazy(() => import('./components/auth/Login'))
+const TwoStepCodeScreen = lazy(() => import('./components/auth/TwoStep').then(m => ({ default: m.TwoStepCodeScreen })))
+const TwoStepSetupScreen = lazy(() => import('./components/auth/TwoStep').then(m => ({ default: m.TwoStepSetupScreen })))
 const CreatePassword = lazy(() => import('./components/auth/CreatePassword'))
 const ResetPassword = lazy(() => import('./components/auth/ResetPassword'))
 const Signup = lazy(() => import('./components/auth/Signup'))
@@ -29,6 +32,7 @@ const VolunteerPortal = lazy(() => import('./components/volunteers/VolunteerPort
 const VolunteerAcceptInvite = lazy(() => import('./components/volunteers/VolunteerAcceptInvite'))
 const PublicForm = lazy(() => import('./components/forms/PublicForm'))
 const PublicDonationPage = lazy(() => import('./components/fundraising/PublicDonationPage'))
+const PublicFeePage = lazy(() => import('./components/payments/PublicFeePage'))
 const PublicChildRegistration = lazy(() => import('./components/children/PublicChildRegistration'))
 const PublicTeamJoin = lazy(() => import('./components/team/PublicTeamJoin'))
 const Unsubscribe = lazy(() => import('./components/messaging/Unsubscribe'))
@@ -203,6 +207,16 @@ export function AuthedApp({ session, org, onReady }) {
   // false until the suspension check has answered; the splash stays up until then.
   const [accessChecked, setAccessChecked] = React.useState(false)
   const { locked, unlock } = useBiometricLock(session?.user?.id)
+  // Two-step sign-in (lib/twoStep.js): undefined while it loads, null when it
+  // could not be read (the database still enforces the rule either way).
+  const [twoStep, setTwoStep] = React.useState(undefined)
+  const [twoStepLater, setTwoStepLater] = React.useState(laterThisVisit)
+  const loadTwoStep = React.useCallback(() => readTwoStep().catch(() => null).then(setTwoStep), [])
+  React.useEffect(() => { setTwoStep(undefined); setTwoStepLater(laterThisVisit()); loadTwoStep() }, [session.user.id, loadTwoStep])
+  const signOutHere = async () => {
+    try { await supabase.auth.signOut() } catch (e) { /* best effort */ }
+    redirectToSignIn()
+  }
 
   // A suspended person or organisation is blocked in the database: data stops
   // coming back and the session cannot refresh. Saying so, and signing out,
@@ -261,8 +275,8 @@ export function AuthedApp({ session, org, onReady }) {
   }, [session.user.id, session.user.email, org?.id, org?.onboarding_complete])
 
   React.useEffect(() => {
-    if (accessChecked && onboardingDone !== null && userRole !== null && approval !== null && membership !== null && onReady) onReady()
-  }, [accessChecked, onboardingDone, userRole, approval, membership, onReady])
+    if (accessChecked && onboardingDone !== null && userRole !== null && approval !== null && membership !== null && twoStep !== undefined && onReady) onReady()
+  }, [accessChecked, onboardingDone, userRole, approval, membership, twoStep, onReady])
 
   // Gate before anything else renders, including the role redirects below --
   // otherwise a locked device would still bounce a volunteer into their portal.
@@ -282,11 +296,19 @@ export function AuthedApp({ session, org, onReady }) {
   }
 
   // Nothing renders, not even a role redirect, until the suspension check answers.
-  if (!accessChecked || onboardingDone === null || userRole === null || approval === null || membership === null) return null
+  if (!accessChecked || onboardingDone === null || userRole === null || approval === null || membership === null || twoStep === undefined) return null
 
   // Before approval, roles and onboarding: none of them mean anything for an
   // account that is not a member of this organisation.
   if (!membership.ok) return <NotThisOrganisation org={org} home={membership.home} email={session?.user?.email} />
+
+  // Two-step sign-in: someone who has turned it on gives the code before
+  // anything else, a portal redirect included. Until then the database shows
+  // them only their own profile.
+  const twoStepScreen = twoStepGate(twoStep, { later: twoStepLater })
+  if (twoStepScreen === 'code') {
+    return <Suspense fallback={<RouteLoading />}><TwoStepCodeScreen org={org} onDone={loadTwoStep} onSignOut={signOutHere} /></Suspense>
+  }
 
   // Ahead of the role redirects below: an account still waiting on a decision
   // must not be bounced into a portal either.
@@ -298,6 +320,13 @@ export function AuthedApp({ session, org, onReady }) {
       />
     )
   }
+  // Owners and admins must turn it on from the date in security_settings;
+  // before that they can say "Not now" for this visit.
+  if (twoStepScreen === 'setup' || twoStepScreen === 'setup-optional') {
+    const later = twoStepScreen === 'setup-optional' ? () => { setLaterThisVisit(); setTwoStepLater(true) } : null
+    return <Suspense fallback={<RouteLoading />}><TwoStepSetupScreen org={org} state={twoStep} onDone={loadTwoStep} onLater={later} onSignOut={signOutHere} /></Suspense>
+  }
+
 
   // Volunteers must use the volunteer portal, not the main dashboard
   if (userRole === 'volunteer') {
@@ -353,7 +382,7 @@ function shouldGoToLanding() {
   const hostname = window.location.hostname
   const hasOrg = new URLSearchParams(window.location.search).get('org')
   const isDashboard = pathname === '/dashboard'
-  const isSpecialRoute = ['/login', '/members', '/signup', '/create-password', '/org-search', '/reset-password'].includes(pathname) || pathname.startsWith('/volunteer') || pathname.startsWith('/forms/') || pathname.startsWith('/pay/') || pathname === '/verify-volunteer' || pathname.startsWith('/register-volunteer/') || pathname.startsWith('/unsubscribe/')
+  const isSpecialRoute = ['/login', '/members', '/signup', '/create-password', '/org-search', '/reset-password'].includes(pathname) || pathname.startsWith('/volunteer') || pathname.startsWith('/forms/') || pathname.startsWith('/pay/') || pathname.startsWith('/fees/') || pathname === '/verify-volunteer' || pathname.startsWith('/register-volunteer/') || pathname.startsWith('/unsubscribe/')
   // The app subdomain is the application itself — never redirect it to the
   // marketing landing page, regardless of path or org context.
   const isAppSubdomain = hostname.startsWith('app.')
@@ -378,7 +407,12 @@ function AutoResolveOrg({ session }) {
         const slug = data?.organisations?.slug
         if (slug) {
           try { localStorage.setItem('launchsession_org_slug', slug) } catch (e) {}
-          window.location.replace(window.location.origin + '/dashboard?org=' + slug)
+          // Keep the rest of the query string. Stripe's return URL and the
+          // trial reminder emails link to /?tab=settings&section=billing, and
+          // rebuilding the URL from the slug alone landed them on Home.
+          const params = new URLSearchParams(window.location.search)
+          params.set('org', slug)
+          window.location.replace(window.location.origin + '/dashboard?' + params.toString())
         } else {
           setError(true)
         }
@@ -424,11 +458,12 @@ function AppContent() {
       // clock -- without that, closing the laptop and reopening the tab next
       // morning meant the timeout never fired. But it survives a tab close,
       // and nothing reset it at sign-in, so both logout hooks read the
-      // PREVIOUS visit's clock the moment a new session appeared. Log in more
-      // than 8 hours after you last used it -- which on desktop is most
-      // mornings -- and the successful login was undone immediately by a stale
-      // timestamp, sending you back to sign in a second time. The second
-      // attempt stuck only because the forced logout had cleared the key.
+      // PREVIOUS visit's clock the moment a new session appeared. Log in after
+      // the idle window had passed since you last used it -- with the desktop
+      // window at 8 hours then, most mornings -- and the successful login was
+      // undone immediately by a stale timestamp, sending you back to sign in a
+      // second time. The second attempt stuck only because the forced logout
+      // had cleared the key.
       //
       // SIGNED_IN is a real sign-in: supabase-js v2 reports a page load that
       // already had a session as INITIAL_SESSION, so stamping here cannot
@@ -442,8 +477,15 @@ function AppContent() {
 
   // Auto-logout to landing after 2 hours of inactivity while signed in - desktop only.
   useIdleLogout(!!session)
-  // Mobile/iPad: stay signed in until manual logout, or 7 days of no use.
+  // Mobile/iPad: stay signed in until manual logout, or 30 days of no use.
   useMobileInactivityLogout(!!session)
+
+  // Signing in on /login renders the app in place, which left /login in the
+  // address bar: a reload or a shared link then reopened the sign-in screen.
+  const signedInOnLogin = !!session && !!org && typeof window !== 'undefined' && window.location.pathname === '/login'
+  useEffect(() => {
+    if (signedInOnLogin) window.history.replaceState(null, '', '/dashboard' + window.location.search + window.location.hash)
+  }, [signedInOnLogin])
 
   // Redirect to landing immediately if this looks like a bare/fresh visit.
   if (shouldGoToLanding() && !checkedSession) {
@@ -503,6 +545,7 @@ export default function App() {
   if (pathname.startsWith('/volunteer')) return <Suspense fallback={<RouteLoading />}><VolunteerPortal /></Suspense>
   if (pathname.startsWith('/forms/')) return <Suspense fallback={<RouteLoading />}><PublicForm /></Suspense>
   if (pathname.startsWith('/pay/')) return <Suspense fallback={<RouteLoading />}><PublicDonationPage /></Suspense>
+  if (pathname.startsWith('/fees/')) return <Suspense fallback={<RouteLoading />}><PublicFeePage /></Suspense>
   if (pathname.startsWith('/unsubscribe/')) return <Suspense fallback={<RouteLoading />}><Unsubscribe /></Suspense>
   if (pathname.startsWith('/register-child/')) return <Suspense fallback={<RouteLoading />}><PublicChildRegistration /></Suspense>
   if (pathname.startsWith('/join-team/')) return <Suspense fallback={<RouteLoading />}><PublicTeamJoin /></Suspense>

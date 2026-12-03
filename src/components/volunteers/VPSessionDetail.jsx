@@ -5,7 +5,11 @@ import { activityTheme } from './vp_shared'
 import { orgBrand } from '../shared/OrgPageHero'
 import { sessionPhase } from '../../lib/sessionPhase'
 import Icon from '../../lib/icons'
+import { bookingState } from './vpBooking'
+import RunningOrder from '../sessions/builder/RunningOrder'
+import { normalisePlan } from '../../lib/sessionPlan'
 import { withAlpha } from '../../lib/withAlpha'
+import { todayInLondon } from '../../lib/today'
 
 // One session, for a volunteer: when, where, who else is on the team, and
 // booking. On the day, "Open register" opens the same live register the staff
@@ -15,7 +19,8 @@ import { withAlpha } from '../../lib/withAlpha'
 
 const hhmm = t => String(t || '').slice(0, 5)
 
-export default function VPSessionDetail({ session, org, booking, volunteerCount = 0, saving, onBook, onClose, onNavigateTab, onOpenRegister }) {
+export default function VPSessionDetail({ session, org, booking, request, volunteerCount = 0, saving, onBook, onClose, onNavigateTab, onOpenRegister }) {
+  const st = bookingState(booking, request)
   const brand = orgBrand(org)
   const theme = activityTheme(session.session_type)
   const phase = sessionPhase(session)
@@ -35,7 +40,10 @@ export default function VPSessionDetail({ session, org, booking, volunteerCount 
   const names = team.map(t => t.user_profiles?.full_name).filter(Boolean)
   const limit = session.volunteer_limit || null
   const full = !booking && limit && volunteerCount >= limit
-  const onTheDay = phase === 'live' || (phase === 'upcoming' && session.register_opened_at)
+  // The register takes arrivals before the start time, so a booked volunteer
+  // can open it from the morning of the session (or earlier if staff opened
+  // it early), not only once it is live.
+  const onTheDay = phase === 'live' || (phase === 'upcoming' && (!!session.register_opened_at || (!!session.session_date && session.session_date <= todayInLondon())))
 
   const row = (icon, label, value) => value ? (
     <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, padding: '12px 0', borderBottom: '1px solid var(--border-soft)' }}>
@@ -79,16 +87,31 @@ export default function VPSessionDetail({ session, org, booking, volunteerCount 
           {row('📝', 'About this session', session.description)}
         </div>
 
+        {/* The session plan from the session builder, so volunteers know what
+            happens when, and what is on now on the day. */}
+        {normalisePlan(session.plan).length > 0 && (
+          <section aria-label="Running order" style={{ marginTop: 14 }}>
+            <h3 style={{ margin: '0 0 8px', fontSize: 15, fontWeight: 900, color: 'var(--text)' }}>Running order</h3>
+            <RunningOrder session={session} blocks={normalisePlan(session.plan)} compact />
+          </section>
+        )}
+
         <div style={{ display: 'grid', gap: 10, marginTop: 14 }}>
           {booking && onTheDay && (
             <button onClick={onOpenRegister} style={{ ...btn, border: 'none', background: 'var(--org-primary, #1B9AAA)', color: 'var(--org-on-primary, #fff)' }}>
               <Icon name="📖" /> Open register
             </button>
           )}
-          {!booking?.signed_in_at && phase !== 'completed' && (
-            <button onClick={onBook} disabled={saving || full}
-              style={{ ...btn, border: booking ? '1.5px solid var(--border)' : 'none', background: booking ? 'var(--surface)' : full ? 'var(--surface)' : 'var(--org-primary, #1B9AAA)', color: booking ? 'var(--text2)' : full ? 'var(--text-faint)' : 'var(--org-on-primary, #fff)' }}>
-              {saving ? 'Saving…' : booking ? 'Cancel my booking' : full ? 'Volunteer places full' : 'Book onto this session'}
+          {st.state === 'requested' && (
+            <div role="status" style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--warn-text)', background: 'var(--warn-bg)', borderRadius: 12, padding: '10px 14px' }}>You have asked to help. The team will confirm your place.</div>
+          )}
+          {st.state === 'declined' && (
+            <div role="status" style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--text2)', background: 'var(--surface2)', borderRadius: 12, padding: '10px 14px' }}>The team does not need you at this one. Thank you for offering.</div>
+          )}
+          {st.detailButton && phase !== 'completed' && (
+            <button onClick={onBook} disabled={saving || (st.state === 'none' && full)}
+              style={{ ...btn, border: st.state !== 'none' ? '1.5px solid var(--border)' : 'none', background: st.state !== 'none' ? 'var(--surface)' : full ? 'var(--surface)' : 'var(--org-primary, #1B9AAA)', color: st.state !== 'none' ? 'var(--text2)' : full ? 'var(--text-faint)' : 'var(--org-on-primary, #fff)' }}>
+              {saving ? 'Saving…' : st.state === 'none' && full ? 'Volunteer places full' : st.detailButton}
             </button>
           )}
           <div style={{ display: 'grid', gridTemplateColumns: session.location ? '1fr 1fr' : '1fr', gap: 10 }}>

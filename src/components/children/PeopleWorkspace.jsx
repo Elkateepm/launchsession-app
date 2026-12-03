@@ -3,6 +3,12 @@ import { createPortal } from 'react-dom'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { Avatar } from '../volunteers/vh_shared'
 import Icon from '../../lib/icons'
+import OrgPageHero, { orgBrand, heroButtons } from '../shared/OrgPageHero'
+import { useScrollFade } from '../../hooks/useScrollFade'
+
+// Fixed rather than a theme token: it sits on a white pill on the banner in
+// both themes. 4.5:1 on white.
+const ON_BAND_LIVE = '#15803D'
 
 const UI = {
   text: 'var(--text, #172033)', muted: 'var(--text2, #526075)',
@@ -23,64 +29,100 @@ const control = {
 }
 const columns = 'minmax(210px, 1.8fr) minmax(95px, .8fr) minmax(150px, 1.2fr) minmax(155px, 1.3fr) minmax(105px, .8fr) 24px'
 
-export function PeopleHeader({ terms, primary, stats, loading, onAdd, onInvite, onQR, onOnSite }) {
+// The top of Young People, in the organisation's identity: the same banner,
+// logo plate and buttons as Sessions and Registers. It was a grey header with
+// a black title and LaunchSession-blue buttons, so the page people open most
+// after Home looked like it belonged to someone else.
+export function PeopleHeader({ org, terms, stats, loading, onAdd, onInvite, onQR, onOnSite }) {
   const mobile = useIsMobile()
+  const onHero = heroButtons(orgBrand(org), button)
+  const total = loading ? '…' : stats.total
+  const onSite = loading ? '…' : stats.onSite
   return (
-    <header style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 20 }}>
-      <div style={{ width: mobile ? '100%' : undefined }}>
-        {!mobile && <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: 1.6, color: 'var(--org-ink)', marginBottom: 10 }}>PEOPLE & CONNECTIONS</div>}
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: mobile ? 'space-between' : 'flex-start', gap: 16 }}>
-          <h1 style={{ margin: 0, color: UI.text, fontSize: mobile ? 28 : 34, letterSpacing: -1, fontWeight: 800 }}>{terms.People}</h1>
-          <button onClick={onOnSite} style={{ ...button, minHeight: 44, padding: '7px 10px', color: 'var(--ok-text)', background: 'var(--ok-bg)', border: '1px solid #DCFCE7', fontSize: 11, whiteSpace: 'nowrap', flexShrink: 0 }}>
-            <span aria-hidden="true">●</span> {loading ? '…' : stats.onSite} on site
-          </button>
-        </div>
-        <p style={{ margin: '8px 0 0', color: UI.muted, fontSize: 14, lineHeight: 1.6 }}>{mobile ? 'Profiles, contacts and support.' : 'The people you support, and the details that matter.'}</p>
-      </div>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, width: mobile ? '100%' : undefined }}>
-        <button style={{ ...button, flex: mobile ? 1 : undefined }} onClick={onInvite}><Icon name="✉️" /> Invite & register</button>
-        <button style={button} onClick={onQR}><Icon name="⊞" /> QR code</button>
-        <button style={{ ...button, background: primary, borderColor: primary, color: '#fff', width: mobile ? '100%' : undefined }} onClick={onAdd}>+ Add {terms.person}</button>
-      </div>
-    </header>
+    <OrgPageHero org={org} mobile={mobile} title={terms.People}
+      subtitle={mobile ? 'Profiles, contacts and support.' : 'The people you support, and the details that matter.'}
+      label="Your directory" detail={`${total} ${stats.total === 1 ? terms.person : terms.people}`}
+      actions={<>
+        <button onClick={onAdd} style={{ ...onHero.main, flex: mobile ? '1 1 100%' : undefined }}>+ Add {terms.person}</button>
+        <button onClick={onInvite} style={{ ...onHero.quiet, flex: mobile ? 1 : undefined }}><Icon name="✉️" /> {mobile ? 'Invite' : 'Invite & register'}</button>
+        <button onClick={onQR} style={onHero.quiet}><Icon name="⊞" /> QR code</button>
+        {/* The banner hides its shortcuts on a phone, so there the count
+            joins the actions. */}
+        {mobile && <OnSiteButton count={onSite} onClick={onOnSite} />}
+      </>}
+      shortcuts={<OnSiteButton count={onSite} onClick={onOnSite} />} />
   )
 }
 
+// Who is signed in right now, as a white pill so the green reads on any
+// organisation's colour. Opens the On site tab.
+function OnSiteButton({ count, onClick }) {
+  return <button onClick={onClick} style={{ ...button, minHeight: 44, padding: '6px 13px 6px 11px', borderRadius: 99, border: 0, background: '#fff', color: ON_BAND_LIVE, fontSize: 12, fontWeight: 800, boxShadow: '0 4px 14px #0000002e', whiteSpace: 'nowrap' }}>
+    <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: '50%', background: 'currentColor', boxShadow: '0 0 0 3px #15803D29' }} />
+    {count} on site
+  </button>
+}
+
+// Same tab bar as Sessions: brand underline, brand-ink label, and a count
+// chip in the brand tint. On a phone the row scrolls and fades at the edge.
 export function PeopleTabs({ terms, stats, value, onChange }) {
+  const mobile = useIsMobile()
+  const fade = useScrollFade(value)
+  const tabs = [
+    ['directory', 'Directory', stats.total], ['onsite', 'On site', stats.onSite], ['groups', terms.Groups],
+    ['consents', 'Consents'], ['medical', 'Medical & support', stats.medical], ['requests', mobile ? 'Requests' : 'Registration requests', stats.pendingRegs, true],
+  ]
   return (
-    <nav aria-label={`${terms.People} sections`} style={{ display: 'flex', gap: 22, overflowX: 'auto', borderBottom: `1px solid ${UI.border}`, marginTop: 24 }}>
-      {[
-        ['directory', 'Directory'], ['onsite', 'On site'], ['groups', terms.Groups],
-        ['consents', 'Consents'], ['medical', 'Medical & support'], ['requests', 'Registration requests', stats.pendingRegs],
-      ].map(([key, label, count]) => (
-        <button key={key} onClick={() => onChange(key)} aria-current={value === key ? 'page' : undefined}
-          style={{ ...button, padding: '13px 0', borderRadius: 0, border: 'none', borderBottom: `3px solid ${value === key ? 'var(--org-primary, #7C5CFC)' : 'transparent'}`, background: 'transparent', color: value === key ? 'var(--org-ink, #7C5CFC)' : UI.muted, whiteSpace: 'nowrap', flexShrink: 0 }}>
-          {label}{count > 0 && <span style={{ background: 'var(--warn-bg)', color: 'var(--warn-text)', padding: '2px 7px', borderRadius: 6, fontSize: 11 }}>{count}</span>}
-        </button>
-      ))}
+    <nav ref={fade.ref} aria-label={`${terms.People} sections`} style={{ display: 'flex', gap: mobile ? 0 : 4, borderBottom: `1px solid ${UI.border}`, WebkitOverflowScrolling: 'touch', ...fade.style }}>
+      {tabs.map(([key, label, count, urgent]) => {
+        const active = value === key
+        return (
+          <button key={key} onClick={() => onChange(key)} aria-current={active ? 'page' : undefined}
+            style={{ ...button, minHeight: 48, padding: mobile ? '10px 8px' : '10px 14px', flex: mobile ? '1 0 auto' : undefined, borderRadius: 0, border: 'none', borderBottom: `2.5px solid ${active ? 'var(--org-primary, #7C5CFC)' : 'transparent'}`, background: 'transparent', color: active ? 'var(--org-ink, #7C5CFC)' : UI.muted, whiteSpace: 'nowrap', gap: 6 }}>
+            {label}
+            {count > 0 && <span style={urgent
+              ? { background: 'var(--warn-bg)', color: 'var(--warn-text)', padding: '1px 7px', borderRadius: 99, fontSize: 11, fontWeight: 800 }
+              : { background: active ? 'var(--org-a10)' : 'var(--border-soft)', color: active ? UI.text : UI.muted, padding: '1px 7px', borderRadius: 99, fontSize: 11, fontWeight: 800 }}>{count}</span>}
+          </button>
+        )
+      })}
     </nav>
   )
 }
 
-export function PeopleSummary({ stats, terms, primary, value, onChange, loading }) {
+// The four counts as filter tiles. The two about the whole directory carry
+// the organisation's colour; the two that need someone to act keep their
+// warning colours, so brand never hides a medical alert. The chosen tile
+// fills with the brand tint.
+export function PeopleSummary({ stats, terms, value, onChange, loading }) {
   const mobile = useIsMobile()
+  const brandTone = ['var(--org-a10)', 'var(--org-ink)']
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: mobile ? 'repeat(2, minmax(0, 1fr))' : 'repeat(4, minmax(0, 1fr))', gap: 12, marginBottom: 22 }}>
+    <div style={{ display: 'grid', gridTemplateColumns: mobile ? 'repeat(2, minmax(0, 1fr))' : 'repeat(4, minmax(0, 1fr))', gap: mobile ? 10 : 14, marginBottom: 22 }}>
       {[
-        [null, `All ${terms.people}`, stats.total, 'Active records', '👥', primary],
-        ['active', mobile ? 'Active · 30 days' : 'Active in last 30 days', stats.activeThisMonth, 'With recorded activity', '📈', '#047857'],
-        ['medical', 'Medical alerts', stats.medical, 'Care information to know', '❤️', 'var(--danger-text)'],
-        ['attention', 'Needs attention', stats.attention, 'Consents or profile details', '⚠️', 'var(--warn-text)'],
-      ].map(([key, label, count, detail, icon, tone]) => (
-        <button key={label} aria-pressed={value === key} onClick={() => onChange(key)} style={{ ...panel, textAlign: 'left', padding: mobile ? 12 : 20, font: 'inherit', cursor: 'pointer', boxShadow: value === key ? `inset 0 0 0 1px ${primary}` : 'none', borderColor: value === key ? primary : UI.border }}>
-          <div style={{ color: UI.muted, fontSize: 12, fontWeight: 700, minHeight: mobile ? 16 : 20 }}>{label}</div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: mobile ? '5px 0 0' : '9px 0' }}>
-            <span style={{ color: UI.text, fontSize: mobile ? 26 : 30, fontWeight: 800, letterSpacing: -1 }}>{loading ? '—' : count}</span>
-            <span style={{ color: tone, fontSize: 21 }} aria-hidden="true"><Icon name={icon} /></span>
-          </div>
-          {!mobile && <span style={{ color: UI.muted, fontSize: 11.5, lineHeight: 1.5 }}>{detail}</span>}
-        </button>
-      ))}
+        [null, `All ${terms.people}`, stats.total, 'Active records', '👥', brandTone],
+        ['active', mobile ? 'Active · 30 days' : 'Active in last 30 days', stats.activeThisMonth, 'With recorded activity', '📈', brandTone],
+        ['medical', 'Medical alerts', stats.medical, 'Care information to know', '❤️', ['var(--danger-bg)', 'var(--danger-text)']],
+        ['attention', 'Needs attention', stats.attention, 'Consents or profile details', '⚠️', ['var(--warn-bg)', 'var(--warn-text)']],
+      ].map(([key, label, count, detail, icon, [chipBg, tone]]) => {
+        const chosen = value === key
+        return (
+          <button key={label} aria-pressed={chosen} onClick={() => onChange(key)} style={{
+            ...panel, position: 'relative', overflow: 'hidden', textAlign: 'left', padding: mobile ? '12px 13px' : '18px 20px', font: 'inherit', cursor: 'pointer', color: UI.text,
+            borderRadius: mobile ? 16 : 20,
+            background: chosen ? 'linear-gradient(150deg, var(--org-a10), var(--surface, #fff) 75%)' : UI.surface,
+            borderColor: chosen ? 'var(--org-primary)' : UI.border,
+            boxShadow: chosen ? 'inset 0 0 0 1px var(--org-primary), 0 12px 28px -20px var(--org-a60)' : '0 1px 2px #0F172A0A',
+          }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+              <span style={{ color: chosen ? 'var(--org-ink)' : UI.muted, fontSize: 12, fontWeight: 750, lineHeight: 1.35, minHeight: mobile ? 16 : 20 }}>{label}</span>
+              <span aria-hidden="true" style={{ width: mobile ? 30 : 36, height: mobile ? 30 : 36, borderRadius: mobile ? 9 : 11, display: 'grid', placeItems: 'center', background: chipBg, color: tone, fontSize: mobile ? 15 : 17, flexShrink: 0 }}><Icon name={icon} /></span>
+            </div>
+            <div style={{ fontFamily: 'var(--font-display, inherit)', color: UI.text, fontSize: mobile ? 26 : 34, fontWeight: 800, letterSpacing: -1, lineHeight: 1, margin: mobile ? '4px 0 0' : '6px 0 8px' }}>{loading ? '—' : count}</div>
+            {!mobile && <span style={{ color: UI.muted, fontSize: 11.5, lineHeight: 1.5 }}>{detail}</span>}
+          </button>
+        )
+      })}
     </div>
   )
 }

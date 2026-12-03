@@ -28,7 +28,8 @@ export function useOrgSettings(orgId) {
 
   // Any change to this org's row (from any component, any tab) refreshes every consumer of this hook —
   // so adding/removing a group in Registers shows up immediately in Session Planner, the Home hero, etc.
-  useRealtimeTable('organisations', fetchSettings, { filter: orgId ? `id=eq.${orgId}` : undefined, enabled: !!orgId, pollInterval: 5000 });
+  // Group and location lists change rarely: poll every minute on iOS, at most one fetch every 5s.
+  useRealtimeTable('organisations', fetchSettings, { filter: orgId ? `id=eq.${orgId}` : undefined, enabled: !!orgId, pollInterval: 60000, minGapMs: 5000 });
 
   async function fetchSettings() {
     setLoading(true);

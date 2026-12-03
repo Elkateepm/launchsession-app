@@ -121,3 +121,53 @@ export default function SessionRiskRow({ session, orgId, org, onNavigate, compac
     </>
   )
 }
+
+/**
+ * Where the risk chip on a session card leads. With an assessment linked, its
+ * own page on Risk Assessments, where a draft is finished or a review done.
+ * Without one, the session's Risk step in the planner, which is where one is
+ * attached or created for this session (Risk Assessments has no "for this
+ * session" flow). An optional assessment has no Risk step, so that goes to
+ * Requirements, where it is switched on. Someone who cannot edit the plan
+ * still reaches the Risk Assessments page.
+ */
+export function riskChipTarget(session, assessment, { canPlan = true } = {}) {
+  if (assessment) return ['risk_assessments', { openAssessmentId: assessment.id }]
+  if (!canPlan || !session?.id) return ['risk_assessments', undefined]
+  const required = session.risk_assessment_required !== false
+  return ['planner', { editSessionId: session.id, editStep: required ? 'risk' : 'requirements' }]
+}
+
+/**
+ * The session's risk assessment as a chip, to sit with the card's other
+ * actions. Same colours and states as RiskRow, in one short line.
+ */
+export function SessionRiskChip({ session, orgId, onNavigate, canPlan = true }) {
+  const [assessment] = useSessionRisk(session?.id, orgId)
+  if (assessment === undefined || !onNavigate) return null
+  const required = session?.risk_assessment_required !== false
+  const { state, short } = riskStateLabel(assessment)
+  const tone = TONES[assessment ? state : required ? 'none' : 'optional']
+  const text = assessment ? `Risk · ${short}` : 'Risk assessment'
+  const title = assessment
+    ? `${assessment.name}: ${riskStateLabel(assessment).label}. Opens it on Risk Assessments.`
+    : required ? 'This session needs a risk assessment. Attach or create one.' : 'Optional for this session. Add one.'
+  return (
+    <button
+      type="button"
+      className="ls-tap"
+      title={title}
+      aria-label={`Risk assessment: ${assessment ? `${assessment.name}, ${riskStateLabel(assessment).label}` : required ? 'needed, none attached' : 'none attached'}`}
+      onClick={(e) => { e.stopPropagation(); const [tab, payload] = riskChipTarget(session, assessment, { canPlan }); onNavigate(tab, payload) }}
+      style={{
+        display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 10.5, fontWeight: 800, color: tone.fg,
+        background: tone.bg, border: `1px ${assessment || required ? 'solid' : 'dashed'} ${tone.border}`, borderRadius: 99,
+        padding: '5px 10px', cursor: 'pointer', whiteSpace: 'nowrap', fontFamily: 'inherit',
+      }}>
+      <Icon name="🛡️" />
+      {!assessment && <span aria-hidden="true">+</span>}
+      {text}
+      {assessment && tone.icon !== '✓' && <span aria-hidden="true" style={{ fontWeight: 900 }}>{tone.icon}</span>}
+    </button>
+  )
+}

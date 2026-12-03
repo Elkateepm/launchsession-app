@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { supabase } from './supabase'
+import { useCoalescedReload } from './coalescedReload'
 
 const isIOS = typeof navigator !== 'undefined' && /iPad|iPhone|iPod/.test(navigator.userAgent)
 
@@ -14,17 +15,22 @@ const isIOS = typeof navigator !== 'undefined' && /iPad|iPhone|iPod/.test(naviga
  * @param {string} [opts.filter] - optional Postgres filter string, e.g. `org_id=eq.${orgId}`
  * @param {number} [opts.pollInterval] - polling interval in ms for the iOS fallback (default 3000)
  * @param {boolean} [opts.enabled] - set false to disable the subscription/poll entirely
+ * @param {number} [opts.minGapMs] - at most one onChange call in flight, and at most one
+ *   every minGapMs (default 3000). A burst of changes (a register being taken, an import)
+ *   becomes one call, not one per row. See lib/coalescedReload.js.
  */
 export function useRealtimeTable(table, onChange, opts = {}) {
-  const { filter, pollInterval = 3000, enabled = true } = opts
+  const { filter, pollInterval = 3000, enabled = true, minGapMs = 3000 } = opts
   const onChangeRef = useRef(onChange)
   onChangeRef.current = onChange
+  const request = useCoalescedReload(() => onChangeRef.current(), minGapMs)
 
   useEffect(() => {
     if (!enabled || !table) return
 
     if (isIOS) {
-      const interval = setInterval(() => onChangeRef.current(), pollInterval)
+      // A hidden tab has nobody looking at it: don't keep loading for it.
+      const interval = setInterval(() => { if (!document.hidden) request() }, pollInterval)
       return () => clearInterval(interval)
     }
 
@@ -34,10 +40,10 @@ export function useRealtimeTable(table, onChange, opts = {}) {
 
     const channel = supabase
       .channel(channelName)
-      .on('postgres_changes', channelConfig, () => onChangeRef.current())
+      .on('postgres_changes', channelConfig, () => request())
       .subscribe()
 
     return () => { supabase.removeChannel(channel) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [table, filter, enabled, pollInterval])
+  }, [table, filter, enabled, pollInterval, request])
 }

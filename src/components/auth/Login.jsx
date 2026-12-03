@@ -22,6 +22,16 @@ function leaveOrg(target = '/org-search') {
   window.location.href = target
 }
 
+function organisationWebsite(value) {
+  const website = value?.trim()
+  if (!website) return null
+  try {
+    const url = new URL(/^[a-z][a-z\d+.-]*:/i.test(website) ? website : `https://${website}`)
+    if (['https:', 'http:'].includes(url.protocol) && url.hostname.includes('.') && !url.username && !url.password) return url.href
+  } catch {}
+  return null
+}
+
 export default function Login({ org }) {
   const [step, setStep] = useState(STEPS.SIGN_IN)
   const [email, setEmail] = useState('')
@@ -32,10 +42,14 @@ export default function Login({ org }) {
   const [error, setError] = useState(() => hasSuspensionNotice() ? SUSPENDED_MESSAGE : '')
   const [forgotSent, setForgotSent] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
-  // A phone or tablet can also be shared. Persistence is an explicit choice
-  // on every viewport, using the existing Supabase storage adapter.
-  const [rememberMe, setRememberMe] = useState(false)
+  // On a phone or tablet "Keep me signed in" starts ticked: the person signing
+  // in is almost always on their own device, and unticked the session lives in
+  // sessionStorage, which a phone throws away whenever it closes the app, so
+  // staff were signed out several times a week. It can still be unticked on a
+  // shared device. On a desktop, which may be a shared office machine, it
+  // starts unticked as before.
   const { isDesktop } = useBreakpoint()
+  const [rememberMe, setRememberMe] = useState(() => !isDesktop)
   const id = useId()
   const terms = useTerms()
   const brand = getAuthBranding(org)
@@ -88,6 +102,9 @@ export default function Login({ org }) {
 
   if (!org) return <AuthLayout stage="organisation"><h1 style={heading}>Choose your organisation</h1><p style={description}>Find your organisation before signing in to your account.</p><button type="button" onClick={() => leaveOrg()} style={authButton()}>Find my organisation</button></AuthLayout>
 
+  const about = org.show_sign_in_profile ? org.description?.trim() : ''
+  const website = org.show_sign_in_profile ? organisationWebsite(org.website) : null
+
   return (
     <AuthLayout org={org} onHome={() => leaveOrg('https://www.launchsession.co.uk/landing.html')}>
       <div style={{ marginBottom: 22 }}>
@@ -98,6 +115,11 @@ export default function Login({ org }) {
       {step === STEPS.SIGN_IN && <>
         <h1 style={heading}>Sign in to your workspace</h1>
         <p style={description}>For {terms.Staff.toLowerCase()} and volunteers. Use the email address your organisation added you with.</p>
+        {(about || website) && <section aria-label={`About ${org.name}`} style={{ padding: '14px 16px', marginBottom: 22, border: `1px solid ${AUTH.border}`, borderRadius: 12, background: AUTH.wash }}>
+          <h2 style={{ margin: 0, fontSize: 14, overflowWrap: 'anywhere' }}>About {org.name}</h2>
+          {about && <p style={{ margin: '8px 0 0', fontSize: 13, lineHeight: 1.65, color: AUTH.muted, overflowWrap: 'anywhere', whiteSpace: 'pre-line' }}>{about}</p>}
+          {website && <a href={website} target="_blank" rel="noopener noreferrer" style={{ ...authLink, fontSize: 13 }}>Visit organisation website <span aria-hidden="true">↗</span></a>}
+        </section>}
         <AuthError>{error}</AuthError>
         <form onSubmit={handleLogin} aria-busy={loading}>
           <label htmlFor={`${id}-email`} style={authLabel}>Email address</label>

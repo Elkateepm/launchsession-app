@@ -5,7 +5,7 @@ import { supabase } from '../../lib/supabase'
 let mockDesktop = false
 jest.mock('../../lib/supabase', () => ({ supabase: { auth: { signInWithPassword: jest.fn() }, functions: { invoke: jest.fn() } } }))
 jest.mock('../../hooks/useIsMobile', () => ({ useBreakpoint: () => ({ isDesktop: mockDesktop }) }))
-jest.mock('../../lib/nativeEnv', () => ({ isNativeApp: () => false }))
+jest.mock('../../lib/nativeEnv', () => ({ isNativeApp: () => false, isInstalledWebApp: () => false, runsAsApp: () => false }))
 jest.mock('../../lib/icons', () => () => null)
 const org = { id: 'org-a', name: 'Community Youth Project', slug: 'community-youth', primary_color: '#4562BC', branding_enabled: true }
 beforeEach(() => { jest.clearAllMocks(); localStorage.clear(); sessionStorage.clear(); mockDesktop = false })
@@ -16,8 +16,24 @@ const passwordStep = () => {
   fireEvent.change(screen.getByLabelText('Password', { exact: true }), { target: { value: 'test-password' } })
 }
 
-test.each([false, true])('persistent sign-in is off by default on desktop=%s', async desktop => {
-  mockDesktop = desktop
+test('the public sign-in profile works without premium branding', () => {
+  render(<Login org={{ ...org, branding_enabled: false, show_sign_in_profile: true, website: 'community.example.org', description: 'Youth activities every Saturday.' }} />)
+  expect(screen.getByRole('heading', { name: 'About Community Youth Project' })).toBeInTheDocument()
+  expect(screen.getByText('Youth activities every Saturday.')).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Visit organisation website' })).toHaveAttribute('href', 'https://community.example.org/')
+})
+
+test('private profiles and unsupported website URLs do not appear on sign-in', () => {
+  const profile = { ...org, website: 'javascript:void(0)', description: 'Members only' }
+  const { rerender } = render(<Login org={profile} />)
+  expect(screen.queryByText('Members only')).not.toBeInTheDocument()
+  rerender(<Login org={{ ...profile, show_sign_in_profile: true }} />)
+  expect(screen.getByText('Members only')).toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: 'Visit organisation website' })).not.toBeInTheDocument()
+})
+
+test('on a desktop, persistent sign-in is off by default', async () => {
+  mockDesktop = true
   supabase.auth.signInWithPassword.mockResolvedValue({ error: null })
   start()
   expect(screen.queryByRole('button', { name: /passkey/i })).not.toBeInTheDocument()
@@ -29,7 +45,23 @@ test.each([false, true])('persistent sign-in is off by default on desktop=%s', a
   await waitFor(() => expect(supabase.auth.signInWithPassword).toHaveBeenCalledWith({ email: 'staff@example.com', password: 'test-password' }))
   expect(localStorage.getItem('ls_remember_me')).toBe('false')
 })
+test('on a phone, staying signed in is on by default and remembers the organisation', async () => {
+  supabase.auth.signInWithPassword.mockResolvedValue({ error: null }); start(); passwordStep()
+  expect(screen.getByRole('checkbox')).toBeChecked()
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in', exact: true }))
+  await waitFor(() => expect(localStorage.getItem('ls_remember_me')).toBe('true'))
+  expect(localStorage.getItem('launchsession_remembered_org_slug')).toBe('community-youth')
+})
+test('on a shared phone it can still be turned off', async () => {
+  localStorage.setItem('launchsession_remembered_org_slug', 'community-youth')
+  supabase.auth.signInWithPassword.mockResolvedValue({ error: null }); start(); passwordStep()
+  fireEvent.click(screen.getByRole('checkbox'))
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in', exact: true }))
+  await waitFor(() => expect(localStorage.getItem('ls_remember_me')).toBe('false'))
+  expect(localStorage.getItem('launchsession_remembered_org_slug')).toBeNull()
+})
 test('keeping signed in on a device they control also remembers the organisation', async () => {
+  mockDesktop = true
   supabase.auth.signInWithPassword.mockResolvedValue({ error: null }); start(); passwordStep()
   fireEvent.click(screen.getByRole('checkbox'))
   fireEvent.click(screen.getByRole('button', { name: 'Sign in', exact: true }))
@@ -37,6 +69,7 @@ test('keeping signed in on a device they control also remembers the organisation
   expect(localStorage.getItem('launchsession_remembered_org_slug')).toBe('community-youth')
 })
 test('leaving it off forgets a previously remembered organisation', async () => {
+  mockDesktop = true
   localStorage.setItem('launchsession_remembered_org_slug', 'community-youth')
   supabase.auth.signInWithPassword.mockResolvedValue({ error: null }); start(); passwordStep()
   fireEvent.click(screen.getByRole('button', { name: 'Sign in', exact: true }))

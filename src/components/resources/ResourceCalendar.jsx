@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react'
 import { categoryMeta, fmtTime, BOOKING_STATUS_CONFIG, CATEGORIES } from '../../lib/resourceHelpers'
+import Icon from '../../lib/icons'
 
 const HOURS = Array.from({ length: 14 }, (_, i) => i + 7) // 7am - 8pm
 
@@ -20,7 +21,7 @@ export default function ResourceCalendar({ resources, bookings, onSlotClick, onB
 
   const filteredBookings = useMemo(() => {
     return bookings.filter(b => {
-      if (b.status === 'cancelled') return false
+      if (['cancelled', 'declined'].includes(b.status)) return false
       if (filterResource !== 'all' && b.resource_id !== filterResource) return false
       if (filterCategory !== 'all') {
         const r = resources.find(x => x.id === b.resource_id)
@@ -51,11 +52,11 @@ export default function ResourceCalendar({ resources, bookings, onSlotClick, onB
   }, [cursor])
 
   return (
-    <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 18, padding: 20 }}>
+    <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 20, padding: 18, minWidth: 0 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, marginBottom: 16 }}>
         <div style={{ display: 'flex', gap: 6 }}>
           {['day', 'week', 'month', 'agenda'].map(v => (
-            <button key={v} onClick={() => setView(v)} style={{ padding: '7px 14px', borderRadius: 8, border: 'none', background: view === v ? '#7C3AED' : 'var(--border-soft)', color: view === v ? '#fff' : 'var(--text2)', fontSize: 12.5, fontWeight: 700, cursor: 'pointer', textTransform: 'capitalize' }}>{v}</button>
+            <button key={v} onClick={() => setView(v)} style={{ padding: '7px 14px', borderRadius: 8, border: 'none', background: view === v ? 'var(--org-solid)' : 'var(--border-soft)', color: view === v ? 'var(--org-on-solid)' : 'var(--text2)', fontSize: 12.5, fontWeight: 700, cursor: 'pointer', textTransform: 'capitalize' }}>{v}</button>
           ))}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -72,7 +73,7 @@ export default function ResourceCalendar({ resources, bookings, onSlotClick, onB
           </select>
           <select value={filterCategory} onChange={e => setFilterCategory(e.target.value)} style={selStyle}>
             <option value="all">All categories</option>
-            {CATEGORIES.map(c => <option key={c.key} value={c.key}>{c.icon} {c.label}</option>)}
+            {CATEGORIES.map(c => <option key={c.key} value={c.key}>{c.label}</option>)}
           </select>
         </div>
       </div>
@@ -85,7 +86,7 @@ export default function ResourceCalendar({ resources, bookings, onSlotClick, onB
             return (
               <div key={b.id} onClick={() => onBookingClick(b)} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 14px', background: 'var(--surface2)', borderRadius: 10, cursor: 'pointer' }}>
                 <div style={{ fontSize: 12, fontWeight: 700, width: 100 }}>{new Date(b.start_time).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}</div>
-                <div style={{ flex: 1, fontSize: 13, fontWeight: 700 }}>{categoryMeta(r?.category).icon} {r?.name}</div>
+                <div style={{ flex: 1, fontSize: 13, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6 }}><Icon name={categoryMeta(r?.category).icon} /> {r?.name}</div>
                 <div style={{ fontSize: 12, color: 'var(--text3)' }}>{fmtTime(b.start_time)}–{fmtTime(b.end_time)}</div>
                 <span style={{ fontSize: 10.5, fontWeight: 800, color: bs?.color, background: bs?.bg, borderRadius: 99, padding: '3px 9px' }}>{bs?.label}</span>
               </div>
@@ -96,7 +97,8 @@ export default function ResourceCalendar({ resources, bookings, onSlotClick, onB
       )}
 
       {(view === 'day' || view === 'week') && (
-        <div style={{ display: 'grid', gridTemplateColumns: `50px repeat(${view === 'day' ? 1 : 7}, 1fr)`, gap: 2, overflowX: 'auto' }}>
+        <div style={{ overflowX: 'auto' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: `50px repeat(${view === 'day' ? 1 : 7}, 1fr)`, gap: 2, minWidth: view === 'week' ? 640 : undefined }}>
           <div />
           {(view === 'day' ? [cursor] : days).map(d => (
             <div key={d.toDateString()} style={{ textAlign: 'center', fontSize: 11.5, fontWeight: 700, color: 'var(--text2)', padding: '6px 0', borderBottom: '2px solid var(--border)' }}>
@@ -116,7 +118,7 @@ export default function ResourceCalendar({ resources, bookings, onSlotClick, onB
                       return (
                         <div key={b.id} onClick={e => { e.stopPropagation(); onBookingClick(b) }} title={`${r?.name} · ${fmtTime(b.start_time)}-${fmtTime(b.end_time)}`}
                           style={{ fontSize: 9.5, fontWeight: 700, color: bs?.color, background: bs?.bg, borderRadius: 4, padding: '2px 4px', marginBottom: 2, overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis', cursor: 'pointer' }}>
-                          {categoryMeta(r?.category).icon} {r?.name}
+                          {r?.name}
                         </div>
                       )
                     })}
@@ -125,6 +127,7 @@ export default function ResourceCalendar({ resources, bookings, onSlotClick, onB
               })}
             </React.Fragment>
           ))}
+        </div>
         </div>
       )}
 
@@ -135,11 +138,11 @@ export default function ResourceCalendar({ resources, bookings, onSlotClick, onB
             const dayBookings = bookingsForDay(d)
             const inMonth = d.getMonth() === cursor.getMonth()
             return (
-              <div key={d.toISOString()} onClick={() => onSlotClick(d, 9)} style={{ minHeight: 64, border: '1px solid var(--border-soft)', borderRadius: 8, padding: 6, cursor: 'pointer', opacity: inMonth ? 1 : 0.35, background: d.toDateString() === new Date().toDateString() ? 'var(--violet-bg)' : 'var(--surface)' }}>
+              <div key={d.toISOString()} onClick={() => onSlotClick(d, 9)} style={{ minHeight: 64, border: '1px solid var(--border-soft)', borderRadius: 8, padding: 6, cursor: 'pointer', opacity: inMonth ? 1 : 0.35, background: d.toDateString() === new Date().toDateString() ? 'var(--org-tint, var(--surface2))' : 'var(--surface)' }}>
                 <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text2)', marginBottom: 3 }}>{d.getDate()}</div>
                 {dayBookings.slice(0, 2).map(b => {
                   const r = resources.find(x => x.id === b.resource_id)
-                  return <div key={b.id} onClick={e => { e.stopPropagation(); onBookingClick(b) }} style={{ fontSize: 9, background: 'var(--info-bg)', color: 'var(--info-text)', borderRadius: 3, padding: '1px 4px', marginBottom: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{r?.name}</div>
+                  return <div key={b.id} onClick={e => { e.stopPropagation(); onBookingClick(b) }} style={{ fontSize: 9, background: b.status === 'confirmed' ? 'var(--org-solid)' : 'var(--warn-bg)', color: b.status === 'confirmed' ? 'var(--org-on-solid)' : 'var(--warn-text)', borderRadius: 3, padding: '1px 4px', marginBottom: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{r?.name}</div>
                 })}
                 {dayBookings.length > 2 && <div style={{ fontSize: 9, color: 'var(--text-faint)' }}>+{dayBookings.length - 2} more</div>}
               </div>

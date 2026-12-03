@@ -76,7 +76,7 @@ export default function InventoryTable({ org, resources, staff, authUserId, onCh
   return (
     <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 18, padding: 20 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16, flexWrap: 'wrap', gap: 10 }}>
-        <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--text)' }}>Inventory</div>
+        <div style={{ fontSize: 16, fontWeight: 900, color: 'var(--text)' }}>Stock</div>
         <div style={{ display: 'flex', gap: 8 }}>
           {selected.length > 0 && (
             <button onClick={() => handleArchive(selected)} style={ghostBtn}>Archive ({selected.length})</button>
