@@ -13,6 +13,10 @@ import { mergeTemplates } from './formTemplates'
 import NewFormBuilder, { CHILD_TAG } from './FormBuilder'
 import Icon from '../../lib/icons'
 import { withAlpha } from '../../lib/withAlpha'
+import SessionReviews from './SessionReviews'
+import QuickReviewSheet from './QuickReview'
+import { buildReviews } from './reviewRules'
+import SessionReport from '../reports/SessionReport'
 
 
 const CATEGORIES = [
@@ -567,7 +571,7 @@ function NewFormMenu({ onBlank, onTemplates, onCopy, onImport, fullWidth }) {
   )
 }
 
-export default function Forms({ org, session, isAdmin, askAbout, onNavigate }) {
+export default function Forms({ org, session, isAdmin, askAbout, onNavigate, initialSection }) {
   const isMobile = useIsMobile()
   const authUserId = session?.user?.id
   const [forms, setForms] = useState([])
@@ -575,13 +579,19 @@ export default function Forms({ org, session, isAdmin, askAbout, onNavigate }) {
   const [staff, setStaff] = useState([])
   const [sessions, setSessions] = useState([])
   const [sent, setSent] = useState([]) // session_forms rows
+  const [reflections, setReflections] = useState([]) // session_reflections, for Reviews
+  const [quickFor, setQuickFor] = useState(null) // session whose Quick review QR is open
+  const [reportFor, setReportFor] = useState(null) // session whose full report is open
+  const [reviewOpen, setReviewOpen] = useState(null) // { id, token }: a review to open in Reviews
   const [asking, setAsking] = useState(null) // { session } while "Ask how it went" is open
   const [loading, setLoading] = useState(true)
   const [view, setView] = useState('list') // 'list' | 'builder'
   const [selectedForm, setSelectedForm] = useState(null)
   // Forms is where people land, because finding a form is the commonest job
   // here and what needs doing now sits at the top of it.
-  const [section, setSection] = useState('forms') // forms | replies | templates
+  const [section, setSection] = useState(initialSection?.section === 'reviews' ? 'reviews' : 'forms') // forms | reviews | replies | templates
+  // Sent here from elsewhere (Home's Quick review) to a section, each time.
+  useEffect(() => { if (initialSection?.section === 'reviews') setSection('reviews') }, [initialSection])
   // Each way into Replies (a row's button, the strip, the side panel) says what
   // to show; `n` remounts the inbox so a second visit starts from that, not
   // from wherever the last one was left.
@@ -613,7 +623,7 @@ export default function Forms({ org, session, isAdmin, askAbout, onNavigate }) {
   // whole list back to "Loading".
   const load = useCallback(async (quiet) => {
     if (quiet !== true) setLoading(true)
-    const [{ data: formRows }, { data: subRows }, { data: staffRows }, { data: sessionRows }, { data: sentRows }] = await Promise.all([
+    const [{ data: formRows }, { data: subRows }, { data: staffRows }, { data: sessionRows }, { data: sentRows }, { data: reflRows }] = await Promise.all([
       supabase.from('org_forms').select('*').eq('org_id', org.id).order('updated_at', { ascending: false }),
       // '*' because session_id only exists once its migration has run, and naming
       // a missing column would empty the page.
@@ -622,12 +632,19 @@ export default function Forms({ org, session, isAdmin, askAbout, onNavigate }) {
       supabase.from('sessions').select('id, title, session_date, end_date, start_time, end_time, status, session_type, cancelled_at, closed_at, lead_staff_id')
         .eq('org_id', org.id).lte('session_date', londonDate()).order('session_date', { ascending: false }).limit(300),
       supabase.from('session_forms').select('session_id, form_id, created_at').eq('org_id', org.id).order('created_at', { ascending: false }).limit(1000),
+      // Optional: someone without the planner module reads none, and Reviews
+      // then shows replies without the lead's reflection.
+      Promise.resolve(supabase.from('session_reflections')
+        .select('session_id, overall_rating, engagement_rating, inclusion_rating, what_went_well, what_could_improve, participant_voice, would_repeat')
+        .eq('org_id', org.id).order('created_at', { ascending: false }).limit(500))
+        .then(r => (r.error ? { data: [] } : r), () => ({ data: [] })),
     ])
     setForms(formRows || [])
     setSubmissions(subRows || [])
     setStaff(staffRows || [])
     setSessions(sessionRows || [])
     setSent(sentRows || [])
+    setReflections(reflRows || [])
     setLoading(false)
   }, [org.id])
 
@@ -648,6 +665,11 @@ export default function Forms({ org, session, isAdmin, askAbout, onNavigate }) {
 
   const ranSessions = React.useMemo(() => sessionsThatRan(sessions), [sessions])
   const asked = React.useMemo(() => askedBySession({ sessions, forms, sent, submissions, canView: canViewSubmissions }), [sessions, forms, sent, submissions, canViewSubmissions])
+  const reviews = React.useMemo(() => {
+    const visible = new Set(forms.filter(canViewSubmissions).map(f => f.id))
+    return buildReviews({ sessions: ranSessions, forms, submissions: submissions.filter(s => visible.has(s.form_id)), reflections, asked })
+  }, [ranSessions, forms, submissions, reflections, asked, canViewSubmissions])
+  const openReview = useCallback(s => { setReviewOpen({ id: s.id, token: Date.now() }); setSection('reviews') }, [])
   const noteSent = useCallback(row => setSent(list => [row, ...list.filter(r => r.session_id !== row.session_id || r.form_id !== row.form_id)]), [])
 
   const deleteForm = async (form) => {
@@ -721,10 +743,11 @@ export default function Forms({ org, session, isAdmin, askAbout, onNavigate }) {
   )
 
   const sections = [
-    { key: 'forms', label: 'Forms', count: forms.length },
+    { key: 'forms', label: 'Forms', icon: 'forms', count: forms.length },
+    { key: 'reviews', label: 'Reviews', icon: '📊', count: reviews.filter(r => r.state === 'in').length || null },
     // Hidden from someone who may read no replies: it could only ever be empty.
-    (isAdmin || forms.some(canViewSubmissions)) && { key: 'replies', label: 'Replies', badge: unreadCount },
-    isAdmin && { key: 'templates', label: 'Ready-made' },
+    (isAdmin || forms.some(canViewSubmissions)) && { key: 'replies', label: 'Replies', icon: '📬', badge: unreadCount },
+    isAdmin && { key: 'templates', label: 'Ready-made', icon: 'templates' },
   ].filter(Boolean)
 
   return (
@@ -754,6 +777,7 @@ export default function Forms({ org, session, isAdmin, askAbout, onNavigate }) {
             <button key={t.key} type="button" role="tab" aria-selected={on}
               onClick={() => (t.key === 'replies' ? openReplies() : setSection(t.key))}
               style={{ minHeight: 46, padding: '0 14px', border: 'none', borderBottom: `3px solid ${on ? 'var(--org-primary)' : 'transparent'}`, background: 'transparent', color: on ? 'var(--org-ink)' : 'var(--text3)', fontSize: 14, fontWeight: 800, whiteSpace: 'nowrap', cursor: 'pointer', fontFamily: 'inherit', display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+              {t.icon && <span aria-hidden="true" style={{ display: 'inline-flex', fontSize: 15 }}><Icon name={t.icon} /></span>}
               {t.label}
               {t.count > 0 && <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text3)' }}>{t.count}</span>}
               {t.badge > 0 && <span aria-label={`${t.badge} new`} style={{ minWidth: 20, height: 20, padding: '0 6px', boxSizing: 'border-box', borderRadius: 99, background: 'var(--org-solid)', color: 'var(--org-on-solid)', fontSize: 11, fontWeight: 900, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>{t.badge}</span>}
@@ -775,6 +799,9 @@ export default function Forms({ org, session, isAdmin, askAbout, onNavigate }) {
           asked={asked}
           askedLabel={askedLabel}
           onAsk={s => setAsking({ session: s })}
+          reviews={reviews}
+          onReviews={s => (s ? openReview(s) : setSection('reviews'))}
+          onQuick={setQuickFor}
           onCreate={openBlank}
           onTemplates={() => setSection('templates')}
           onEdit={openForEdit}
@@ -785,6 +812,20 @@ export default function Forms({ org, session, isAdmin, askAbout, onNavigate }) {
           onDuplicate={duplicateForm}
           onDelete={deleteForm}
           onAccess={setAccessModalFor}
+        />
+      )}
+
+      {section === 'reviews' && (
+        <SessionReviews
+          reviews={reviews}
+          forms={forms}
+          loading={loading}
+          openId={reviewOpen}
+          onAsk={s => setAsking({ session: s })}
+          onQuick={setQuickFor}
+          onReport={s => setReportFor(s)}
+          onReflect={onNavigate && (id => onNavigate('planner', { reflectSessionId: id }))}
+          onReplies={() => openReplies({})}
         />
       )}
 
@@ -855,6 +896,15 @@ export default function Forms({ org, session, isAdmin, askAbout, onNavigate }) {
           onSetUpWhatsapp={setUpWhatsapp}
           onReflect={onNavigate && (id => { setAsking(null); onNavigate('planner', { reflectSessionId: id }) })}
         />
+      )}
+      {quickFor && (
+        <QuickReviewSheet org={org} session={quickFor} userId={authUserId}
+          onClose={() => { setQuickFor(null); refreshQuietly() }}
+          onOpenReviews={openReview} />
+      )}
+      {reportFor && (
+        <SessionReport org={org} sessionId={reportFor.id} onClose={() => setReportFor(null)}
+          onReflect={onNavigate && (sess => { setReportFor(null); onNavigate('planner', { reflectSessionId: sess.id }) })} />
       )}
       {whatsappFor && <WhatsAppFormSheet org={org} form={whatsappFor} onClose={() => setWhatsappFor(null)} onSetUp={setUpWhatsapp} />}
       {emailModalFor && (

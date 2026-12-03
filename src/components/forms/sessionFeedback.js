@@ -93,6 +93,8 @@ export function audienceOf(form) {
   if (!form || form.updates_child || (form.creates_record && form.creates_record !== 'none')) return null
   const exact = AUDIENCES.find(a => a.purpose === form.purpose)
   if (exact) return exact.key
+  // The QR-code survey on Home: anyone who was there, in three taps.
+  if (form.purpose === 'Quick review') return 'quick'
   const name = String(form.name || '').toLowerCase()
   if (form.purpose !== 'Feedback' && form.purpose !== 'feedback' && !ASKS.test(name)) return null
   for (const [pattern, key] of WHO) if (pattern.test(name)) return key

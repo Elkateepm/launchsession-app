@@ -12,6 +12,8 @@ import {
   replyStats, replierName, buildFormsNeeds, visibleForms, statusCounts,
 } from './formsRules'
 import { sessionDay } from './sessionFeedback'
+import MoodFace from './MoodFace'
+import { outOfTen, replyWeeks } from './reviewRules'
 
 // The forms library: one list for finding a form and doing the everyday jobs
 // on it -- read who replied, share or send it, edit it, archive or copy it.
@@ -89,32 +91,50 @@ function NeedsStrip({ needs, onGo }) {
 // ─── sessions that have just run ─────────────────────────────────────
 
 // The moment to ask is the day after, so the latest sessions are on the page
-// rather than behind a menu.
-function AskStrip({ sessions, asked, askedLabel, onAsk, isMobile }) {
+// rather than behind a menu. Each shows its mood once replies are in, opens
+// its review, and has the Quick review QR code one tap away.
+function AskStrip({ sessions, asked, askedLabel, reviews = [], onAsk, onReviews, onQuick, isMobile }) {
   const terms = useTerms()
   if (!sessions.length) return null
-  const all = <button type="button" onClick={() => onAsk(null)} style={{ ...BTN, background: 'transparent', border: '1.5px solid currentColor', color: 'inherit', width: isMobile ? '100%' : undefined }}>All past {terms.sessions}</button>
+  const reviewOf = id => reviews.find(r => r.session.id === id)
+  const all = onReviews
+    ? <button type="button" onClick={() => onReviews(null)} style={{ ...BTN, background: 'var(--org-on-solid)', border: 'none', color: 'var(--org-solid)', width: isMobile ? '100%' : undefined }}><Icon name="📊" /> See all reviews</button>
+    : <button type="button" onClick={() => onAsk(null)} style={{ ...BTN, background: 'transparent', border: '1.5px solid currentColor', color: 'inherit', width: isMobile ? '100%' : undefined }}>All past {terms.sessions}</button>
   return (
     <section aria-labelledby="forms-ask" style={{ background: 'var(--org-solid)', color: 'var(--org-on-solid)', borderRadius: 18, padding: isMobile ? 16 : 18, marginBottom: 20 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 13 }}>
         <div style={{ flex: '1 1 220px', minWidth: 0 }}>
           <h2 id="forms-ask" style={{ margin: 0, fontSize: 19, fontWeight: 900, letterSpacing: -0.3 }}>How did it go?</h2>
-          <p style={{ margin: '3px 0 0', fontSize: 13.5, lineHeight: 1.5 }}>Send a reflection or feedback form to the people who were there.</p>
+          <p style={{ margin: '3px 0 0', fontSize: 13.5, lineHeight: 1.5 }}>Ask the people who were there, or put the Quick review QR code up at the end.</p>
         </div>
         {!isMobile && all}
       </div>
-      <div style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fit, minmax(min(100%, 210px), 1fr))`, gap: 10 }}>
-        {sessions.slice(0, isMobile ? 2 : 3).map((s, i) => (
-          <motion.button key={s.id} type="button" onClick={() => onAsk(s)} aria-label={`Ask how ${s.title}, ${sessionDay(s)}, went. ${askedLabel(asked[s.id])}`}
-            initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.08 + i * 0.07, duration: 0.28 }} whileHover={{ y: -3 }} whileTap={{ scale: 0.98 }}
-            style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 66, padding: '10px 13px', borderRadius: 13, border: 'none', background: 'var(--surface)', color: 'var(--text)', textAlign: 'left', cursor: 'pointer', fontFamily: 'inherit' }}>
-            <span style={{ flex: 1, minWidth: 0 }}>
-              <span style={{ display: 'block', fontSize: 14, fontWeight: 800, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.title}</span>
-              <span style={{ display: 'block', fontSize: 12.5, color: 'var(--text3)', marginTop: 3 }}>{sessionDay(s)} · {askedLabel(asked[s.id])}</span>
-            </span>
-            <span aria-hidden="true" style={{ color: 'var(--org-ink)', fontSize: 18, display: 'inline-flex' }}><Icon name="📤" /></span>
-          </motion.button>
-        ))}
+      <div style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fit, minmax(min(100%, 230px), 1fr))`, gap: 10 }}>
+        {sessions.slice(0, isMobile ? 2 : 3).map((s, i) => {
+          const review = reviewOf(s.id)
+          const done = review?.state === 'in' && onReviews
+          return (
+            <motion.div key={s.id} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.08 + i * 0.07, duration: 0.28 }} whileHover={{ y: -3 }}
+              style={{ display: 'flex', alignItems: 'stretch', minHeight: 66, borderRadius: 13, background: 'var(--surface)', color: 'var(--text)', overflow: 'hidden' }}>
+              <motion.button type="button" whileTap={{ scale: 0.98 }} onClick={() => (done ? onReviews(s) : onAsk(s))}
+                aria-label={done ? `See how ${s.title}, ${sessionDay(s)}, went. ${askedLabel(asked[s.id])}` : `Ask how ${s.title}, ${sessionDay(s)}, went. ${askedLabel(asked[s.id])}`}
+                style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 10, padding: '10px 6px 10px 12px', border: 'none', background: 'transparent', color: 'inherit', textAlign: 'left', cursor: 'pointer', fontFamily: 'inherit' }}>
+                {review && <MoodFace score={review.score} size={36} />}
+                <span style={{ flex: 1, minWidth: 0 }}>
+                  <span style={{ display: 'block', fontSize: 14, fontWeight: 800, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.title}</span>
+                  <span style={{ display: 'block', fontSize: 12.5, color: 'var(--text3)', marginTop: 3 }}>{sessionDay(s)} · {review?.score != null ? `${outOfTen(review.score)}/10 · ` : ''}{askedLabel(asked[s.id])}</span>
+                </span>
+                <span aria-hidden="true" style={{ color: 'var(--org-ink)', fontSize: 18, display: 'inline-flex' }}><Icon name={done ? '📊' : '📤'} /></span>
+              </motion.button>
+              {onQuick && (
+                <button type="button" onClick={() => onQuick(s)} aria-label={`Quick review QR code for ${s.title}`} title="Quick review QR code"
+                  style={{ width: 48, flexShrink: 0, border: 'none', borderLeft: '1px solid var(--border-soft, var(--border))', background: 'transparent', color: 'var(--org-ink)', fontSize: 18, cursor: 'pointer', display: 'grid', placeItems: 'center' }}>
+                  <Icon name="📱" />
+                </button>
+              )}
+            </motion.div>
+          )
+        })}
         {isMobile && all}
       </div>
     </section>
@@ -269,9 +289,26 @@ export function ShareSheet({ org, form, onClose, onEmail, onWhatsApp }) {
   )
 }
 
+// Replies a week over the last eight, so a busy form shows at a glance.
+function ReplySpark({ weeks, color }) {
+  const max = Math.max(...weeks, 1)
+  const total = weeks.reduce((a, b) => a + b, 0)
+  return (
+    <div style={{ float: 'right', marginLeft: 10, textAlign: 'right' }}>
+      <div role="img" aria-label={`${total} ${total === 1 ? 'reply' : 'replies'} in the last 8 weeks`} style={{ display: 'flex', alignItems: 'flex-end', gap: 2, height: 26 }}>
+        {weeks.map((n, i) => (
+          <motion.span key={i} initial={{ height: 2 }} animate={{ height: Math.max(2, (n / max) * 26) }} transition={{ duration: 0.5, delay: 0.2 + i * 0.03 }}
+            style={{ width: 5, borderRadius: 2, background: n ? color : 'var(--surface-hover)' }} />
+        ))}
+      </div>
+      <div style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--text3)', marginTop: 2 }}>8 wks</div>
+    </div>
+  )
+}
+
 // ─── one form ────────────────────────────────────────────────────────
 
-function FormCard({ form, index, stats, note, terms, isMobile, isAdmin, canView, updatedBy, menuOpen, onToggleMenu, onCloseMenu, menuItems, onReplies, onShare, onEdit }) {
+function FormCard({ form, index, stats, weeks, note, terms, isMobile, isAdmin, canView, updatedBy, menuOpen, onToggleMenu, onCloseMenu, menuItems, onReplies, onShare, onEdit }) {
   const moreRef = useRef(null)
   const status = statusOf(form)
   const statusTone = STATUS_TONE[status] || STATUS_TONE.draft
@@ -337,6 +374,7 @@ function FormCard({ form, index, stats, note, terms, isMobile, isAdmin, canView,
       </div>
       <div style={{ flex: 1, padding: '12px 14px 14px', display: 'flex', flexDirection: 'column' }}>
         <div style={{ flex: 1 }}>
+          {canView && weeks && <ReplySpark weeks={weeks} color={look.color} />}
           {form.description && <div style={{ fontSize: 13.5, color: 'var(--text2, var(--text))', lineHeight: 1.5, marginBottom: 6, overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>{form.description}</div>}
           <div style={{ fontSize: 12.5, color: 'var(--text3)', lineHeight: 1.55 }}>
             {meta.join(' · ')}
@@ -388,7 +426,7 @@ function LatestReplies({ forms, submissions, canView, onOpen, onAll }) {
 
 export default function FormsLibrary({
   org, forms, submissions, staff = [], loading, isAdmin, canViewSubmissions,
-  ranSessions = [], asked = {}, askedLabel = () => '', onAsk,
+  ranSessions = [], asked = {}, askedLabel = () => '', onAsk, reviews = [], onReviews, onQuick,
   onCreate, onTemplates, onEdit, onReplies, onEmail, onWhatsApp, onSetStatus, onDuplicate, onDelete, onAccess,
 }) {
   const isMobile = useIsMobile()
@@ -404,6 +442,7 @@ export default function FormsLibrary({
   const today = todayLondon()
 
   const stats = useMemo(() => replyStats(submissions), [submissions])
+  const weeks = useMemo(() => replyWeeks(submissions), [submissions])
   const lookalikes = useMemo(() => findLookalikes(forms), [forms])
   const groupOfForm = useMemo(() => {
     const m = {}
@@ -457,7 +496,7 @@ export default function FormsLibrary({
   return (
     <div style={{ display: 'grid', gridTemplateColumns: wide ? 'minmax(0, 1fr) 300px' : 'minmax(0, 1fr)', gap: 20, alignItems: 'start' }}>
       <div style={{ minWidth: 0 }}>
-        {onAsk && <AskStrip sessions={ranSessions} asked={asked} askedLabel={askedLabel} onAsk={onAsk} isMobile={isMobile} />}
+        {onAsk && <AskStrip sessions={ranSessions} asked={asked} askedLabel={askedLabel} reviews={reviews} onAsk={onAsk} onReviews={onReviews} onQuick={onQuick} isMobile={isMobile} />}
         <NeedsStrip needs={needs} onGo={go} />
 
         {narrow ? (
@@ -534,6 +573,7 @@ export default function FormsLibrary({
                   form={form}
                   index={i}
                   stats={stats[form.id] || EMPTY_STATS}
+                  weeks={weeks[form.id]}
                   note={isAdmin ? lookalikeNote(form, groupOfForm[form.id]) : null}
                   terms={terms}
                   isMobile={isMobile}

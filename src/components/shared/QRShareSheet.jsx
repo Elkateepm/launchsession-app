@@ -4,7 +4,7 @@ import { motion, useDragControls } from 'framer-motion'
 
 // Loads the qrcodejs CDN script once and resolves when window.QRCode is ready.
 let qrLoadPromise = null
-function loadQRLib() {
+export function loadQRLib() {
   if (window.QRCode) return Promise.resolve()
   if (qrLoadPromise) return qrLoadPromise
   qrLoadPromise = new Promise((resolve) => {
@@ -17,7 +17,7 @@ function loadQRLib() {
 }
 
 // Also used by the Share sheet for public report forms (incidents/ReportShareSheet).
-export function QRCard({ icon, title, subtitle, url, primary }) {
+export function QRCard({ icon, title, subtitle, url, primary, size = 220 }) {
   const qrRef = useRef(null)
   const [copied, setCopied] = useState(false)
 
@@ -27,7 +27,7 @@ export function QRCard({ icon, title, subtitle, url, primary }) {
       if (cancelled || !qrRef.current) return
       qrRef.current.innerHTML = ''
       // eslint-disable-next-line no-new
-      new window.QRCode(qrRef.current, { text: url, width: 220, height: 220, colorDark: '#0f172a', colorLight: '#ffffff' })
+      new window.QRCode(qrRef.current, { text: url, width: size, height: size, colorDark: '#0f172a', colorLight: '#ffffff' })
       // qrcodejs draws a canvas and an <img> with no alt text, so a screen
       // reader announced nothing, or the image data. Name the image; the
       // canvas is the same picture again.
@@ -35,7 +35,7 @@ export function QRCard({ icon, title, subtitle, url, primary }) {
       qrRef.current.querySelectorAll('canvas').forEach(canvas => canvas.setAttribute('aria-hidden', 'true'))
     })
     return () => { cancelled = true }
-  }, [url, title])
+  }, [url, title, size])
 
   const copyLink = () => {
     navigator.clipboard.writeText(url)
