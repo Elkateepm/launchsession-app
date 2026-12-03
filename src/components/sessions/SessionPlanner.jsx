@@ -1,4 +1,5 @@
 import { useOrgSettings } from '../../hooks/useOrgSettings'
+import { createPortal } from 'react-dom'
 import React, { useState, useEffect, useMemo } from 'react'
 import { format, addDays, parseISO, startOfWeek, isSameDay } from 'date-fns'
 import { supabase } from '../../lib/supabase'
@@ -1472,7 +1473,7 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
   const [preferences] = useState(() => { try { return JSON.parse(sessionStorage.getItem(preferencesKey)) || {} } catch { return {} } })
   const brand = orgBrand(org)
   const { primary } = brand
-  const { groups: orgGroups } = useOrgSettings(orgId)
+  const { groups: orgGroups, refetch: refetchGroups } = useOrgSettings(orgId)
   const bubbleDefs = normaliseBubbleDefs(orgGroups)
   const isMobile = useIsMobile()
   const { isTablet } = useBreakpoint()
@@ -1515,8 +1516,18 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
   const [onlyNeedsVolunteers, setOnlyNeedsVolunteers] = useState(preferences.onlyNeedsVolunteers || false)
   const [search, setSearch] = useState(preferences.search || '')
   const [editing, setEditing] = useState(null)
-  // The wizard step an edit link asked for (Home's "Add staff" opens People).
-  const [editStartStep, setEditStartStep] = useState(null)
+  // What the planning page was opened for: a session to edit, a starting point
+  // for a new one, and the part an edit link asked for (Home's "Add staff").
+  // `run` makes each opening a fresh page, so pressing New session while one is
+  // being edited cannot turn that edit into a copy of it.
+  const [wizard, setWizard] = useState({ run: 0 })
+  const openWizard = (what = {}) => { setWizard(w => ({ ...what, run: w.run + 1, from: view === 'wizard' ? w.from : view })); setView('wizard') }
+  const [savedNote, setSavedNote] = useState('')
+  useEffect(() => {
+    if (!savedNote) return
+    const timer = setTimeout(() => setSavedNote(''), 7000)
+    return () => clearTimeout(timer)
+  }, [savedNote])
   const [saving, setSaving] = useState(false)
   const [selectedSession, setSelectedSession] = useState(null)
   const [viewingSession, setViewingSession] = useState(null)
@@ -1524,7 +1535,6 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
   const [templatesLoading, setTemplatesLoading] = useState(true)
   const [editingTemplate, setEditingTemplate] = useState(null) // template row being created/edited, or {} for new
   const [templateSaving, setTemplateSaving] = useState(false)
-  const [initialTemplate, setInitialTemplate] = useState(null) // template to seed the wizard with
   const [projects, setProjects] = useState({}) // id -> project, for the badge on project-day cards
 
   const [weekOffset, setWeekOffset] = useState(Number(preferences.weekOffset) || 0)
@@ -1733,10 +1743,7 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
     })
   }
 
-  const openNewFromTemplate = (t) => {
-    setInitialTemplate(t)
-    setView('wizard')
-  }
+  const openNewFromTemplate = (t) => openWizard({ template: t })
 
   const handleSave = async (form) => {
     setSaving(true)
@@ -1793,27 +1800,15 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
     if (onSessionSaved) onSessionSaved()
   }
 
-  const handleDuplicateSession = (s) => {
-    // Seed the wizard with everything except identity/date/state fields, so the
-    // user lands on a pre-filled new session rather than editing the original.
-    const { id, created_at, opened_at, opened_by, closed_at, closed_by, register_opened_at,
-      reopened_at, reopened_by, reopen_reason, cancelled_at, cancelled_by, cancellation_reason,
-      starting_soon_notified_at, register_open_reminder_sent_at, volunteer_cover_reminder_sent_at,
-      archived_at, status: _status, register_status: _rs, ...rest } = s
-    const nextDate = format(addDays(parseISO(londonDate()), 1), 'yyyy-MM-dd')
-    setInitialTemplate(null)
-    setEditing({ ...rest, title: s.title, session_date: nextDate, end_date: s.end_date ? nextDate : nextDate })
-    setView('wizard')
-  }
+  // The same again, on its next free day: the form copies the set-up and people.
+  const handleDuplicateSession = (s) => openWizard({ copyFrom: s })
 
   // A date and/or type to start from, e.g. "Plan on Thu 19 Nov" in the
   // Calendar. The type brings its usual requirements (a trip asks for
   // consent, transport and a risk assessment) as if it had been picked here.
   const openNew = (date, type) => {
-    setInitialTemplate(null)
     const sessionType = type || (typeFilter === 'trips' ? 'trip' : 'activity')
-    setEditing(date || type ? { ...EMPTY_FORM, ...(date ? { session_date: date, end_date: date } : {}), session_type: sessionType, ...(TYPE_PRESETS[sessionType] || {}) } : null)
-    setView('wizard')
+    openWizard(date || type ? { plan: { ...(date ? { session_date: date } : {}), session_type: sessionType, ...(TYPE_PRESETS[sessionType] || {}) } } : {})
   }
 
   // Jump straight into the creation wizard when arriving here via the "New Session" nav
@@ -1842,10 +1837,15 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
   // Jump straight into editing a specific session when arriving via an Edit action
   // elsewhere in the app (e.g. Home's session cards) — waits for sessions to load
   // so the full record (not just the id) is available to pre-fill the wizard.
+  // Once per link: the list reloads after every save, and reopening the session
+  // each time would put people straight back into what they had just finished.
+  const editLinkOpened = React.useRef(null)
   useEffect(() => {
-    if (!initialEditSessionId || loading) return
+    if (!initialEditSessionId) { editLinkOpened.current = null; return }
+    const link = `${initialEditSessionId}:${initialEditStep || ''}`
+    if (loading || editLinkOpened.current === link) return
     const match = sessions.find(s => s.id === initialEditSessionId)
-    if (match) { setEditing(match); setEditStartStep(initialEditStep || null); setView('wizard') }
+    if (match) { editLinkOpened.current = link; openWizard({ edit: match, step: initialEditStep }) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialEditSessionId, initialEditStep, loading, sessions])
 
@@ -1967,24 +1967,25 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
       reached: attended,
     }
   }, [past7DaysSessions, attendanceCounts])
-  // ── WIZARD VIEW (new session creation) ──
+  // ── PLANNING OR EDITING A SESSION ──
   if (view === 'wizard') {
     return (
       <SessionWizard
+        key={wizard.run}
         org={org}
         session={session}
         bubbleDefs={bubbleDefs}
-        initialTemplate={initialTemplate}
-        initialPlan={!editing?.id ? editing : null}
+        initialTemplate={wizard.template}
+        initialPlan={wizard.plan}
         initialType={typeFilter === 'trips' ? 'trip' : undefined}
-        editSession={editing?.id ? editing : null}
-        initialStep={editing?.id ? editStartStep : null}
-        onCancel={() => { setView('list'); setInitialTemplate(null); setEditing(null); setEditStartStep(null) }}
+        copyFrom={wizard.copyFrom}
+        editSession={wizard.edit}
+        initialStep={wizard.step}
+        onCancel={() => setView(wizard.from || 'list')}
         onNavigate={onNavigate}
-        onPublished={async () => {
-          setInitialTemplate(null)
-          setEditing(null)
-          setEditStartStep(null)
+        onGroupsChanged={refetchGroups}
+        onPublished={async (_saved, note) => {
+          if (note) setSavedNote(note)
           await loadData()
           await loadTemplates()
           if (onSessionSaved) onSessionSaved()
@@ -2196,7 +2197,7 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
                     onOpenProject={(pr) => onNavigate && onNavigate('projects', { projectId: pr.id })}
                     isMobile={isMobile}
                     onView={() => setViewingSession(s)}
-                    onEdit={() => { setEditing(s); setView('wizard') }}
+                    onEdit={() => { openWizard({ edit: s }) }}
                     onDelete={() => handleDelete(s.id)}
                     onDuplicate={() => handleDuplicateSession(s)}
                     onSaveTemplate={() => handleSaveSessionAsTemplate(s)}
@@ -2255,7 +2256,7 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
                       <button onClick={() => openNew(dateStr)} style={{ width: '100%', border: '1.5px dashed var(--border)', borderRadius: 12, background: 'none', padding: isMobile ? '13px 0' : '24px 0', minHeight: isMobile ? 44 : 0, cursor: 'pointer', color: 'var(--text-faint)', fontSize: 12, fontWeight: 700 }}>+ Add</button>
                     ) : daySessions.map(s => {
                       const phase = sessionPhase(s, clock)
-                      return <div key={s.id} style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 12, padding: 12, marginBottom: 8 }}><button onClick={() => setViewingSession(s)} style={{ ...flowButton, border: 0, padding: 0, textAlign: 'left', width: '100%', overflowWrap: 'anywhere' }}>{s.title}</button><div style={{ fontSize: 12, color: 'var(--text3)', margin: '6px 0', lineHeight: 1.7 }}>{(s.start_time || '').slice(0, 5)}{s.end_time ? `–${s.end_time.slice(0, 5)}` : ''}<br />{s.location}</div>{phase !== 'cancelled' && <button onClick={() => { if (phase === 'draft') { setEditing(s); setView('wizard') } else if (onNavigate) onNavigate('registers', { sessionId: s.id, returnTo: 'planner' }) }} style={{ ...flowButton, width: '100%', padding: '8px 5px', fontSize: 12, color: 'var(--org-ink)' }}>{phase === 'draft' ? 'Continue plan' : 'Open register'} →</button>}</div>
+                      return <div key={s.id} style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 12, padding: 12, marginBottom: 8 }}><button onClick={() => setViewingSession(s)} style={{ ...flowButton, border: 0, padding: 0, textAlign: 'left', width: '100%', overflowWrap: 'anywhere' }}>{s.title}</button><div style={{ fontSize: 12, color: 'var(--text3)', margin: '6px 0', lineHeight: 1.7 }}>{(s.start_time || '').slice(0, 5)}{s.end_time ? `–${s.end_time.slice(0, 5)}` : ''}<br />{s.location}</div>{phase !== 'cancelled' && <button onClick={() => { if (phase === 'draft') { openWizard({ edit: s }) } else if (onNavigate) onNavigate('registers', { sessionId: s.id, returnTo: 'planner' }) }} style={{ ...flowButton, width: '100%', padding: '8px 5px', fontSize: 12, color: 'var(--org-ink)' }}>{phase === 'draft' ? 'Continue plan' : 'Open register'} →</button>}</div>
                     })}
                   </div>
                 )
@@ -2359,6 +2360,9 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
               })}
             </div>
       </SessionSheet>}
+      {savedNote && createPortal(<div role="status" style={{ position: 'fixed', zIndex: 10600, left: 16, right: 16, bottom: isMobile ? 'calc(92px + env(safe-area-inset-bottom, 0px))' : 28, display: 'flex', justifyContent: 'center', pointerEvents: 'none' }}>
+        <span style={{ maxWidth: 480, padding: '13px 18px', borderRadius: 13, background: 'var(--org-solid)', color: 'var(--org-on-solid)', fontSize: 14, fontWeight: 700, lineHeight: 1.4, boxShadow: '0 12px 34px rgba(15,23,42,.28)' }}>{savedNote}</span>
+      </div>, document.body)}
       {selectedSession && <VolunteerPanel session={selectedSession} org={org} onClose={() => { setSelectedSession(null); loadData() }} />}
       <AnimatePresence>
         {viewingSession && (
@@ -2367,9 +2371,9 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
             org={org}
             hasRiskAssessment={!!raSessions[viewingSession.id]}
             onReflect={setReflectingSession}
-            onRisk={() => { setViewingSession(null); if (typeof raSessions[viewingSession.id] === 'string') { onNavigate && onNavigate('risk_assessments', { openAssessmentId: raSessions[viewingSession.id] }) } else { setEditing(viewingSession); setView('wizard') } }}
+            onRisk={() => { setViewingSession(null); if (typeof raSessions[viewingSession.id] === 'string') { onNavigate && onNavigate('risk_assessments', { openAssessmentId: raSessions[viewingSession.id] }) } else { openWizard({ edit: viewingSession, step: 'risk' }) } }}
             onClose={() => setViewingSession(null)}
-            onEdit={s => { setEditing(s); setView('wizard') }}
+            onEdit={s => { openWizard({ edit: s }) }}
             onVolunteers={setSelectedSession}
             volCount={volCounts[viewingSession.id] || 0}
             attendanceCounts={attendanceCounts}
