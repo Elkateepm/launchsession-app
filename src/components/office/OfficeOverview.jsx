@@ -15,11 +15,12 @@ const COPY = {
   payments:         'Keep fees, invoices and payments organised.',
   resource_booking: 'Find a space, book equipment and plan ahead.',
   templates:        'Save time with ready-to-use emails and registers.',
+  policies:         'Your policies and procedures, for staff and volunteers to read.',
 }
 
 const GROUPS = [
   { title: 'Connect & communicate', description: 'Good communication starts here.', keys: ['forms', 'newsletter', 'templates'] },
-  { title: 'People & planning', description: 'The details that keep everything moving.', keys: ['hr', 'payments', 'resource_booking'] },
+  { title: 'People & planning', description: 'The details that keep everything moving.', keys: ['hr', 'payments', 'resource_booking', 'policies'] },
 ]
 
 const actionStyle = {
@@ -65,6 +66,8 @@ async function loadCounts(orgId, tabs) {
     count('resource_booking', () => supabase.from('resource_bookings')
       .select('id', { count: 'exact', head: true }).eq('org_id', orgId)
       .gte('start_time', new Date().toISOString()).neq('status', 'cancelled')),
+    count('policies', () => supabase.from('org_policies')
+      .select('id', { count: 'exact', head: true }).eq('org_id', orgId)),
     count('templates', () => supabase.from('templates')
       .select('id', { count: 'exact', head: true }).eq('org_id', orgId).eq('is_active', true)),
   ])
@@ -142,6 +145,9 @@ export function statFor(key, counts, newResponses) {
     case 'templates':
       if (n == null) return null
       return { text: n === 0 ? 'None yet' : `${n} ready to use` }
+    case 'policies':
+      if (n == null) return null
+      return n === 0 ? { text: 'Add your safeguarding policy', urgent: true } : { text: `${n} polic${n === 1 ? 'y' : 'ies'}` }
     case 'parent_portal':
       return { text: 'Coming soon', muted: true }
     default:

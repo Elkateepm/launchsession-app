@@ -41,3 +41,12 @@ describe('statFor', () => {
     expect(statFor('something_else', {}, 0)).toBeNull()
   })
 })
+
+describe('policies card', () => {
+  it('asks for the safeguarding policy when the library is empty, and counts otherwise', () => {
+    expect(statFor('policies', { policies: 0 })).toEqual({ text: 'Add your safeguarding policy', urgent: true })
+    expect(statFor('policies', { policies: 1 })).toEqual({ text: '1 policy' })
+    expect(statFor('policies', { policies: 7 })).toEqual({ text: '7 policies' })
+    expect(statFor('policies', {})).toBeNull()
+  })
+})

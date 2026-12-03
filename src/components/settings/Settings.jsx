@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useId } from 'react'
+import { SafeguardingPolicySetting } from '../policies/SafeguardingPolicyParts'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { supabase } from '../../lib/supabase'
 import { requestPasswordReset } from '../../lib/passwordReset'
@@ -16,7 +17,6 @@ import {
 import { hasPlatformAuthenticator, enrolBiometric, clearEnrolment, isEnrolledFor, getLockAfterMs, setLockAfterMs, isAppLockPlatform } from '../../lib/biometricLock'
 import { getTerms } from '../../lib/terminology'
 import SignedImg from '../shared/SignedImg'
-import { signOne } from '../../lib/storageUrl'
 import Icon from '../../lib/icons'
 import BrandingCentre from './branding/BrandingCentre'
 import { withAlpha } from '../../lib/withAlpha'
@@ -1583,7 +1583,7 @@ function GoToHelp({ onOpen }) {
   return null
 }
 
-function SafeguardingSection({ org }) {
+function SafeguardingSection({ org, onOpenPolicies }) {
   const isMobile = useIsMobile()
   const [form, setForm] = useState({
     dsl_name: org?.dsl_name || '',
@@ -1592,9 +1592,6 @@ function SafeguardingSection({ org }) {
   })
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
-  const [policyUrl, setPolicyUrl] = useState(org?.safeguarding_policy_url || '')
-  const [uploading, setUploading] = useState(false)
-  const [uploadErr, setUploadErr] = useState('')
   const [reviewFreq, setReviewFreq] = useState(org?.safeguarding_review_freq || 'annually')
   const [alerts, setAlerts] = useState({ new_concern: true, dsl_only: false, ...(org?.safeguarding_alert_prefs || {}) })
 
@@ -1608,19 +1605,6 @@ function SafeguardingSection({ org }) {
       dsl_email: form.dsl_email || null,
     }).eq('id', org?.id)
     setSaving(false); setSaved(true); setTimeout(() => setSaved(false), 2500)
-  }
-
-  const handlePolicyUpload = async (file) => {
-    if (!file) return
-    setUploadErr(''); setUploading(true)
-    const path = `${org.id}/safeguarding-policy_${Date.now()}.${file.name.split('.').pop()}`
-    const { error: upErr } = await supabase.storage.from('safeguarding-docs').upload(path, file)
-    if (upErr) { setUploadErr(upErr.message); setUploading(false); return }
-    // Store the object path. The bucket is private, so a stored URL is dead on
-    // arrival; links are signed at the point they are opened.
-    await supabase.from('organisations').update({ safeguarding_policy_url: path }).eq('id', org?.id)
-    setPolicyUrl(path)
-    setUploading(false)
   }
 
   return (
@@ -1653,34 +1637,8 @@ function SafeguardingSection({ org }) {
       </SettingCard>
 
       {/* Safeguarding Policy */}
-      <SettingCard title="Safeguarding Policy Document" description="Upload your organisation's safeguarding policy. Staff can access it directly from the dashboard.">
-        {policyUrl ? (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12, background: 'rgba(220,38,38,0.06)', borderRadius: 10, padding: '12px 14px', border: '1px solid rgba(220,38,38,0.15)', marginBottom: 14 }}>
-            <span style={{ fontSize: 22 }}><Icon name="📄" /></span>
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>Policy document uploaded</div>
-              <button type="button" onClick={async () => { const u = await signOne('safeguarding-docs', policyUrl, 300); if (u) window.open(u, '_blank', 'noopener,noreferrer') }} style={{ minHeight: 44, minWidth: 44,  fontSize: 12, color: 'var(--danger-text)', fontWeight: 600, textDecoration: 'none', background: 'none', border: 'none', padding: 0, cursor: 'pointer' }}>View / Download <Icon name="↗" /></button>
-            </div>
-            <button onClick={() => setPolicyUrl('')} style={{ minHeight: 44, minWidth: 44,  background: 'none', border: 'none', color: 'var(--text-faint)', fontSize: 18, cursor: 'pointer', padding: 4 }}>×</button>
-          </div>
-        ) : (
-          <div style={{ border: '2px dashed var(--border)', borderRadius: 12, padding: '28px 20px', textAlign: 'center', marginBottom: 14 }}>
-            <div style={{ fontSize: 28, marginBottom: 8 }}><Icon name="📋" /></div>
-            <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text)', marginBottom: 4 }}>No policy uploaded yet</div>
-            <div style={{ fontSize: 12, color: 'var(--text3)', marginBottom: 12 }}>PDF or Word document</div>
-            <label style={{ padding: '9px 20px', borderRadius: 8, background: '#DC2626', color: '#fff', fontWeight: 700, fontSize: 13, cursor: 'pointer', display: 'inline-block' }}>
-              {uploading ? 'Uploading...' : 'Upload Policy'}
-              <input type="file" hidden accept=".pdf,.doc,.docx" onChange={e => handlePolicyUpload(e.target.files[0])} disabled={uploading} />
-            </label>
-            {uploadErr && <div style={{ marginTop: 8, fontSize: 12, color: 'var(--danger-text)', fontWeight: 600 }}>{uploadErr}</div>}
-          </div>
-        )}
-        {policyUrl && (
-          <label style={{ padding: '9px 20px', borderRadius: 8, background: 'var(--surface2)', border: '1.5px solid var(--border)', color: 'var(--text)', fontWeight: 700, fontSize: 13, cursor: 'pointer', display: 'inline-block' }}>
-            {uploading ? 'Uploading...' : 'Replace document'}
-            <input type="file" hidden accept=".pdf,.doc,.docx" onChange={e => handlePolicyUpload(e.target.files[0])} disabled={uploading} />
-          </label>
-        )}
+      <SettingCard title="Safeguarding Policy Document" description="Upload your organisation's safeguarding policy. Every member of staff and every volunteer can open it, from the Safeguarding Hub and the volunteer portal.">
+        <SafeguardingPolicySetting org={org} onOpenLibrary={onOpenPolicies} />
       </SettingCard>
 
       {/* Review cycle */}
@@ -2264,7 +2222,7 @@ function InviteUserModal({ org, session, onClose, onInvited }) {
   )
 }
 
-export default function Settings({ org, session, userProfile, initialSection, onOpenHelp }) {
+export default function Settings({ org, session, userProfile, initialSection, onOpenHelp, onOpenPolicies }) {
   const isMobile = useIsMobile()
   const { refreshOrg } = useOrg()
   const brandingEnabled = org?.branding_enabled !== false
@@ -2337,7 +2295,7 @@ export default function Settings({ org, session, userProfile, initialSection, on
       case 'billing':        return <BillingSection org={org} session={session} isAdmin={isAdmin} refreshOrg={refreshOrg} />
       case 'registers':      return <GroupsSection org={org} refreshOrg={refreshOrg} />
       case 'sessions':       return <VenuesSection org={org} isAdmin={isAdmin} />
-      case 'safeguarding':   return <SafeguardingSection org={org} />
+      case 'safeguarding':   return <SafeguardingSection org={org} onOpenPolicies={onOpenPolicies} />
       case 'help':           return <GoToHelp onOpen={onOpenHelp} />
       default:               return <ComingSoon label={NAV.find(n => n.key === active)?.label || active} />
     }

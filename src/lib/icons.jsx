@@ -52,7 +52,7 @@ const ICONS = {
   // Operations
   operations: Wrench, payments: CreditCard, resources: CalendarDays, events: Plane,
   messaging: MessageSquare, gallery: ImageIcon, hr: Briefcase, parents: UsersRound,
-  templates: Files,
+  templates: Files, policies: BookOpen,
   // Chrome
   home: Home, today: Zap, settings: Settings, branding: Palette,
   team: UsersRound,

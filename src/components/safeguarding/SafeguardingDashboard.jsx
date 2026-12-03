@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useCallback, useId } from 'react'
+import { useSafeguardingPolicy } from '../policies/useSafeguardingPolicy'
+import { openPolicy } from '../../lib/policies'
 import { supabase } from '../../lib/supabase'
 import SignedImg from '../shared/SignedImg'
 import SessionSheet, { flowButton, flowInput } from '../sessions/SessionSheet'
@@ -286,6 +288,7 @@ function ChildrenView({ children, signals, loading, today, onOpenChild, onCheckI
 
 // ── DOCUMENTS ─────────────────────────────────────────
 function DocumentsTab({ org, userId, mobile }) {
+  const { policy: sgPolicy } = useSafeguardingPolicy(org.id)
   const [docs, setDocs] = useState([])
   const [loading, setLoading] = useState(true)
   const [uploading, setUploading] = useState(false)
@@ -324,13 +327,13 @@ function DocumentsTab({ org, userId, mobile }) {
 
   return (
     <div>
-      {org.safeguarding_policy_url && (
-        <button type="button" onClick={() => openDoc(org.safeguarding_policy_url)}
+      {sgPolicy && (
+        <button type="button" onClick={() => openPolicy(sgPolicy)}
           style={{ ...card, display: 'flex', alignItems: 'center', gap: 12, width: '100%', padding: 14, marginBottom: 14, cursor: 'pointer', textAlign: 'left', fontFamily: 'inherit', borderColor: 'var(--danger-border)' }}>
           <span aria-hidden="true" style={{ width: 40, height: 40, borderRadius: 12, background: 'var(--danger-bg)', color: 'var(--danger-text)', display: 'grid', placeItems: 'center', fontSize: 18 }}><Icon name="🛡️" /></span>
-          <span style={{ flex: 1 }}>
+          <span style={{ flex: 1, minWidth: 0 }}>
             <span style={{ display: 'block', fontSize: 14.5, fontWeight: 850, color: 'var(--text)' }}>Our safeguarding policy</span>
-            <span style={{ display: 'block', fontSize: 12.5, color: 'var(--text2)' }}>The version uploaded in Settings</span>
+            <span style={{ display: 'block', fontSize: 12.5, color: 'var(--text2)', overflowWrap: 'anywhere' }}>{sgPolicy.title}</span>
           </span>
           <span style={{ fontSize: 13, fontWeight: 850, color: 'var(--danger-text)' }}>Open <Icon name="→" /></span>
         </button>
