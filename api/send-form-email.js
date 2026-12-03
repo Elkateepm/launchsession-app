@@ -2,6 +2,8 @@ import { createClient } from '@supabase/supabase-js'
 import webpush from 'web-push'
 import { refuseIfReadOnly } from '../src/server/orgLock.js'
 import { birthdayEmail, canWishNow, cleanNote, hasParentEmail, londonToday, nextBirthday } from '../src/lib/birthdayEmail.js'
+import { handleWhatsapp } from '../src/lib/whatsappCloud.js'
+import { DEFAULT_SUPPORT_INBOX, cleanSupportMessage, supportEmail } from '../src/lib/supportMessage.js'
 
 
 // Server-generated notification copy — the frontend only ever sends an
@@ -685,6 +687,45 @@ export default async function handler(req, res) {
     const { data: profile, error: profileErr } = await adminClient.from('user_profiles').select('org_id, full_name').eq('id', user.id).maybeSingle()
     if (profileErr || !profile?.org_id) return res.status(403).json({ error: 'No organisation found for this account' })
 
+    // ── A message to LaunchSession from the help centre. Here for the same
+    // 12-function cap. Who is writing comes from their sign-in, and where it
+    // goes is fixed here, so this can only ever email LaunchSession. ──
+    if (req.body?.type === 'support_message') {
+      const asked = cleanSupportMessage(req.body)
+      if (asked.error) return res.status(400).json({ error: asked.error })
+      const [{ data: org }, { data: me }] = await Promise.all([
+        adminClient.from('organisations').select('name').eq('id', profile.org_id).maybeSingle(),
+        adminClient.from('user_profiles').select('role').eq('id', user.id).maybeSingle(),
+      ])
+      const email = supportEmail(asked, { name: profile.full_name, email: user.email, orgName: org?.name, role: me?.role })
+      const { data: sent, error: sendErr } = await adminClient.functions.invoke('send-volunteer-broadcast', {
+        body: {
+          recipients: [{ email: process.env.SUPPORT_INBOX || DEFAULT_SUPPORT_INBOX }],
+          subject: email.subject,
+          body_html: email.html,
+          prerendered: true,
+          org_name: org?.name || 'LaunchSession',
+          // Pressing Reply writes to the person who asked.
+          ...(user.email ? { reply_to: user.email } : {}),
+        },
+      })
+      if (sendErr || (sent?.results || [])[0]?.ok !== true) {
+        console.error('send-form-email(support_message): send failed', sendErr?.message || (sent?.results || [])[0]?.error)
+        return res.status(502).json({ error: 'Your message could not be sent. Please try again in a minute.' })
+      }
+      return res.status(200).json({ success: true })
+    }
+
+    // ── WhatsApp: the organisation's connection, and sending a form by it.
+    // Here for the same 12-function cap; the work is in whatsappCloud.js. ──
+    if (typeof req.body?.type === 'string' && req.body.type.startsWith('whatsapp_')) {
+      const userClient = createClient(REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_ANON_KEY, {
+        global: { headers: { Authorization: `Bearer ${token}` } },
+        auth: { persistSession: false, autoRefreshToken: false },
+      })
+      return await handleWhatsapp({ body: req.body, res, userClient, admin: adminClient, profile, user })
+    }
+
     // ── Birthday email from Home's "Birthdays this week" card. Lives here for
     // the same 12-function Hobby cap. The browser sends only the young
     // person's id and an optional personal line; who is asking, whether they
@@ -939,7 +980,7 @@ export default async function handler(req, res) {
     }
 
     // ── Existing form-email flow ──
-    const { form_id, emails } = req.body || {}
+    const { form_id, emails, session_id } = req.body || {}
     if (!form_id || !Array.isArray(emails) || emails.length === 0) {
       return res.status(400).json({ error: 'Missing form_id or emails' })
     }
@@ -957,6 +998,17 @@ export default async function handler(req, res) {
     if (orgErr || !org?.slug) return res.status(404).json({ error: 'Organisation not found' })
 
     const baseFormUrl = `https://app.launchsession.co.uk/forms/${org.slug}/${form.id}`
+
+    // Asking about a session that has run: the link names the session, so the
+    // reply is kept with it. Looked up here so the email can only ever name a
+    // session of the caller's own organisation.
+    let about = null
+    if (session_id) {
+      const { data: ran } = await adminClient.from('sessions').select('id, title, session_date').eq('id', session_id).eq('org_id', profile.org_id).maybeSingle()
+      if (!ran) return res.status(404).json({ error: 'Session not found for your organisation' })
+      const day = ran.session_date ? new Date(`${ran.session_date}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }) : null
+      about = { id: ran.id, title: ran.title, line: `It is about ${ran.title}${day ? ` on ${day}` : ''}.` }
+    }
 
     // Each link carries the recipient row it was sent to, so a response ticks
     // off the right invite instead of being matched back by whichever
@@ -977,6 +1029,9 @@ export default async function handler(req, res) {
     )
     // cleanEmails are already trimmed and lowercased, so this matches directly.
     const formUrlFor = email => {
+      // No recipient on a session link: feedback asks for a name only if people
+      // want to give one, and the recipient row would name them anyway.
+      if (about) return `${baseFormUrl}?s=${encodeURIComponent(about.id)}`
       const recipientId = recipientIdByEmail.get(email)
       return recipientId ? `${baseFormUrl}?r=${encodeURIComponent(recipientId)}` : baseFormUrl
     }
@@ -994,8 +1049,8 @@ export default async function handler(req, res) {
           org_reply_to: org.contact_email,
             // From the plan, via branding_enabled: no LaunchSession marks.
             branded: org.branding_enabled === true,
-          form_name: form.name,
-          form_description: form.description,
+          form_name: about ? `${form.name}${/[?!.]$/.test(form.name) ? '' : ':'} ${about.title}` : form.name,
+          form_description: about ? about.line : form.description,
           form_url: formUrlFor(email),
           sender_name: profile.full_name,
         },

@@ -4,6 +4,8 @@ import { useIsMobile } from '../../hooks/useIsMobile'
 import { useOrgSettings } from '../../hooks/useOrgSettings'
 import { PeopleHeader, PeopleTabs, PeopleSummary, PeopleRoster, PeopleProfileDrawer } from './PeopleWorkspace'
 import QRShareSheet from '../shared/QRShareSheet'
+import { orgBrand } from '../shared/OrgPageHero'
+import { withAlpha } from '../../lib/withAlpha'
 import AddPersonChooser from './AddPersonChooser'
 import HandoverRegistration from './HandoverRegistration'
 import { Avatar, glass, inputStyle, btnGhost, btnPrimary } from '../volunteers/vh_shared'
@@ -45,6 +47,7 @@ function hasMedicalAlert(child) {
 export default function ChildrenDirectory({ org, session, onNavigate, initialOpenRequestsTab, initialOpenChildId, initialFocus = null, canOpenSafeguarding = false, canOpenMap = false }) {
   const isMobile = useIsMobile()
   const primary = org?.primary_color || '#7C5CFC'
+  const brand = orgBrand(org)
   const authUserId = session?.user?.id
   const { groups: orgGroups } = useOrgSettings(org?.id)
 
@@ -189,16 +192,20 @@ export default function ChildrenDirectory({ org, session, onNavigate, initialOpe
   const selected = children.find(c => c.id === selectedId) || null
 
   return (
-    <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', background: 'var(--bg, #F6F8FC)', padding: isMobile ? 16 : 28, boxSizing: 'border-box' }}>
+    // The same page frame as Sessions and Registers: the brand stripe, a
+    // faint wash of the brand colour behind the banner, and a centred column.
+    <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', background: `radial-gradient(ellipse at 0% 0%, ${withAlpha(brand.primary, '14')}, transparent 48%), var(--bg, #F6F8FC)`, boxSizing: 'border-box' }}>
+      <div aria-hidden="true" style={{ height: 4, background: brand.stripe }} />
+      <div style={{ maxWidth: 1280, margin: '0 auto', padding: isMobile ? '20px 16px 24px' : '28px 28px 32px', boxSizing: 'border-box' }}>
       <PeopleHeader
-        terms={terms} primary={primary} stats={stats} loading={loading}
+        org={org} terms={terms} stats={stats} loading={loading}
         onAdd={() => setShowChooser(true)} onInvite={() => setShowInvite(true)}
         onQR={() => setShowQR(true)} onOnSite={() => setMainTab('onsite')}
       />
       <PeopleTabs terms={terms} stats={stats} value={mainTab} onChange={setMainTab} />
       <div style={{ paddingTop: 22 }}>
         {mainTab === 'directory' && <>
-          <PeopleSummary terms={terms} stats={stats} primary={primary} loading={loading} value={quickFilter} onChange={setQuickFilter} />
+          <PeopleSummary terms={terms} stats={stats} loading={loading} value={quickFilter} onChange={setQuickFilter} />
           {focus ? (
             <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', margin: '0 0 14px', padding: '12px 14px', borderRadius: 14, background: 'var(--org-a05, var(--info-bg))', border: '1px solid var(--org-border, var(--info-border))' }}>
               <Icon name="location" size={18} style={{ color: 'var(--org-ink)', flexShrink: 0 }} />
@@ -243,6 +250,7 @@ export default function ChildrenDirectory({ org, session, onNavigate, initialOpe
         {mainTab === 'requests' && (
           <RegistrationRequestsTab registrations={registrations} org={org} authUserId={authUserId} primary={primary} onReload={load} />
         )}
+      </div>
       </div>
       {selected && <PeopleProfileDrawer name={`${selected.first_name} ${selected.last_name}`} onClose={() => setSelectedId(null)}>
         <ChildProfile
@@ -338,7 +346,7 @@ function ChildProfile({ child, siblings = [], onOpenChild, org, session, primary
   ) : null
 
   return (
-    <div style={{ background: 'var(--surface)', borderRadius: 16, border: '1px solid #E3E8F0', padding: isMobile ? 16 : 22 }}>
+    <div style={{ background: 'var(--surface)', borderRadius: 16, border: '1px solid var(--border)', padding: isMobile ? 16 : 22 }}>
 
       <div style={{ display: 'flex', gap: 14, alignItems: 'flex-start', marginBottom: 16, flexWrap: 'wrap' }}>
         <div style={{ position: 'relative', flexShrink: 0 }}>
@@ -419,7 +427,7 @@ function ChildProfile({ child, siblings = [], onOpenChild, org, session, primary
             </div>
           )}
           <Row label="Membership" value={child.is_walk_in ? 'Walk-in' : 'Standard'} />
-          {child.notes && <div style={{ fontSize: 12, color: 'var(--text2)', marginTop: 8, paddingTop: 8, borderTop: '1px solid rgba(15,23,42,0.06)' }}>{child.notes}</div>}
+          {child.notes && <div style={{ fontSize: 12, color: 'var(--text2)', marginTop: 8, paddingTop: 8, borderTop: '1px solid var(--border-soft)' }}>{child.notes}</div>}
         </div>
 
         {siblings.length > 0 && (
@@ -458,7 +466,7 @@ function ChildProfile({ child, siblings = [], onOpenChild, org, session, primary
                 <button onClick={() => { setContact({ parent_name: child.parent_name || '', parent_phone: child.parent_phone || '', parent_email: child.parent_email || '' }); setEditingContact(false) }}
                   style={{ flex: 1, padding: '7px 0', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text3)', fontSize: 11.5, fontWeight: 700, cursor: 'pointer' }}>Cancel</button>
                 <button onClick={saveContact} disabled={savingContact}
-                  style={{ flex: 1, padding: '7px 0', borderRadius: 8, border: 'none', background: primary, color: '#fff', fontSize: 11.5, fontWeight: 700, cursor: 'pointer' }}>{savingContact ? 'Saving…' : 'Save'}</button>
+                  style={{ flex: 1, padding: '7px 0', borderRadius: 8, border: 'none', background: 'var(--org-solid)', color: 'var(--org-on-solid)', fontSize: 11.5, fontWeight: 700, cursor: 'pointer' }}>{savingContact ? 'Saving…' : 'Save'}</button>
               </div>
             </div>
           ) : (
@@ -506,7 +514,7 @@ function ChildProfile({ child, siblings = [], onOpenChild, org, session, primary
         <div style={{ background: 'var(--surface2)', borderRadius: 14, padding: 16 }}>
           <div style={{ fontSize: 12, fontWeight: 800, color: 'var(--text)', marginBottom: 8 }}><Icon name="📝" /> Session Notes</div>
           {notes.length === 0 ? <div style={{ fontSize: 12, color: 'var(--text-faint)' }}>No notes recorded yet.</div> : notes.map(n => (
-            <div key={n.id} style={{ padding: '7px 0', borderTop: '1px solid rgba(15,23,42,0.06)' }}>
+            <div key={n.id} style={{ padding: '7px 0', borderTop: '1px solid var(--border-soft)' }}>
               <div style={{ fontSize: 11.5, color: 'var(--text2)' }}>{n.content}</div>
               <div style={{ fontSize: 10, color: 'var(--text-faint)', marginTop: 2 }}>{new Date(n.created_at).toLocaleDateString('en-GB')}</div>
             </div>
@@ -526,7 +534,7 @@ function ChildProfile({ child, siblings = [], onOpenChild, org, session, primary
       </div>
 
       {child.parent_phone && (
-        <a href={`sms:${child.parent_phone}`} style={{ display: 'inline-block', marginTop: 16, padding: '10px 18px', borderRadius: 10, textDecoration: 'none', ...btnPrimary(primary) }}><Icon name="✉️" /> Message parent</a>
+        <a href={`sms:${child.parent_phone}`} style={{ display: 'inline-block', marginTop: 16, padding: '10px 18px', borderRadius: 10, textDecoration: 'none', ...btnPrimary('var(--org-solid)'), color: 'var(--org-on-solid)' }}><Icon name="✉️" /> Message parent</a>
       )}
     </div>
   )
@@ -549,7 +557,7 @@ function OnSiteTab({ children, latestAttByChild, groupLabel, primary, org, authU
 
   return (
     <div style={glass({ padding: 0, overflow: 'hidden' })}>
-      <div style={{ padding: '14px 18px', borderBottom: '1px solid rgba(15,23,42,0.06)', fontWeight: 800, fontSize: 15, color: 'var(--text)' }}>
+      <div style={{ padding: '14px 18px', borderBottom: '1px solid var(--border-soft)', fontWeight: 800, fontSize: 15, color: 'var(--text)' }}>
         {onSite.length} young {onSite.length === 1 ? 'person' : 'people'} currently on site
       </div>
       {onSite.length === 0 ? (
@@ -557,7 +565,7 @@ function OnSiteTab({ children, latestAttByChild, groupLabel, primary, org, authU
       ) : onSite.map(c => {
         const att = latestAttByChild[c.id]
         return (
-          <div key={c.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 18px', borderBottom: '1px solid rgba(15,23,42,0.05)' }}>
+          <div key={c.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 18px', borderBottom: '1px solid var(--border-soft)' }}>
             <Avatar name={`${c.first_name} ${c.last_name}`} photoUrl={c.photo_url} size={36} />
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: 13.5, fontWeight: 800, color: 'var(--text)' }}>{c.first_name} {c.last_name}</div>
@@ -609,7 +617,7 @@ function GroupsTab({ children, orgGroups, latestAttByChild, primary, onSelectGro
 function ConsentsTab({ children, consentsByChild, groupLabel, primary, onOpenChild }) {
   return (
     <div style={glass({ padding: 0, overflow: 'hidden' })}>
-      <div style={{ padding: '14px 18px', borderBottom: '1px solid rgba(15,23,42,0.06)', fontWeight: 800, fontSize: 15, color: 'var(--text)' }}>
+      <div style={{ padding: '14px 18px', borderBottom: '1px solid var(--border-soft)', fontWeight: 800, fontSize: 15, color: 'var(--text)' }}>
         {children.length} {children.length === 1 ? 'record needs' : 'records need'} consent follow-up
       </div>
       {children.length === 0 ? (
@@ -618,7 +626,7 @@ function ConsentsTab({ children, consentsByChild, groupLabel, primary, onOpenChi
         const rec = consentsByChild[c.id] || {}
         const missing = CONSENT_TYPES.filter(t => rec[t.key]?.status !== 'granted')
         return (
-          <div key={c.id} onClick={() => onOpenChild(c.id)} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 18px', borderBottom: '1px solid rgba(15,23,42,0.05)', cursor: 'pointer' }}>
+          <div key={c.id} onClick={() => onOpenChild(c.id)} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 18px', borderBottom: '1px solid var(--border-soft)', cursor: 'pointer' }}>
             <Avatar name={`${c.first_name} ${c.last_name}`} photoUrl={c.photo_url} size={36} />
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: 13.5, fontWeight: 800, color: 'var(--text)' }}>{c.first_name} {c.last_name}</div>
@@ -638,13 +646,13 @@ function ConsentsTab({ children, consentsByChild, groupLabel, primary, onOpenChi
 function MedicalTab({ children, groupLabel, primary, onOpenChild }) {
   return (
     <div style={glass({ padding: 0, overflow: 'hidden' })}>
-      <div style={{ padding: '14px 18px', borderBottom: '1px solid rgba(15,23,42,0.06)', fontWeight: 800, fontSize: 15, color: 'var(--text)' }}>
+      <div style={{ padding: '14px 18px', borderBottom: '1px solid var(--border-soft)', fontWeight: 800, fontSize: 15, color: 'var(--text)' }}>
         {children.length} {children.length === 1 ? 'record has' : 'records have'} a medical alert
       </div>
       {children.length === 0 ? (
         <div style={{ padding: 40, textAlign: 'center', color: 'var(--text-faint)', fontSize: 13 }}>No medical alerts recorded.</div>
       ) : children.map(c => (
-        <div key={c.id} onClick={() => onOpenChild(c.id)} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 18px', borderBottom: '1px solid rgba(15,23,42,0.05)', cursor: 'pointer' }}>
+        <div key={c.id} onClick={() => onOpenChild(c.id)} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 18px', borderBottom: '1px solid var(--border-soft)', cursor: 'pointer' }}>
           <Avatar name={`${c.first_name} ${c.last_name}`} photoUrl={c.photo_url} size={36} />
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontSize: 13.5, fontWeight: 800, color: 'var(--text)' }}>{c.first_name} {c.last_name}</div>
@@ -722,14 +730,14 @@ function RegistrationRequestsTab({ registrations, org, authUserId, primary, onRe
   return (
     <div style={{ display: 'grid', gridTemplateColumns: open ? '1fr 1.3fr' : '1fr', gap: 16, alignItems: 'start' }}>
       <div style={glass({ padding: 0, overflow: 'hidden' })}>
-        <div style={{ padding: '14px 18px', borderBottom: '1px solid rgba(15,23,42,0.06)', fontWeight: 800, fontSize: 15, color: pending.length ? 'var(--danger-text)' : 'var(--text)', display: 'flex', alignItems: 'center', gap: 8 }}>
+        <div style={{ padding: '14px 18px', borderBottom: '1px solid var(--border-soft)', fontWeight: 800, fontSize: 15, color: pending.length ? 'var(--danger-text)' : 'var(--text)', display: 'flex', alignItems: 'center', gap: 8 }}>
           {pending.length > 0 && <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#DC2626', animation: 'pulse-live 1.5s infinite', flexShrink: 0 }} />}
           {pending.length} pending registration{pending.length === 1 ? '' : 's'}
         </div>
         {pending.length === 0 ? (
           <div style={{ padding: 30, textAlign: 'center', color: 'var(--text-faint)', fontSize: 13 }}>No pending registrations.</div>
         ) : pending.map(r => (
-          <div key={r.id} onClick={() => setOpenId(r.id)} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 18px', borderBottom: '1px solid rgba(15,23,42,0.05)', cursor: 'pointer', background: openId === r.id ? 'var(--org-a05)' : '#FFFBFA', borderLeft: '3px solid var(--danger-border)' }}>
+          <div key={r.id} onClick={() => setOpenId(r.id)} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 18px', borderBottom: '1px solid var(--border-soft)', cursor: 'pointer', background: openId === r.id ? 'var(--org-a05)' : 'var(--surface)', borderLeft: '3px solid var(--danger-border)' }}>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: 13.5, fontWeight: 800, color: 'var(--text)' }}>{r.first_name} {r.last_name}</div>
               <div style={{ fontSize: 11, color: 'var(--text-faint)' }}>Submitted {new Date(r.submitted_at).toLocaleDateString('en-GB')} · {r.parent_name}</div>
@@ -742,9 +750,9 @@ function RegistrationRequestsTab({ registrations, org, authUserId, primary, onRe
         ))}
         {reviewed.length > 0 && (
           <>
-            <div style={{ padding: '10px 18px', fontSize: 11, fontWeight: 800, color: 'var(--text-faint)', textTransform: 'uppercase', letterSpacing: 0.5, borderTop: '1px solid rgba(15,23,42,0.06)' }}>Reviewed</div>
+            <div style={{ padding: '10px 18px', fontSize: 11, fontWeight: 800, color: 'var(--text-faint)', textTransform: 'uppercase', letterSpacing: 0.5, borderTop: '1px solid var(--border-soft)' }}>Reviewed</div>
             {reviewed.slice(0, 20).map(r => (
-              <div key={r.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 18px', borderBottom: '1px solid rgba(15,23,42,0.05)' }}>
+              <div key={r.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 18px', borderBottom: '1px solid var(--border-soft)' }}>
                 <div style={{ flex: 1, minWidth: 0, fontSize: 12.5, color: 'var(--text2)' }}>{r.first_name} {r.last_name}</div>
                 <span style={{ fontSize: 10, fontWeight: 800, color: r.status === 'approved' ? 'var(--ok-text)' : 'var(--danger-text)', background: r.status === 'approved' ? 'var(--ok-bg)' : 'var(--danger-bg)', borderRadius: 99, padding: '2px 9px' }}>{r.status}</span>
               </div>
@@ -848,7 +856,7 @@ export function InviteParentModal({ org, onClose }) {
         <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
           <input value={parentEmail} onChange={e => setParentEmail(e.target.value)} type="email" placeholder="parent@example.com" style={{ ...inputStyle, flex: 1, fontSize: 12.5 }} />
           <button onClick={sendEmail} disabled={sending || !parentEmail.trim()}
-            style={{ padding: '0 18px', borderRadius: 10, border: 'none', background: org.primary_color || '#7C5CFC', color: '#fff', fontWeight: 700, fontSize: 12.5, cursor: sending ? 'default' : 'pointer', opacity: sending || !parentEmail.trim() ? 0.6 : 1, whiteSpace: 'nowrap' }}>
+            style={{ padding: '0 18px', borderRadius: 10, border: 'none', background: 'var(--org-solid, #7C5CFC)', color: 'var(--org-on-solid, #fff)', fontWeight: 700, fontSize: 12.5, cursor: sending ? 'default' : 'pointer', opacity: sending || !parentEmail.trim() ? 0.6 : 1, whiteSpace: 'nowrap' }}>
             {sending ? 'Sending…' : 'Send'}
           </button>
         </div>

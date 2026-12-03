@@ -14,6 +14,7 @@
 
 import { CHILD_TAG } from './FormBuilder'
 import { relative } from '../office/officeHub'
+import { AUDIENCES } from './sessionFeedback'
 
 const DAY = 86400000
 
@@ -48,6 +49,7 @@ const PURPOSE_GROUP = {
   register_young_person: 'registration', register_parent: 'registration',
   register_volunteer: 'people', register_staff: 'people',
   consent: 'consent', medical: 'safety', emergency_contacts: 'safety', feedback: 'feedback',
+  ...Object.fromEntries(AUDIENCES.map(a => [a.purpose, 'feedback'])),
 }
 
 // Tags that do mean something. 'Registration' and 'Other' are left out: they
@@ -177,7 +179,7 @@ export function buildFormsNeeds({ forms = [], submissions = [], canView = () => 
   if (unread.length) {
     const names = [...new Set(unread.map(s => nameOf(s.form_id)).filter(Boolean))]
     out.push({ key: 'unread', tone: 'brand', title: plural(unread.length, 'new reply', 'new replies'),
-      detail: `${names.length ? `${listNames(names)}. ` : ''}Newest ${relative(unread[0].created_at, now)}.`,
+      detail: `${names.length ? `${listNames(names).replace(/([^?!.])$/, '$1.')} ` : ''}Newest ${relative(unread[0].created_at, now)}.`,
       action: 'Read them', go: { section: 'replies', filter: 'new' } })
   }
 

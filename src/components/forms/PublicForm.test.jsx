@@ -36,3 +36,50 @@ test('long written answers count for more than a tick box', () => {
   expect(minutesFor(concern.fields)).toBe(4)
   expect(minutesFor([{ type: 'checkbox' }])).toBe(1)
 })
+
+const SESSION = '11111111-2222-4333-8444-555555555555'
+test('a session link says which session, and the reply still arrives on a database without the column', async () => {
+  window.history.pushState({}, '', `/forms/riverside/f1?s=${SESSION}`)
+  const calls = []
+  supabase.rpc.mockImplementation((fn, args) => {
+    calls.push([fn, args])
+    if (fn === 'get_public_form') return Promise.resolve({ data: [{ id: 'f1', name: 'How was it?', fields: [], org_name: 'Riverside' }], error: null })
+    if (fn === 'get_public_form_session') return Promise.resolve({ data: [{ title: 'Football Fridays', session_date: '2026-11-27' }], error: null })
+    return Promise.resolve(args.p_session_id ? { error: { code: 'PGRST202' } } : { error: null })
+  })
+  render(<PublicForm />)
+  expect(await screen.findByText('Football Fridays')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Start' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Submit' }))
+  expect(await screen.findByText('Thank you')).toBeInTheDocument()
+  const sends = calls.filter(([fn]) => fn === 'submit_public_form').map(([, a]) => a.p_session_id)
+  expect(sends).toEqual([SESSION, undefined])
+})
+
+describe('fieldHint', () => {
+  const { fieldHint, EMERGENCY_CONTACT_HINT } = require('./PublicForm')
+  test('explains the emergency contact even on forms saved without a hint', () => {
+    expect(fieldHint({ label: 'Emergency contact name', type: 'text' })).toBe(EMERGENCY_CONTACT_HINT)
+    expect(fieldHint({ label: 'Who to call', mapsTo: 'emergency_contact_name' })).toBe(EMERGENCY_CONTACT_HINT)
+    expect(fieldHint({ label: 'First emergency contact — name' })).toBe(EMERGENCY_CONTACT_HINT)
+  })
+  test("a form's own hint wins, and other questions get none", () => {
+    expect(fieldHint({ label: 'Emergency contact name', help: 'Not a parent.' })).toBe('Not a parent.')
+    expect(fieldHint({ label: 'Emergency contact phone' })).toBeNull()
+    expect(fieldHint({ label: 'Allergies' })).toBeNull()
+  })
+})
+
+test('the emergency contact question says what it is for', async () => {
+  openForm({ name: 'Join the club', title: 'Join the club', fields: [
+    { label: 'Parent / carer name', type: 'text', required: true },
+    { label: 'Emergency contact name', type: 'text', required: true },
+    { label: 'Emergency contact phone', type: 'phone', required: true },
+  ] })
+  expect(await screen.findByRole('heading', { name: 'Join the club' })).toBeInTheDocument()
+  const start = screen.queryByRole('button', { name: 'Start' })
+  if (start) fireEvent.click(start)
+  const input = await screen.findByLabelText(/Emergency contact name/)
+  expect(input).toHaveAccessibleDescription(EMERGENCY_HINT_TEXT)
+})
+const EMERGENCY_HINT_TEXT = "If something happens at a session and we can't reach you, this is who we'll call next. Please choose someone other than you."

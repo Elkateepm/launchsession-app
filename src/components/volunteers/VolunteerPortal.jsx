@@ -189,7 +189,7 @@ function OnboardingWizard({ user, org, onComplete }) {
     // 2: Emergency Contact
     <div key={2} style={s.body}>
       <div style={{ fontSize:18, fontWeight:900, color:'var(--text)', marginBottom:4 }}>Emergency Contact</div>
-      <div style={{ fontSize:13, color: 'var(--text3)', marginBottom:20 }}>Essential for safeguarding — who should we contact in an emergency?</div>
+      <div style={{ fontSize:13, color: 'var(--text3)', marginBottom:20 }}>Who we'll call if you're hurt or taken ill while volunteering with us. We only use it in an emergency.</div>
       <label style={s.label}>Contact name *</label>
       <input style={s.inp} value={f.emergency_contact_name} onChange={e=>set('emergency_contact_name',e.target.value)} placeholder="Jane Jones" />
       <label style={s.label}>Relationship</label>

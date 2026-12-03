@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { motion } from 'framer-motion'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { useTerms } from '../../context/OrgContext'
 import Icon from '../../lib/icons'
@@ -10,6 +11,7 @@ import {
   GROUPS, SORTS, STATUS_LABEL, EMPTY_STATS, statusOf, groupOf, groupLabel, findLookalikes, lookalikeNote,
   replyStats, replierName, buildFormsNeeds, visibleForms, statusCounts,
 } from './formsRules'
+import { sessionDay } from './sessionFeedback'
 
 // The forms library: one list for finding a form and doing the everyday jobs
 // on it -- read who replied, share or send it, edit it, archive or copy it.
@@ -29,16 +31,29 @@ export const BTN = {
 }
 export const BTN_BRAND = { ...BTN, border: '1px solid transparent', background: 'var(--org-solid)', color: 'var(--org-on-solid)' }
 
-const GROUP_TONE = {
-  records: 'var(--org-primary)', registration: '#2563EB', consent: '#0EA5E9', safety: '#DC2626',
-  people: '#D97706', feedback: '#7C3AED', trips: '#0D9488', requests: '#059669', general: 'var(--text3)',
+// One colour and picture per purpose, used everywhere a form appears, so a form
+// is found by colour before it is read. Each holds white text at 4.5:1.
+export const LOOK = {
+  records: { color: '#BE185D', icon: '📋' }, registration: { color: '#2563EB', icon: 'addChild' },
+  consent: { color: '#0369A1', icon: '✏️' }, safety: { color: '#DC2626', icon: 'safeguarding' },
+  people: { color: '#B45309', icon: 'team' }, feedback: { color: '#7C3AED', icon: '💬' },
+  trips: { color: '#0F766E', icon: '🚌' }, requests: { color: '#047857', icon: '🧾' },
+  general: { color: '#475569', icon: 'forms' },
 }
 const STATUS_TONE = {
   active: { bg: 'var(--ok-bg)', color: 'var(--ok-text)' },
   draft: { bg: 'var(--warn-bg)', color: 'var(--warn-text)' },
   archived: { bg: 'var(--surface-hover)', color: 'var(--text3)' },
 }
-const NEED_TONE = { brand: 'var(--org-primary)', urgent: '#DC2626', soon: '#D97706', later: 'var(--text3)' }
+const NEED_LOOK = {
+  unread: { color: '#2563EB', icon: '📬' }, review: { color: '#DC2626', icon: '⚠️' },
+  closing: { color: '#B45309', icon: 'clock' }, drafts: { color: '#475569', icon: '✏️' }, same: { color: '#B45309', icon: 'templates' },
+}
+
+// A colour block with a white picture on it.
+const Tile = ({ color, icon, size = 40 }) => (
+  <span aria-hidden="true" style={{ width: size, height: size, borderRadius: size * 0.3, flexShrink: 0, background: color, color: '#fff', display: 'grid', placeItems: 'center', fontSize: size * 0.46 }}><Icon name={icon} /></span>
+)
 
 const shortDate = iso => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'Europe/London' })
 const todayLondon = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/London' })
@@ -46,21 +61,62 @@ export const formLink = (org, form) => `${window.location.origin}/forms/${org?.s
 
 // ─── what needs doing ────────────────────────────────────────────────
 
-function NeedsStrip({ needs, isMobile, onGo }) {
+function NeedsStrip({ needs, onGo }) {
   if (!needs.length) return null
   return (
-    <section aria-labelledby="forms-needs" style={{ ...CARD, overflow: 'hidden', marginBottom: 18 }}>
-      <h2 id="forms-needs" style={{ margin: 0, padding: '14px 16px 4px', fontSize: 12, fontWeight: 800, letterSpacing: 0.6, textTransform: 'uppercase', color: 'var(--text3)' }}>Needs you</h2>
-      {needs.map((n, i) => (
-        <div key={n.key} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px', borderTop: i ? '1px solid var(--border-soft, var(--border))' : 'none', flexWrap: isMobile ? 'wrap' : 'nowrap' }}>
-          <span aria-hidden="true" style={{ width: 9, height: 9, borderRadius: 9, background: NEED_TONE[n.tone] || NEED_TONE.later, flexShrink: 0 }} />
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: 14.5, fontWeight: 800, color: 'var(--text)', overflowWrap: 'anywhere' }}>{n.title}</div>
-            <div style={{ fontSize: 12.5, color: 'var(--text3)', marginTop: 2, lineHeight: 1.45 }}>{n.detail}</div>
-          </div>
-          <button type="button" onClick={() => onGo(n.go)} style={{ ...(n.tone === 'brand' || n.tone === 'urgent' ? BTN_BRAND : BTN), width: isMobile ? '100%' : 'auto', flexShrink: 0 }}>{n.action}</button>
+    <section aria-labelledby="forms-needs" style={{ marginBottom: 18 }}>
+      <h2 id="forms-needs" style={{ margin: '0 2px 9px', fontSize: 15, fontWeight: 800, color: 'var(--text)' }}>Needs you</h2>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 330px), 1fr))', gap: 10 }}>
+        {needs.map((n, i) => {
+          const look = NEED_LOOK[n.key.split(':')[0]] || NEED_LOOK.drafts
+          return (
+            <motion.div key={n.key} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05, duration: 0.24 }}
+              style={{ display: 'flex', alignItems: 'center', gap: 12, padding: 13, borderRadius: 15, background: withAlpha(look.color, '1F') }}>
+              <Tile {...look} />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontSize: 14.5, fontWeight: 800, color: 'var(--text)', overflowWrap: 'anywhere' }}>{n.title}</div>
+                <div style={{ fontSize: 12.5, color: 'var(--text2, var(--text3))', marginTop: 2, lineHeight: 1.45 }}>{n.detail}</div>
+              </div>
+              <button type="button" onClick={() => onGo(n.go)} style={{ ...(n.tone === 'brand' || n.tone === 'urgent' ? BTN_BRAND : BTN), flexShrink: 0 }}>{n.action}</button>
+            </motion.div>
+          )
+        })}
+      </div>
+    </section>
+  )
+}
+
+// ─── sessions that have just run ─────────────────────────────────────
+
+// The moment to ask is the day after, so the latest sessions are on the page
+// rather than behind a menu.
+function AskStrip({ sessions, asked, askedLabel, onAsk, isMobile }) {
+  const terms = useTerms()
+  if (!sessions.length) return null
+  const all = <button type="button" onClick={() => onAsk(null)} style={{ ...BTN, background: 'transparent', border: '1.5px solid currentColor', color: 'inherit', width: isMobile ? '100%' : undefined }}>All past {terms.sessions}</button>
+  return (
+    <section aria-labelledby="forms-ask" style={{ background: 'var(--org-solid)', color: 'var(--org-on-solid)', borderRadius: 18, padding: isMobile ? 16 : 18, marginBottom: 20 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 13 }}>
+        <div style={{ flex: '1 1 220px', minWidth: 0 }}>
+          <h2 id="forms-ask" style={{ margin: 0, fontSize: 19, fontWeight: 900, letterSpacing: -0.3 }}>How did it go?</h2>
+          <p style={{ margin: '3px 0 0', fontSize: 13.5, lineHeight: 1.5 }}>Send a reflection or feedback form to the people who were there.</p>
         </div>
-      ))}
+        {!isMobile && all}
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fit, minmax(min(100%, 210px), 1fr))`, gap: 10 }}>
+        {sessions.slice(0, isMobile ? 2 : 3).map((s, i) => (
+          <motion.button key={s.id} type="button" onClick={() => onAsk(s)} aria-label={`Ask how ${s.title}, ${sessionDay(s)}, went. ${askedLabel(asked[s.id])}`}
+            initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.08 + i * 0.07, duration: 0.28 }} whileHover={{ y: -3 }} whileTap={{ scale: 0.98 }}
+            style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 66, padding: '10px 13px', borderRadius: 13, border: 'none', background: 'var(--surface)', color: 'var(--text)', textAlign: 'left', cursor: 'pointer', fontFamily: 'inherit' }}>
+            <span style={{ flex: 1, minWidth: 0 }}>
+              <span style={{ display: 'block', fontSize: 14, fontWeight: 800, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.title}</span>
+              <span style={{ display: 'block', fontSize: 12.5, color: 'var(--text3)', marginTop: 3 }}>{sessionDay(s)} · {askedLabel(asked[s.id])}</span>
+            </span>
+            <span aria-hidden="true" style={{ color: 'var(--org-ink)', fontSize: 18, display: 'inline-flex' }}><Icon name="📤" /></span>
+          </motion.button>
+        ))}
+        {isMobile && all}
+      </div>
     </section>
   )
 }
@@ -136,19 +192,47 @@ function MoreMenu({ form, items, onClose, isMobile, anchorRef }) {
 
 // ─── Share ───────────────────────────────────────────────────────────
 
+// The frame both sending sheets use: up from the bottom on a phone, a dialog
+// on anything wider.
+export function FormSheet({ title, subtitle, onClose, maxWidth = 460, children }) {
+  const isMobile = useIsMobile()
+  const ref = useRef(null)
+  const close = useRef(onClose)
+  close.current = onClose
+  useEffect(() => {
+    const onKey = e => { if (e.key === 'Escape') close.current() }
+    document.addEventListener('keydown', onKey)
+    ref.current?.focus()
+    return () => document.removeEventListener('keydown', onKey)
+  }, [])
+  return (
+    <OverlayPortal>
+      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.16 }} onClick={onClose}
+        style={{ position: 'fixed', inset: 0, zIndex: 10700, background: 'rgba(15,23,42,0.5)', display: 'flex', alignItems: isMobile ? 'flex-end' : 'center', justifyContent: 'center', padding: isMobile ? 0 : 20 }}>
+        <motion.div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} onClick={e => e.stopPropagation()}
+          initial={{ y: isMobile ? 60 : 18 }} animate={{ y: 0 }} transition={{ type: 'spring', stiffness: 380, damping: 32 }}
+          style={{ outline: 'none', background: 'var(--surface)', width: '100%', maxWidth: isMobile ? '100%' : maxWidth, maxHeight: '92vh', overflowY: 'auto', boxSizing: 'border-box', borderRadius: isMobile ? '22px 22px 0 0' : 20, padding: `20px 20px ${isMobile ? 'calc(20px + env(safe-area-inset-bottom))' : '22px'}`, boxShadow: '0 30px 80px -20px rgba(15,23,42,0.45)' }}>
+          <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, marginBottom: 14 }}>
+            <div style={{ flex: 1, minWidth: 0, paddingTop: subtitle ? 0 : 9 }}>
+              <h2 style={{ margin: 0, fontSize: 19, fontWeight: 900, color: 'var(--text)' }}>{title}</h2>
+              {subtitle && <div style={{ fontSize: 13.5, color: 'var(--text3)', marginTop: 3, overflowWrap: 'anywhere' }}>{subtitle}</div>}
+            </div>
+            <button type="button" onClick={onClose} aria-label="Close" style={{ ...BTN, width: 44, padding: 0, border: 'none', background: 'var(--surface-hover)', fontSize: 18 }}><Icon name="✕" /></button>
+          </div>
+          {children}
+        </motion.div>
+      </motion.div>
+    </OverlayPortal>
+  )
+}
+
 // Link, email, QR code and preview in one place: they were three of the seven
 // unlabelled icons on every row.
-export function ShareSheet({ org, form, onClose, onEmail }) {
+export function ShareSheet({ org, form, onClose, onEmail, onWhatsApp }) {
   const isMobile = useIsMobile()
   const [copied, setCopied] = useState(false)
   const [showQr, setShowQr] = useState(false)
   const url = formLink(org, form)
-
-  useEffect(() => {
-    const onKey = e => { if (e.key === 'Escape') onClose() }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [onClose])
 
   const copy = async () => {
     try { await navigator.clipboard.writeText(url) } catch (e) { window.prompt('Copy this link:', url) }
@@ -157,18 +241,7 @@ export function ShareSheet({ org, form, onClose, onEmail }) {
   }
 
   return (
-    <OverlayPortal>
-      <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 10700, background: 'rgba(15,23,42,0.5)', display: 'flex', alignItems: isMobile ? 'flex-end' : 'center', justifyContent: 'center', padding: isMobile ? 0 : 20 }}>
-        <div role="dialog" aria-modal="true" aria-labelledby="share-form-title" onClick={e => e.stopPropagation()}
-          style={{ background: 'var(--surface)', width: '100%', maxWidth: isMobile ? '100%' : 460, maxHeight: '92vh', overflowY: 'auto', boxSizing: 'border-box', borderRadius: isMobile ? '22px 22px 0 0' : 20, padding: `20px 20px ${isMobile ? 'calc(20px + env(safe-area-inset-bottom))' : '22px'}`, boxShadow: '0 30px 80px -20px rgba(15,23,42,0.45)' }}>
-          <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, marginBottom: 14 }}>
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <h2 id="share-form-title" style={{ margin: 0, fontSize: 18, fontWeight: 900, color: 'var(--text)' }}>Share this form</h2>
-              <div style={{ fontSize: 13, color: 'var(--text3)', marginTop: 3, overflowWrap: 'anywhere' }}>{form.name}</div>
-            </div>
-            <button type="button" onClick={onClose} aria-label="Close" style={{ ...BTN, width: 44, padding: 0, border: 'none', background: 'var(--surface-hover)', fontSize: 18 }}><Icon name="✕" /></button>
-          </div>
-
+    <FormSheet title="Share this form" subtitle={form.name} onClose={onClose}>
           <label htmlFor="share-form-link" style={{ display: 'block', fontSize: 12, fontWeight: 800, color: 'var(--text3)', marginBottom: 6 }}>Link to the form</label>
           <div style={{ display: 'flex', gap: 8, flexWrap: isMobile ? 'wrap' : 'nowrap' }}>
             <input id="share-form-link" readOnly value={url} onFocus={e => e.target.select()}
@@ -181,8 +254,9 @@ export function ShareSheet({ org, form, onClose, onEmail }) {
             {form.visibility === 'private' ? 'Staff only: people sign in before they can fill it in.' : 'Anyone with the link can fill it in. No sign-in needed.'}
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8, marginTop: 16 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8, marginTop: 16 }}>
             <button type="button" onClick={() => { onClose(); onEmail(form) }} style={{ ...BTN, padding: '0 8px' }}><Icon name="✉️" /> Email it</button>
+            <button type="button" onClick={() => { onClose(); onWhatsApp(form) }} style={{ ...BTN, padding: '0 8px' }}><Icon name="💬" /> WhatsApp it</button>
             <button type="button" aria-expanded={showQr} onClick={() => setShowQr(v => !v)} style={{ ...BTN, padding: '0 8px' }}><Icon name="📱" /> {showQr ? 'Hide QR' : 'QR code'}</button>
             <button type="button" onClick={() => window.open(url, '_blank', 'noopener')} style={{ ...BTN, padding: '0 8px' }}><Icon name="👁" /> Preview</button>
           </div>
@@ -191,20 +265,18 @@ export function ShareSheet({ org, form, onClose, onEmail }) {
               <QRCard icon={<Icon name="forms" />} title={form.name} subtitle="Scan to open the form" url={url} primary="var(--org-solid)" />
             </div>
           )}
-        </div>
-      </div>
-    </OverlayPortal>
+    </FormSheet>
   )
 }
 
 // ─── one form ────────────────────────────────────────────────────────
 
-function FormRow({ form, stats, note, terms, isMobile, isAdmin, canView, updatedBy, menuOpen, onToggleMenu, onCloseMenu, menuItems, onReplies, onShare, onEdit }) {
+function FormCard({ form, index, stats, note, terms, isMobile, isAdmin, canView, updatedBy, menuOpen, onToggleMenu, onCloseMenu, menuItems, onReplies, onShare, onEdit }) {
   const moreRef = useRef(null)
   const status = statusOf(form)
   const statusTone = STATUS_TONE[status] || STATUS_TONE.draft
   const group = groupOf(form)
-  const tone = GROUP_TONE[group]
+  const look = LOOK[group]
   const questions = (form.fields || []).length
   const live = status === 'active' && form.is_active !== false
   const meta = [
@@ -217,27 +289,33 @@ function FormRow({ form, stats, note, terms, isMobile, isAdmin, canView, updated
   ].filter(Boolean)
 
   const repliesLabel = stats.total === 0 ? 'none yet' : `${stats.total} in all${stats.unread ? `, ${stats.unread} new` : ''}`
+  // Solid colour means people can fill it in now. A draft is the same colour
+  // washed out, and an archived form has none.
+  const band = live ? { background: look.color, color: '#fff' }
+    : status === 'archived' ? { background: 'var(--surface-hover)', color: 'var(--text2, var(--text))' }
+      : { background: withAlpha(look.color, '24'), color: 'var(--text)' }
+  const grow = { flex: '1 1 auto', padding: '0 9px' }
   const buttons = (
     <>
       {canView ? (
-        <button type="button" onClick={onReplies} aria-label={`Replies to ${form.name}: ${repliesLabel}`} style={{ ...(stats.unread ? BTN_BRAND : BTN), width: isMobile ? '100%' : undefined }}>
+        <button type="button" onClick={onReplies} aria-label={`Replies to ${form.name}: ${repliesLabel}`} style={{ ...(stats.unread ? BTN_BRAND : BTN), width: isMobile ? '100%' : undefined, ...grow }}>
           <Icon name="📬" /> Replies
           {stats.unread > 0
             ? <span aria-hidden="true" style={{ fontSize: 11.5, fontWeight: 900, padding: '2px 7px', borderRadius: 99, background: 'var(--org-on-solid)', color: 'var(--org-solid)' }}>{stats.unread} new</span>
             : stats.total > 0 && <span aria-hidden="true" style={{ fontSize: 11.5, fontWeight: 800, padding: '2px 7px', borderRadius: 99, background: 'var(--surface-hover)', color: 'var(--text3)' }}>{stats.total}</span>}
         </button>
       ) : (
-        <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text3)', display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 44, width: isMobile ? '100%' : undefined }}><Icon name="🔒" /> Admins read replies</span>
+        <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text3)', display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 44, width: isMobile ? '100%' : undefined, ...grow }}><Icon name="🔒" /> Admins read replies</span>
       )}
-      {live && <button type="button" onClick={onShare} style={{ ...BTN, width: isMobile ? '100%' : undefined }}><Icon name="📡" /> Share</button>}
+      {live && <button type="button" onClick={onShare} style={{ ...BTN, width: isMobile ? '100%' : undefined, ...grow }}><Icon name="📡" /> Share</button>}
       {isAdmin && (
-        <button type="button" onClick={onEdit} style={{ ...(status === 'draft' ? BTN_BRAND : BTN), width: isMobile ? '100%' : undefined }}>
+        <button type="button" onClick={onEdit} style={{ ...(status === 'draft' ? BTN_BRAND : BTN), width: isMobile ? '100%' : undefined, ...grow }}>
           <Icon name="✏️" /> {status === 'draft' ? 'Edit draft' : 'Edit'}
         </button>
       )}
       {menuItems.length > 0 && (
-        <div ref={moreRef} style={{ position: 'relative' }}>
-          <button type="button" onClick={onToggleMenu} aria-haspopup="menu" aria-expanded={menuOpen} aria-label={`More for ${form.name}`} style={{ ...BTN, width: isMobile ? '100%' : undefined }}>
+        <div ref={moreRef} style={{ position: 'relative', display: 'flex', flex: '1 1 auto' }}>
+          <button type="button" onClick={onToggleMenu} aria-haspopup="menu" aria-expanded={menuOpen} aria-label={`More for ${form.name}`} style={{ ...BTN, ...grow }}>
             <Icon name="⋯" /> More
           </button>
           {menuOpen && <MoreMenu form={form} items={menuItems} onClose={onCloseMenu} isMobile={isMobile} anchorRef={moreRef} />}
@@ -247,34 +325,33 @@ function FormRow({ form, stats, note, terms, isMobile, isAdmin, canView, updated
   )
 
   return (
-    <article aria-label={form.name} style={{ ...CARD, padding: isMobile ? 14 : '16px 18px' }}>
-      <div style={{ display: 'flex', alignItems: isMobile ? 'flex-start' : 'center', gap: 14 }}>
-        {!isMobile && (
-          <div aria-hidden="true" style={{ width: 42, height: 42, borderRadius: 12, flexShrink: 0, background: withAlpha(tone, '1A'), color: tone, display: 'grid', placeItems: 'center', fontSize: 18 }}><Icon name="forms" /></div>
-        )}
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            {/* Plain text, not a link: the row's labelled buttons are the
-                way in, and an 18px-tall title was a tap target too small to hit. */}
-            <h3 style={{ margin: 0, fontSize: 15.5, fontWeight: 800, color: 'var(--text)', overflowWrap: 'anywhere' }}>{form.name}</h3>
-            <span style={{ fontSize: 11, fontWeight: 800, padding: '3px 9px', borderRadius: 99, background: statusTone.bg, color: statusTone.color, whiteSpace: 'nowrap' }}>{STATUS_LABEL[status] || status}</span>
-          </div>
-          {form.description && <div style={{ fontSize: 12.5, color: 'var(--text3)', marginTop: 3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: isMobile ? 'normal' : 'nowrap', display: isMobile ? '-webkit-box' : 'block', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>{form.description}</div>}
-          <div style={{ fontSize: 12, color: 'var(--text3)', marginTop: 6, lineHeight: 1.5 }}>
+    <motion.article aria-label={form.name} layout="position" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} whileHover={isMobile ? undefined : { y: -3 }}
+      transition={{ duration: 0.24, delay: Math.min(index * 0.035, 0.25), layout: { duration: 0.28, delay: 0 } }}
+      // Moving the card gives it its own layer, so an open menu has to be lifted over the next card.
+      style={{ ...CARD, position: 'relative', zIndex: menuOpen ? 5 : undefined, display: 'flex', flexDirection: 'column' }}>
+      <div style={{ ...band, display: 'flex', alignItems: 'center', gap: 11, padding: '13px 14px', borderRadius: '15px 15px 0 0' }}>
+        <span aria-hidden="true" style={{ fontSize: 20, flexShrink: 0, display: 'inline-flex' }}><Icon name={look.icon} /></span>
+        {/* Plain text, not a link: the card's labelled buttons are the way in. */}
+        <h3 style={{ flex: 1, minWidth: 0, margin: 0, fontSize: 16, fontWeight: 800, lineHeight: 1.3, overflowWrap: 'anywhere' }}>{form.name}</h3>
+        <span style={{ flexShrink: 0, fontSize: 11.5, fontWeight: 800, padding: '4px 10px', borderRadius: 99, whiteSpace: 'nowrap', ...(live ? { background: '#fff', color: look.color } : statusTone) }}>{STATUS_LABEL[status] || status}</span>
+      </div>
+      <div style={{ flex: 1, padding: '12px 14px 14px', display: 'flex', flexDirection: 'column' }}>
+        <div style={{ flex: 1 }}>
+          {form.description && <div style={{ fontSize: 13.5, color: 'var(--text2, var(--text))', lineHeight: 1.5, marginBottom: 6, overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>{form.description}</div>}
+          <div style={{ fontSize: 12.5, color: 'var(--text3)', lineHeight: 1.55 }}>
             {meta.join(' · ')}
             {canView && stats.last && <> · Last reply {relative(stats.last)}</>}
             {canView && stats.review > 0 && <span style={{ color: 'var(--danger-text)', fontWeight: 800 }}> · {stats.review} to check</span>}
           </div>
           {note && (
-            <div role="note" style={{ display: 'flex', gap: 7, alignItems: 'flex-start', marginTop: 8, fontSize: 12.5, fontWeight: 700, color: 'var(--warn-text)', background: 'var(--warn-bg)', borderRadius: 9, padding: '7px 10px' }}>
+            <div role="note" style={{ display: 'flex', gap: 7, alignItems: 'flex-start', marginTop: 9, fontSize: 12.5, fontWeight: 700, color: 'var(--warn-text)', background: 'var(--warn-bg)', borderRadius: 9, padding: '7px 10px' }}>
               <span aria-hidden="true" style={{ marginTop: 1 }}><Icon name="⚠️" /></span><span>{note}</span>
             </div>
           )}
         </div>
-        {!isMobile && <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>{buttons}</div>}
+        <div style={isMobile ? { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8, marginTop: 13 } : { display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 13 }}>{buttons}</div>
       </div>
-      {isMobile && <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8, marginTop: 12 }}>{buttons}</div>}
-    </article>
+    </motion.article>
   )
 }
 
@@ -290,12 +367,13 @@ function LatestReplies({ forms, submissions, canView, onOpen, onAll }) {
         ? <p style={{ margin: '6px 0 0', fontSize: 12.5, color: 'var(--text3)', lineHeight: 1.6 }}>No replies yet. Share a live form and they will appear here.</p>
         : rows.map(s => {
           const name = replierName(s)
+          const form = forms.find(f => f.id === s.form_id)
           return (
             <button key={s.id} type="button" onClick={() => onOpen(s)} style={{ display: 'flex', gap: 10, alignItems: 'center', width: '100%', minHeight: 52, padding: '8px 0', border: 'none', borderTop: '1px solid var(--border-soft, var(--border))', background: 'transparent', cursor: 'pointer', textAlign: 'left', fontFamily: 'inherit' }}>
-              <span aria-hidden="true" style={{ width: 32, height: 32, borderRadius: 99, flexShrink: 0, display: 'grid', placeItems: 'center', fontSize: 13, fontWeight: 800, background: 'var(--org-a10, var(--surface-hover))', color: 'var(--org-ink)' }}>{name.charAt(0).toUpperCase()}</span>
+              <span aria-hidden="true" style={{ width: 32, height: 32, borderRadius: 99, flexShrink: 0, display: 'grid', placeItems: 'center', fontSize: 13, fontWeight: 800, background: LOOK[groupOf(form)].color, color: '#fff' }}>{name.charAt(0).toUpperCase()}</span>
               <span style={{ flex: 1, minWidth: 0 }}>
                 <span style={{ display: 'block', fontSize: 13, fontWeight: s.viewed_at ? 700 : 900, color: 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</span>
-                <span style={{ display: 'block', fontSize: 11.5, color: 'var(--text3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{forms.find(f => f.id === s.form_id)?.name || 'Form'} · {relative(s.created_at)}</span>
+                <span style={{ display: 'block', fontSize: 11.5, color: 'var(--text3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{form?.name || 'Form'} · {relative(s.created_at)}</span>
               </span>
               {!s.viewed_at && <span style={{ fontSize: 10.5, fontWeight: 900, padding: '2px 7px', borderRadius: 99, background: 'var(--org-solid)', color: 'var(--org-on-solid)' }}>New</span>}
             </button>
@@ -310,7 +388,8 @@ function LatestReplies({ forms, submissions, canView, onOpen, onAll }) {
 
 export default function FormsLibrary({
   org, forms, submissions, staff = [], loading, isAdmin, canViewSubmissions,
-  onCreate, onTemplates, onEdit, onReplies, onEmail, onSetStatus, onDuplicate, onDelete, onAccess,
+  ranSessions = [], asked = {}, askedLabel = () => '', onAsk,
+  onCreate, onTemplates, onEdit, onReplies, onEmail, onWhatsApp, onSetStatus, onDuplicate, onDelete, onAccess,
 }) {
   const isMobile = useIsMobile()
   const roomy = !useIsMobile(1180)
@@ -334,7 +413,10 @@ export default function FormsLibrary({
   const needs = useMemo(() => buildFormsNeeds({ forms, submissions, canView: canViewSubmissions, isAdmin, today }), [forms, submissions, canViewSubmissions, isAdmin, today])
   const counts = statusCounts(forms)
   const groupsPresent = GROUPS.filter(g => forms.some(f => groupOf(f) === g.key))
-  const list = visibleForms(forms, { query, status, group, sort, stats, lookalike: narrow?.lookalike, closing: !!narrow?.closing, today })
+  // Forms of one kind sit together, so the colours run in blocks; archived ones
+  // go last whatever their kind.
+  const matching = visibleForms(forms, { query, status, group, sort, stats, lookalike: narrow?.lookalike, closing: !!narrow?.closing, today })
+  const list = [...matching.filter(f => statusOf(f) !== 'archived'), ...matching.filter(f => statusOf(f) === 'archived')]
   const staffName = id => staff.find(s => s.id === id)?.full_name || null
   const narrowGroup = narrow?.lookalike ? lookalikes.find(g => g.key === narrow.lookalike) : null
   // A side panel of replies means nothing to someone who may read none of
@@ -375,7 +457,8 @@ export default function FormsLibrary({
   return (
     <div style={{ display: 'grid', gridTemplateColumns: wide ? 'minmax(0, 1fr) 300px' : 'minmax(0, 1fr)', gap: 20, alignItems: 'start' }}>
       <div style={{ minWidth: 0 }}>
-        <NeedsStrip needs={needs} isMobile={isMobile} onGo={go} />
+        {onAsk && <AskStrip sessions={ranSessions} asked={asked} askedLabel={askedLabel} onAsk={onAsk} isMobile={isMobile} />}
+        <NeedsStrip needs={needs} onGo={go} />
 
         {narrow ? (
           <div role="status" style={{ ...CARD, display: 'flex', alignItems: 'center', gap: 12, padding: '10px 10px 10px 16px', marginBottom: 14, flexWrap: isMobile ? 'wrap' : 'nowrap', background: 'var(--org-a05, var(--surface))' }}>
@@ -400,18 +483,25 @@ export default function FormsLibrary({
                   </button>
                 ))}
               </div>
-              {/* A grid on phones: iOS needs 16px text in a select, and at that
-                  size two selects in a flex row would not shrink to fit 390px. */}
-              <div style={isMobile ? { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8, width: '100%' } : { display: 'flex', gap: 8, marginLeft: 'auto' }}>
-                <select aria-label="Type of form" value={group} onChange={e => setGroup(e.target.value)} style={{ ...select, width: isMobile ? '100%' : undefined, minWidth: 0 }}>
-                  <option value="all">All types</option>
-                  {groupsPresent.map(g => <option key={g.key} value={g.key}>{g.label(terms)}</option>)}
-                </select>
-                <select aria-label="Sort forms" value={sort} onChange={e => setSort(e.target.value)} style={{ ...select, width: isMobile ? '100%' : undefined, minWidth: 0 }}>
-                  {SORTS.map(s => <option key={s.key} value={s.key}>{s.label}</option>)}
-                </select>
-              </div>
+              <select aria-label="Sort forms" value={sort} onChange={e => setSort(e.target.value)} style={{ ...select, width: isMobile ? '100%' : undefined, minWidth: 0, marginLeft: isMobile ? 0 : 'auto' }}>
+                {SORTS.map(s => <option key={s.key} value={s.key}>{s.label}</option>)}
+              </select>
             </div>
+            {groupsPresent.length > 1 && (
+              <div role="group" aria-label="Type of form" style={{ display: 'flex', gap: 8, marginTop: 12, ...(isMobile ? { overflowX: 'auto', margin: '12px -16px 0', padding: '2px 16px 4px' } : { flexWrap: 'wrap' }) }}>
+                {[{ key: 'all', text: 'All types', n: forms.length, color: 'var(--org-solid)', on: 'var(--org-on-solid)', icon: 'templates' },
+                  ...groupsPresent.map(g => ({ key: g.key, text: g.label(terms), n: forms.filter(f => groupOf(f) === g.key).length, on: '#fff', ...LOOK[g.key] }))].map(t => {
+                  const picked = group === t.key
+                  return (
+                    <motion.button key={t.key} type="button" aria-pressed={picked} onClick={() => setGroup(picked ? 'all' : t.key)} whileTap={{ scale: 0.96 }}
+                      style={{ minHeight: 44, padding: '0 14px 0 7px', borderRadius: 13, border: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: 13.5, fontWeight: 800, whiteSpace: 'nowrap', flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: 9, background: picked ? t.color : withAlpha(t.color, '1F'), color: picked ? t.on : 'var(--text)', transition: 'background 180ms ease, color 180ms ease' }}>
+                      <span aria-hidden="true" style={{ width: 30, height: 30, borderRadius: 9, display: 'grid', placeItems: 'center', fontSize: 15, background: t.color, color: t.on }}><Icon name={t.icon} /></span>
+                      {t.text} <span style={{ fontWeight: 700 }}>{t.n}</span>
+                    </motion.button>
+                  )
+                })}
+              </div>
+            )}
           </div>
         )}
 
@@ -436,39 +526,30 @@ export default function FormsLibrary({
             <button type="button" onClick={clearAll} style={BTN}>Show all forms</button>
           </div>
         ) : (
-          <div style={{ display: 'grid', gap: 10 }}>
-            {list.map((form, i) => {
-              const g = groupOf(form)
-              const starts = !narrow && (i === 0 || groupOf(list[i - 1]) !== g)
-              return (
-                <React.Fragment key={form.id}>
-                  {starts && (
-                    <h2 style={{ display: 'flex', alignItems: 'center', gap: 9, margin: i ? '12px 2px 0' : '0 2px', fontSize: 13, fontWeight: 800, color: 'var(--text)' }}>
-                      <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: 8, background: GROUP_TONE[g] }} />
-                      {groupLabel(g, terms)}
-                      <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text3)' }}>{list.filter(f => groupOf(f) === g).length}</span>
-                    </h2>
-                  )}
-                  <FormRow
-                    form={form}
-                    stats={stats[form.id] || EMPTY_STATS}
-                    note={isAdmin ? lookalikeNote(form, groupOfForm[form.id]) : null}
-                    terms={terms}
-                    isMobile={isMobile}
-                    isAdmin={isAdmin}
-                    canView={canViewSubmissions(form)}
-                    updatedBy={staffName(form.updated_by)}
-                    menuOpen={menuFor === form.id}
-                    onToggleMenu={() => setMenuFor(id => (id === form.id ? null : form.id))}
-                    onCloseMenu={() => setMenuFor(null)}
-                    menuItems={menuItemsFor(form)}
-                    onReplies={() => onReplies({ formId: form.id })}
-                    onShare={() => setShareFor(form)}
-                    onEdit={() => onEdit(form)}
-                  />
-                </React.Fragment>
-              )
-            })}
+          <div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 400px), 1fr))', gap: 12, marginBottom: 10 }}>
+              {list.map((form, i) => (
+                <FormCard
+                  key={form.id}
+                  form={form}
+                  index={i}
+                  stats={stats[form.id] || EMPTY_STATS}
+                  note={isAdmin ? lookalikeNote(form, groupOfForm[form.id]) : null}
+                  terms={terms}
+                  isMobile={isMobile}
+                  isAdmin={isAdmin}
+                  canView={canViewSubmissions(form)}
+                  updatedBy={staffName(form.updated_by)}
+                  menuOpen={menuFor === form.id}
+                  onToggleMenu={() => setMenuFor(id => (id === form.id ? null : form.id))}
+                  onCloseMenu={() => setMenuFor(null)}
+                  menuItems={menuItemsFor(form)}
+                  onReplies={() => onReplies({ formId: form.id })}
+                  onShare={() => setShareFor(form)}
+                  onEdit={() => onEdit(form)}
+                />
+              ))}
+            </div>
             <div style={{ fontSize: 12, color: 'var(--text3)', padding: '4px 2px' }}>Showing {list.length} of {forms.length} form{forms.length === 1 ? '' : 's'}</div>
           </div>
         )}
@@ -481,7 +562,7 @@ export default function FormsLibrary({
         </aside>
       )}
 
-      {shareFor && <ShareSheet org={org} form={shareFor} onClose={() => setShareFor(null)} onEmail={onEmail} />}
+      {shareFor && <ShareSheet org={org} form={shareFor} onClose={() => setShareFor(null)} onEmail={onEmail} onWhatsApp={onWhatsApp} />}
     </div>
   )
 }

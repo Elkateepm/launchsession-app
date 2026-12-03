@@ -131,6 +131,23 @@ read-only `api/nexus-summary` endpoint (launch-session repo) can build the
 summary the LaunchNexus admin shows. The service role could already read every
 table behind it; everyone else is still refused unless they are a super admin.
 
+Safeguarding documents limited to their own organisation, applied 24 Nov 2026:
+
+- `20261124_safeguarding_docs_own_org.sql`
+
+The admin policies on the `safeguarding-docs` bucket only checked that the
+caller was an admin of some organisation. Admins of three other organisations
+could see Solidarity Sports' files. Each admin now reaches only paths under
+their own organisation (see `safeguarding_doc_org()`).
+
+Read-only views, applied 24 Nov 2026:
+
+- `20261124_read_only_views.sql`
+
+`organisations_public` (definer view, auto-updatable) let anyone with the anon
+key update or delete any active organisation, cascading to 143 tables. Every
+public view now has SELECT only for `public`, `anon` and `authenticated`.
+
 Reports & Insights, applied 25 Nov 2026 (recorded as version 20261125013449):
 
 - `20261125_report_insights_metrics.sql`

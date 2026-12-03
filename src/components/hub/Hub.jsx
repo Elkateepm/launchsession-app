@@ -26,9 +26,10 @@ import { useModuleAccess } from '../../context/ModuleAccessContext'
 import { todayOverview, monthReflectionCount } from './homeOverview'
 import GettingStarted from './GettingStarted'
 import { DaySpine, GlanceStats, QuickJump, LearningBrief, WeatherStrip, HeroStats, hubHomeKeyframes } from './HubHomeSections'
-import { RiskRow, useSessionRisk } from '../riskassessments/SessionRiskRow'
+import { RiskRow, useSessionRisk, SessionRiskChip } from '../riskassessments/SessionRiskRow'
 import { WeekStrip, NextUpCard, BirthdaysCard, ComingUpCard, ArrivalsCard } from './HomeWidgets'
 import AttentionList from './AttentionList'
+import RegisterNameSearch from './RegisterNameSearch'
 import { weekStrip, birthdaysSoon, comingUp, weeklyArrivals } from './homeWidgetData'
 import { monthAttendance as calcMonthAttendance, reachedThisMonth as calcReachedThisMonth } from './glanceStats'
 import { useTerms } from '../../context/OrgContext'
@@ -39,7 +40,7 @@ import { carryAssessmentToSession } from '../../lib/sessionRiskAssessment'
 import { withAlpha } from '../../lib/withAlpha'
 import { todayInLondon } from '../../lib/today'
 import { printSheetHtml } from '../../lib/paperRegister'
-import { registerIsOpen, startsOnSignIn, canStartSession, openedSession, startSessionOnFirstSignIn, searchRegister, rowAction, enterTarget, undoPatch, bulkSignOutAllowed, collectorCheck } from '../../lib/registerOpening'
+import { registerIsOpen, startsOnSignIn, canStartSession, openedSession, startSessionOnFirstSignIn, searchRegister, rowAction, undoPatch, bulkSignOutAllowed, collectorCheck } from '../../lib/registerOpening'
 import { openRequests, requestUrgency, requestHeadline, requestDetail } from '../../lib/volunteerRequests'
 
 
@@ -796,18 +797,23 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
   // Typing a name searches every list at once (lib/registerOpening).
   const inBubble = r => bubbleFilter === 'all' || configuredGroupLabels.get((r.child.group_name || '').trim().toLowerCase()) === bubbleFilter
   const searchAll = q => searchRegister(regRows.filter(inBubble), q)
-  // Enter in the search box: sign the one match in (or out), then clear the
-  // box ready for the next name.
-  const handleEnterSearch = async () => {
-    const target = enterTarget(regRows.filter(inBubble), regSearch)
-    if (!target) return false
-    const action = rowAction(target.att)
-    if (action === 'sign_in') { if (await handleRegSignIn(target.child)) setRegSearch('') }
-    else if (action === 'sign_out') {
-      if (org?.collection_recording_required === false) { await handleQuickSignOut(target.child); setRegSearch('') }
-      else setSignOutChild(target.child)
+  const findWalkInMatches = query => {
+    const available = childList.filter(child => !sessionChildIds.has(child.id)).map(child => ({ child, att: null }))
+    return searchRegister(available.filter(inBubble), query)
+  }
+
+  const handleSearchPick = async ({ child, att }) => {
+    const action = rowAction(att)
+    if (!registerIsOpen(activeSession) || !action) {
+      setRegSearch([child.first_name, child.last_name].filter(Boolean).join(' '))
+      return
     }
-    return true
+    if (action === 'sign_out' && org?.collection_recording_required !== false) {
+      setSignOutChild(child)
+      return
+    }
+    const saved = action === 'sign_out' ? await handleQuickSignOut(child) : await handleRegSignIn(child)
+    if (saved) setRegSearch(current => current === regSearch ? '' : current)
   }
 
   const showRegToast = (msg, undo) => setRegToast(msg, undo)
@@ -885,7 +891,7 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
 
   const handleQuickSignOut = async (child) => {
     const now = new Date().toISOString()
-    await markWithUndo(child, { status: 'signed_out', signed_out_at: now, signed_out_by: authUserId },
+    return markWithUndo(child, { status: 'signed_out', signed_out_at: now, signed_out_by: authUserId },
       `${child.first_name} signed out at ${hubFmtTime(now)}`)
   }
 
@@ -1251,7 +1257,7 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
             activeSession={activeSession} isMobile={isMobile}
             onSignIn={handleRegSignIn} onSignOut={(child) => org?.collection_recording_required === false ? handleQuickSignOut(child) : setSignOutChild(child)}
             onAbsent={setAbsentChild}
-            regRows={regRows} searchAll={searchAll} onEnterSearch={handleEnterSearch} pendingIds={pendingIds}
+            searchAll={searchAll} onSearchPick={handleSearchPick} pendingIds={pendingIds}
             onBulkSignIn={handleBulkSignIn} onBulkSignOut={bulkSignOutAllowed(org) ? handleBulkSignOut : undefined}
             onPaperRegister={() => setShowPaper(true)}
             sessionStaff={sessionStaff} staffProfiles={staffProfiles} onStaffSignIn={handleStaffSignIn} onStaffSignOut={handleStaffSignOut}
@@ -1279,7 +1285,7 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
               onAddYoungPeople={() => onNavigate && onNavigate('planner', { editSessionId: activeSession.id })}
             />
           )}
-          {registerOpen && (sessionPhase !== 'upcoming' || targetedChildren.length > 0) && (
+          {registerOpen && (
             <RegisterAndStaffContent
               regTab={regTab} setRegTab={setRegTab} regSearch={regSearch} setRegSearch={setRegSearch}
               regGrouped={regGrouped} regSearchFiltered={regSearchFiltered} stats={stats}
@@ -1288,7 +1294,8 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
               activeSession={activeSession} isMobile={isMobile}
               onSignIn={handleRegSignIn} onSignOut={(child) => org?.collection_recording_required === false ? handleQuickSignOut(child) : setSignOutChild(child)}
               onAbsent={setAbsentChild}
-              regRows={regRows} searchAll={searchAll} onEnterSearch={handleEnterSearch} pendingIds={pendingIds}
+              findWalkInMatches={findWalkInMatches} onSearchWalkIn={() => setShowWalkIn(true)}
+              searchAll={searchAll} onSearchPick={handleSearchPick} pendingIds={pendingIds}
               onBulkSignIn={handleBulkSignIn} onBulkSignOut={bulkSignOutAllowed(org) ? handleBulkSignOut : undefined}
               onPaperRegister={() => setShowPaper(true)}
               sessionStaff={sessionStaff} staffProfiles={staffProfiles} onStaffSignIn={handleStaffSignIn} onStaffSignOut={handleStaffSignOut}
@@ -1364,7 +1371,7 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
       <HubAbsentSheet child={absentChild} onClose={() => setAbsentChild(null)} onMark={handleMarkAbsent} />
     )}
     {showWalkIn && (
-      <HubWalkInModal allChildren={childList} onClose={() => setShowWalkIn(false)} onSelectExisting={handleSelectExistingWalkIn} onCreate={handleCreateWalkIn} />
+      <HubWalkInModal initialName={regSearch.trim()} allChildren={childList} onClose={() => setShowWalkIn(false)} onSelectExisting={handleSelectExistingWalkIn} onCreate={handleCreateWalkIn} />
     )}
     {showNotes && (
       <HubNotesPanel notes={sessionNotes} childList={targetedChildren} onClose={() => setShowNotes(false)} onAdd={handleAddRegNote} onRaiseSafeguarding={handleRaiseSafeguardingConcern} />
@@ -1504,7 +1511,7 @@ function RegisterAndStaffContent({
   bubbleGroups = [], bubbleFilter = 'all', setBubbleFilter,
   configuredGroupLabels, getBubbleColor, activeSession, isMobile,
   onSignIn, onSignOut, onAbsent,
-  regRows = [], searchAll, onEnterSearch, pendingIds, onBulkSignIn, onBulkSignOut, onPaperRegister,
+  searchAll, findWalkInMatches, onSearchPick, onSearchWalkIn, pendingIds, onBulkSignIn, onBulkSignOut, onPaperRegister,
   sessionStaff, staffProfiles, onStaffSignIn, onStaffSignOut,
   sessionNotes, onOpenNotes, canCloseRegister, onOpenClosure,
   showStatBar = true, processedCount, totalCount, hideHeading,
@@ -1573,15 +1580,11 @@ function RegisterAndStaffContent({
         {bubbleGroups.length > 1 && <select aria-label="Filter register by group" value={bubbleFilter} onChange={e => setBubbleFilter(e.target.value)} style={{ minHeight: 44, width: '100%', marginBottom: 10, padding: 10, borderRadius: 9, color: '#fff', background: '#172033', border: '1px solid rgba(255,255,255,.2)' }}>
           <option value="all">All groups</option>{bubbleGroups.map(group => <option key={group} value={group}>{group}</option>)}
         </select>}
-        <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
-          <input value={regSearch} onChange={e => setRegSearch(e.target.value)} type="search" enterKeyHint="go" autoComplete="off" aria-label="Find someone to sign in or out"
-            onKeyDown={async e => { if (e.key === 'Enter' && onEnterSearch) { e.preventDefault(); await onEnterSearch() } }}
-            placeholder={closed ? '🔍 Search young people...' : isMobile ? '🔍 Find a name' : '🔍 Type a name, Enter to sign in or out'}
-            style={{ flex: 1, minWidth: 0, minHeight: 44, boxSizing: 'border-box', padding: '0 12px', borderRadius: 11, border: '1.5px solid rgba(255,255,255,0.18)', background: 'rgba(255,255,255,0.07)', color: '#fff', fontSize: 14, outline: 'none', fontFamily: 'inherit' }} />
-          {(regSearch || bubbleFilter !== 'all') && (
-            <button type="button" onClick={() => { setRegSearch(''); setBubbleFilter('all') }} style={{ ...btn, border: '1px solid rgba(255,255,255,0.18)', background: 'transparent', color: '#fff' }}>Clear</button>
-          )}
-        </div>
+        <RegisterNameSearch key={activeSession?.id}
+          value={regSearch} onChange={setRegSearch} rosterMatches={searching ? list : searchAll('')}
+          findWalkInMatches={findWalkInMatches} onPick={onSearchPick} onWalkIn={onSearchWalkIn}
+          onClear={regSearch || bubbleFilter !== 'all' ? () => { setRegSearch(''); setBubbleFilter('all') } : undefined}
+          pendingIds={pendingIds} closed={closed} isMobile={isMobile} />
 
         {bulkKind && selectable.length > 1 && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
@@ -1608,7 +1611,7 @@ function RegisterAndStaffContent({
         <div style={{ maxHeight: isMobile ? 'none' : 420, overflowY: isMobile ? 'visible' : 'auto', display: 'flex', flexDirection: 'column', gap: 6 }}>
           {list.length === 0 ? (
             <div style={{ textAlign: 'center', padding: 20, color: 'rgba(255,255,255,0.5)', fontSize: 12.5 }}>
-              {searching ? 'Nobody on this register matches. Use + Walk-in to add someone new.' : `Nobody in this list${bubbleFilter !== 'all' ? ' in this group' : ''}.`}
+              {searching ? 'Nobody on this register matches.' : `Nobody in this list${bubbleFilter !== 'all' ? ' in this group' : ''}.`}
             </div>
           ) : list.map(({ child, att }) => {
             const initials = `${child.first_name?.[0] || ''}${child.last_name?.[0] || ''}`
@@ -2414,9 +2417,10 @@ function SessionInfoModal({ session, attendance, allChildren, primary, secondary
   )
 }
 
-function HubWalkInModal({ allChildren, onClose, onSelectExisting, onCreate }) {
-  const [search, setSearch] = useState('')
-  const [form, setForm] = useState({ first_name: '', last_name: '', emergency_contact_name: '', emergency_contact_phone: '', consent: false })
+function HubWalkInModal({ allChildren, onClose, onSelectExisting, onCreate, initialName = '' }) {
+  const [search, setSearch] = useState(initialName)
+  const [firstName, ...surname] = initialName.split(/\s+/)
+  const [form, setForm] = useState({ first_name: firstName, last_name: surname.join(' '), emergency_contact_name: '', emergency_contact_phone: '', consent: false })
   const [saving, setSaving] = useState(false)
   const matches = search.trim() ? allChildren.filter(c => `${c.first_name} ${c.last_name}`.toLowerCase().includes(search.toLowerCase())) : []
 
@@ -2945,7 +2949,20 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
   const [medicalReviews, setMedicalReviews] = useState([]);
   const [loading, setLoading] = useState(true);
   const isMobile = useIsMobile();
-  const [openLiveSessionId, setOpenLiveSessionId] = useState(null);
+  // The open register stays open until its × is pressed. Clicking outside it
+  // no longer closes it, and it is remembered for this browser tab, so
+  // leaving Home, a refresh or Home reloading brings it back as it was.
+  const openRegisterKey = `ls_open_register_${orgId}`;
+  const [openLiveSessionId, setOpenLiveSessionIdState] = useState(() => {
+    try { return orgId ? sessionStorage.getItem(openRegisterKey) : null } catch (e) { return null }
+  });
+  const setOpenLiveSessionId = useCallback((id) => {
+    setOpenLiveSessionIdState(id);
+    try {
+      if (id) sessionStorage.setItem(openRegisterKey, id);
+      else sessionStorage.removeItem(openRegisterKey);
+    } catch (e) { /* private mode: it just isn't remembered */ }
+  }, [openRegisterKey]);
   const [kioskRequestSessionId, setKioskRequestSessionId] = useState(null);
   const [infoModalSession, setInfoModalSession] = useState(null);
 
@@ -3155,6 +3172,13 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
   }, [sessions, reflections]);
 
   const todaySessionIds = useMemo(() => new Set(todaySessions.map(s => s.id)), [todaySessions]);
+  // A remembered register whose session has since closed, or is no longer
+  // on today's list, is forgotten rather than reopening later.
+  useEffect(() => {
+    if (loading || !openLiveSessionId) return;
+    const still = todaySessions.find(s => s.id === openLiveSessionId);
+    if (!still || still.closed_at) setOpenLiveSessionId(null);
+  }, [loading, openLiveSessionId, todaySessions, setOpenLiveSessionId]);
   const todayAttendance = useMemo(() => attendance.filter(a => todaySessionIds.has(a.session_id)), [attendance, todaySessionIds]);
   // Cumulative attendance for the day — anyone who has arrived, whether or not they've
   // since signed out — so this matches the "signed in + signed out" total shown on each
@@ -3322,6 +3346,13 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
   }, [todaySessionIdsKey, loadSessionStaff]);
 
   const [addVolunteersSessionId, setAddVolunteersSessionId] = useState(null);
+  // Volunteers are added on the Volunteers page, with this session's picker
+  // already open. Without that page (module off, or no access to it) the
+  // picker opens here as before, so nobody loses the way to add them.
+  const addVolunteers = (s) => {
+    if (typeof onNavigate === 'function' && canEdit('volunteers')) onNavigate('volunteers', { addToSessionId: s.id })
+    else setAddVolunteersSessionId(s.id)
+  };
 
   // Search, the week list, closed cards and "Review register" open the same
   // register as today's session cards, through the dashboard (RegisterSheet).
@@ -3946,15 +3977,6 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
                       )}
                     </div>
 
-                    {/* The session's risk assessment as its own row: covered,
-                        draft, overdue or missing at a glance, emergency info
-                        one tap away. Shown before the start too, which is
-                        when there is still time to sort it. */}
-                    {!isClosed && (
-                      <div style={{ marginTop: 12 }}>
-                        <SessionQuickActions session={s} org={org} orgId={org?.id} authUserId={session?.user?.id} onNavigate={go} />
-                      </div>
-                    )}
                     {!isClosed && (
                       <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
                         <button
@@ -3993,10 +4015,31 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
                           )}
                         </div>
                       )}
+                      {/* The card's to-dos as chips beside Open register, each
+                          going to the page where that job is done: the risk
+                          assessment (or the session's Risk step when none is
+                          attached), the session's People step for staff, and
+                          the Volunteers page with this session's picker open. */}
+                      {!isClosed && (
+                        <SessionRiskChip session={s} orgId={org?.id} onNavigate={go} canPlan={canEdit('planner')} />
+                      )}
+                      {!isClosed && canEdit('planner') && (
+                        <button
+                          className="ls-tap"
+                          onClick={(e) => { e.stopPropagation(); go('planner', { editSessionId: s.id, editStep: 'people' }) }}
+                          title="Choose staff for this session"
+                          style={{
+                            display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 10.5, fontWeight: 800, color: staffOnly.length > 0 ? '#7DD3FC' : 'rgba(255,255,255,0.65)',
+                            background: staffOnly.length > 0 ? 'rgba(14,165,233,0.12)' : 'transparent',
+                            border: staffOnly.length > 0 ? '1px solid rgba(56,189,248,0.3)' : '1px dashed rgba(255,255,255,0.24)', borderRadius: 99, padding: '5px 10px', cursor: 'pointer',
+                          }}>
+                          {staffOnly.length > 0 ? `👥 ${staffOnly.length} staff · Add` : '+ Add staff'}
+                        </button>
+                      )}
                       {volunteerList.length > 0 ? (
                         <button
                           className="ls-tap"
-                          onClick={(e) => { e.stopPropagation(); setAddVolunteersSessionId(s.id) }}
+                          onClick={(e) => { e.stopPropagation(); addVolunteers(s) }}
                           style={{
                             display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 10.5, fontWeight: 800, color: '#FDA4AF',
                             background: 'rgba(244,63,94,0.12)', border: '1px solid rgba(244,63,94,0.28)', borderRadius: 99, padding: '5px 10px', cursor: 'pointer',
@@ -4006,7 +4049,7 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
                       ) : (
                         <button
                           className="ls-tap"
-                          onClick={(e) => { e.stopPropagation(); setAddVolunteersSessionId(s.id) }}
+                          onClick={(e) => { e.stopPropagation(); addVolunteers(s) }}
                           style={{
                             display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 10.5, fontWeight: 800, color: 'rgba(255,255,255,0.65)',
                             background: 'transparent', border: '1px dashed rgba(255,255,255,0.24)', borderRadius: 99, padding: '5px 10px', cursor: 'pointer',
@@ -4058,7 +4101,7 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
                     background: isMobile ? '#0B1023' : 'rgba(8,11,23,0.7)',
                     alignItems: isMobile ? 'stretch' : 'center', justifyContent: isMobile ? 'flex-start' : 'center',
                     padding: isMobile ? 0 : 24, boxSizing: 'border-box',
-                  }} onClick={isMobile ? undefined : (e) => { if (e.target === e.currentTarget) setOpenLiveSessionId(null) }}>
+                  }}>
                     <div style={{
                       position: 'relative',
                       width: '100%', maxWidth: isMobile ? 'none' : 720, maxHeight: isMobile ? 'none' : '90vh',

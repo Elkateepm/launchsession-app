@@ -28,7 +28,30 @@ const RECIPIENT_ID = (() => {
   } catch { return null }
 })()
 
+// ?s=<session_id>, or a third part of the path in a WhatsApp button: the
+// session this form is being asked about. Checked the same
+// way, and read when the form loads. The database ignores one the form was not
+// sent out for.
+const sessionFromLink = () => {
+  try {
+    const s = new URLSearchParams(window.location.search).get('s') || formPath()[2]
+    return UUID_RE.test(s || '') ? s : null
+  } catch { return null }
+}
+
 const FALLBACK_LOGO_URL = 'https://ssahcqeqrxawmwtjpwvh.supabase.co/storage/v1/object/public/org-logos/email-assets/launchsession-fallback-badge.png'
+
+
+// What the person filling in the form sees under a question. Emergency contact
+// gets an explanation even on forms built before it had one: parents kept
+// asking whether it meant themselves.
+export const EMERGENCY_CONTACT_HINT = "If something happens at a session and we can't reach you, this is who we'll call next. Please choose someone other than you."
+export function fieldHint(field) {
+  if (field?.help) return field.help
+  const isEmergencyName = field?.mapsTo === 'emergency_contact_name'
+    || /^(first )?emergency contact( —|:)? ?name$/i.test(String(field?.label || '').trim())
+  return isEmergencyName ? EMERGENCY_CONTACT_HINT : null
+}
 
 function isLightHex(hex) {
   if (!/^#[0-9A-Fa-f]{6}$/.test(hex || '')) return false
@@ -58,7 +81,7 @@ function FieldInput({ field, value, onChange, invalid, accent, id }) {
   }
   const onFocus = e => { e.target.style.borderColor = accent; e.target.style.boxShadow = `0 0 0 3px ${withAlpha(accent, '22')}` }
   const onBlur = e => { e.target.style.borderColor = invalid ? '#DC2626' : 'var(--border)'; e.target.style.boxShadow = 'none' }
-  const common = { id, onFocus, onBlur, 'aria-invalid': invalid || undefined }
+  const common = { id, onFocus, onBlur, 'aria-invalid': invalid || undefined, 'aria-describedby': fieldHint(field) ? `${id}-hint` : undefined }
 
   switch (field.type) {
     case 'textarea':
@@ -201,7 +224,22 @@ function Card({ children, pad = 24 }) {
   )
 }
 
+// The session a form is about, so nobody has to guess which one they are rating.
+function AboutSession({ about }) {
+  if (!about) return null
+  const day = about.session_date
+    ? new Date(`${about.session_date}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })
+    : null
+  return (
+    <div style={{ marginBottom: 14, padding: '11px 14px', borderRadius: 12, background: 'var(--surface-hover)', fontSize: 15, lineHeight: 1.45, color: 'var(--text)', overflowWrap: 'anywhere' }}>
+      <strong>{about.title}</strong>{day && <span style={{ color: 'var(--text2)' }}>, {day}</span>}
+    </div>
+  )
+}
+
 export default function PublicForm() {
+  const [sessionId] = useState(sessionFromLink)
+  const [about, setAbout] = useState(null)
   const [org, setOrg] = useState(null)
   const [form, setForm] = useState(null)
   const [status, setStatus] = useState('loading')  // loading | intro | ready | notfound | submitting | done
@@ -234,9 +272,13 @@ export default function PublicForm() {
       })
       setForm(row)
       setStatus('intro')
+      if (!sessionId) return
+      // Only a label: the form opens the same without it.
+      const { data: ran } = await supabase.rpc('get_public_form_session', { p_form_id: FORM_ID, p_session_id: sessionId })
+      if (!cancelled && ran?.[0]?.title) setAbout(ran[0])
     })()
     return () => { cancelled = true }
-  }, [])
+  }, [sessionId])
 
   const primary = org?.primary_color || '#7C5CFC'
   // Buttons carry white text, so they take the organisation's ink, which
@@ -311,9 +353,11 @@ export default function PublicForm() {
   const submit = async () => {
     if (!validateSection()) return
     setStatus('submitting')
-    const { error: e } = await supabase.rpc('submit_public_form', {
-      p_form_id: form.id, p_data: data, p_name: nameFrom(data), p_recipient_id: RECIPIENT_ID,
-    })
+    const reply = { p_form_id: form.id, p_data: data, p_name: nameFrom(data), p_recipient_id: RECIPIENT_ID }
+    let { error: e } = await supabase.rpc('submit_public_form', sessionId ? { ...reply, p_session_id: sessionId } : reply)
+    // PGRST202: this database does not know about sessions on replies yet. The
+    // reply still has to arrive.
+    if (e?.code === 'PGRST202' && sessionId) ({ error: e } = await supabase.rpc('submit_public_form', reply))
     if (e) {
       // The answers are still in state. Saying so is the difference between
       // trying again and giving up.
@@ -380,6 +424,7 @@ export default function PublicForm() {
       <Shell org={org} primary={primary} secondary={secondary}>
         <Card pad={28}>
           {isConcern && <EmergencyNote />}
+          <AboutSession about={about} />
           <h1 style={{ fontSize: 25, fontWeight: 900, color: 'var(--text)', margin: '0 0 10px', lineHeight: 1.25 }}>
             {form.name}
           </h1>
@@ -432,6 +477,7 @@ export default function PublicForm() {
         )}
 
         {isConcern && step === 0 && <EmergencyNote />}
+        {step === 0 && <AboutSession about={about} />}
         {pct === null && (
           <h1 style={{ fontSize: 21, fontWeight: 900, color: 'var(--text)', margin: '0 0 18px' }}>{form.name}</h1>
         )}
@@ -451,6 +497,11 @@ export default function PublicForm() {
                     {field.label}
                     {field.required && <span style={{ color: 'var(--danger-text)' }}> *</span>}
                   </label>
+                )}
+                {fieldHint(field) && (
+                  <div id={`${id}-hint`} style={{ fontSize: 13.5, color: 'var(--text3)', margin: '-2px 0 9px', lineHeight: 1.5 }}>
+                    {fieldHint(field)}
+                  </div>
                 )}
                 <FieldInput
                   id={id}
