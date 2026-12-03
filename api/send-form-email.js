@@ -719,6 +719,11 @@ export default async function handler(req, res) {
     // ── WhatsApp: the organisation's connection, and sending a form by it.
     // Here for the same 12-function cap; the work is in whatsappCloud.js. ──
     if (typeof req.body?.type === 'string' && req.body.type.startsWith('whatsapp_')) {
+      // Sending a form and connecting an account both run with the service
+      // key, which skips the database's read-only lock. Checking the status
+      // and disconnecting stay open.
+      if (['whatsapp_form', 'whatsapp_connect'].includes(req.body.type)
+        && await refuseIfReadOnly(res, adminClient, profile.org_id, user.id)) return
       const userClient = createClient(REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_ANON_KEY, {
         global: { headers: { Authorization: `Bearer ${token}` } },
         auth: { persistSession: false, autoRefreshToken: false },
