@@ -1576,32 +1576,11 @@ function AppearanceSection() {
   )
 }
 
-function HelpSection() {
-  const links = [
-    { icon: '📖', title: 'Knowledge Base', desc: 'Guides and how-to articles', href: '#' },
-    { icon: '🎥', title: 'Training Videos', desc: 'Step-by-step video tutorials', href: '#' },
-    { icon: '💬', title: 'Contact Support', desc: 'Get help from our team', href: 'mailto:hello@launchsession.co.uk' },
-    { icon: '💡', title: 'Feature Requests', desc: 'Suggest new features', href: 'mailto:hello@launchsession.co.uk?subject=Feature Request' },
-    { icon: '🐛', title: 'Report a Bug', desc: 'Let us know something is broken', href: 'mailto:hello@launchsession.co.uk?subject=Bug Report' },
-  ]
-  return (
-    <SettingCard title="Help & Support">
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        {links.map(l => (
-          <a key={l.title} href={l.href} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 14px', border: '1px solid var(--border)', borderRadius: 10, textDecoration: 'none', transition: 'background 0.15s' }}
-            onMouseEnter={e => e.currentTarget.style.background = 'var(--surface2)'}
-            onMouseLeave={e => e.currentTarget.style.background = 'var(--surface)'}>
-            <span style={{ fontSize: 22 }}><Icon name={l.icon} /></span>
-            <div>
-              <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text)' }}>{l.title}</div>
-              <div style={{ fontSize: 12, color: 'var(--text-faint)' }}>{l.desc}</div>
-            </div>
-            <span style={{ marginLeft: 'auto', color: 'var(--text-faint)', fontSize: 16 }}>›</span>
-          </a>
-        ))}
-      </div>
-    </SettingCard>
-  )
+// The help centre is its own page, because only admins can open Settings. This
+// row and any saved ?section=help link lead there.
+function GoToHelp({ onOpen }) {
+  useEffect(() => { onOpen?.() }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  return null
 }
 
 function SafeguardingSection({ org }) {
@@ -2285,7 +2264,7 @@ function InviteUserModal({ org, session, onClose, onInvited }) {
   )
 }
 
-export default function Settings({ org, session, userProfile, initialSection }) {
+export default function Settings({ org, session, userProfile, initialSection, onOpenHelp }) {
   const isMobile = useIsMobile()
   const { refreshOrg } = useOrg()
   const brandingEnabled = org?.branding_enabled !== false
@@ -2359,7 +2338,7 @@ export default function Settings({ org, session, userProfile, initialSection }) 
       case 'registers':      return <GroupsSection org={org} refreshOrg={refreshOrg} />
       case 'sessions':       return <VenuesSection org={org} isAdmin={isAdmin} />
       case 'safeguarding':   return <SafeguardingSection org={org} />
-      case 'help':           return <HelpSection />
+      case 'help':           return <GoToHelp onOpen={onOpenHelp} />
       default:               return <ComingSoon label={NAV.find(n => n.key === active)?.label || active} />
     }
   }
