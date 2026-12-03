@@ -30,6 +30,7 @@ import { RiskRow, useSessionRisk, SessionRiskChip } from '../riskassessments/Ses
 import { WeekStrip, NextUpCard, BirthdaysCard, ComingUpCard, ArrivalsCard, PostSessionReviewCard } from './HomeWidgets'
 import { postSessionReviewItems, countBySession } from './postSessionReview'
 import { AUDIENCES } from '../forms/sessionFeedback'
+import QuickReviewSheet from '../forms/QuickReview'
 import SessionReport from '../reports/SessionReport'
 import AttentionList from './AttentionList'
 import RegisterNameSearch from './RegisterNameSearch'
@@ -3383,6 +3384,7 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
   // went out and came back for each. Counts are read for those sessions only.
   const [reviewCounts, setReviewCounts] = useState({ asked: {}, replies: {} });
   const [reportSession, setReportSession] = useState(null);
+  const [quickReviewFor, setQuickReviewFor] = useState(null);
   const reviewBase = useMemo(() => postSessionReviewItems(sessions, { reflections, today, limit: 50 }), [sessions, reflections, today]);
   const reviewIds = reviewBase.map(i => i.session.id).join(',');
   useEffect(() => {
@@ -4082,6 +4084,21 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
                           + Add volunteers
                         </button>
                       )}
+                      {/* A QR code for the end of the session: people answer
+                          three taps on their phone and each reply counts on
+                          this session's review in Forms -> Reviews. */}
+                      {hasModule('forms') && userProfile && ['admin', 'owner', 'staff'].includes(userProfile.role) && (
+                        <button
+                          className="ls-tap"
+                          onClick={(e) => { e.stopPropagation(); setQuickReviewFor(s) }}
+                          title="Show a QR code for a short survey about this session"
+                          style={{
+                            display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 10.5, fontWeight: 800, color: '#FDE68A',
+                            background: 'rgba(250,204,21,0.14)', border: '1px solid rgba(250,204,21,0.38)', borderRadius: 99, padding: '5px 10px', cursor: 'pointer',
+                          }}>
+                          ⭐ Quick review
+                        </button>
+                      )}
                       {hasEnded && !isClosed && userProfile && ['admin', 'owner', 'staff'].includes(userProfile.role) && (
                         <button
                           onClick={(e) => { e.stopPropagation(); setClosingSession(s) }}
@@ -4340,6 +4357,10 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
             onReflect={canEdit('planner') ? s => go('planner', { reflectSessionId: s.id }) : null}
             onReport={hasModule('planner') ? s => setReportSession(s) : null} />
         </div>}
+        {quickReviewFor && (
+          <QuickReviewSheet org={org} session={quickReviewFor} userId={session?.user?.id} onClose={() => setQuickReviewFor(null)}
+            onOpenReviews={() => go('forms', { section: 'reviews' })} />
+        )}
         {reportSession && <SessionReport org={org} sessionId={reportSession.id} onClose={() => setReportSession(null)}
           onReflect={canEdit('planner') ? s => { setReportSession(null); go('planner', { reflectSessionId: s.id }) } : null} />}
         {/* Widgets: the week at a glance, the next session counting down,
