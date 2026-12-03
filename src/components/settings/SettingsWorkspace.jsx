@@ -14,7 +14,7 @@ export const SETTINGS_NAV = [
   { key: 'sessions', icon: 'location', label: 'Venues', group: 'Day-to-day', description: 'Locations, capacity and venue information', keywords: 'address hazards' },
   { key: 'notifications', icon: 'bell', label: 'Notifications', group: 'Day-to-day', description: 'Choose the alerts you receive', keywords: 'push reminders devices' },
   { key: 'communications', icon: 'messaging', label: 'Communications', group: 'Day-to-day', description: 'Messaging preferences', badge: 'Coming soon' },
-  { key: 'integrations', icon: 'fields', label: 'Integrations', group: 'Day-to-day', description: 'Explore connected services' },
+  { key: 'integrations', icon: 'fields', label: 'Integrations', group: 'Day-to-day', description: 'WhatsApp and other connected services', keywords: 'whatsapp message connect' },
   { key: 'appearance', icon: '🎨', label: 'Appearance', group: 'Your account', description: 'Light, dark or your device theme' },
   { key: 'security', icon: 'lock', label: 'Security', group: 'Your account', description: 'Password and device security', keywords: 'login lock' },
   { key: 'billing', icon: 'payments', label: 'Billing', group: 'Your account', description: 'Your plan, subscription and usage', keywords: 'payment invoice trial charity discount' },

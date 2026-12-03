@@ -10,6 +10,7 @@
 // it is. These forms gather everyone else's view to set beside it.
 
 import { sessionPhase, londonDate } from '../../lib/sessionPhase'
+import { toWaNumber } from '../../lib/whatsapp'
 
 // `purpose` is stored on the form, so renaming it later does not change who it
 // is for. The questions are written for the person answering them.
@@ -175,17 +176,18 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const fullName = p => [p?.first_name, p?.last_name].filter(Boolean).join(' ')
 
 /**
- * Who was there, as people to email: [{ id, name, email }]. Two children with
- * one parent are one email. Young people are reached through a parent's
- * address, so both use the same list.
+ * Who was there, as people to email ([{ id, name, email }]) or, with `by` set
+ * to 'phone', to WhatsApp ([{ id, name, phone }]). Two children with one parent
+ * are one message. Young people are reached through a parent, so both use the
+ * same list.
  */
-export function recipientsFor(audience, { session, attendance = [], staff = [], people = [], volunteers = [] }) {
+export function recipientsFor(audience, { session, attendance = [], staff = [], people = [], volunteers = [], by = 'email' }) {
   const rows = []
   if (audience === 'young' || audience === 'parents') {
     for (const a of attendance) {
       if (!['signed_in', 'signed_out'].includes(a.status) || !a.children) continue
       const child = fullName(a.children)
-      rows.push({ name: a.children.parent_name ? `${a.children.parent_name} (${child})` : `${child}'s parent or carer`, email: a.children.parent_email })
+      rows.push({ name: a.children.parent_name ? `${a.children.parent_name} (${child})` : `${child}'s parent or carer`, email: a.children.parent_email, phone: a.children.parent_phone })
     }
   } else {
     const person = Object.fromEntries(people.map(p => [p.id, p]))
@@ -197,15 +199,16 @@ export function recipientsFor(audience, { session, attendance = [], staff = [], 
       const isVolunteer = r.role === 'volunteer' || p?.role === 'volunteer' || (!r.user_id && !!r.volunteer_id)
       if (isVolunteer !== (audience === 'volunteers') || r.attended === false) continue
       const v = vol[r.volunteer_id]
-      if (p || v) rows.push({ name: p?.full_name || fullName(v) || 'Unnamed', email: p?.email || v?.email })
+      if (p || v) rows.push({ name: p?.full_name || fullName(v) || 'Unnamed', email: p?.email || v?.email, phone: p?.phone || v?.phone })
     }
   }
   const seen = new Map()
   const missing = []
   for (const r of rows) {
     const email = String(r.email || '').trim().toLowerCase()
-    if (!EMAIL.test(email)) { missing.push(r.name); continue }
-    if (!seen.has(email)) seen.set(email, { id: email, email, name: r.name })
+    const to = by === 'phone' ? toWaNumber(r.phone) : EMAIL.test(email) ? email : null
+    if (!to) { missing.push(r.name); continue }
+    if (!seen.has(to)) seen.set(to, { id: to, [by]: to, name: r.name })
   }
   return { people: [...seen.values()], missing }
 }

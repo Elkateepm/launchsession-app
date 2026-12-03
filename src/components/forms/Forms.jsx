@@ -4,6 +4,7 @@ import { supabase } from '../../lib/supabase'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { ResponseInbox } from './FormsOverview'
 import FormsLibrary, { BTN_BRAND } from './FormsLibrary'
+import { WhatsAppFormSheet } from './WhatsAppSend'
 import SessionFeedbackSheet, { askedLabel } from './SessionFeedbackSheet'
 import { SESSION_TEMPLATES, askedBySession, sessionsThatRan } from './sessionFeedback'
 import { londonDate } from '../../lib/sessionPhase'
@@ -588,6 +589,8 @@ export default function Forms({ org, session, isAdmin, askAbout, onNavigate }) {
   const [templateSearch, setTemplateSearch] = useState('')
   const [templateCategory, setTemplateCategory] = useState('all')
   const [emailModalFor, setEmailModalFor] = useState(null)
+  const [whatsappFor, setWhatsappFor] = useState(null)
+  const setUpWhatsapp = isAdmin && onNavigate ? () => onNavigate('settings', { section: 'integrations' }) : undefined
   const [showImport, setShowImport] = useState(false)
   const [showDuplicatePicker, setShowDuplicatePicker] = useState(false)
   const [accessModalFor, setAccessModalFor] = useState(null)
@@ -776,6 +779,7 @@ export default function Forms({ org, session, isAdmin, askAbout, onNavigate }) {
           onEdit={openForEdit}
           onReplies={openReplies}
           onEmail={setEmailModalFor}
+          onWhatsApp={setWhatsappFor}
           onSetStatus={setFormStatus}
           onDuplicate={duplicateForm}
           onDelete={deleteForm}
@@ -846,9 +850,11 @@ export default function Forms({ org, session, isAdmin, askAbout, onNavigate }) {
           onClose={() => setAsking(null)}
           onFormCreated={form => setForms(list => [form, ...list])}
           onSent={noteSent}
+          onSetUpWhatsapp={setUpWhatsapp}
           onReflect={onNavigate && (id => { setAsking(null); onNavigate('planner', { reflectSessionId: id }) })}
         />
       )}
+      {whatsappFor && <WhatsAppFormSheet org={org} form={whatsappFor} onClose={() => setWhatsappFor(null)} onSetUp={setUpWhatsapp} />}
       {emailModalFor && (
         <EmailFormModal form={emailModalFor} primary={primary} onClose={() => setEmailModalFor(null)} />
       )}

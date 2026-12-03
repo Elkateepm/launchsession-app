@@ -7,6 +7,7 @@ import Icon from '../../lib/icons'
 import { withAlpha } from '../../lib/withAlpha'
 import { QRCard } from '../shared/QRShareSheet'
 import { BTN, BTN_BRAND, FormSheet } from './FormsLibrary'
+import WhatsAppSend, { PeopleList, useWhatsapp } from './WhatsAppSend'
 import {
   AUDIENCES, audienceByKey, formsFor, formFromTemplate, recipientsFor, sessionDay, sessionFormLink,
 } from './sessionFeedback'
@@ -48,30 +49,14 @@ function SessionList({ sessions, asked, onPick }) {
   )
 }
 
-function Recipients({ list, missing, off, onToggle }) {
-  if (!list.length) return null
-  return (
-    <fieldset style={{ border: 'none', padding: 0, margin: '0 0 10px', minWidth: 0 }}>
-      <legend style={label}>Who was there</legend>
-      <div style={{ display: 'grid', maxHeight: 190, overflowY: 'auto', border: '1px solid var(--border)', borderRadius: 12 }}>
-        {list.map((p, i) => (
-          <label key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 11, minHeight: 44, padding: '6px 12px', boxSizing: 'border-box', cursor: 'pointer', borderTop: i ? '1px solid var(--border-soft, var(--border))' : 'none' }}>
-            <input type="checkbox" checked={!off.has(p.id)} onChange={() => onToggle(p.id)} style={{ width: 18, height: 18, flexShrink: 0, accentColor: 'var(--org-solid)' }} />
-            <span style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--text)', overflowWrap: 'anywhere' }}>{p.name}</span>
-          </label>
-        ))}
-      </div>
-      {missing.length > 0 && <p style={{ margin: '7px 2px 0', fontSize: 12.5, color: 'var(--text3)', lineHeight: 1.5 }}>No email address for {missing.length === 1 ? missing[0] : `${missing.length} others`}. Use the link or QR code for them.</p>}
-    </fieldset>
-  )
-}
-
-export default function SessionFeedbackSheet({ org, userId, isAdmin, forms, sessions, asked, sent, initialSession, onClose, onFormCreated, onSent, onReflect }) {
+export default function SessionFeedbackSheet({ org, userId, isAdmin, forms, sessions, asked, sent, initialSession, onClose, onFormCreated, onSent, onReflect, onSetUpWhatsapp }) {
   const isMobile = useIsMobile()
   const terms = useTerms()
   const [session, setSession] = useState(initialSession || null)
   const [audience, setAudience] = useState(null)
   const [formId, setFormId] = useState(null)
+  const [by, setBy] = useState('email') // email | phone (WhatsApp)
+  const whatsapp = useWhatsapp(by === 'phone')
   const [there, setThere] = useState(null) // { attendance, staff, people, volunteers, reflected }
   const [off, setOff] = useState(new Set())
   const [busy, setBusy] = useState(null)
@@ -90,7 +75,7 @@ export default function SessionFeedbackSheet({ org, userId, isAdmin, forms, sess
     setThere(null)
     ;(async () => {
       const [att, team, refl] = await Promise.all([
-        supabase.from('attendance').select('status, children(first_name, last_name, parent_name, parent_email)').eq('org_id', org.id).eq('session_id', session.id),
+        supabase.from('attendance').select('status, children(first_name, last_name, parent_name, parent_email, parent_phone)').eq('org_id', org.id).eq('session_id', session.id),
         supabase.from('session_staff').select('user_id, volunteer_id, role, attended').eq('org_id', org.id).eq('session_id', session.id),
         supabase.from('session_reflections').select('id').eq('org_id', org.id).eq('session_id', session.id),
       ])
@@ -98,8 +83,8 @@ export default function SessionFeedbackSheet({ org, userId, isAdmin, forms, sess
       const userIds = [...new Set([...staff.map(r => r.user_id), session.lead_staff_id].filter(Boolean))]
       const volIds = staff.map(r => r.volunteer_id).filter(Boolean)
       const [people, volunteers] = await Promise.all([
-        userIds.length ? supabase.from('user_profiles').select('id, full_name, email, role').eq('org_id', org.id).in('id', userIds) : { data: [] },
-        volIds.length ? supabase.from('volunteers').select('id, first_name, last_name, email').eq('org_id', org.id).in('id', volIds) : { data: [] },
+        userIds.length ? supabase.from('user_profiles').select('id, full_name, email, phone, role').eq('org_id', org.id).in('id', userIds) : { data: [] },
+        volIds.length ? supabase.from('volunteers').select('id, first_name, last_name, email, phone').eq('org_id', org.id).in('id', volIds) : { data: [] },
       ])
       if (!cancelled) setThere({ attendance: att.data || [], staff, people: people.data || [], volunteers: volunteers.data || [], reflected: (refl.data || []).length > 0 })
     })()
@@ -107,8 +92,8 @@ export default function SessionFeedbackSheet({ org, userId, isAdmin, forms, sess
   }, [session, org.id])
 
   const { people: list, missing } = useMemo(
-    () => (there && audience ? recipientsFor(audience, { session, ...there }) : { people: [], missing: [] }),
-    [there, audience, session])
+    () => (there && audience ? recipientsFor(audience, { session, ...there, by }) : { people: [], missing: [] }),
+    [there, audience, session, by])
   const picked = list.filter(p => !off.has(p.id))
 
   const chooseAudience = key => { setAudience(key); setFormId(null); setOff(new Set()); setShowQr(false); setCopied(false); setError(''); setDone(null) }
@@ -270,13 +255,22 @@ export default function SessionFeedbackSheet({ org, userId, isAdmin, forms, sess
                     </div>
                   </div>
 
-                  {!there
+                  <div role="group" aria-label="Send by" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 4, padding: 4, borderRadius: 13, background: 'var(--surface-hover)', marginBottom: 16 }}>
+                    {[['email', '✉️', 'Email'], ['phone', '💬', 'WhatsApp']].map(([key, icon, text]) => (
+                      <button key={key} type="button" aria-pressed={by === key} onClick={() => { setBy(key); setOff(new Set()); setError('') }}
+                        style={{ ...BTN, border: 'none', background: by === key ? 'var(--surface)' : 'transparent', color: by === key ? 'var(--text)' : 'var(--text3)', boxShadow: by === key ? '0 1px 3px rgba(15,23,42,0.12)' : 'none' }}><Icon name={icon} /> {text}</button>
+                    ))}
+                  </div>
+
+                  {by === 'phone' && there ? (
+                    <WhatsAppSend key={audience} org={org} form={form} session={session} url={url} people={list} missing={missing} status={whatsapp} onBefore={record} onSent={setDone} onSetUp={isAdmin ? onSetUpWhatsapp : undefined} />
+                  ) : !there
                     ? <p role="status" style={{ fontSize: 13.5, color: 'var(--text3)', margin: '0 0 12px' }}>Finding who was there…</p>
                     : list.length
-                      ? <Recipients list={list} missing={missing} off={off} onToggle={toggle} />
+                      ? <PeopleList list={list} missing={missing} missingWhat="email address" off={off} onToggle={toggle} />
                       : <p style={{ fontSize: 13.5, color: 'var(--text3)', margin: '0 0 12px', lineHeight: 1.55 }}>There are no email addresses for this group on this {terms.session}. Share the link or QR code instead.</p>}
 
-                  {list.length > 0 && (
+                  {by === 'email' && list.length > 0 && (
                     <button type="button" onClick={email} disabled={!picked.length || !!busy} style={{ ...BTN_BRAND, width: '100%', minHeight: 50, fontSize: 15, opacity: picked.length ? 1 : 0.55, marginBottom: 8 }}>
                       <Icon name="✉️" /> {busy === 'email' ? 'Sending…' : picked.length ? `Email ${picked.length} ${picked.length === 1 ? 'person' : 'people'}` : 'Choose who to email'}
                     </button>

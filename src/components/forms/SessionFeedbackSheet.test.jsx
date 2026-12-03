@@ -66,3 +66,42 @@ test('someone who cannot make forms is told who can', async () => {
   fireEvent.click(screen.getByRole('button', { name: /^Team/ }))
   expect(await screen.findByText(/Ask an admin/)).toBeInTheDocument()
 })
+
+describe('by WhatsApp', () => {
+  beforeEach(() => {
+    attendance[0].children.parent_phone = '07123 456789'
+    attendance[1].children.parent_phone = '020 7946 0000'
+  })
+  const answer = status => {
+    global.fetch.mockImplementation(async (url, { body }) => ({ ok: true, json: async () => (JSON.parse(body).type === 'whatsapp_status' ? status : { sent: 1, failed: [] }) }))
+  }
+  const choose = () => {
+    fireEvent.click(screen.getByRole('button', { name: /Parents and carers/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^WhatsApp/ }))
+  }
+
+  test('not connected: each person opens in your own WhatsApp', async () => {
+    answer({ connected: false, ready: false })
+    const onSetUpWhatsapp = jest.fn()
+    open({ initialSession: ran, onSetUpWhatsapp })
+    choose()
+    const link = await screen.findByRole('link', { name: /message Kim/ })
+    expect(link.href).toContain('https://wa.me/447123456789?text=')
+    expect(decodeURIComponent(link.href)).toContain('/forms/ss/f1?s=s1')
+    expect(screen.getByText(/No mobile number for Ali/)).toBeInTheDocument()
+    fireEvent.click(link)
+    await waitFor(() => expect(writes).toHaveLength(1))
+    fireEvent.click(screen.getByRole('button', { name: /Connect WhatsApp/ }))
+    expect(onSetUpWhatsapp).toHaveBeenCalled()
+  })
+
+  test('connected: one button messages everyone', async () => {
+    answer({ connected: true, ready: true, phone: '+44 7000' })
+    open({ initialSession: ran })
+    choose()
+    fireEvent.click(await screen.findByRole('button', { name: /WhatsApp 1 person/ }))
+    expect(await screen.findByText('Sent to 1 person')).toBeInTheDocument()
+    const sent = global.fetch.mock.calls.map(c => JSON.parse(c[1].body)).find(b => b.type === 'whatsapp_form')
+    expect(sent).toEqual({ type: 'whatsapp_form', form_id: 'f1', session_id: 's1', phones: ['447123456789'] })
+  })
+})
