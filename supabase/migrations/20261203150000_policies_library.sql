@@ -229,7 +229,7 @@ create policy "org policies: read" on storage.objects for select to authenticate
       )
       or (
         (storage.foldername(name))[1] = (select public.get_my_org_id())::text
-        and public.can_manage_policies((select public.get_my_org_id()))
+        and (select public.can_manage_policies((select public.get_my_org_id())))
       )
     )
   );
@@ -239,8 +239,8 @@ create policy "org policies: managers upload" on storage.objects for insert to a
   with check (
     bucket_id = 'org-policies'
     and (storage.foldername(name))[1] = (select public.get_my_org_id())::text
-    and public.can_manage_policies((select public.get_my_org_id()))
-    and not public.org_write_locked((select public.get_my_org_id()))
+    and (select public.can_manage_policies((select public.get_my_org_id())))
+    and not (select public.org_write_locked((select public.get_my_org_id())))
   );
 
 drop policy if exists "org policies: managers replace" on storage.objects;
@@ -248,13 +248,13 @@ create policy "org policies: managers replace" on storage.objects for update to 
   using (
     bucket_id = 'org-policies'
     and (storage.foldername(name))[1] = (select public.get_my_org_id())::text
-    and public.can_manage_policies((select public.get_my_org_id()))
+    and (select public.can_manage_policies((select public.get_my_org_id())))
   )
   with check (
     bucket_id = 'org-policies'
     and (storage.foldername(name))[1] = (select public.get_my_org_id())::text
-    and public.can_manage_policies((select public.get_my_org_id()))
-    and not public.org_write_locked((select public.get_my_org_id()))
+    and (select public.can_manage_policies((select public.get_my_org_id())))
+    and not (select public.org_write_locked((select public.get_my_org_id())))
   );
 
 drop policy if exists "org policies: managers remove" on storage.objects;
@@ -262,6 +262,6 @@ create policy "org policies: managers remove" on storage.objects for delete to a
   using (
     bucket_id = 'org-policies'
     and (storage.foldername(name))[1] = (select public.get_my_org_id())::text
-    and public.can_manage_policies((select public.get_my_org_id()))
-    and not public.org_write_locked((select public.get_my_org_id()))
+    and (select public.can_manage_policies((select public.get_my_org_id())))
+    and not (select public.org_write_locked((select public.get_my_org_id())))
   );
