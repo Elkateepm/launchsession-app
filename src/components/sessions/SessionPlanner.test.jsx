@@ -19,7 +19,7 @@ function serve(sessions) {
   supabase.from.mockImplementation(table => {
     const result = { data: table === 'sessions' ? sessions : [], error: null }
     const query = { then: (resolve, reject) => Promise.resolve(result).then(resolve, reject) }
-    for (const method of ['select', 'eq', 'in', 'gte', 'order', 'limit', 'not', 'is', 'single']) query[method] = jest.fn(() => query)
+    for (const method of ['select', 'eq', 'in', 'gte', 'lte', 'order', 'limit', 'not', 'is', 'single', 'maybeSingle']) query[method] = jest.fn(() => query)
     return query
   })
 }
@@ -76,4 +76,31 @@ test('on a phone the shortcuts move into the options menu so the actions fit one
   } finally {
     window.innerWidth = width
   }
+})
+
+test('New session opens a fresh page every time it is pressed, not only the first', async () => {
+  serve([])
+  supabase.rpc.mockResolvedValue({ data: [], error: null })
+  localStorage.clear()
+  const { rerender } = render(<SessionPlanner org={org} onNavigate={() => {}} autoOpenWizard={1} />)
+  expect(await screen.findByRole('heading', { name: 'New session' })).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+  expect(await screen.findByText('Your plans, people and registers in one place.')).toBeInTheDocument()
+  // The dashboard counts presses. It used to send true both times, which
+  // changed nothing and left the second press doing nothing.
+  rerender(<SessionPlanner org={org} onNavigate={() => {}} autoOpenWizard={2} />)
+  expect(await screen.findByRole('heading', { name: 'New session' })).toBeInTheDocument()
+})
+
+test('an edit link opens that session once, not again each time the list reloads', async () => {
+  supabase.rpc.mockResolvedValue({ data: [], error: null })
+  const row = { id: 's1', org_id: 'o1', title: 'Football', session_date: tomorrow, start_time: '16:00:00', end_time: '18:00:00', status: 'scheduled' }
+  serve([row])
+  const { rerender } = render(<SessionPlanner org={org} onNavigate={() => {}} initialEditSessionId="s1" />)
+  expect(await screen.findByRole('heading', { name: 'Edit Football' })).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+  rerender(<SessionPlanner org={{ ...org, id: 'o2' }} onNavigate={() => {}} initialEditSessionId="s1" />)
+  expect(await screen.findByText('Your plans, people and registers in one place.')).toBeInTheDocument()
+  await new Promise(resolve => setTimeout(resolve, 50))
+  expect(screen.queryByRole('heading', { name: 'Edit Football' })).toBeNull()
 })

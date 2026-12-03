@@ -1,5 +1,6 @@
 import { useOrgSettings } from '../../hooks/useOrgSettings'
-import React, { useState, useEffect } from 'react'
+import { createPortal } from 'react-dom'
+import React, { useState, useEffect, useMemo } from 'react'
 import { format, addDays, parseISO, startOfWeek, isSameDay } from 'date-fns'
 import { supabase } from '../../lib/supabase'
 import ProjectWizard from '../projects/ProjectWizard'
@@ -14,6 +15,10 @@ import { londonDate, sessionPhase } from '../../lib/sessionPhase'
 import SessionSheet, { flowButton, flowInput } from './SessionSheet'
 import { withAlpha } from '../../lib/withAlpha'
 import OrgPageHero, { orgBrand, heroButtons } from '../shared/OrgPageHero'
+import VolunteerRequestStrip from './VolunteerRequestStrip'
+import SessionBuilder from './builder/SessionBuilder'
+import ActivityLibrary from './builder/ActivityLibrary'
+import { planSummary } from '../../lib/sessionPlan'
 import { useScrollFade } from '../../hooks/useScrollFade'
 
 const SESSION_TYPES = [
@@ -899,7 +904,7 @@ function Chipline({ icon, text }) {
   )
 }
 
-function SessionDetailDrawer({ session, org, onClose, onEdit, onVolunteers, volCount, attendanceCounts, hasReflection, project, onOpenProject, onOpenRegister, onReflect, hasRiskAssessment, onRisk }) {
+function SessionDetailDrawer({ session, org, onClose, onEdit, onVolunteers, volCount, attendanceCounts, hasReflection, project, onOpenProject, onOpenRegister, onReflect, hasRiskAssessment, onRisk, onPlan, onAskFeedback }) {
   const terms = useTerms(), primary = org?.primary_color || '#1B9AAA'
   const phase = sessionPhase(session), isPast = phase === 'completed'
   const needed = session.volunteer_limit || 0, covered = needed === 0 || volCount >= needed
@@ -964,6 +969,22 @@ function SessionDetailDrawer({ session, org, onClose, onEdit, onVolunteers, volC
             </div>
           )}
 
+          {onPlan && phase !== 'cancelled' && (() => {
+            const p = planSummary(session)
+            return (
+              <div style={{ marginBottom: 14 }}>
+                <div style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--text-faint)', letterSpacing: 0.4, marginBottom: 7 }}>SESSION PLAN</div>
+                <button type="button" onClick={() => onPlan(session)} style={{ ...flowButton, width: '100%', justifyContent: 'space-between', display: 'flex', alignItems: 'center', gap: 10, textAlign: 'left' }}>
+                  <span style={{ minWidth: 0 }}>
+                    <span style={{ display: 'block', fontSize: 13, fontWeight: 800, color: 'var(--text)' }}>{p.count ? `${p.count} ${p.count === 1 ? 'activity' : 'activities'} · ${p.text}` : 'No plan yet'}</span>
+                    {p.count > 0 && <span style={{ display: 'block', fontSize: 11.5, color: 'var(--text3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.titles}</span>}
+                  </span>
+                  <span style={{ fontSize: 12.5, fontWeight: 800, color: 'var(--org-ink)', whiteSpace: 'nowrap' }}>{p.count ? 'Open plan' : 'Build plan'} →</span>
+                </button>
+              </div>
+            )
+          })()}
+
           {session.description && (
             <div style={{ marginBottom: 14 }}>
               <div style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--text-faint)', letterSpacing: 0.4, marginBottom: 6 }}>DESCRIPTION</div>
@@ -1001,7 +1022,7 @@ function SessionDetailDrawer({ session, org, onClose, onEdit, onVolunteers, volC
             </div>
           )}
 
-    <div style={{ borderTop: '1px solid var(--border)', paddingTop: 16, marginTop: 16, display: 'grid', gap: 10 }}><div style={{ fontSize: 13, fontWeight: 800 }}>Next steps</div><button onClick={() => { onVolunteers(session); onClose() }} style={{ ...flowButton, textAlign: 'left' }}>Manage volunteer cover · {volCount} assigned →</button>{session.risk_assessment_required && <button onClick={onRisk} style={{ ...flowButton, textAlign: 'left' }}>{hasRiskAssessment ? 'View linked risk assessment' : 'Add a risk assessment'} →</button>}{isPast && <button onClick={() => { onReflect(session); onClose() }} style={{ ...flowButton, textAlign: 'left' }}>{hasReflection ? 'View or update reflection' : `Reflect on this ${terms.session}`} →</button>}</div>
+    <div style={{ borderTop: '1px solid var(--border)', paddingTop: 16, marginTop: 16, display: 'grid', gap: 10 }}><div style={{ fontSize: 13, fontWeight: 800 }}>Next steps</div><button onClick={() => { onVolunteers(session); onClose() }} style={{ ...flowButton, textAlign: 'left' }}>Manage volunteer cover · {volCount} assigned →</button>{session.risk_assessment_required && <button onClick={onRisk} style={{ ...flowButton, textAlign: 'left' }}>{hasRiskAssessment ? 'View linked risk assessment' : 'Add a risk assessment'} →</button>}{isPast && <button onClick={() => { onReflect(session); onClose() }} style={{ ...flowButton, textAlign: 'left' }}>{hasReflection ? 'View or update reflection' : `Reflect on this ${terms.session}`} →</button>}{isPast && onAskFeedback && <button onClick={() => { onClose(); onAskFeedback(session) }} style={{ ...flowButton, textAlign: 'left' }}>Ask people how it went →</button>}</div>
   </SessionSheet>
 }
 
@@ -1346,10 +1367,11 @@ function MetaStat({ value, label }) {
 
 // Row-level ••• menu. Destructive actions are withheld for live sessions so we
 // can't leave attendance pointing at a session that's mid-flight.
-function CardMenu({ status, onView, onEdit, onDuplicate, onDelete, onSaveTemplate, onClose }) {
+function CardMenu({ status, onView, onEdit, onDuplicate, onDelete, onSaveTemplate, onAskFeedback, onClose }) {
   const items = [
     { label: 'View', onClick: onView },
     ...(status !== 'completed' ? [{ label: 'Edit', onClick: onEdit }] : []),
+    ...(onAskFeedback && (status === 'completed' || status === 'review') ? [{ label: 'Ask how it went', onClick: onAskFeedback }] : []),
     { label: 'Duplicate', onClick: onDuplicate },
     { label: 'Save as template', onClick: onSaveTemplate },
     ...(status !== 'live' ? [{ label: 'Delete', onClick: onDelete, danger: true }] : []),
@@ -1377,7 +1399,7 @@ function CardMenu({ status, onView, onEdit, onDuplicate, onDelete, onSaveTemplat
   )
 }
 
-function SessionRowCard({ s, status, counts, volCount, hasReflection, issues, project, onOpenProject, isMobile, onView, onEdit, onDelete, onDuplicate, onSaveTemplate, onVolunteers, onReflect, onOpenRegister, primary, brandGradient, hasRiskAssessment }) {
+function SessionRowCard({ s, status, counts, volCount, hasReflection, issues, project, onOpenProject, isMobile, onView, onEdit, onDelete, onDuplicate, onSaveTemplate, onVolunteers, onReflect, onOpenRegister, primary, brandGradient, hasRiskAssessment, requests, names, userId, onRequestsChanged, onPlan, onAskFeedback }) {
   const [menuOpen, setMenuOpen] = useState(false)
   const terms = useTerms()
   const past = status === 'completed' || status === 'review'
@@ -1400,11 +1422,12 @@ function SessionRowCard({ s, status, counts, volCount, hasReflection, issues, pr
         {s.location && <div style={{ fontSize: 13, color: 'var(--text3)', marginTop: 3, overflowWrap: 'anywhere' }}><Icon name="📍" /> {s.location}</div>}
         {project && <button onClick={() => onOpenProject(project)} style={{ ...flowButton, border: 0, background: 'none', color: 'var(--org-ink)', padding: '6px 0', textAlign: 'left', fontSize: 12 }}>{project.name}{s.project_day_number ? ` · Day ${s.project_day_number}` : ''} →</button>}
       </div>
-      <div style={{ position: 'relative', flexShrink: 0 }}><button aria-label={`Actions for ${s.title}`} aria-expanded={menuOpen} onClick={() => setMenuOpen(v => !v)} style={{ ...flowButton, width: 44, padding: 0, border: 0, fontSize: 18 }}>•••</button>{menuOpen && <CardMenu status={status} onClose={() => setMenuOpen(false)} onView={onView} onEdit={onEdit} onDuplicate={onDuplicate} onDelete={onDelete} onSaveTemplate={onSaveTemplate} />}</div>
+      <div style={{ position: 'relative', flexShrink: 0 }}><button aria-label={`Actions for ${s.title}`} aria-expanded={menuOpen} onClick={() => setMenuOpen(v => !v)} style={{ ...flowButton, width: 44, padding: 0, border: 0, fontSize: 18 }}>•••</button>{menuOpen && <CardMenu status={status} onClose={() => setMenuOpen(false)} onView={onView} onEdit={onEdit} onDuplicate={onDuplicate} onDelete={onDelete} onSaveTemplate={onSaveTemplate} onAskFeedback={onAskFeedback} />}</div>
     </div>
     <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', padding: '14px 0', marginTop: 10, borderTop: '1px solid var(--border-soft)' }}><MetaStat value={status === 'live' || past ? counts?.signedIn || 0 : counts?.total || 0} label={status === 'live' ? 'signed in' : past ? 'attended' : 'expected'} />{status === 'live' && <MetaStat value={counts?.expected || 0} label="to arrive" />}<MetaStat value={volCount} label={volCount === 1 ? 'volunteer' : 'volunteers'} />{past && <MetaStat value={counts?.absent || 0} label="absent" />}</div>
     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: issues?.length || needsVols || s.risk_assessment_required ? 12 : 0 }}>{(issues || []).map((issue, i) => <span key={i} style={{ fontSize: 12, color: (REVIEW_TONES[issue.kind] || REVIEW_TONES.admin).color, background: (REVIEW_TONES[issue.kind] || REVIEW_TONES.admin).bg, padding: '5px 8px', borderRadius: 6 }}>{issue.label}</span>)}{!past && needsVols && <StatusPill tone="amber">{s.volunteer_limit - volCount} {s.volunteer_limit - volCount === 1 ? 'volunteer' : 'volunteers'} needed</StatusPill>}{!past && s.risk_assessment_required && !hasRiskAssessment && <StatusPill tone="amber">Risk assessment needed</StatusPill>}</div>
-    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{status !== 'cancelled' && <button onClick={action} style={{ ...flowButton, flex: isMobile ? '1 1 auto' : undefined, background: brandGradient || primary, borderColor: 'transparent', color: '#fff' }}>{actionLabel} →</button>}<button onClick={onView} aria-label={`View ${terms.session} details for ${s.title}`} style={flowButton}>Details</button>{!isMobile && !past && needsVols && <button onClick={onVolunteers} style={flowButton}>Assign volunteers</button>}</div>
+    {!past && status !== 'cancelled' && <VolunteerRequestStrip session={s} requests={requests} names={names} userId={userId} onChanged={onRequestsChanged} full={!!s.volunteer_limit && volCount >= s.volunteer_limit} />}
+    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{status !== 'cancelled' && <button onClick={action} style={{ ...flowButton, flex: isMobile ? '1 1 auto' : undefined, background: brandGradient || primary, borderColor: 'transparent', color: '#fff' }}>{actionLabel} →</button>}{onPlan && status !== 'cancelled' && (() => { const p = planSummary(s); return (p.count || !past) ? <button onClick={onPlan} aria-label={p.count ? `Session plan for ${s.title}: ${p.count} activities` : `Build a plan for ${s.title}`} style={flowButton}><Icon name="📋" /> {p.count ? `Plan · ${p.count}` : 'Build plan'}</button> : null })()}<button onClick={onView} aria-label={`View ${terms.session} details for ${s.title}`} style={flowButton}>Details</button>{!isMobile && !past && needsVols && <button onClick={onVolunteers} style={flowButton}>Assign volunteers</button>}</div>
   </article>
 }
 
@@ -1443,25 +1466,28 @@ function InsightsStrip({ completed, attendancePct, noShows, reached }) {
   )
 }
 
-export default function SessionPlanner({ org, session, onSessionSaved, initialReflectSessionId, autoOpenWizard, initialEditSessionId, initialPlanDate, initialPlanType, initialViewSessionId, autoOpenDuplicate, onNavigate }) {
+export default function SessionPlanner({ org, session, onSessionSaved, initialReflectSessionId, autoOpenWizard, initialEditSessionId, initialEditStep, initialPlanDate, initialPlanType, initialViewSessionId, autoOpenDuplicate, onNavigate, userRole }) {
   const orgId = org?.id
   const terms = useTerms()
   const preferencesKey = `ls_planner_view_${orgId}`
   const [preferences] = useState(() => { try { return JSON.parse(sessionStorage.getItem(preferencesKey)) || {} } catch { return {} } })
   const brand = orgBrand(org)
   const { primary } = brand
-  const { groups: orgGroups } = useOrgSettings(orgId)
+  const { groups: orgGroups, refetch: refetchGroups } = useOrgSettings(orgId)
   const bubbleDefs = normaliseBubbleDefs(orgGroups)
   const isMobile = useIsMobile()
   const { isTablet } = useBreakpoint()
 
   const [sessions, setSessions] = useState([])
   const [volCounts, setVolCounts] = useState({})
+  // Volunteers who asked to help from the portal, by session.
+  const [volRequests, setVolRequests] = useState({})
   const [attendanceCounts, setAttendanceCounts] = useState({})
   const [reflections, setReflections] = useState({}) // session_id -> reflection row
   const [sessionOutcomes, setSessionOutcomes] = useState({}) // session_id -> planned outcome labels
   const [followUpActions, setFollowUpActions] = useState({}) // session_id -> accountable actions
   const [teamMembers, setTeamMembers] = useState([])
+  const memberNames = useMemo(() => Object.fromEntries(teamMembers.map(m => [m.id, m.full_name])), [teamMembers])
   const [openConcerns, setOpenConcerns] = useState({}) // session_id -> count of unresolved concerns
   const [raSessions, setRaSessions] = useState({}) // session_id -> true when a risk assessment is attached
   const [reflectingSession, setReflectingSession] = useState(null)
@@ -1475,6 +1501,9 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
   const [showNewMenu, setShowNewMenu] = useState(false)
   const [showProjectWizard, setShowProjectWizard] = useState(false)
   const [showDuplicatePicker, setShowDuplicatePicker] = useState(false)
+  // Session builder: the session whose plan is open, and the activity library.
+  const [buildingSession, setBuildingSession] = useState(null)
+  const [showLibrary, setShowLibrary] = useState(false)
   const [frequentAbsentees, setFrequentAbsentees] = useState([])
   const [tipDismissed, setTipDismissed] = useState(() => {
     try { return localStorage.getItem('ls_sessions_tip_dismissed') === '1' } catch { return false }
@@ -1487,6 +1516,18 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
   const [onlyNeedsVolunteers, setOnlyNeedsVolunteers] = useState(preferences.onlyNeedsVolunteers || false)
   const [search, setSearch] = useState(preferences.search || '')
   const [editing, setEditing] = useState(null)
+  // What the planning page was opened for: a session to edit, a starting point
+  // for a new one, and the part an edit link asked for (Home's "Add staff").
+  // `run` makes each opening a fresh page, so pressing New session while one is
+  // being edited cannot turn that edit into a copy of it.
+  const [wizard, setWizard] = useState({ run: 0 })
+  const openWizard = (what = {}) => { setWizard(w => ({ ...what, run: w.run + 1, from: view === 'wizard' ? w.from : view })); setView('wizard') }
+  const [savedNote, setSavedNote] = useState('')
+  useEffect(() => {
+    if (!savedNote) return
+    const timer = setTimeout(() => setSavedNote(''), 7000)
+    return () => clearTimeout(timer)
+  }, [savedNote])
   const [saving, setSaving] = useState(false)
   const [selectedSession, setSelectedSession] = useState(null)
   const [viewingSession, setViewingSession] = useState(null)
@@ -1494,7 +1535,6 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
   const [templatesLoading, setTemplatesLoading] = useState(true)
   const [editingTemplate, setEditingTemplate] = useState(null) // template row being created/edited, or {} for new
   const [templateSaving, setTemplateSaving] = useState(false)
-  const [initialTemplate, setInitialTemplate] = useState(null) // template to seed the wizard with
   const [projects, setProjects] = useState({}) // id -> project, for the badge on project-day cards
 
   const [weekOffset, setWeekOffset] = useState(Number(preferences.weekOffset) || 0)
@@ -1507,7 +1547,7 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
 
   const loadData = async () => {
     if (!orgId) return
-    const [{ data: sess }, { data: staff }, { data: refl }, { data: concerns }, { data: raLinks }, { data: projs }, { data: outcomes }, { data: actions }, { data: team }] = await Promise.all([
+    const [{ data: sess }, { data: staff }, { data: refl }, { data: concerns }, { data: raLinks }, { data: projs }, { data: outcomes }, { data: actions }, { data: team }, { data: asks }] = await Promise.all([
       supabase.from('sessions').select('*').eq('org_id', orgId).order('session_date').order('start_time'),
       supabase.from('session_staff').select('session_id').eq('org_id', orgId),
       supabase.from('session_reflections').select('*').eq('org_id', orgId),
@@ -1517,11 +1557,15 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
       supabase.from('session_outcomes').select('session_id, area').eq('org_id', orgId),
       supabase.from('session_follow_up_actions').select('*').eq('org_id', orgId).order('due_date'),
       supabase.from('user_profiles').select('id, full_name').eq('org_id', orgId).order('full_name'),
+      supabase.from('session_volunteer_requests').select('id, session_id, user_id, created_at').eq('org_id', orgId).eq('status', 'requested').order('created_at'),
     ])
     setSessions(sess || [])
     const counts = {}
     ;(staff || []).forEach(r => { counts[r.session_id] = (counts[r.session_id] || 0) + 1 })
     setVolCounts(counts)
+    const askMap = {}
+    ;(asks || []).forEach(r => { askMap[r.session_id] = [...(askMap[r.session_id] || []), r] })
+    setVolRequests(askMap)
     const reflMap = {}
     ;(refl || []).forEach(r => { reflMap[r.session_id] = r })
     setReflections(reflMap)
@@ -1699,10 +1743,7 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
     })
   }
 
-  const openNewFromTemplate = (t) => {
-    setInitialTemplate(t)
-    setView('wizard')
-  }
+  const openNewFromTemplate = (t) => openWizard({ template: t })
 
   const handleSave = async (form) => {
     setSaving(true)
@@ -1759,27 +1800,15 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
     if (onSessionSaved) onSessionSaved()
   }
 
-  const handleDuplicateSession = (s) => {
-    // Seed the wizard with everything except identity/date/state fields, so the
-    // user lands on a pre-filled new session rather than editing the original.
-    const { id, created_at, opened_at, opened_by, closed_at, closed_by, register_opened_at,
-      reopened_at, reopened_by, reopen_reason, cancelled_at, cancelled_by, cancellation_reason,
-      starting_soon_notified_at, register_open_reminder_sent_at, volunteer_cover_reminder_sent_at,
-      archived_at, status: _status, register_status: _rs, ...rest } = s
-    const nextDate = format(addDays(parseISO(londonDate()), 1), 'yyyy-MM-dd')
-    setInitialTemplate(null)
-    setEditing({ ...rest, title: s.title, session_date: nextDate, end_date: s.end_date ? nextDate : nextDate })
-    setView('wizard')
-  }
+  // The same again, on its next free day: the form copies the set-up and people.
+  const handleDuplicateSession = (s) => openWizard({ copyFrom: s })
 
   // A date and/or type to start from, e.g. "Plan on Thu 19 Nov" in the
   // Calendar. The type brings its usual requirements (a trip asks for
   // consent, transport and a risk assessment) as if it had been picked here.
   const openNew = (date, type) => {
-    setInitialTemplate(null)
     const sessionType = type || (typeFilter === 'trips' ? 'trip' : 'activity')
-    setEditing(date || type ? { ...EMPTY_FORM, ...(date ? { session_date: date, end_date: date } : {}), session_type: sessionType, ...(TYPE_PRESETS[sessionType] || {}) } : null)
-    setView('wizard')
+    openWizard(date || type ? { plan: { ...(date ? { session_date: date } : {}), session_type: sessionType, ...(TYPE_PRESETS[sessionType] || {}) } } : {})
   }
 
   // Jump straight into the creation wizard when arriving here via the "New Session" nav
@@ -1808,12 +1837,17 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
   // Jump straight into editing a specific session when arriving via an Edit action
   // elsewhere in the app (e.g. Home's session cards) — waits for sessions to load
   // so the full record (not just the id) is available to pre-fill the wizard.
+  // Once per link: the list reloads after every save, and reopening the session
+  // each time would put people straight back into what they had just finished.
+  const editLinkOpened = React.useRef(null)
   useEffect(() => {
-    if (!initialEditSessionId || loading) return
+    if (!initialEditSessionId) { editLinkOpened.current = null; return }
+    const link = `${initialEditSessionId}:${initialEditStep || ''}`
+    if (loading || editLinkOpened.current === link) return
     const match = sessions.find(s => s.id === initialEditSessionId)
-    if (match) { setEditing(match); setView('wizard') }
+    if (match) { editLinkOpened.current = link; openWizard({ edit: match, step: initialEditStep }) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialEditSessionId, loading, sessions])
+  }, [initialEditSessionId, initialEditStep, loading, sessions])
 
   // ── Derived lists for the redesigned tabs ──
   // "Needs review" is the operational inbox: any past session with an outstanding
@@ -1933,22 +1967,25 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
       reached: attended,
     }
   }, [past7DaysSessions, attendanceCounts])
-  // ── WIZARD VIEW (new session creation) ──
+  // ── PLANNING OR EDITING A SESSION ──
   if (view === 'wizard') {
     return (
       <SessionWizard
+        key={wizard.run}
         org={org}
         session={session}
         bubbleDefs={bubbleDefs}
-        initialTemplate={initialTemplate}
-        initialPlan={!editing?.id ? editing : null}
+        initialTemplate={wizard.template}
+        initialPlan={wizard.plan}
         initialType={typeFilter === 'trips' ? 'trip' : undefined}
-        editSession={editing?.id ? editing : null}
-        onCancel={() => { setView('list'); setInitialTemplate(null); setEditing(null) }}
+        copyFrom={wizard.copyFrom}
+        editSession={wizard.edit}
+        initialStep={wizard.step}
+        onCancel={() => setView(wizard.from || 'list')}
         onNavigate={onNavigate}
-        onPublished={async () => {
-          setInitialTemplate(null)
-          setEditing(null)
+        onGroupsChanged={refetchGroups}
+        onPublished={async (_saved, note) => {
+          if (note) setSavedNote(note)
           await loadData()
           await loadTemplates()
           if (onSessionSaved) onSessionSaved()
@@ -2041,7 +2078,7 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
             <button onClick={() => openNew()} style={{ ...onHero.main, flex: isMobile ? 2 : undefined }}>+ New {terms.session}</button>
             <button onClick={() => setView('templates')} style={{ ...onHero.quiet, flex: isMobile ? 1 : undefined }}>Templates</button>
             <div style={{ position: 'relative' }}><button aria-label={isMobile ? 'More options' : 'More creation options'} aria-expanded={showNewMenu} onClick={() => setShowNewMenu(v => !v)} style={{ ...onHero.quiet, width: 44, padding: 0 }}>•••</button>
-              {showNewMenu && <><div onClick={() => setShowNewMenu(false)} style={{ position: 'fixed', inset: 0, zIndex: 40 }} /><div style={{ position: 'absolute', right: 0, top: 50, width: 240, zIndex: 41, padding: 6, background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 12, boxShadow: '0 12px 30px #0F172A20' }}>{[...(isMobile ? [{ label: 'Registers', action: () => onNavigate?.('registers') }, { label: 'Today', action: () => onNavigate?.('today') }] : []), { label: 'Duplicate a previous plan', action: () => setShowDuplicatePicker(true) }, { label: 'Create a multi-day project', action: () => setShowProjectWizard(true) }].map(item => <button key={item.label} onClick={() => { setShowNewMenu(false); item.action() }} style={{ ...flowButton, width: '100%', border: 0, textAlign: 'left' }}>{item.label}</button>)}</div></>}
+              {showNewMenu && <><div onClick={() => setShowNewMenu(false)} style={{ position: 'fixed', inset: 0, zIndex: 40 }} /><div style={{ position: 'absolute', right: 0, top: 50, width: 240, zIndex: 41, padding: 6, background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 12, boxShadow: '0 12px 30px #0F172A20' }}>{[...(isMobile ? [{ label: 'Registers', action: () => onNavigate?.('registers') }, { label: 'Today', action: () => onNavigate?.('today') }] : []), { label: 'Activity library', action: () => setShowLibrary(true) }, { label: 'Duplicate a previous plan', action: () => setShowDuplicatePicker(true) }, { label: 'Create a multi-day project', action: () => setShowProjectWizard(true) }].map(item => <button key={item.label} onClick={() => { setShowNewMenu(false); item.action() }} style={{ ...flowButton, width: '100%', border: 0, textAlign: 'left' }}>{item.label}</button>)}</div></>}
             </div>
           </>}
           shortcuts={<>
@@ -2160,13 +2197,16 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
                     onOpenProject={(pr) => onNavigate && onNavigate('projects', { projectId: pr.id })}
                     isMobile={isMobile}
                     onView={() => setViewingSession(s)}
-                    onEdit={() => { setEditing(s); setView('wizard') }}
+                    onEdit={() => { openWizard({ edit: s }) }}
                     onDelete={() => handleDelete(s.id)}
                     onDuplicate={() => handleDuplicateSession(s)}
                     onSaveTemplate={() => handleSaveSessionAsTemplate(s)}
                     onVolunteers={() => setSelectedSession(s)}
                     onReflect={() => setReflectingSession(s)}
                     onOpenRegister={() => onNavigate && onNavigate('registers', { sessionId: s.id, returnTo: 'planner' })}
+                    requests={volRequests[s.id]} names={memberNames} userId={session?.user?.id} onRequestsChanged={loadData}
+                    onPlan={() => setBuildingSession(s)}
+                    onAskFeedback={onNavigate && (() => onNavigate('forms', { feedbackSessionId: s.id }))}
                   />
                 ))}
               </div>
@@ -2216,7 +2256,7 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
                       <button onClick={() => openNew(dateStr)} style={{ width: '100%', border: '1.5px dashed var(--border)', borderRadius: 12, background: 'none', padding: isMobile ? '13px 0' : '24px 0', minHeight: isMobile ? 44 : 0, cursor: 'pointer', color: 'var(--text-faint)', fontSize: 12, fontWeight: 700 }}>+ Add</button>
                     ) : daySessions.map(s => {
                       const phase = sessionPhase(s, clock)
-                      return <div key={s.id} style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 12, padding: 12, marginBottom: 8 }}><button onClick={() => setViewingSession(s)} style={{ ...flowButton, border: 0, padding: 0, textAlign: 'left', width: '100%', overflowWrap: 'anywhere' }}>{s.title}</button><div style={{ fontSize: 12, color: 'var(--text3)', margin: '6px 0', lineHeight: 1.7 }}>{(s.start_time || '').slice(0, 5)}{s.end_time ? `–${s.end_time.slice(0, 5)}` : ''}<br />{s.location}</div>{phase !== 'cancelled' && <button onClick={() => { if (phase === 'draft') { setEditing(s); setView('wizard') } else if (onNavigate) onNavigate('registers', { sessionId: s.id, returnTo: 'planner' }) }} style={{ ...flowButton, width: '100%', padding: '8px 5px', fontSize: 12, color: 'var(--org-ink)' }}>{phase === 'draft' ? 'Continue plan' : 'Open register'} →</button>}</div>
+                      return <div key={s.id} style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 12, padding: 12, marginBottom: 8 }}><button onClick={() => setViewingSession(s)} style={{ ...flowButton, border: 0, padding: 0, textAlign: 'left', width: '100%', overflowWrap: 'anywhere' }}>{s.title}</button><div style={{ fontSize: 12, color: 'var(--text3)', margin: '6px 0', lineHeight: 1.7 }}>{(s.start_time || '').slice(0, 5)}{s.end_time ? `–${s.end_time.slice(0, 5)}` : ''}<br />{s.location}</div>{phase !== 'cancelled' && <button onClick={() => { if (phase === 'draft') { openWizard({ edit: s }) } else if (onNavigate) onNavigate('registers', { sessionId: s.id, returnTo: 'planner' }) }} style={{ ...flowButton, width: '100%', padding: '8px 5px', fontSize: 12, color: 'var(--org-ink)' }}>{phase === 'draft' ? 'Continue plan' : 'Open register'} →</button>}</div>
                     })}
                   </div>
                 )
@@ -2320,6 +2360,9 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
               })}
             </div>
       </SessionSheet>}
+      {savedNote && createPortal(<div role="status" style={{ position: 'fixed', zIndex: 10600, left: 16, right: 16, bottom: isMobile ? 'calc(92px + env(safe-area-inset-bottom, 0px))' : 28, display: 'flex', justifyContent: 'center', pointerEvents: 'none' }}>
+        <span style={{ maxWidth: 480, padding: '13px 18px', borderRadius: 13, background: 'var(--org-solid)', color: 'var(--org-on-solid)', fontSize: 14, fontWeight: 700, lineHeight: 1.4, boxShadow: '0 12px 34px rgba(15,23,42,.28)' }}>{savedNote}</span>
+      </div>, document.body)}
       {selectedSession && <VolunteerPanel session={selectedSession} org={org} onClose={() => { setSelectedSession(null); loadData() }} />}
       <AnimatePresence>
         {viewingSession && (
@@ -2328,9 +2371,9 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
             org={org}
             hasRiskAssessment={!!raSessions[viewingSession.id]}
             onReflect={setReflectingSession}
-            onRisk={() => { setViewingSession(null); if (typeof raSessions[viewingSession.id] === 'string') { onNavigate && onNavigate('risk_assessments', { openAssessmentId: raSessions[viewingSession.id] }) } else { setEditing(viewingSession); setView('wizard') } }}
+            onRisk={() => { setViewingSession(null); if (typeof raSessions[viewingSession.id] === 'string') { onNavigate && onNavigate('risk_assessments', { openAssessmentId: raSessions[viewingSession.id] }) } else { openWizard({ edit: viewingSession, step: 'risk' }) } }}
             onClose={() => setViewingSession(null)}
-            onEdit={s => { setEditing(s); setView('wizard') }}
+            onEdit={s => { openWizard({ edit: s }) }}
             onVolunteers={setSelectedSession}
             volCount={volCounts[viewingSession.id] || 0}
             attendanceCounts={attendanceCounts}
@@ -2338,9 +2381,17 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
             project={viewingSession.project_id ? projects[viewingSession.project_id] : null}
             onOpenProject={(pr) => { setViewingSession(null); onNavigate && onNavigate('projects', { projectId: pr.id }) }}
             onOpenRegister={(sess) => { setViewingSession(null); onNavigate && onNavigate('registers', { sessionId: sess.id, returnTo: 'planner' }) }}
+            onPlan={(sess) => { setViewingSession(null); setBuildingSession(sess) }}
+            onAskFeedback={onNavigate && (sess => onNavigate('forms', { feedbackSessionId: sess.id }))}
           />
         )}
       </AnimatePresence>
+      {buildingSession && (
+        <SessionBuilder org={org} session={buildingSession} staff={teamMembers} userRole={userRole}
+          onClose={() => setBuildingSession(null)}
+          onSaved={next => { setSessions(list => list.map(x => (x.id === next.id ? { ...x, plan: next.plan } : x))); setBuildingSession(b => (b ? { ...b, plan: next.plan } : b)) }} />
+      )}
+      {showLibrary && <ActivityLibrary org={org} mode="manage" canWrite={['owner', 'admin', 'manager', 'staff'].includes(userRole)} onClose={() => setShowLibrary(false)} />}
       <AnimatePresence>
       {reflectingSession && (
         <ReflectionModal

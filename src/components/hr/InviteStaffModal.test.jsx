@@ -1,5 +1,5 @@
 import React from 'react'
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, within, fireEvent } from '@testing-library/react'
 import { InviteStaffModal } from './HRCentre'
 
 jest.mock('../../lib/supabase', () => ({ supabase: { from: jest.fn(), auth: { getSession: jest.fn(), onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }) } } }))
@@ -35,4 +35,35 @@ test('owners, admins and managers can switch to a join link; staff cannot', () =
 test('says what the chosen role can do', () => {
   render(<InviteStaffModal org={org} primary="#0E7C86" inviterRole="owner" onClose={() => {}} onSent={() => {}} />)
   expect(screen.getByText(/Runs sessions and registers/)).toBeInTheDocument()
+})
+
+test('an admin inviting a manager or staff member chooses what they can open; managers and volunteers do not', () => {
+  const { unmount } = render(<InviteStaffModal org={org} inviterRole="admin" onClose={() => {}} onSent={() => {}} />)
+  const choice = screen.getByRole('group', { name: 'WHAT CAN THEY OPEN?' })
+  expect(within(choice).getAllByRole('radio').map(r => r.closest('label').textContent)).toEqual([
+    expect.stringContaining('What every staff member gets'), expect.stringContaining('Full access'),
+    expect.stringContaining('Runs sessions'), expect.stringContaining('View only'),
+  ])
+  fireEvent.change(screen.getByLabelText('ROLE'), { target: { value: 'volunteer' } })
+  expect(screen.queryByRole('group', { name: 'WHAT CAN THEY OPEN?' })).not.toBeInTheDocument()
+  unmount()
+  render(<InviteStaffModal org={org} inviterRole="manager" onClose={() => {}} onSent={() => {}} />)
+  expect(screen.queryByRole('group', { name: 'WHAT CAN THEY OPEN?' })).not.toBeInTheDocument()
+})
+
+test('the chosen access goes with the invite', async () => {
+  const { supabase } = require('../../lib/supabase')
+  supabase.from.mockReturnValue({ select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data: null }) }) }) }) })
+  supabase.auth.getSession.mockResolvedValue({ data: { session: { access_token: 't' } } })
+  global.fetch = jest.fn(() => Promise.resolve({ json: () => Promise.resolve({ success: true }) }))
+  render(<InviteStaffModal org={org} inviterRole="admin" onClose={() => {}} onSent={() => {}} />)
+  fireEvent.change(screen.getByLabelText('EMAIL'), { target: { value: 'sam@example.com' } })
+  fireEvent.click(screen.getByRole('radio', { name: /View only/ }))
+  fireEvent.click(screen.getByRole('button', { name: 'Send invite' }))
+  expect(await screen.findByText(/They'll be able to open: View only/)).toBeInTheDocument()
+  const body = JSON.parse(global.fetch.mock.calls[0][1].body)
+  expect(body).toMatchObject({ email: 'sam@example.com', role: 'staff', access_preset: 'View only' })
+  expect(body.access).toMatchObject({ registers: 'view' })
+  // Sensitive information is never in a preset: an admin opens it afterwards.
+  expect(body.access.safeguarding).toBeUndefined()
 })

@@ -15,7 +15,8 @@ import { redirectToSignIn } from '../../lib/authRedirect'
 import { makeModuleLevel, ACCESS_MODULES } from '../../lib/moduleAccess'
 import { useModuleAccess } from '../../context/ModuleAccessContext'
 import Registers from '../registers/Registers'
-import SessionRegisterRoute from '../registers/SessionRegisterRoute'
+import RegisterSheet from '../registers/RegisterSheet'
+import BrandNudge from '../settings/branding/BrandNudge'
 import { useBreakpoint, useIsMobile } from '../../hooks/useIsMobile'
 import EventsTrips from '../events/EventsTrips'
 import Calendar from '../calendar/Calendar';
@@ -46,18 +47,22 @@ import {
 } from './mobilenav/mobileNav'
 import QRShareSheet from '../shared/QRShareSheet'
 import CauseForConcernForm from '../safeguarding/CauseForConcernForm'
-import { useTerms } from '../../context/OrgContext'
+import { useTerms, useOrg } from '../../context/OrgContext'
 import Today from './Today'
 import {
-  NAV_SECTIONS, NAV_GROUPS, ORG_ITEMS, CREATE_ACTIONS, OFFICE_TABS,
+  NAV_SECTIONS, NAV_GROUPS, ORG_ITEMS, CREATE_ACTIONS, OFFICE_TABS, SAFEGUARDING_VIEWS,
   visibleItems, groupContainingTab, isItemActive,
 } from './sidebar/navConfig'
 import {
-  SidebarItem, SidebarSection, SidebarCollapsibleGroup, CreateMenu, ProfileMenu,
+  SidebarItem, SidebarSection, SidebarCollapsibleGroup, SidebarParentItem, CreateMenu, ProfileMenu,
 } from './sidebar/SidebarParts'
 import { makeHasModule, isTrialActive, isPlanEnded, trialDaysRemaining } from '../../lib/moduleAccess'
 import { useTrialClock } from '../../hooks/useTrialClock'
+import { useMobileBottomNav } from '../../hooks/useMobileBottomNav'
 import { TrialBanner, ReadOnlyBanner, PlanEndedWall } from '../billing/TrialStatus'
+import SupportBanner from '../support/SupportBanner'
+import useSupportAccess from '../support/useSupportAccess'
+import { pageLabel } from '../../lib/supportAccess'
 import SignedImg from '../shared/SignedImg'
 import Icon from '../../lib/icons'
 import { withAlpha } from '../../lib/withAlpha'
@@ -107,13 +112,6 @@ function TabTransition({ tabKey, enabled, children }) {
       {children}
     </motion.div>
   )
-}
-
-function computeIsMobileBottomNav() {
-  const w = window.innerWidth, h = window.innerHeight
-  const isLandscape = w > h
-  if (isLandscape && h < 500) return false
-  return w < 768
 }
 
 // Base modules always free — regardless of pack
@@ -326,7 +324,9 @@ function FloatingHeader({ org, orgName, primary, tab, ALL_MODULES, userName, use
     return () => el.removeEventListener('scroll', onScroll, true)
   }, [])
 
-  const moduleLabel = tab === 'children' ? terms.People : tab === 'team' ? 'Team & Staff' : tab === 'settings' ? 'Settings' : tab === 'branding' ? 'Branding' : tab === 'office' ? 'Office' : tab === 'today' ? 'Today' : ALL_MODULES.find(m => m.key === tab)?.label || tab
+  const moduleLabel = tab === 'children' ? terms.People : tab === 'team' ? 'Team & Staff' : tab === 'settings' ? 'Settings' : tab === 'branding' ? 'Branding' : tab === 'office' ? 'Office' : tab === 'today' ? 'Today' : (tab === 'projects' || tab === 'projects_list') ? 'Projects' : ALL_MODULES.find(m => m.key === tab)?.label
+    // Never the raw key: "projects_list" showed in the header as it was.
+    || (tab ? tab.charAt(0).toUpperCase() + tab.slice(1).replace(/_/g, ' ') : '')
 
   // Was gated on plan === 'starter', a paid plan, so a trial never saw it.
   const daysLeft = trialDaysRemaining(org, trialNow)
@@ -443,9 +443,7 @@ function FloatingHeader({ org, orgName, primary, tab, ALL_MODULES, userName, use
           {!isMobile && (
             <>
               <HeaderIconButton icon="➕" label="Quick Add" primary={primary} onClick={() => onNavigate('planner')} />
-              <a href="mailto:hello@launchsession.co.uk?subject=Help" style={{ textDecoration: 'none' }}>
-                <HeaderIconButton icon="❓" label="Help" primary={primary} onClick={() => {}} />
-              </a>
+              <HeaderIconButton icon="❓" label="Help" primary={primary} onClick={() => onNavigate('help')} />
             </>
           )}
         </div>
@@ -454,6 +452,7 @@ function FloatingHeader({ org, orgName, primary, tab, ALL_MODULES, userName, use
 
         <motion.button
           onClick={onProfileClick}
+          aria-label="Your profile, settings and sign out"
           whileHover={{ y: -2, backgroundColor: 'rgba(255,255,255,0.75)' }}
           whileTap={{ scale: 0.97 }}
           style={{ display: 'flex', alignItems: 'center', gap: 8, padding: isMobile ? '4px' : '6px 12px 6px 6px', borderRadius: 16, border: '1px solid rgba(255,255,255,0.6)', background: 'rgba(255,255,255,0.5)', cursor: 'pointer', flexShrink: 0 }}
@@ -502,11 +501,13 @@ const PROFILE_MENU_ITEMS = [
   { id: 'profile', label: 'My profile', icon: '👤' },
   { id: 'notifications', label: 'Notifications', icon: '🔔', tab: 'settings', adminOnly: true },
   { id: 'org', label: 'Organisation settings', icon: '⚙️', tab: 'settings', adminOnly: true },
+  { id: 'help', label: 'Help & support', icon: 'help', tab: 'help' },
   { id: 'signout', label: 'Sign out', icon: '↪️', danger: true, dividerBefore: true },
 ]
 
 // Only the people who are shown the welcome tour pay for loading it.
 const WelcomeTour = lazy(() => import('../tour/WelcomeTour'))
+const HelpCentre = lazy(() => import('../help/HelpCentre'))
 
 export default function Dashboard({ session, org }) {
   const [tab, setTab] = useState(() => {
@@ -530,10 +531,10 @@ export default function Dashboard({ session, org }) {
     try { return JSON.parse(sessionStorage.getItem('ls_sidebar_groups') || '{}') } catch (e) { return {} }
   })
   const [registersKey, setRegistersKey] = useState(0)
-  const [registerSessionId, setRegisterSessionId] = useState(null)
-  const [registerReturnTab, setRegisterReturnTab] = useState('registers')
-  const [registerReturnProjectId, setRegisterReturnProjectId] = useState(null)
+  // The register a button opened, shown over the current page.
+  const [registerSheetId, setRegisterSheetId] = useState(null)
   const [reflectSessionId, setReflectSessionId] = useState(null)
+  const [feedbackSession, setFeedbackSession] = useState(null)
   const [openAssessmentId, setOpenAssessmentId] = useState(null)
   const [openCaseId, setOpenCaseId] = useState(null)
   const [openConcernId, setOpenConcernId] = useState(null)
@@ -541,18 +542,34 @@ export default function Dashboard({ session, org }) {
   // accident book shortcut on Home. Cleared on every other navigation so the
   // next shortcut press counts as a change and moves the hub again.
   const [safeguardingSubTab, setSafeguardingSubTab] = useState(null)
+  // The view the hub is showing, so the side menu can mark it.
+  const [safeguardingView, setSafeguardingView] = useState('overview')
   // A child's safeguarding file to open in the hub, and a child's profile to
   // open in the directory: the two link to each other.
   const [openSgChildId, setOpenSgChildId] = useState(null)
   const [openProfileChildId, setOpenProfileChildId] = useState(null)
+  // The map on Insights and a young person's profile link to each other: a
+  // list of who to show on Young People, or whose area to show on the map.
+  // A token makes the same request twice still count as a new one.
+  const [peopleFocus, setPeopleFocus] = useState(null)
+  const [mapFocus, setMapFocus] = useState(null)
   const [initialThreadId, setInitialThreadId] = useState(null)
   const [autoOpenWizard, setAutoOpenWizard] = useState(false)
   const [editSessionId, setEditSessionId] = useState(null)
+  // Which step of the session wizard an edit link opens on ('people', 'risk'…).
+  const [editStep, setEditStep] = useState(null)
+  // Volunteers page opened to add volunteers to one session: { sessionId, token }.
+  const [volunteerSessionTarget, setVolunteerSessionTarget] = useState(null)
   // Where the Calendar sends the planner: a date/type to start a plan from, a
   // session whose panel to open, or the "copy an earlier plan" picker.
   const [planPreset, setPlanPreset] = useState(null)
   const [viewSessionId, setViewSessionId] = useState(null)
   const [openDuplicate, setOpenDuplicate] = useState(false)
+  // A ready-made report to open on arrival, e.g. Impact & Outcomes' link to the impact report.
+  const [openReportKey, setOpenReportKey] = useState(null)
+  // The page someone was on when they asked for help, sent with their message.
+  const [helpFrom, setHelpFrom] = useState(null)
+  const [helpKey, setHelpKey] = useState(0)
   const [calendarDate, setCalendarDate] = useState(null)
   const [openProjectId, setOpenProjectId] = useState(null)
   const [autoOpenAddChild, setAutoOpenAddChild] = useState(false)
@@ -561,8 +578,8 @@ export default function Dashboard({ session, org }) {
   const [showMobileMore, setShowMobileMore] = React.useState(false);
   const [showQRSheet, setShowQRSheet] = React.useState(false);
   const [showReportIncident, setShowReportIncident] = React.useState(false);
-  const [navBadges, setNavBadges] = React.useState({ registers: 0, mentoring: 0 })
-  const [isMobileBottomNav, setIsMobileBottomNav] = React.useState(computeIsMobileBottomNav());
+  const [navBadges, setNavBadges] = React.useState({ registers: 0, mentoring: 0, volunteers: 0 })
+  const isMobileBottomNav = useMobileBottomNav()
   const { isTablet } = useBreakpoint()
   const [tabletNavOpen, setTabletNavOpen] = React.useState(false)
 
@@ -586,6 +603,8 @@ export default function Dashboard({ session, org }) {
       sessionStorage.setItem('ls_dashboard_tab', t)
       const params = new URLSearchParams(window.location.search)
       params.set('tab', t)
+      params.delete('article') // the help article that was open
+      if (t === 'help') params.delete('section') // or Settings would come straight back here
       window.history.replaceState(null, '', `${window.location.pathname}?${params.toString()}`)
     } catch (e) { /* best-effort only — never block navigation on this */ }
   }
@@ -612,17 +631,35 @@ export default function Dashboard({ session, org }) {
     events_trips: 'events_trips', mentoring: 'mentoring',
   }
 
-  const handleSetTab = (t, payload) => {
+  // keepNavOpen: a side-menu row that drops its sections down leaves the
+  // tablet menu open, so you can see them and pick one.
+  const handleSetTab = (t, payload, { keepNavOpen } = {}) => {
     t = TAB_ALIASES[t] || t
-    setShowMobileMore(false)
-    if (ADMIN_ONLY_TABS.includes(t) && !isAdmin) { setTab('home'); persistTab('home'); return }
-    if (t === 'registers') setRegistersKey(k => k + 1)
-    setRegisterSessionId(t === 'registers' ? payload?.sessionId || null : null)
-    if (t === 'registers') {
-      setRegisterReturnTab(['planner', 'calendar', 'projects', 'today'].includes(payload?.returnTo) ? payload.returnTo : 'registers')
-      setRegisterReturnProjectId(payload?.projectId || null)
+    // Help & support is in Settings' own menu, but is its own page: only admins
+    // can open Settings. Asking for it again goes back to its front page.
+    if (t === 'settings' && payload?.section === 'help') t = 'help'
+    if (t === 'help') {
+      setHelpKey(k => k + 1)
+      if (tab !== 'help') setHelpFrom(tab)
+      setSettingsSection(null)
     }
+    setShowMobileMore(false)
+    // Your profile sits over the page you opened it from. On a phone the dock
+    // stays on top of it, so going somewhere used to change the page
+    // underneath and leave the profile covering it.
+    setShowProfile(false)
+    if (ADMIN_ONLY_TABS.includes(t) && !isAdmin) { setTab('home'); persistTab('home'); return }
+    // "Open register" for a session, from anywhere: the one register (the
+    // dark one Home's session cards open), over the page you are on, so
+    // closing it leaves you where you were. It has no view-only mode, so
+    // view-only access goes to the Registers page instead.
+    if (t === 'registers' && payload?.sessionId && hasModule('registers') && moduleLevel('registers') === 'edit') {
+      setRegisterSheetId(payload.sessionId)
+      return
+    }
+    if (t === 'registers') setRegistersKey(k => k + 1)
     setReflectSessionId(t === 'planner' && payload?.reflectSessionId ? payload.reflectSessionId : null)
+    setFeedbackSession(t === 'forms' && payload?.feedbackSessionId ? { id: payload.feedbackSessionId, token: Date.now() } : null)
     setOpenAssessmentId(t === 'risk_assessments' && payload?.openAssessmentId ? payload.openAssessmentId : null)
     // t has already been aliased to 'safeguarding' by this point, so the
     // payload is what identifies a case deep link.
@@ -631,15 +668,23 @@ export default function Dashboard({ session, org }) {
     setSafeguardingSubTab(t === 'safeguarding' && payload?.subTab ? payload.subTab : null)
     setOpenSgChildId(t === 'safeguarding' && payload?.openChildId ? payload.openChildId : null)
     setOpenProfileChildId(t === 'children' && payload?.openChildId ? payload.openChildId : null)
+    setPeopleFocus(t === 'children' && payload?.peopleFocus ? { ...payload.peopleFocus, token: Date.now() } : null)
+    setMapFocus(t === 'reports' && payload?.mapFocus ? { ...payload.mapFocus, token: Date.now() } : null)
     // Only a link that names a section moves Settings; plain navigation keeps
     // whatever it last showed.
     if (t === 'settings' && payload?.section) setSettingsSection(payload.section)
     setInitialThreadId(t === 'messaging' && payload?.initialThreadId ? payload.initialThreadId : null)
-    setAutoOpenWizard(t === 'planner' && !!payload?.autoOpenWizard)
+    // A count rather than true/false: pressing New session again while already
+    // on Sessions has to open the wizard again, and setting true to true
+    // changed nothing, so the second press did nothing at all.
+    setAutoOpenWizard(n => t === 'planner' && payload?.autoOpenWizard ? (n || 0) + 1 : 0)
     setEditSessionId(t === 'planner' && payload?.editSessionId ? payload.editSessionId : null)
+    setEditStep(t === 'planner' && payload?.editSessionId && payload?.editStep ? payload.editStep : null)
+    setVolunteerSessionTarget(t === 'volunteers' && payload?.addToSessionId ? { sessionId: payload.addToSessionId, token: Date.now() } : null)
     setPlanPreset(t === 'planner' && (payload?.planDate || payload?.planType) ? { date: payload.planDate || null, type: payload.planType || null } : null)
     setViewSessionId(t === 'planner' && payload?.viewSessionId ? payload.viewSessionId : null)
     setOpenDuplicate(t === 'planner' && !!payload?.openDuplicate)
+    setOpenReportKey(t === 'reports' && payload?.openReport ? payload.openReport : null)
     setCalendarDate(t === 'calendar' && payload?.date ? payload.date : null)
     setOpenProjectId(t === 'projects' && payload?.projectId ? payload.projectId : null)
     setAutoOpenAddChild(t === 'registers' && !!payload?.autoOpenAdd)
@@ -647,18 +692,8 @@ export default function Dashboard({ session, org }) {
     setAutoOpenInviteVolunteer(t === 'volunteers' && !!payload?.autoOpenInvite)
     setTab(t)
     persistTab(t)
-    if (isTablet) setTabletNavOpen(false)
+    if (isTablet && !keepNavOpen) setTabletNavOpen(false)
   }
-
-  React.useEffect(() => {
-    const handleResize = () => setIsMobileBottomNav(computeIsMobileBottomNav());
-    window.addEventListener('resize', handleResize);
-    window.addEventListener('orientationchange', handleResize);
-    return () => {
-      window.removeEventListener('resize', handleResize);
-      window.removeEventListener('orientationchange', handleResize);
-    };
-  }, []);
 
   // Radial dial: press-and-slide-to-select gesture. Started from the FAB's onPointerDown;
   // tracked here via window listeners so the finger can move anywhere on screen while held.
@@ -666,25 +701,39 @@ export default function Dashboard({ session, org }) {
     if (!org?.id) return
     const load = async () => {
       const todayStr = todayInLondon()
-      const [{ data: sess }, { count: mentoringCount }] = await Promise.all([
+      const [{ data: sess }, { count: mentoringCount }, { data: asks }] = await Promise.all([
         supabase.from('sessions').select('id').eq('org_id', org.id).eq('session_date', todayStr),
         supabase.from('mentoring_referrals').select('id', { count: 'exact', head: true }).eq('org_id', org.id).eq('status', 'awaiting_match'),
+        supabase.from('session_volunteer_requests').select('session_id').eq('org_id', org.id).eq('status', 'requested'),
       ])
+      // Volunteers waiting for a yes or no, on sessions still to come: an
+      // unanswered ask for a past session would light the badge for ever.
+      let volunteerAsks = 0
+      if (asks && asks.length > 0) {
+        const { data: ahead } = await supabase.from('sessions').select('id')
+          .in('id', [...new Set(asks.map(a => a.session_id))]).gte('session_date', todayStr).is('cancelled_at', null)
+        const live = new Set((ahead || []).map(s => s.id))
+        volunteerAsks = asks.filter(a => live.has(a.session_id)).length
+      }
       let registerCount = 0
       if (sess && sess.length > 0) {
         const { count } = await supabase.from('attendance').select('id', { count: 'exact', head: true })
           .in('session_id', sess.map(s => s.id)).eq('status', 'expected')
         registerCount = count || 0
       }
-      setNavBadges({ registers: registerCount, mentoring: mentoringCount || 0 })
+      setNavBadges({ registers: registerCount, mentoring: mentoringCount || 0, volunteers: volunteerAsks })
     }
     load()
-    const interval = setInterval(load, 30000)
-    return () => clearInterval(interval)
+    // A hidden tab has nobody looking at it; catch up when it is shown again.
+    const tick = () => { if (!document.hidden) load() }
+    const interval = setInterval(tick, 30000)
+    document.addEventListener('visibilitychange', tick)
+    return () => { clearInterval(interval); document.removeEventListener('visibilitychange', tick) }
   }, [org?.id])
 
   const plan    = org?.plan || 'trial'
   const terms   = useTerms()
+  const refreshOrgCtx = useOrg()?.refreshOrg
   // Module access is resolved centrally (see lib/moduleAccess) so the sidebar,
   // Hub and Calendar can't disagree, and so an active trial grants everything.
   const hasModule = makeHasModule(org)
@@ -721,6 +770,13 @@ export default function Dashboard({ session, org }) {
   })
   const goToBilling = () => {
     setSettingsSection('billing')
+    handleSetTab('settings')
+  }
+  // LaunchSession support access: the banner, Home's approval card and the
+  // page-view log all read this one poll.
+  const { access: supportAccess, refresh: refreshSupport } = useSupportAccess(!!session?.user?.id)
+  const goToSupportSettings = () => {
+    setSettingsSection('support')
     handleSetTab('settings')
   }
   const primary = org?.primary_color || '#1B9AAA'
@@ -824,7 +880,27 @@ export default function Dashboard({ session, org }) {
     [org?.id, org?.modules, isAdmin, terms, accessLevels, createHiddenTabs]
   )
 
+  const helpAccess = React.useMemo(
+    () => ({ hasModule, isAdmin, isManager, moduleLevel, hiddenItems }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [org, isAdmin, isManager, accessLevels, hiddenItems]
+  )
+
   const [unreadSubs, setUnreadSubs] = useState([])
+  // Rows in the side menu whose page has sections of its own, and those
+  // sections: they drop down under the row when you open it.
+  const navSubItems = {
+    office: {
+      items: visibleOfficeTabs.map(t => ({ ...t, badge: t.badgeKey === 'forms' && unreadSubs.length ? unreadSubs.length : undefined })),
+      isActive: sub => tab === sub.tab,
+      select: sub => handleSetTab(sub.tab),
+    },
+    safeguarding: {
+      items: SAFEGUARDING_VIEWS.map(v => ({ ...v, id: v.key })),
+      isActive: sub => tab === 'safeguarding' && safeguardingView === sub.key,
+      select: sub => handleSetTab('safeguarding', { subTab: { key: sub.key, token: Date.now() } }),
+    },
+  }
   useEffect(() => {
     if (!org?.id) return
     let cancelled = false
@@ -838,8 +914,11 @@ export default function Dashboard({ session, org }) {
         .then(({ data }) => { if (!cancelled) setUnreadSubs(data || []) })
     }
     fetchUnread()
-    const interval = setInterval(fetchUnread, 45000) // no Realtime (iOS WebKit crash) — poll instead
-    return () => { cancelled = true; clearInterval(interval) }
+    // No Realtime (iOS WebKit crash): poll, but not for a hidden tab.
+    const tick = () => { if (!document.hidden) fetchUnread() }
+    const interval = setInterval(tick, 45000)
+    document.addEventListener('visibilitychange', tick)
+    return () => { cancelled = true; clearInterval(interval); document.removeEventListener('visibilitychange', tick) }
   }, [org?.id])
 
   // Every count the mobile bar can show, in one shape, so the dock badges, the
@@ -867,7 +946,7 @@ export default function Dashboard({ session, org }) {
 
       {/* Not rendered over Settings: that is where the plan is chosen, and a
           wall covering the way out of it would be a trap. */}
-      {planEnded && !wallDismissed && effectiveTab !== 'settings' && (
+      {planEnded && !wallDismissed && effectiveTab !== 'settings' && effectiveTab !== 'help' && (
         <PlanEndedWall
           org={org}
           isAdmin={isAdmin}
@@ -952,18 +1031,43 @@ export default function Dashboard({ session, org }) {
             if (!items.length) return null
             return (
               <SidebarSection key={section.id} title={section.label} collapsed={sidebarCollapsed}>
-                {items.map(item => (
-                  <SidebarItem
-                    key={item.id}
-                    icon={item.icon}
-                    label={item.label || terms[item.termKey] || item.id}
-                    active={isItemActive(item, tab)}
-                    primary={primary}
-                    collapsed={sidebarCollapsed}
-                    badge={item.badgeKey === 'forms' && unreadSubs.length ? unreadSubs.length : undefined}
-                    onClick={() => handleSetTab(item.tab)}
-                  />
-                ))}
+                {items.map(item => {
+                  const label = item.label || terms[item.termKey] || item.id
+                  const active = isItemActive(item, tab)
+                  const badge = item.badgeKey === 'forms' && unreadSubs.length ? unreadSubs.length
+                    : item.badgeKey === 'volunteers' && navBadges.volunteers ? navBadges.volunteers : undefined
+                  const subItems = navSubItems[item.id]
+                  if (!subItems) {
+                    return (
+                      <SidebarItem key={item.id} icon={item.icon} label={label} active={active}
+                        primary={primary} collapsed={sidebarCollapsed} badge={badge}
+                        onClick={() => handleSetTab(item.tab)} />
+                    )
+                  }
+                  // Open while you are on the page, unless you folded it away.
+                  const openKey = `sub:${item.id}`
+                  const open = active && openGroups[openKey] !== false
+                  return (
+                    <SidebarParentItem
+                      key={item.id}
+                      icon={item.icon}
+                      label={label}
+                      active={active}
+                      open={open}
+                      badge={open ? undefined : badge}
+                      primary={primary}
+                      collapsed={sidebarCollapsed}
+                      subItems={subItems.items}
+                      isSubActive={subItems.isActive}
+                      onSelectSub={subItems.select}
+                      onClick={() => {
+                        if (active) { setOpenGroups(g => ({ ...g, [openKey]: !open })); return }
+                        setOpenGroups(g => ({ ...g, [openKey]: true }))
+                        handleSetTab(item.tab, undefined, { keepNavOpen: true })
+                      }}
+                    />
+                  )
+                })}
               </SidebarSection>
             )
           })}
@@ -1101,6 +1205,11 @@ export default function Dashboard({ session, org }) {
               unreadSubs={unreadSubs}
             />
           )}
+          <SupportBanner
+            access={supportAccess} refresh={refreshSupport} tab={effectiveTab}
+            pageName={effectiveTab === 'settings' && settingsSection ? `Settings, ${settingsSection}` : pageLabel(effectiveTab === '__no_access' ? '' : effectiveTab, ALL_MODULES)}
+            onReview={goToSupportSettings}
+          />
           {planEnded
             ? <ReadOnlyBanner isAdmin={isAdmin} onChoosePlan={goToBilling} />
             : <TrialBanner org={org} now={trialNow} isAdmin={isAdmin} onChoosePlan={goToBilling} />}
@@ -1138,7 +1247,7 @@ export default function Dashboard({ session, org }) {
                 }} />
             : <RestrictedModule label="Today" icon="⚡" onNavigate={handleSetTab} />)}
           {effectiveTab === 'home'       && <Hub key={sessionVersion} org={org} session={session} onNavigate={handleSetTab} userProfile={userProfile} onAvatarClick={() => setShowProfile(true)} />}
-          {effectiveTab === 'planner'    && <SessionPlanner org={org} session={session} onSessionSaved={bumpSessions} initialReflectSessionId={reflectSessionId} autoOpenWizard={autoOpenWizard} initialEditSessionId={editSessionId} initialPlanDate={planPreset?.date} initialPlanType={planPreset?.type} initialViewSessionId={viewSessionId} autoOpenDuplicate={openDuplicate} onNavigate={handleSetTab} />}
+          {effectiveTab === 'planner'    && <SessionPlanner org={org} session={session} onSessionSaved={bumpSessions} initialReflectSessionId={reflectSessionId} autoOpenWizard={autoOpenWizard} initialEditSessionId={editSessionId} initialEditStep={editStep} initialPlanDate={planPreset?.date} initialPlanType={planPreset?.type} initialViewSessionId={viewSessionId} autoOpenDuplicate={openDuplicate} onNavigate={handleSetTab} userRole={userProfile?.role} />}
           {effectiveTab === 'projects'   && <ProjectOverview org={org} session={session} projectId={openProjectId} onNavigate={handleSetTab} onBack={() => handleSetTab('projects_list')} />}
           {effectiveTab === 'projects_list' && <ProjectsList org={org} session={session} onNavigate={handleSetTab} />}
           {effectiveTab === 'calendar'   && <Calendar key={sessionVersion} org={org} session={session} onNavigate={handleSetTab} initialDate={calendarDate}
@@ -1151,22 +1260,29 @@ export default function Dashboard({ session, org }) {
                   funding: hasModule('fundraising') && moduleLevel('fundraising') !== 'none' && !hiddenItems.includes('fundraising'),
                 }} />}
           {effectiveTab === 'events_trips' && <EventsTrips org={org} session={session} onNavigate={handleSetTab} />}
-          {effectiveTab === 'children'    && <ChildrenGate org={org} session={session}><ChildrenDirectory org={org} session={session} onNavigate={handleSetTab} initialOpenRequestsTab={openRegRequestsTab} initialOpenChildId={openProfileChildId}
+          {effectiveTab === 'children'    && <ChildrenGate org={org} session={session}><ChildrenDirectory org={org} session={session} onNavigate={handleSetTab} initialOpenRequestsTab={openRegRequestsTab} initialOpenChildId={openProfileChildId} initialFocus={peopleFocus}
+                canOpenMap={hasModule('reports') && moduleLevel('reports') !== 'none' && !hiddenItems.includes('reports')}
                 canOpenSafeguarding={hasModule('safeguarding') && moduleLevel('safeguarding') !== 'none' && !hiddenItems.includes('safeguarding')} /></ChildrenGate>}
           {effectiveTab === 'medical_alerts' && <MedicalAlerts org={org} session={session} onNavigate={handleSetTab} />}
           {/* Rendered inside Office below. */}
-          {effectiveTab === 'settings'   && (isAdmin ? <Settings key={settingsSection || 'default'} org={org} session={session} userProfile={userProfile} initialSection={settingsSection || undefined} /> : <RestrictedModule label="Settings" icon="⚙️" onNavigate={handleSetTab} onTrial={onTrial} />)}
+          {effectiveTab === 'settings'   && (isAdmin ? <Settings key={settingsSection || 'default'} org={org} session={session} userProfile={userProfile} initialSection={settingsSection || undefined} onOpenHelp={() => handleSetTab('help')} /> : <RestrictedModule label="Settings" icon="⚙️" onNavigate={handleSetTab} onTrial={onTrial} />)}
+          {effectiveTab === 'help' && (
+            <Suspense fallback={null}>
+              <HelpCentre key={helpKey} access={helpAccess} email={userEmail} fromPage={helpFrom ? pageLabel(helpFrom, ALL_MODULES) : ''}
+                onNavigate={handleSetTab} onStartTour={isAdmin ? () => setTourRole('owner') : undefined} />
+            </Suspense>
+          )}
           {effectiveTab === 'team' && (isManager ? <TeamCentre org={org} session={session} userProfile={userProfile} onNavigate={handleSetTab} hasHR={canUsePeopleHR} /> : <RestrictedModule label="Team" icon="👥" onNavigate={handleSetTab} />)}
           {effectiveTab === 'branding'   && (isAdmin ? <Settings org={org} session={session} userProfile={userProfile} initialSection="branding" /> : <RestrictedModule label="Branding" icon="🎨" onNavigate={handleSetTab} onTrial={onTrial} />)}
 
           {/* ── DELIVERY PACK ── */}
-          {effectiveTab === 'registers'  && (hasModule('registers')  ? (registerSessionId && tabLevel === 'edit' ? <SessionRegisterRoute key={`${org.id}-${registerSessionId}`} sessionId={registerSessionId} org={org} authSession={session} userRole={userProfile?.role} backLabel={{ planner: 'Back to planner', calendar: 'Back to calendar', projects: 'Back to project', registers: 'Back to registers', today: 'Back to today' }[registerReturnTab]} onClose={() => { setRegisterSessionId(null); bumpSessions(); if (registerReturnTab !== 'registers') handleSetTab(registerReturnTab, { projectId: registerReturnProjectId }) }} onNavigate={handleSetTab} /> : <Registers key={registersKey} org={org} session={session} onNavigate={handleSetTab} autoOpenAdd={autoOpenAddChild} />) : <LockedModule moduleKey="registers"  label="Registers"  icon="📋" onNavigate={handleSetTab} onTrial={onTrial} />)}
-          {effectiveTab === 'volunteers' && (hasModule('volunteers') ? <Volunteers org={org} session={session} autoOpenInvite={autoOpenInviteVolunteer} />                   : <LockedModule moduleKey="volunteers" label="Volunteers" icon="❤️" onNavigate={handleSetTab} onTrial={onTrial} />)}
+          {effectiveTab === 'registers'  && (hasModule('registers')  ? <Registers key={registersKey} org={org} session={session} onNavigate={handleSetTab} autoOpenAdd={autoOpenAddChild} canOpenRegister={tabLevel === 'edit'} /> : <LockedModule moduleKey="registers"  label="Registers"  icon="📋" onNavigate={handleSetTab} onTrial={onTrial} />)}
+          {effectiveTab === 'volunteers' && (hasModule('volunteers') ? <Volunteers org={org} session={session} autoOpenInvite={autoOpenInviteVolunteer} addToSession={volunteerSessionTarget} />                   : <LockedModule moduleKey="volunteers" label="Volunteers" icon="❤️" onNavigate={handleSetTab} onTrial={onTrial} />)}
           {effectiveTab === 'messaging'  && (hasModule('messaging')  ? <Messaging org={org} session={session} initialThreadId={initialThreadId} readOnly={tabLevel === 'view'} />                   : <LockedModule moduleKey="messaging"  label="Messaging"  icon="💬" onNavigate={handleSetTab} onTrial={onTrial} />)}
           {/* Newsletter is rendered inside Office below. */}
 
           {/* ── SAFEGUARDING PACK ── */}
-          {effectiveTab === 'safeguarding'    && (hasModule('safeguarding')    ? <SafeguardingHub org={org} session={session} isAdmin={isAdmin} onNavigate={handleSetTab} initialOpenConcernId={openConcernId} initialOpenCaseId={openCaseId} initialOpenChildId={openSgChildId} initialSubTab={safeguardingSubTab}
+          {effectiveTab === 'safeguarding'    && (hasModule('safeguarding')    ? <SafeguardingHub org={org} session={session} isAdmin={isAdmin} onNavigate={handleSetTab} initialOpenConcernId={openConcernId} initialOpenCaseId={openCaseId} initialOpenChildId={openSgChildId} initialSubTab={safeguardingSubTab} onTabChange={setSafeguardingView}
                 access={{
                   registers: hasModule('registers') && moduleLevel('registers') !== 'none' && !hiddenItems.includes('registers'),
                   medical: moduleLevel('medical_alerts') !== 'none' && !hiddenItems.includes('medical_alerts'),
@@ -1177,8 +1293,8 @@ export default function Dashboard({ session, org }) {
           {effectiveTab === 'risk_assessments' && (hasModule('risk_assessments') ? <RiskAssessments org={org} session={session} initialOpenAssessmentId={openAssessmentId} userProfile={userProfile} />                    : <LockedModule moduleKey="risk_assessments" label="Risk Assessments" icon="🛡️" onNavigate={handleSetTab} onTrial={onTrial} />)}
 
           {/* ── GROWTH PACK ── */}
-          {effectiveTab === 'reports'         && (hasModule('reports')         ? <Reports org={org} session={session} userProfile={userProfile} onNavigate={handleSetTab} />                                : <LockedModule moduleKey="reports"         label="Reports"           icon="📊" onNavigate={handleSetTab} onTrial={onTrial} />)}
-          {effectiveTab === 'impact_outcomes' && (hasModule('impact_outcomes') ? <ImpactOutcomes org={org} session={session} isAdmin={isAdmin} />                        : <LockedModule moduleKey="impact_outcomes" label="Impact & Outcomes" icon="🌱" onNavigate={handleSetTab} onTrial={onTrial} />)}
+          {effectiveTab === 'reports'         && (hasModule('reports')         ? <Reports org={org} session={session} userProfile={userProfile} onNavigate={handleSetTab} initialReport={openReportKey} initialMapFocus={mapFocus} />                                : <LockedModule moduleKey="reports"         label="Reports"           icon="📊" onNavigate={handleSetTab} onTrial={onTrial} />)}
+          {effectiveTab === 'impact_outcomes' && (hasModule('impact_outcomes') ? <ImpactOutcomes org={org} session={session} isAdmin={isAdmin} onNavigate={handleSetTab} canSeeReports={hasModule('reports')} />                        : <LockedModule moduleKey="impact_outcomes" label="Impact & Outcomes" icon="🌱" onNavigate={handleSetTab} onTrial={onTrial} />)}
           {effectiveTab === 'fundraising'     && (hasModule('fundraising')     ? <FundraisingGate org={org} session={session}><Fundraising org={org} session={session} isAdmin={isAdmin} /></FundraisingGate>                           : <LockedModule moduleKey="fundraising"     label="Fundraising"       icon="💷" onNavigate={handleSetTab} onTrial={onTrial} />)}
 
           {/* ── OPERATIONS PACK ── */}
@@ -1204,10 +1320,10 @@ export default function Dashboard({ session, org }) {
                 onSelect={handleSetTab}
               >
   {effectiveTab === 'office' && (
-    <OfficeOverview org={org} tabs={visibleOfficeTabs} onSelect={handleSetTab} newResponses={unreadSubs.length} />
+    <OfficeOverview org={org} tabs={visibleOfficeTabs} onSelect={handleSetTab} newResponses={unreadSubs.length} unread={unreadSubs} userRole={userProfile?.role} />
   )}
   {effectiveTab === 'newsletter' && (hasModule('messaging')  ? <NewsletterStudio org={org} session={session} />            : <LockedModule moduleKey="messaging"  label="Newsletter" icon="📨" onNavigate={handleSetTab} onTrial={onTrial} />)}
-  {effectiveTab === 'forms'           && (hasModule('forms')           ? <Forms org={org} session={session} isAdmin={isAdmin} />                                  : <LockedModule moduleKey="forms"           label="Forms"           icon="📝" onNavigate={handleSetTab} onTrial={onTrial} />)}
+  {effectiveTab === 'forms'           && (hasModule('forms')           ? <Forms org={org} session={session} isAdmin={isAdmin} askAbout={feedbackSession} onNavigate={handleSetTab} />                                  : <LockedModule moduleKey="forms"           label="Forms"           icon="📝" onNavigate={handleSetTab} onTrial={onTrial} />)}
 
   {/* HR is part of the Office add-on. Team and Volunteers keep their own
       rows under People for every plan. */}
@@ -1227,7 +1343,7 @@ export default function Dashboard({ session, org }) {
 
 
           {/* ── CATCH-ALL ── */}
-          {!['home','planner','calendar','events_trips','children','medical_alerts','team','templates','settings','branding','registers','volunteers','messaging','newsletter','safeguarding','forms','risk_assessments','reports','impact_outcomes','fundraising','hr','payments','resource_booking','mentoring','parent_portal','projects','projects_list','today','office','__no_access'].includes(effectiveTab) && (
+          {!['home','help','planner','calendar','events_trips','children','medical_alerts','team','templates','settings','branding','registers','volunteers','messaging','newsletter','safeguarding','forms','risk_assessments','reports','impact_outcomes','fundraising','hr','payments','resource_booking','mentoring','parent_portal','projects','projects_list','today','office','__no_access'].includes(effectiveTab) && (
             <ComingSoonModule icon={ALL_MODULES.find(m => m.key === tab)?.icon || '🚧'} label={ALL_MODULES.find(m => m.key === tab)?.label || tab} desc="This module is being built." />
           )}
           </TabTransition>
@@ -1370,9 +1486,9 @@ export default function Dashboard({ session, org }) {
             onNewSession={() => handleSetTab('planner', { autoOpenWizard: true })}
             onPayments={() => handleSetTab('payments')}
             onCreateForm={() => handleSetTab('forms')}
-            onReportIncident={() => setShowReportIncident(true)}
+            onReportIncident={() => { setShowProfile(false); setShowReportIncident(true) }}
             onAddVolunteer={() => handleSetTab('volunteers')}
-            onScanQR={() => setShowQRSheet(true)}
+            onScanQR={() => { setShowProfile(false); setShowQRSheet(true) }}
           />
         )}
         {showQRSheet && <QRShareSheet org={org} onClose={() => setShowQRSheet(false)} />}
@@ -1390,18 +1506,34 @@ export default function Dashboard({ session, org }) {
           </>
         )}
       </div>
+      {registerSheetId && (
+        <RegisterSheet key={registerSheetId} sessionId={registerSheetId} org={org}
+          authUserId={session?.user?.id} userRole={userProfile?.role} onNavigate={handleSetTab}
+          onClose={() => { setRegisterSheetId(null); bumpSessions(); setRegistersKey(k => k + 1) }} />
+      )}
+      <AnimatePresence>
       {showProfile && (
         <ProfilePage
+          key="profile"
           session={session}
           org={org}
           onClose={() => setShowProfile(false)}
           onSignOut={() => { setShowProfile(false); handleSignOut() }}
           onProfileUpdate={refreshUserProfile}
           onStartTour={isAdmin ? () => { setShowProfile(false); setTourRole('owner') } : undefined}
+          onOpenHelp={() => handleSetTab('help')}
+          dockClearance={isMobileBottomNav ? 'calc(76px + env(safe-area-inset-bottom, 0px))' : null}
         />
       )}
+      </AnimatePresence>
       {/* The owner tour is for whoever runs the organisation. Waits for the
           profile so it can greet them by name. */}
+      {/* After signing in, owners and admins without a logo are asked to add
+          their logo and colours. Never on top of the welcome tour. */}
+      {!tourRole && userProfile && isAdmin && (
+        <BrandNudge org={org} role={userProfile.role} userId={session?.user?.id}
+          onOpenBranding={() => handleSetTab('branding')} onSaved={() => { try { refreshOrgCtx?.() } catch (e) { /* the page still shows the new brand */ } }} />
+      )}
       {tourRole && userProfile && (tourRole !== 'owner' || isAdmin) && (
         <Suspense fallback={null}>
           <WelcomeTour

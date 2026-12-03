@@ -1,4 +1,5 @@
 import { supabase } from '../../lib/supabase'
+import { inviteAccessBody } from '../../lib/accessModel'
 
 // Shared by the Invite someone modal and the join requests on the Team page,
 // so an approved request is the exact same invite as one typed in by hand.
@@ -43,12 +44,12 @@ export async function cancelTeamInvite(inviteId) {
 }
 
 // Returns { existingUser } or throws with the API's own message.
-export async function sendTeamInvite({ org, email, name, role }) {
+export async function sendTeamInvite({ org, email, name, role, accessChoice }) {
   const { data: { session } } = await supabase.auth.getSession()
   const res = await fetch('/api/invite-volunteer', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token}` },
-    body: JSON.stringify({ email, name, org_id: org.id, org_slug: org.slug, role }),
+    body: JSON.stringify({ email, name, org_id: org.id, org_slug: org.slug, role, ...inviteAccessBody(accessChoice) }),
   })
   const json = await res.json()
   if (json.error) throw new Error(json.error)

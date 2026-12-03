@@ -138,3 +138,73 @@ Read-only views, applied 24 Nov 2026:
 `organisations_public` (definer view, auto-updatable) let anyone with the anon
 key update or delete any active organisation, cascading to 143 tables. Every
 public view now has SELECT only for `public`, `anon` and `authenticated`.
+
+Reports & Insights, applied 25 Nov 2026 (recorded as version 20261125013449):
+
+- `20261125_report_insights_metrics.sql`
+
+`report_insights_metrics(p_from, p_to, p_project_ids, p_groups)`: totals for a
+period and the one of the same length before it, a weekly or monthly series,
+breakdowns by project, group, location and age band, and the names of
+projects and groups for the filter pickers. Org from `get_my_org_id()`,
+Europe/London dates, aggregates only; safeguarding counts for owners and
+admins alone. Execute revoked from public and anon, granted to authenticated.
+Tested offline against a local Postgres with two organisations (56
+assertions: figures, filters, another org's project ids and group names
+matching nothing, staff seeing no safeguarding, anon refused, suspended login
+refused), then compiled and run against the live schema inside a transaction
+that always aborts. After applying: security definer, stable, anon refused
+(42501), authenticated allowed; an admin of the largest organisation gets
+figures in about 100 ms, and another organisation's project id returns
+nothing. Live has no non-admin login, so the staff path rests on the local
+tests. If the function is ever missing, the app falls back to the per-report
+functions above: monthly figures, no filters, no volunteer hours.
+
+Session delivery report as a period snapshot, applied 26 Nov 2026 (recorded as version 20261126000246):
+
+- `20261126_report_delivery_snapshot.sql`
+
+Replaces `report_delivery_metrics`. Hours for a session that ends after
+midnight were negative (23:00 to 01:30 counted as -21.5h, printing "-14h" for a
+month); they now count end + 24h - start. Adds the days and times sessions
+ran, the best attended sessions (titles only), register completion, team
+size, sessions in projects, multi-day sessions and cancellation reasons.
+Every existing key keeps its meaning. Org from `get_my_org_id()` (refuses a
+suspended login); execute revoked from anon. Tested offline (25 assertions,
+anon and suspended refused) and compared old against new on live inside a
+block that always aborts: same sessions and months, hours 71 -> 95 for 28 Aug
+to 25 Nov for the largest organisation, November -14h -> 10h. Verified after
+applying: same figures, no negative month, anon refused (42501), service role
+and signed-in users still allowed.
+
+Report functions refuse a suspended login, applied 26 Nov 2026 (recorded as version 20261126001518):
+
+- `20261126_report_functions_refuse_suspended.sql`
+
+The nine older `report_*` functions (attendance, funder, impact, overview,
+project, safeguarding, session learning, workforce, young people) found the
+org with their own `user_profiles` lookup, which ignores suspension. Each is
+re-created from its own live definition with that one statement replaced by
+`public.get_my_org_id()`; execute is revoked from anon. Proved on live in a
+block that always aborts: every body changed in that statement only (9/9),
+and all 54 outputs (6 logins x 9 functions, last 12 months) were identical
+before and after; anon off, signed-in users and the service role still on.
+Verified after applying: 9/9 use the helper with no old lookup left, all 54
+calls by real logins succeed, and anon calls are refused (42501).
+
+
+Only staff edit other people's profiles, and only staff change a status, applied 26 Nov 2026 (recorded as version 20261126234541):
+
+- `20261126_profile_updates_staff_only.sql`
+
+"update profiles" now passes for your own row, or for a row in your
+organisation when you are an owner, admin or manager. The new
+`guard_profile_status` trigger refuses a status change unless it comes from the
+service role, `claim_invite_profile`, a super admin or platform user, or an
+owner/admin/manager of that organisation; the one self-service change left is
+`pending_invite` -> `pending` (accepting a volunteer invite). Tested offline
+with `supabase/tests/profile_updates/run.sh`: 34 cases before (the holes
+reproduce) and after, with grants unchanged.
+Verified live after applying: the new policy and trigger are in place, table
+grants are unchanged, and in a block that always aborts the invited volunteer
+was refused `active`, allowed `pending`, and could not touch an admin's row.

@@ -32,7 +32,7 @@ export const NAV_SECTIONS = [
       // absorb them into a combined "People & HR" row; it now lives in Office,
       // the add-on it is sold as (Platform + Office, 8 Oct 2026).
       { id: 'team', label: 'Team', icon: 'team', tab: 'team', managerOnly: true },
-      { id: 'volunteers', label: 'Volunteers', icon: 'volunteers', tab: 'volunteers', moduleKey: 'volunteers' },
+      { id: 'volunteers', label: 'Volunteers', icon: 'volunteers', tab: 'volunteers', moduleKey: 'volunteers', badgeKey: 'volunteers' },
     ],
   },
   {
@@ -161,6 +161,21 @@ export const OFFICE_TABS = [
   { id: 'resource_booking', label: 'Resource Booking', icon: 'resources', tab: 'resource_booking', moduleKey: 'resource_booking' },
   { id: 'templates', label: 'Templates', icon: 'templates', tab: 'templates', adminOnly: true },
   { id: 'parent_portal', label: 'Parent Portal', icon: 'parents', tab: 'parent_portal', moduleKey: 'parent_portal' },
+]
+
+// The Safeguarding Hub's own views. The hub draws them as its tab bar and the
+// side menu drops them down under the Safeguarding Hub row, so both read from
+// here. `key` is what the hub calls each view.
+export const SAFEGUARDING_VIEWS = [
+  { key: 'overview',  label: 'Overview',      icon: '🏠' },
+  { key: 'concerns',  label: 'Concerns',      icon: '🛡' },
+  { key: 'cases',     label: 'Cases',         icon: '📁' },
+  { key: 'children',  label: 'Children',      icon: '🧒' },
+  // The accident book reads here rather than getting a sidebar row of its own:
+  // an injury and a concern are raised by the same person in the same moment.
+  { key: 'injuries',  label: 'Accident book', icon: '🩹' },
+  { key: 'documents', label: 'Documents',     icon: '📎' },
+  { key: 'audit',     label: 'Audit log',     icon: '🕐' },
 ]
 
 /**
