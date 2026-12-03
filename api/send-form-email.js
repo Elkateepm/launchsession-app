@@ -2,6 +2,7 @@ import { createClient } from '@supabase/supabase-js'
 import webpush from 'web-push'
 import { birthdayEmail, canWishNow, cleanNote, hasParentEmail, londonToday, nextBirthday } from '../src/lib/birthdayEmail.js'
 import { handleWhatsapp } from '../src/lib/whatsappCloud.js'
+import { DEFAULT_SUPPORT_INBOX, cleanSupportMessage, supportEmail } from '../src/lib/supportMessage.js'
 
 
 // Server-generated notification copy — the frontend only ever sends an
@@ -684,6 +685,35 @@ export default async function handler(req, res) {
     const adminClient = createClient(REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_SERVICE_KEY)
     const { data: profile, error: profileErr } = await adminClient.from('user_profiles').select('org_id, full_name').eq('id', user.id).maybeSingle()
     if (profileErr || !profile?.org_id) return res.status(403).json({ error: 'No organisation found for this account' })
+
+    // ── A message to LaunchSession from the help centre. Here for the same
+    // 12-function cap. Who is writing comes from their sign-in, and where it
+    // goes is fixed here, so this can only ever email LaunchSession. ──
+    if (req.body?.type === 'support_message') {
+      const asked = cleanSupportMessage(req.body)
+      if (asked.error) return res.status(400).json({ error: asked.error })
+      const [{ data: org }, { data: me }] = await Promise.all([
+        adminClient.from('organisations').select('name').eq('id', profile.org_id).maybeSingle(),
+        adminClient.from('user_profiles').select('role').eq('id', user.id).maybeSingle(),
+      ])
+      const email = supportEmail(asked, { name: profile.full_name, email: user.email, orgName: org?.name, role: me?.role })
+      const { data: sent, error: sendErr } = await adminClient.functions.invoke('send-volunteer-broadcast', {
+        body: {
+          recipients: [{ email: process.env.SUPPORT_INBOX || DEFAULT_SUPPORT_INBOX }],
+          subject: email.subject,
+          body_html: email.html,
+          prerendered: true,
+          org_name: org?.name || 'LaunchSession',
+          // Pressing Reply writes to the person who asked.
+          ...(user.email ? { reply_to: user.email } : {}),
+        },
+      })
+      if (sendErr || (sent?.results || [])[0]?.ok !== true) {
+        console.error('send-form-email(support_message): send failed', sendErr?.message || (sent?.results || [])[0]?.error)
+        return res.status(502).json({ error: 'Your message could not be sent. Please try again in a minute.' })
+      }
+      return res.status(200).json({ success: true })
+    }
 
     // ── WhatsApp: the organisation's connection, and sending a form by it.
     // Here for the same 12-function cap; the work is in whatsappCloud.js. ──
