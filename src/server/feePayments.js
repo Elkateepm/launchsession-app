@@ -16,6 +16,7 @@ import {
   accountParams, accountState, checkoutOutcome, checkoutParams, keyMode, MIN_CARD_PENCE, publicCharge,
   safeOrigin, storedAccount, toPence, fromPence,
 } from '../lib/feePay.js'
+import { orgIsReadOnly, READ_ONLY_MESSAGE } from './orgLock.js'
 
 export const FEE_ACTIONS = new Set(['connect_status', 'connect_start', 'connect_forget', 'fees_reconcile', 'fee_info', 'fee_checkout'])
 const PUBLIC = new Set(['fee_info', 'fee_checkout'])
@@ -84,6 +85,14 @@ async function staffAction(body, origin, { user, profile }, deps) {
   }
 
   if (!stripe) return { configured: false }
+
+  // Connecting or forgetting a Stripe account changes the organisation, and
+  // these writes use the service key, which skips the database's read-only
+  // lock. Reconciling and reading the status stay open: they only record what
+  // Stripe already did.
+  if (ADMIN_ONLY.has(body.action) && await orgIsReadOnly(admin, org.id, user.id)) {
+    throw new FeeError(403, READ_ONLY_MESSAGE)
+  }
 
   if (body.action === 'connect_forget') {
     await admin.from('organisations').update({
