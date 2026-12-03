@@ -228,7 +228,7 @@ export function FormSheet({ title, subtitle, onClose, maxWidth = 460, children }
 
 // Link, email, QR code and preview in one place: they were three of the seven
 // unlabelled icons on every row.
-export function ShareSheet({ org, form, onClose, onEmail }) {
+export function ShareSheet({ org, form, onClose, onEmail, onWhatsApp }) {
   const isMobile = useIsMobile()
   const [copied, setCopied] = useState(false)
   const [showQr, setShowQr] = useState(false)
@@ -254,8 +254,9 @@ export function ShareSheet({ org, form, onClose, onEmail }) {
             {form.visibility === 'private' ? 'Staff only: people sign in before they can fill it in.' : 'Anyone with the link can fill it in. No sign-in needed.'}
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8, marginTop: 16 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8, marginTop: 16 }}>
             <button type="button" onClick={() => { onClose(); onEmail(form) }} style={{ ...BTN, padding: '0 8px' }}><Icon name="✉️" /> Email it</button>
+            <button type="button" onClick={() => { onClose(); onWhatsApp(form) }} style={{ ...BTN, padding: '0 8px' }}><Icon name="💬" /> WhatsApp it</button>
             <button type="button" aria-expanded={showQr} onClick={() => setShowQr(v => !v)} style={{ ...BTN, padding: '0 8px' }}><Icon name="📱" /> {showQr ? 'Hide QR' : 'QR code'}</button>
             <button type="button" onClick={() => window.open(url, '_blank', 'noopener')} style={{ ...BTN, padding: '0 8px' }}><Icon name="👁" /> Preview</button>
           </div>
@@ -388,7 +389,7 @@ function LatestReplies({ forms, submissions, canView, onOpen, onAll }) {
 export default function FormsLibrary({
   org, forms, submissions, staff = [], loading, isAdmin, canViewSubmissions,
   ranSessions = [], asked = {}, askedLabel = () => '', onAsk,
-  onCreate, onTemplates, onEdit, onReplies, onEmail, onSetStatus, onDuplicate, onDelete, onAccess,
+  onCreate, onTemplates, onEdit, onReplies, onEmail, onWhatsApp, onSetStatus, onDuplicate, onDelete, onAccess,
 }) {
   const isMobile = useIsMobile()
   const roomy = !useIsMobile(1180)
@@ -561,7 +562,7 @@ export default function FormsLibrary({
         </aside>
       )}
 
-      {shareFor && <ShareSheet org={org} form={shareFor} onClose={() => setShareFor(null)} onEmail={onEmail} />}
+      {shareFor && <ShareSheet org={org} form={shareFor} onClose={() => setShareFor(null)} onEmail={onEmail} onWhatsApp={onWhatsApp} />}
     </div>
   )
 }

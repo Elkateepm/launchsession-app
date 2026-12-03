@@ -20,6 +20,7 @@ import { signOne } from '../../lib/storageUrl'
 import Icon from '../../lib/icons'
 import BrandingCentre from './branding/BrandingCentre'
 import { withAlpha } from '../../lib/withAlpha'
+import WhatsAppConnection from './WhatsAppConnection'
 import SettingsWorkspace, { SETTINGS_NAV as NAV } from './SettingsWorkspace'
 import { CHARITY_DISCOUNT_PERCENT, REGULATORS, regulatorFor, normaliseCharityNumber, guessRegulator, charityNumberError, hasCharityDiscount, discountedPence } from '../../lib/charityDiscount'
 import InviteAccessChoice from './access/InviteAccessChoice'
@@ -1081,7 +1082,7 @@ function NotificationsSection({ org, session: authSession }) {
   )
 }
 
-function IntegrationsSection() {
+function IntegrationsSection({ isAdmin }) {
   const isMobile = useIsMobile()
   const integrations = [
     { name: 'Google Calendar', icon: '📅', status: 'available', desc: 'Sync sessions with Google Calendar' },
@@ -1092,6 +1093,10 @@ function IntegrationsSection() {
     { name: 'Stripe', icon: '💳', status: 'coming_soon', desc: 'Accept payments and donations' },
   ]
   return (
+    <>
+    <SettingCard title="WhatsApp" description="Send forms to families, staff and volunteers on WhatsApp">
+      <WhatsAppConnection isAdmin={isAdmin} />
+    </SettingCard>
     <SettingCard title="Integrations" description="Connect LaunchSession with your other tools">
       <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: 10 }}>
         {integrations.map(i => (
@@ -1112,6 +1117,7 @@ function IntegrationsSection() {
         ))}
       </div>
     </SettingCard>
+    </>
   )
 }
 
@@ -2348,7 +2354,7 @@ export default function Settings({ org, session, userProfile, initialSection }) 
       case 'security':       return <SecuritySection />
       case 'support':        return isAdmin ? <SupportSection /> : null
       case 'notifications':  return <NotificationsSection org={org} session={session} />
-      case 'integrations':   return <IntegrationsSection />
+      case 'integrations':   return <IntegrationsSection isAdmin={isAdmin} />
       case 'billing':        return <BillingSection org={org} session={session} isAdmin={isAdmin} refreshOrg={refreshOrg} />
       case 'registers':      return <GroupsSection org={org} refreshOrg={refreshOrg} />
       case 'sessions':       return <VenuesSection org={org} isAdmin={isAdmin} />

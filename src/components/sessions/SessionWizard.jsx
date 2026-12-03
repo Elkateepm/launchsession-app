@@ -4,6 +4,7 @@ import { supabase } from '../../lib/supabase'
 import { useIsMobile, useBreakpoint } from '../../hooks/useIsMobile'
 import { motion, AnimatePresence } from 'framer-motion'
 import { EmailFormModal } from '../forms/Forms'
+import { WhatsAppFormSheet } from '../forms/WhatsAppSend'
 import FormBuilder from '../forms/FormBuilder'
 import { GroupsQuickSetupModal } from '../registers/Registers'
 import Icon from '../../lib/icons'
@@ -640,6 +641,7 @@ function StepRequirements({ form, setForm, orgForms, org, onFormCreated, expecte
   const toggleOutcome = (a) => set('outcome_areas', form.outcome_areas.includes(a) ? form.outcome_areas.filter(x => x !== a) : [...form.outcome_areas, a])
   const [showFormBuilder, setShowFormBuilder] = useState(false)
   const [emailFormFor, setEmailFormFor] = useState(null)
+  const [whatsappFormFor, setWhatsappFormFor] = useState(null)
   const primary = org?.primary_color || '#1B9AAA'
 
   const handleCreateForm = async (created) => {
@@ -694,6 +696,12 @@ function StepRequirements({ form, setForm, orgForms, org, onFormCreated, expecte
                     ✉️ Email parents
                   </button>
                 )}
+                {checked && expectedChildren?.length > 0 && (
+                  <button onClick={() => setWhatsappFormFor(f)} title="Send this form to invited parents on WhatsApp"
+                    style={{ minHeight: 44, padding: '6px 10px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--surface)', fontSize: 11.5, fontWeight: 700, color: ACCENT_INK, cursor: 'pointer', whiteSpace: 'nowrap' }}>
+                    WhatsApp parents
+                  </button>
+                )}
               </div>
               {checked && expectedChildren && expectedChildren.length > 0 && (
                 <div style={{ fontSize: 11, color: 'var(--text3)', marginTop: 4, paddingLeft: 26 }}>
@@ -728,6 +736,10 @@ function StepRequirements({ form, setForm, orgForms, org, onFormCreated, expecte
         </div>
       </div>
 
+      {whatsappFormFor && (
+        <WhatsAppFormSheet org={org} form={whatsappFormFor} onClose={() => setWhatsappFormFor(null)}
+          recipients={expectedChildren.map(c => ({ name: `${c.first_name} ${c.last_name}`, phone: c.parent_phone }))} />
+      )}
       {emailFormFor && (
         <EmailFormModal
           form={emailFormFor}
@@ -1289,7 +1301,7 @@ export default function SessionWizard({ org, session, bubbleDefs, onCancel, onPu
           }))
           .sort((a, b) => (b.assignable - a.assignable) || a.full_name.localeCompare(b.full_name)))
       })
-    supabase.from('children').select('id, first_name, last_name, group_name, parent_email').eq('org_id', org.id).eq('active', true)
+    supabase.from('children').select('id, first_name, last_name, group_name, parent_email, parent_phone').eq('org_id', org.id).eq('active', true)
       .then(({ data }) => setChildren(data || []))
     supabase.from('org_forms').select('id, name').eq('org_id', org.id).eq('is_active', true)
       .then(({ data }) => setOrgForms(data || []))

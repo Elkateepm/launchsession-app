@@ -28,12 +28,13 @@ const RECIPIENT_ID = (() => {
   } catch { return null }
 })()
 
-// ?s=<session_id>: the session this form is being asked about. Checked the same
+// ?s=<session_id>, or a third part of the path in a WhatsApp button: the
+// session this form is being asked about. Checked the same
 // way, and read when the form loads. The database ignores one the form was not
 // sent out for.
 const sessionFromLink = () => {
   try {
-    const s = new URLSearchParams(window.location.search).get('s')
+    const s = new URLSearchParams(window.location.search).get('s') || formPath()[2]
     return UUID_RE.test(s || '') ? s : null
   } catch { return null }
 }

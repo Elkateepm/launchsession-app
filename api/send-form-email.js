@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
 import webpush from 'web-push'
 import { birthdayEmail, canWishNow, cleanNote, hasParentEmail, londonToday, nextBirthday } from '../src/lib/birthdayEmail.js'
+import { handleWhatsapp } from '../src/lib/whatsappCloud.js'
 
 
 // Server-generated notification copy — the frontend only ever sends an
@@ -683,6 +684,16 @@ export default async function handler(req, res) {
     const adminClient = createClient(REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_SERVICE_KEY)
     const { data: profile, error: profileErr } = await adminClient.from('user_profiles').select('org_id, full_name').eq('id', user.id).maybeSingle()
     if (profileErr || !profile?.org_id) return res.status(403).json({ error: 'No organisation found for this account' })
+
+    // ── WhatsApp: the organisation's connection, and sending a form by it.
+    // Here for the same 12-function cap; the work is in whatsappCloud.js. ──
+    if (typeof req.body?.type === 'string' && req.body.type.startsWith('whatsapp_')) {
+      const userClient = createClient(REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_ANON_KEY, {
+        global: { headers: { Authorization: `Bearer ${token}` } },
+        auth: { persistSession: false, autoRefreshToken: false },
+      })
+      return await handleWhatsapp({ body: req.body, res, userClient, admin: adminClient, profile, user })
+    }
 
     // ── Birthday email from Home's "Birthdays this week" card. Lives here for
     // the same 12-function Hobby cap. The browser sends only the young
