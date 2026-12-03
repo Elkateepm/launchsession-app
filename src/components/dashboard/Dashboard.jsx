@@ -1345,7 +1345,10 @@ export default function Dashboard({ session, org }) {
 
 
           {/* ── CATCH-ALL ── */}
-          {!['home','help','planner','calendar','events_trips','children','medical_alerts','team','templates','settings','branding','registers','volunteers','messaging','newsletter','safeguarding','forms','risk_assessments','reports','impact_outcomes','fundraising','hr','payments','resource_booking','mentoring','parent_portal','projects','projects_list','today','office','__no_access'].includes(effectiveTab) && (
+          {!['home','help','planner','calendar','events_trips','children','medical_alerts','team','templates','settings','branding','registers','volunteers','messaging','newsletter','safeguarding','forms','risk_assessments','reports','impact_outcomes','fundraising','hr','payments','resource_booking','mentoring','parent_portal','projects','projects_list','today','office','policies','__no_access'].includes(effectiveTab)
+            // Every Office tab renders inside Office above; missing one here put
+            // "This module is being built" under Policies (3 Dec 2026).
+            && !officeTabKeys.includes(effectiveTab) && (
             <ComingSoonModule icon={ALL_MODULES.find(m => m.key === tab)?.icon || '🚧'} label={ALL_MODULES.find(m => m.key === tab)?.label || tab} desc="This module is being built." />
           )}
           </TabTransition>
