@@ -145,6 +145,9 @@ export default function PublicVolunteerRegistration() {
         {step === 2 && (
           <div style={section}>
             <div style={sectionTitle}>Emergency contact</div>
+            <div style={{ fontSize: 12.5, color: 'var(--text3)', marginBottom: 16, lineHeight: 1.5 }}>
+              Who we'll call if you're hurt or taken ill while volunteering with us. We only use it in an emergency.
+            </div>
             <Field><label style={label}>Emergency contact name</label><input style={inp} value={form.emergency_contact_name} onChange={e => set('emergency_contact_name', e.target.value)} /></Field>
             <Field><label style={label}>Emergency contact phone</label><input type="tel" style={inp} value={form.emergency_contact_phone} onChange={e => set('emergency_contact_phone', e.target.value)} /></Field>
           </div>

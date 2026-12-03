@@ -41,6 +41,18 @@ const sessionFromLink = () => {
 
 const FALLBACK_LOGO_URL = 'https://ssahcqeqrxawmwtjpwvh.supabase.co/storage/v1/object/public/org-logos/email-assets/launchsession-fallback-badge.png'
 
+
+// What the person filling in the form sees under a question. Emergency contact
+// gets an explanation even on forms built before it had one: parents kept
+// asking whether it meant themselves.
+export const EMERGENCY_CONTACT_HINT = "If something happens at a session and we can't reach you, this is who we'll call next. Please choose someone other than you."
+export function fieldHint(field) {
+  if (field?.help) return field.help
+  const isEmergencyName = field?.mapsTo === 'emergency_contact_name'
+    || /^(first )?emergency contact( —|:)? ?name$/i.test(String(field?.label || '').trim())
+  return isEmergencyName ? EMERGENCY_CONTACT_HINT : null
+}
+
 function isLightHex(hex) {
   if (!/^#[0-9A-Fa-f]{6}$/.test(hex || '')) return false
   const h = hex.replace('#', '')
@@ -69,7 +81,7 @@ function FieldInput({ field, value, onChange, invalid, accent, id }) {
   }
   const onFocus = e => { e.target.style.borderColor = accent; e.target.style.boxShadow = `0 0 0 3px ${withAlpha(accent, '22')}` }
   const onBlur = e => { e.target.style.borderColor = invalid ? '#DC2626' : 'var(--border)'; e.target.style.boxShadow = 'none' }
-  const common = { id, onFocus, onBlur, 'aria-invalid': invalid || undefined }
+  const common = { id, onFocus, onBlur, 'aria-invalid': invalid || undefined, 'aria-describedby': fieldHint(field) ? `${id}-hint` : undefined }
 
   switch (field.type) {
     case 'textarea':
@@ -485,6 +497,11 @@ export default function PublicForm() {
                     {field.label}
                     {field.required && <span style={{ color: 'var(--danger-text)' }}> *</span>}
                   </label>
+                )}
+                {fieldHint(field) && (
+                  <div id={`${id}-hint`} style={{ fontSize: 13.5, color: 'var(--text3)', margin: '-2px 0 9px', lineHeight: 1.5 }}>
+                    {fieldHint(field)}
+                  </div>
                 )}
                 <FieldInput
                   id={id}

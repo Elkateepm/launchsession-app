@@ -248,6 +248,9 @@ export default function PublicChildRegistration({ slug: slugProp, onRegisterAnot
             <Field><label style={label}>Parent / carer name *</label><input style={inp} value={family.parent_name} onChange={e => setF('parent_name', e.target.value)} /></Field>
             <Field><label style={label}>Phone</label><input type="tel" style={inp} value={family.parent_phone} onChange={e => setF('parent_phone', e.target.value)} /></Field>
             <Field><label style={label}>Email</label><input type="email" style={inp} value={family.parent_email} onChange={e => setF('parent_email', e.target.value)} /></Field>
+            <div style={{ fontSize: 12.5, color: 'var(--text3)', margin: '6px 0 10px', lineHeight: 1.5 }}>
+              <strong style={{ color: 'var(--text2)' }}>Emergency contact:</strong> if something happens at a session and we can't reach you, this is who we'll call next. Please choose someone other than you.
+            </div>
             <Field><label style={label}>Emergency contact name</label><input style={inp} value={family.emergency_contact_name} onChange={e => setF('emergency_contact_name', e.target.value)} /></Field>
             <Field><label style={label}>Emergency contact phone</label><input type="tel" style={inp} value={family.emergency_contact_phone} onChange={e => setF('emergency_contact_phone', e.target.value)} /></Field>
           </div>

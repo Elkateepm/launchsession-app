@@ -55,3 +55,31 @@ test('a session link says which session, and the reply still arrives on a databa
   const sends = calls.filter(([fn]) => fn === 'submit_public_form').map(([, a]) => a.p_session_id)
   expect(sends).toEqual([SESSION, undefined])
 })
+
+describe('fieldHint', () => {
+  const { fieldHint, EMERGENCY_CONTACT_HINT } = require('./PublicForm')
+  test('explains the emergency contact even on forms saved without a hint', () => {
+    expect(fieldHint({ label: 'Emergency contact name', type: 'text' })).toBe(EMERGENCY_CONTACT_HINT)
+    expect(fieldHint({ label: 'Who to call', mapsTo: 'emergency_contact_name' })).toBe(EMERGENCY_CONTACT_HINT)
+    expect(fieldHint({ label: 'First emergency contact — name' })).toBe(EMERGENCY_CONTACT_HINT)
+  })
+  test("a form's own hint wins, and other questions get none", () => {
+    expect(fieldHint({ label: 'Emergency contact name', help: 'Not a parent.' })).toBe('Not a parent.')
+    expect(fieldHint({ label: 'Emergency contact phone' })).toBeNull()
+    expect(fieldHint({ label: 'Allergies' })).toBeNull()
+  })
+})
+
+test('the emergency contact question says what it is for', async () => {
+  openForm({ name: 'Join the club', title: 'Join the club', fields: [
+    { label: 'Parent / carer name', type: 'text', required: true },
+    { label: 'Emergency contact name', type: 'text', required: true },
+    { label: 'Emergency contact phone', type: 'phone', required: true },
+  ] })
+  expect(await screen.findByRole('heading', { name: 'Join the club' })).toBeInTheDocument()
+  const start = screen.queryByRole('button', { name: 'Start' })
+  if (start) fireEvent.click(start)
+  const input = await screen.findByLabelText(/Emergency contact name/)
+  expect(input).toHaveAccessibleDescription(EMERGENCY_HINT_TEXT)
+})
+const EMERGENCY_HINT_TEXT = "If something happens at a session and we can't reach you, this is who we'll call next. Please choose someone other than you."

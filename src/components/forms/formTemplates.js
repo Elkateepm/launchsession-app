@@ -72,7 +72,7 @@ export const FORM_TEMPLATES = [
       f('Parent / carer name', 'text', true, { mapsTo: 'parent_name' }),
       f('Parent / carer phone', 'phone', true, { mapsTo: 'parent_phone' }),
       f('Parent / carer email', 'email', true, { mapsTo: 'parent_email', help: 'We use this for newsletters and to send you forms.' }),
-      f('Emergency contact name', 'text', true, { mapsTo: 'emergency_contact_name', help: 'Someone other than you, if possible.' }),
+      f('Emergency contact name', 'text', true, { mapsTo: 'emergency_contact_name', help: "If something happens at a session and we can't reach you, this is who we'll call next. Please choose someone other than you." }),
       f('Emergency contact phone', 'phone', true, { mapsTo: 'emergency_contact_phone' }),
 
       f('Allergies', 'textarea', false, { mapsTo: 'allergies', help: 'Leave blank if none.' }),
@@ -103,7 +103,7 @@ export const FORM_TEMPLATES = [
       f("Young person's name", 'text', true),
       f('Parent / carer name', 'text', true),
       f('Contact phone number', 'phone', true),
-      f('Emergency contact name', 'text', true),
+      f('Emergency contact name', 'text', true, { help: "If something happens at a session and we can't reach you, this is who we'll call next. Please choose someone other than you." }),
       f('Emergency contact phone', 'phone', true),
       f('Have there been any changes to medical information?', 'textarea'),
       f('I give permission for my child to take part', 'checkbox', true),
@@ -121,7 +121,7 @@ export const FORM_TEMPLATES = [
     accent: 'var(--danger-text)',
     fields: [
       f("Young person's name", 'text', true),
-      f('First emergency contact — name', 'text', true),
+      f('First emergency contact — name', 'text', true, { help: "Who we call if something happens at a session and we can't reach the parent or carer, in the order you'd like us to try." }),
       f('First contact — relationship', 'text', true),
       f('First contact — phone', 'phone', true),
       f('Second emergency contact — name', 'text'),
