@@ -18,6 +18,7 @@ import OrgPageHero, { orgBrand, heroButtons } from '../shared/OrgPageHero'
 import VolunteerRequestStrip from './VolunteerRequestStrip'
 import SessionBuilder from './builder/SessionBuilder'
 import SessionReport from '../reports/SessionReport'
+import Hint from '../shared/Hint'
 import ActivityLibrary from './builder/ActivityLibrary'
 import { planSummary } from '../../lib/sessionPlan'
 import { useScrollFade } from '../../hooks/useScrollFade'
@@ -1547,8 +1548,10 @@ function SessionRowCard({ s, status, counts, volCount, hasReflection, issues, pr
   const tone = status === 'live' ? { color: 'var(--ok-text)', bg: 'var(--ok-bg)' }
     : status === 'review' ? { color: 'var(--warn-text)', bg: 'var(--warn-bg)' }
     : { color: 'var(--org-ink)', bg: 'var(--org-a10)' }
-  const action = status === 'draft' ? onEdit : past && !hasReflection ? onReflect : onOpenRegister
-  const actionLabel = status === 'draft' ? 'Continue planning' : past && !hasReflection ? 'Add reflection' : past ? 'View register' : 'Open register'
+  // A finished session's next job is its review: the reflection if it has
+  // none, then its report. The register stays one tap away under Details.
+  const action = status === 'draft' ? onEdit : past && !hasReflection ? onReflect : past && onReport ? onReport : onOpenRegister
+  const actionLabel = status === 'draft' ? 'Continue planning' : past && !hasReflection ? 'Add reflection' : past && onReport ? 'Session report' : past ? 'View register' : 'Open register'
   return <article style={{ position: 'relative', background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, padding: isMobile ? 16 : 20, marginBottom: 12 }}>
     <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
       {!isMobile && <div style={{ width: 58, flexShrink: 0, background: 'var(--org-a10)', border: '1px solid var(--org-a20)', borderRadius: 10, padding: '12px 0', textAlign: 'center', boxSizing: 'border-box' }}><div style={{ fontSize: 11, fontWeight: 800, color: 'var(--org-ink)', textTransform: 'uppercase' }}>{s.session_date ? format(parseISO(s.session_date), 'MMM') : 'Date'}</div><strong style={{ display: 'block', fontSize: 22, color: 'var(--text)' }}>{s.session_date ? format(parseISO(s.session_date), 'dd') : '—'}</strong></div>}
@@ -1563,7 +1566,7 @@ function SessionRowCard({ s, status, counts, volCount, hasReflection, issues, pr
     <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', padding: '14px 0', marginTop: 10, borderTop: '1px solid var(--border-soft)' }}><MetaStat value={status === 'live' || past ? counts?.signedIn || 0 : counts?.total || 0} label={status === 'live' ? 'signed in' : past ? 'attended' : 'expected'} />{status === 'live' && <MetaStat value={counts?.expected || 0} label="to arrive" />}<MetaStat value={volCount} label={volCount === 1 ? 'volunteer' : 'volunteers'} />{past && <MetaStat value={counts?.absent || 0} label="absent" />}</div>
     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: issues?.length || needsVols || s.risk_assessment_required ? 12 : 0 }}>{(issues || []).map((issue, i) => <span key={i} style={{ fontSize: 12, color: (REVIEW_TONES[issue.kind] || REVIEW_TONES.admin).color, background: (REVIEW_TONES[issue.kind] || REVIEW_TONES.admin).bg, padding: '5px 8px', borderRadius: 6 }}>{issue.label}</span>)}{!past && needsVols && <StatusPill tone="amber">{s.volunteer_limit - volCount} {s.volunteer_limit - volCount === 1 ? 'volunteer' : 'volunteers'} needed</StatusPill>}{!past && s.risk_assessment_required && !hasRiskAssessment && <StatusPill tone="amber">Risk assessment needed</StatusPill>}</div>
     {!past && status !== 'cancelled' && <VolunteerRequestStrip session={s} requests={requests} names={names} userId={userId} onChanged={onRequestsChanged} full={!!s.volunteer_limit && volCount >= s.volunteer_limit} />}
-    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{status !== 'cancelled' && <button onClick={action} style={{ ...flowButton, flex: isMobile ? '1 1 auto' : undefined, background: brandGradient || primary, borderColor: 'transparent', color: '#fff' }}>{actionLabel} →</button>}{onPlan && status !== 'cancelled' && (() => { const p = planSummary(s); return (p.count || !past) ? <button onClick={onPlan} aria-label={p.count ? `Session plan for ${s.title}: ${p.count} activities` : `Build a plan for ${s.title}`} style={flowButton}><Icon name="📋" /> {p.count ? `Plan · ${p.count}` : 'Build plan'}</button> : null })()}<button onClick={onView} aria-label={`View ${terms.session} details for ${s.title}`} style={flowButton}>Details</button>{!isMobile && !past && needsVols && <button onClick={onVolunteers} style={flowButton}>Assign volunteers</button>}</div>
+    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{status !== 'cancelled' && <button onClick={action} style={{ ...flowButton, flex: isMobile ? '1 1 auto' : undefined, background: brandGradient || primary, borderColor: 'transparent', color: '#fff' }}>{actionLabel} →</button>}{onPlan && status !== 'cancelled' && (() => { const p = planSummary(s); return (p.count || !past) ? <button onClick={onPlan} aria-label={p.count ? `Session plan for ${s.title}: ${p.count} activities` : `Build a plan for ${s.title}`} style={flowButton}><Icon name="📋" /> {p.count ? `Plan · ${p.count}` : 'Build plan'}</button> : null })()}{past && onAskFeedback && status !== 'cancelled' && <button onClick={onAskFeedback} aria-label={`Ask the people at ${s.title} how it went`} style={flowButton}><Icon name="📤" /> Ask how it went</button>}<button onClick={onView} aria-label={`View ${terms.session} details for ${s.title}`} style={flowButton}>Details</button>{!isMobile && !past && needsVols && <button onClick={onVolunteers} style={flowButton}>Assign volunteers</button>}</div>
   </article>
 }
 
@@ -2265,6 +2268,16 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
             </button>
           ))}
         </div>
+
+        {tab === 'needs_review' ? (
+          <Hint id="sessions-follow-up" title="What Follow-up is for" style={{ marginBottom: 14 }}>
+            Finished {terms.sessions} wait here to be reviewed: a reflection, what people thought, and anything flagged on the card. Each leaves once nothing is owed.
+          </Hint>
+        ) : (
+          <Hint id="sessions-how-it-works" title={`How a ${terms.session} runs`} style={{ marginBottom: 14 }}>
+            Plan it here. On the day, open its register from Home and sign people in. When everyone has gone, close the register; it then waits under Follow-up to be reviewed.
+          </Hint>
+        )}
 
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 16 }}>
           <input type="search" aria-label={`Search ${terms.sessions}`} value={search} onChange={e => setSearch(e.target.value)} placeholder="Search by name or location…" style={{ ...flowInput, flex: '1 1 240px' }} />

@@ -77,18 +77,21 @@ export default function OrgPageHero({ org, mobile, title, subtitle, label, detai
       <div style={{ position: 'absolute', width: 410, height: 410, right: -60, top: -190, border: '1px solid #ffffff1f', borderRadius: '50%', transform: 'rotate(-20deg) scaleY(.5)' }} />
     </div>
     <div style={{ position: 'relative' }}>
-      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 16, marginBottom: mobile ? 14 : 20 }}>
-        <OrgLogo org={org} height={mobile ? 44 : 60} maxWidth={mobile ? 170 : 240} />
-        {!mobile && label && <div style={{ textAlign: 'right', padding: '9px 14px', borderRadius: 14, background: '#0000002e', border: '1px solid #ffffff26', flexShrink: 0 }}>
+      {!mobile && <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 16, marginBottom: 20 }}>
+        <OrgLogo org={org} height={60} maxWidth={240} />
+        {label && <div style={{ textAlign: 'right', padding: '9px 14px', borderRadius: 14, background: '#0000002e', border: '1px solid #ffffff26', flexShrink: 0 }}>
           <div style={{ color: '#ffffffcc', fontSize: 10, fontWeight: 800, letterSpacing: 1.4, textTransform: 'uppercase', marginBottom: 4 }}>{label}</div>
           <div style={{ fontSize: 13, fontWeight: 700 }}>{detail}</div>
         </div>}
-      </div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6 }}>
-        <span aria-hidden="true" style={{ width: 22, height: 3, borderRadius: 3, background: brand.accent, flexShrink: 0 }} />
+      </div>}
+      {/* On a phone the logo sits beside the name: on a row of its own it
+          pushed every page's content most of a screen down. */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: mobile ? 8 : 6 }}>
+        {mobile ? <OrgLogo org={org} height={32} maxWidth={110} />
+          : <span aria-hidden="true" style={{ width: 22, height: 3, borderRadius: 3, background: brand.accent, flexShrink: 0 }} />}
         <span style={{ fontSize: mobile ? 11 : 12, fontWeight: 800, letterSpacing: 1.6, textTransform: 'uppercase', color: '#ffffffe0', overflowWrap: 'anywhere' }}>{name}</span>
       </div>
-      <h1 style={{ fontFamily: 'var(--font-display, inherit)', fontSize: mobile ? 30 : 42, lineHeight: 1.08, fontWeight: 800, letterSpacing: -1, margin: 0, color: '#fff' }}>{title}</h1>
+      <h1 style={{ fontFamily: 'var(--font-display, inherit)', fontSize: mobile ? 28 : 42, lineHeight: 1.08, fontWeight: 800, letterSpacing: -1, margin: 0, color: '#fff' }}>{title}</h1>
       {/* What this page is for comes first; the organisation's own strapline
           is the fallback (it still leads on Home and at sign-in). */}
       {(subtitle || org?.slogan) && <p style={{ margin: '8px 0 0', fontSize: mobile ? 13 : 15, lineHeight: 1.5, color: '#ffffffd6', maxWidth: 560 }}>{subtitle || org?.slogan}</p>}

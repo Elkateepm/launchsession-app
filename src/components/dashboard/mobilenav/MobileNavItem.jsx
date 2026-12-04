@@ -84,8 +84,8 @@ export default function MobileNavItem({ icon: Icon, label, active, onClick, badg
             transition={{ type: 'spring', stiffness: 640, damping: 18 }}
             style={{
               position: 'absolute', top: -5, right: -8,
-              background: '#EF4444', color: '#fff', fontSize: 9, fontWeight: 900,
-              borderRadius: 99, minWidth: 15, height: 15, padding: '0 3px',
+              background: '#EF4444', color: '#fff', fontSize: 10.5, fontWeight: 900,
+              borderRadius: 99, minWidth: 17, height: 17, padding: '0 4px',
               display: 'flex', alignItems: 'center', justifyContent: 'center',
               border: '1.5px solid rgba(10,15,30,0.92)',
             }}
@@ -95,12 +95,14 @@ export default function MobileNavItem({ icon: Icon, label, active, onClick, badg
         )}
       </motion.span>
       <motion.span
-        animate={{ opacity: active ? 1 : 0.72 }}
+        animate={{ opacity: active ? 1 : 0.9 }}
         transition={{ duration: 0.22 }}
         style={{
           position: 'relative', zIndex: 1,
-          fontSize: 10, fontWeight: active ? 800 : 600,
-          color: active ? '#fff' : 'rgba(255,255,255,0.55)',
+          // 11px and 0.7 white (under 0.9 opacity): at 10px and 0.55 x 0.72 the
+          // labels were about 3:1 against the bar.
+          fontSize: 11, fontWeight: active ? 800 : 650,
+          color: active ? '#fff' : 'rgba(255,255,255,0.78)',
           letterSpacing: -0.1,
           // Labels are the organisation's own words, so this is not a fixed set
           // of short nouns: the default for People is "Young People", and

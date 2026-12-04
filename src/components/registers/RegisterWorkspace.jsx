@@ -5,6 +5,7 @@ import { londonDate } from '../../lib/sessionPhase'
 import Icon from '../../lib/icons'
 import SignedImg from '../shared/SignedImg'
 import OrgPageHero, { orgBrand, heroButtons } from '../shared/OrgPageHero'
+import Hint from '../shared/Hint'
 import { ageOnDate, groupFor, registerView, UNGROUPED } from './registerView'
 
 const button = { minHeight: 44, minWidth: 44, borderRadius: 12, padding: '10px 15px', border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', font: 'inherit', fontSize: 13, fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8 }
@@ -116,6 +117,12 @@ export default function RegisterWorkspace({ org, terms, people, sessions, sessio
         </div>}
         </div>
       </section>
+      {session && (
+        <Hint id="registers-how-it-works" title="Taking the register" style={{ marginBottom: 14 }}>
+          {closed ? `This register is closed. Open it to see who came, or correct a mark if something was missed.`
+            : `Tap a name to sign someone in, and again when they leave. At the end, press Close register: anyone not marked can be marked absent in one go.`}
+        </Hint>
+      )}
       {attendanceError && <div role="alert" style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', padding: 12, borderRadius: 12, background: 'var(--warn-bg)', color: 'var(--warn-text)', marginBottom: 12 }}><span style={{ flex: 1, fontSize: 13 }}>{attendanceError}</span><button onClick={onRetryAttendance} style={button}>Retry attendance</button></div>}
       {offline && <p role="status" style={{ background: 'var(--warn-bg)', color: 'var(--warn-text)', borderRadius: 12, padding: 12, fontSize: 13 }}>Showing saved data. Attendance totals may be out of date until your connection returns.</p>}
       <nav aria-label="Register views" style={{ borderBottom: '1px solid var(--border)', display: 'flex', gap: mobile ? 14 : 20, alignItems: 'center', flexWrap: 'nowrap' }}>

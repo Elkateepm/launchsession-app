@@ -87,6 +87,9 @@ function WhoIsComing({ form, setForm, people, groups, expected, org, onGroupsCha
         <Chip on={form.allow_walk_ins} onClick={() => setForm(f => ({ ...f, allow_walk_ins: !f.allow_walk_ins }))}>Walk-ins</Chip>
         <button type="button" className="sf-chip sf-chip--add" aria-expanded={picking} onClick={() => setPicking(v => !v)}>{picking ? 'Done' : form.child_ids.length ? `${form.child_ids.length} by name` : 'Add by name'}</button>
       </div>}
+      {!locked && !picking && !form.bubbles.length && !form.child_ids.length && (
+        <p className="sf-hint">{chips.length ? `Pick a group and everyone in it goes on the register. ` : ''}Walk-ins lets you add people on the day; you can also add {terms.people} by name.</p>
+      )}
       {picking && !locked && (
         <div className="sf-pop" style={{ marginTop: 10 }}>
           {people.length > 8 && <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
@@ -114,6 +117,7 @@ export default function Essentials({ form, setForm, errors, startFrom, isEditing
   const length = durationLabel(form)
   return (
     <section id="sf-essentials" className="sf-card sf-fields">
+      {!isEditing && <p className="sf-hint" style={{ margin: 0 }}>Only a name, date and times are needed. Everything else can be added now or later, and the register is ready on the day.</p>}
       <div>
         <Field id="sf-title" label="Name" className="sf-input--title" value={form.title} error={errors.title} placeholder="e.g. Friday youth night" autoComplete="off" enterKeyHint="next" onChange={e => set('title', e.target.value)} />
         {startFrom}

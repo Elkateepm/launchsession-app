@@ -81,7 +81,10 @@ export default function RegisterSheet({ sessionId, org, authUserId, userRole, on
 
   return createPortal(
     <div role="dialog" aria-modal="true" aria-label="Register" style={{
-      position: 'fixed', inset: 0, zIndex: 1000, display: 'flex', flexDirection: 'column',
+      // Over the phone's bottom bar (9999), which otherwise covered Notes and
+      // Close register at the foot of the register; under the register's own
+      // windows (10200 and up).
+      position: 'fixed', inset: 0, zIndex: 10100, display: 'flex', flexDirection: 'column',
       background: isMobile ? '#0B1023' : 'rgba(8,11,23,0.7)',
       alignItems: isMobile ? 'stretch' : 'center', justifyContent: isMobile ? 'flex-start' : 'center',
       padding: isMobile ? 0 : 24, boxSizing: 'border-box',
@@ -91,7 +94,7 @@ export default function RegisterSheet({ sessionId, org, authUserId, userRole, on
         display: 'flex', flexDirection: 'column', overflow: 'hidden', borderRadius: isMobile ? 0 : 26, flex: isMobile ? 1 : undefined,
       }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 8, padding: '14px 14px 0', background: '#0B1023' }}>
-          <button type="button" onClick={onClose} aria-label="Close register" style={{
+          <button type="button" onClick={onClose} aria-label="Leave the register (it stays open)" style={{
             width: 44, height: 44, borderRadius: '50%', border: '1px solid rgba(255,255,255,0.2)',
             background: 'rgba(255,255,255,0.1)', color: '#fff', fontSize: 18, fontWeight: 700,
             display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer',

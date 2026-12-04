@@ -115,3 +115,16 @@ test('view-only roles cannot close a register', async () => {
   expect(screen.getByRole('button', { name: 'Close register' })).toBeDisabled()
   expect(updates).toHaveLength(0)
 })
+
+test('a greyed-out Close register says why', async () => {
+  attendance = [{ id: 'a1', status: 'signed_in' }]
+  render(<EndSessionFlow {...props} />)
+  expect(await screen.findByText(/1 still signed in: sign them out first/)).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Close register' })).toHaveAttribute('aria-describedby', 'close-blocked')
+})
+
+test('the Quick review QR is not offered where Forms is not part of the plan', async () => {
+  render(<EndSessionFlow {...props} />)
+  await screen.findByRole('button', { name: 'Close register' })
+  expect(screen.queryByRole('button', { name: /Show QR/ })).not.toBeInTheDocument()
+})
