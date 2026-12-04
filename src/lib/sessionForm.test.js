@@ -1,6 +1,7 @@
 import {
-  addedByName, changeLabels, changedColumns, earlierPlans, emptyForm, endDateFor, expectedIds, missingToSave, nextDateFor,
+  addedByName, canRepeat, changeLabels, changedColumns, earlierPlans, emptyForm, endDateFor, expectedIds, missingToSave, nextDateFor,
   restoreDraft, sessionToForm, stillToDo, templateToForm, whenLine, withDate, withStart, withType, worthKeeping,
+  defaultUntil, lastWeekly, plannedDates, weeklyDates,
 } from './sessionForm'
 
 const today = '2026-12-03' // a Thursday
@@ -123,5 +124,55 @@ describe('before the day', () => {
   })
   test('a session that has been and gone is left alone', () => {
     expect(labels({ ...ready, lead_staff_id: '' }, { past: true })).toEqual([])
+  })
+})
+
+describe('every week', () => {
+  test('the same weekday, seven days apart, up to and including the end date', () => {
+    expect(weeklyDates('2026-12-04', '2027-01-08')).toEqual(['2026-12-04', '2026-12-11', '2026-12-18', '2026-12-25', '2027-01-01', '2027-01-08'])
+  })
+  test('an end date between two weeks stops at the week before it', () => {
+    expect(weeklyDates('2026-12-04', '2026-12-17')).toEqual(['2026-12-04', '2026-12-11'])
+  })
+  test('the clocks changing does not move a date', () => {
+    // UK clocks go forward on Sunday 28 March 2027 and back on Sunday 31 October.
+    expect(weeklyDates('2027-03-19', '2027-04-02')).toEqual(['2027-03-19', '2027-03-26', '2027-04-02'])
+    expect(weeklyDates('2027-10-22', '2027-11-05')).toEqual(['2027-10-22', '2027-10-29', '2027-11-05'])
+  })
+  test('no end date, or one before the next week, is only the first', () => {
+    expect(weeklyDates('2026-12-04', '')).toEqual(['2026-12-04'])
+    expect(weeklyDates('2026-12-04', '2026-12-10')).toEqual(['2026-12-04'])
+    expect(weeklyDates('2026-12-04', '2026-11-01')).toEqual(['2026-12-04'])
+    expect(weeklyDates('', '2027-01-08')).toEqual([])
+  })
+  test('never more than half a year', () => {
+    const dates = weeklyDates('2026-12-04', '2028-01-01')
+    expect(dates).toHaveLength(26)
+    expect(dates[25]).toBe('2027-05-28')
+    expect(lastWeekly('2026-12-04')).toBe('2027-05-28')
+  })
+  test('a new repeat runs to ten', () => {
+    expect(defaultUntil('2026-12-04')).toBe('2027-02-05')
+    expect(weeklyDates('2026-12-04', defaultUntil('2026-12-04'))).toHaveLength(10)
+  })
+  test('repeats only when asked, and only a session on one day', () => {
+    const form = { ...blank(), session_date: '2026-12-04', end_date: '2026-12-04', repeat_until: '2026-12-18' }
+    expect(plannedDates(form)).toEqual(['2026-12-04'])
+    expect(plannedDates({ ...form, repeat_weekly: true })).toEqual(['2026-12-04', '2026-12-11', '2026-12-18'])
+    // A weekend away is not a weekly club; a day trip can be.
+    const away = { ...withType({ ...form, repeat_weekly: true }, 'trip'), end_date: '2026-12-06' }
+    expect(canRepeat(away)).toBe(false)
+    expect(plannedDates(away)).toEqual(['2026-12-04'])
+    expect(plannedDates({ ...away, end_date: '2026-12-04' })).toHaveLength(3)
+    // Running past midnight is still one evening a week.
+    expect(plannedDates({ ...form, repeat_weekly: true, start_time: '22:00', end_time: '01:00' })).toHaveLength(3)
+    expect(plannedDates({ ...form, session_date: '' })).toEqual([])
+  })
+  test('a repeat is kept with the draft on this device', () => {
+    const planned = { ...blank(), repeat_weekly: true, repeat_until: '2027-02-05' }
+    expect(worthKeeping(planned, blank())).toBe(true)
+    expect(restoreDraft({ ...planned, title: 'Youth club' }, today)).toMatchObject({ repeat_weekly: true, repeat_until: '2027-02-05' })
+    // A draft from before there was a repeat starts without one.
+    expect(restoreDraft({ title: 'Youth club', session_date: '2026-12-11' }, today)).toMatchObject({ repeat_weekly: false, repeat_until: '' })
   })
 })

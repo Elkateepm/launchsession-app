@@ -88,7 +88,7 @@ export function emptyForm(today = londonDate()) {
     medication_support_required: false, venue_confirmation_required: false,
     emergency_contact_sheet_required: false, reflection_required: true,
     form_ids: [], outcome_areas: [], pending_risk_assessment_id: null,
-    still_planning: false,
+    still_planning: false, repeat_weekly: false, repeat_until: '',
   }
 }
 
@@ -178,6 +178,37 @@ export function whenLine(form) {
   const date = format(parseISO(form.session_date), 'EEE d MMM')
   const dates = canSpanDays(form) && end > form.session_date ? `${date} to ${format(parseISO(end), 'EEE d MMM')}` : date
   return form.start_time ? `${dates}, ${hhmm(form.start_time)}${form.end_time ? `–${hhmm(form.end_time)}` : ''}` : dates
+}
+
+// ─── Every week ─────────────────────────────────────────────────
+
+/** Half a year of a weekly club at most. Longer than that is planned again later. */
+export const MAX_WEEKLY = 26
+
+/** The furthest a weekly repeat starting on `first` can reach. */
+export const lastWeekly = first => (first ? day(first, (MAX_WEEKLY - 1) * 7) : '')
+
+/** Where a new repeat stops until it is changed: ten in all. */
+export const defaultUntil = first => day(first, 9 * 7)
+
+/**
+ * The dates of a weekly repeat: `first`, then every seven days up to and
+ * including `until`, and never more than MAX_WEEKLY of them.
+ */
+export function weeklyDates(first, until, max = MAX_WEEKLY) {
+  if (!first) return []
+  const dates = [first]
+  for (let d = day(first, 7); until && d <= until && dates.length < max; d = day(d, 7)) dates.push(d)
+  return dates
+}
+
+/** A trip over several days is not a weekly club, and its copies could overlap. */
+export const canRepeat = form => !!form.session_date && !(canSpanDays(form) && endDateFor(form) > form.session_date)
+
+/** Every date this form would create a session on. */
+export function plannedDates(form) {
+  if (!form.session_date) return []
+  return form.repeat_weekly && canRepeat(form) ? weeklyDates(form.session_date, form.repeat_until) : [form.session_date]
 }
 
 // ─── What it insists on ─────────────────────────────────────────

@@ -2,7 +2,7 @@
 // staff, the register, volunteer roles, forms, outcomes, risk assessment.
 
 import { supabase } from './supabase'
-import { addedByName, changedColumns, difference, expectedIds } from './sessionForm'
+import { addedByName, changedColumns, difference, expectedIds, sessionColumns, withDate } from './sessionForm'
 
 /**
  * Everything attached to a session, in the form's own shape. Throws if any of
@@ -46,6 +46,56 @@ export async function partsToCopy(session, children) {
 }
 
 export const volunteerSlots = form => form.volunteer_slots.map(v => ({ role: v.role.trim() || 'Volunteer', spaces_required: parseInt(v.spaces_required, 10) || 1 }))
+
+/** What create_session_with_dependencies is sent for this form. */
+export function createArgs(form, status) {
+  const any = list => (list.length ? list : null)
+  return {
+    ...Object.fromEntries(Object.entries(sessionColumns(form)).map(([k, v]) => [`p_${k}`, v])),
+    p_status: status, p_rotation_slots: null,
+    p_child_ids: any(form.child_ids), p_supporting_staff_ids: any(form.supporting_staff_ids.filter(id => id !== form.lead_staff_id)),
+    p_volunteer_slots: any(volunteerSlots(form)), p_form_ids: any(form.form_ids), p_outcome_areas: any(form.outcome_areas),
+    p_pending_risk_assessment_id: form.pending_risk_assessment_id || null,
+  }
+}
+
+/** A new id for the sessions of one weekly repeat. */
+export function newSeriesId() {
+  const c = typeof window === 'undefined' ? undefined : window.crypto
+  if (c?.randomUUID) return c.randomUUID()
+  const b = c?.getRandomValues ? c.getRandomValues(new Uint8Array(16)) : Uint8Array.from({ length: 16 }, () => Math.floor(Math.random() * 256))
+  b[6] = (b[6] & 0x0f) | 0x40; b[8] = (b[8] & 0x3f) | 0x80
+  const hex = [...b].map(x => x.toString(16).padStart(2, '0')).join('')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+}
+
+/**
+ * The session on each of `dates`, one call per date and one after another, so
+ * a date that fails does not take the others with it. With a series id they
+ * go through create_session_in_series, and the team is told once, not once a
+ * date. If the very first fails, nothing more is tried: whatever refused it
+ * (an expired check, a plan that has ended) would refuse every one.
+ *
+ * Returns the sessions made and every date not made, each with the reason.
+ */
+export async function createSessions(form, status, dates, seriesId = null, onEach = () => {}) {
+  const made = [], missed = []
+  for (const [i, date] of dates.entries()) {
+    const args = createArgs(withDate(form, date), status)
+    let result
+    try {
+      result = await (seriesId ? supabase.rpc('create_session_in_series', { ...args, p_series_id: seriesId }) : supabase.rpc('create_session_with_dependencies', args))
+    } catch (e) { result = { error: e } }
+    if (!result?.error && result?.data?.session) made.push(result.data.session)
+    else missed.push({ date, message: result?.error?.message })
+    onEach(i + 1)
+    if (!made.length) {
+      missed.push(...dates.slice(i + 1).map(rest => ({ date: rest, message: missed[0].message })))
+      break
+    }
+  }
+  return { made, missed }
+}
 
 /**
  * Save an edited session by writing only what changed.
