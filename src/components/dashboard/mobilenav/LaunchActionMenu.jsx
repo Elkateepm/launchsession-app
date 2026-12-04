@@ -24,11 +24,13 @@ export default function LaunchActionMenu({ open, onClose, actions, reducedMotion
   const fadeTransition = reducedMotion ? { duration: 0.12 } : { type: 'spring', stiffness: 420, damping: 34 }
 
   const enriched = (actions || []).map(a => ({ ...ACTION_META[a.key], ...a }))
+  // Today's live, ending or about-to-start sessions (see launchFocus.js).
+  const focus = enriched.filter(a => a.emphasis === 'focus')
   const primary = enriched.filter(a => a.emphasis === 'primary')
   const danger = enriched.filter(a => a.emphasis === 'danger')
   const grouped = []
   enriched
-    .filter(a => a.emphasis !== 'primary' && a.emphasis !== 'danger')
+    .filter(a => a.emphasis !== 'primary' && a.emphasis !== 'danger' && a.emphasis !== 'focus')
     .forEach(a => {
       const name = a.group || 'Quick actions'
       const existing = grouped.find(g => g.name === name)
@@ -64,6 +66,7 @@ export default function LaunchActionMenu({ open, onClose, actions, reducedMotion
         icon={a.icon}
         label={a.label}
         hint={a.hint}
+        tag={a.tag}
         color={a.color}
         variant={variant}
         onClick={() => { onClose(); a.onSelect(); }}
@@ -120,6 +123,14 @@ export default function LaunchActionMenu({ open, onClose, actions, reducedMotion
             </div>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+              {focus.length > 0 && (
+                <div role="group" aria-label="Happening today" style={{ display: 'flex', flexDirection: 'column', gap: 7, paddingBottom: 10, marginBottom: 3, borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
+                  <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: 0.9, textTransform: 'uppercase', color: 'rgba(255,255,255,0.6)', padding: '0 4px' }}>
+                    Happening today
+                  </div>
+                  {focus.map(a => renderRow(a, 'primary'))}
+                </div>
+              )}
               {primary.map(a => renderRow(a, 'primary'))}
 
               {grouped.map(group => (

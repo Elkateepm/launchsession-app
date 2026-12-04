@@ -16,7 +16,7 @@ import { withAlpha } from '../../../lib/withAlpha'
 //   primary — the action people opened the menu for, tinted and slightly taller
 //   default — everything else
 //   danger  — safeguarding, visually separated so it's never a mis-tap
-export default function QuickActionItem({ icon: Icon, label, hint, color = '#8B5CF6', variant = 'default', onClick }) {
+export default function QuickActionItem({ icon: Icon, label, hint, tag, color = '#8B5CF6', variant = 'default', onClick }) {
   const [pressed, setPressed] = useState(false)
   const reduced = useReducedMotion()
   const isPrimary = variant === 'primary'
@@ -35,7 +35,7 @@ export default function QuickActionItem({ icon: Icon, label, hint, color = '#8B5
   return (
     <motion.button
       onClick={onClick}
-      aria-label={hint ? `${label} — ${hint}` : label}
+      aria-label={[tag, label, hint].filter(Boolean).join(' — ')}
       onPointerDown={() => setPressed(true)}
       onPointerUp={() => setPressed(false)}
       onPointerLeave={() => setPressed(false)}
@@ -71,9 +71,17 @@ export default function QuickActionItem({ icon: Icon, label, hint, color = '#8B5
       </motion.span>
 
       <span style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0, flex: 1 }}>
-        <span style={{ fontSize: isPrimary ? 15 : 14, fontWeight: 800, color: '#fff', lineHeight: 1.2 }}>{label}</span>
+        <span style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap', fontSize: isPrimary ? 15 : 14, fontWeight: 800, color: '#fff', lineHeight: 1.2 }}>
+          {label}
+          {tag && (
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 10.5, fontWeight: 900, letterSpacing: 0.4, textTransform: 'uppercase', padding: '3px 8px', borderRadius: 99, background: withAlpha(color, '33'), color: '#fff' }}>
+              <span aria-hidden="true" style={{ width: 6, height: 6, borderRadius: 99, background: color }} />
+              {tag}
+            </span>
+          )}
+        </span>
         {hint && (
-          <span style={{ fontSize: 11.5, fontWeight: 500, color: 'rgba(255,255,255,0.52)', lineHeight: 1.3 }}>{hint}</span>
+          <span style={{ fontSize: 12, fontWeight: 500, color: 'rgba(255,255,255,0.7)', lineHeight: 1.35 }}>{hint}</span>
         )}
       </span>
 

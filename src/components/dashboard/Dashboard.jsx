@@ -43,6 +43,8 @@ import TeamCentre from '../team/TeamCentre'
 import Payments from '../payments/Payments'
 import ResourceCentre from '../resources/ResourceCentre'
 import MobileBottomNav from './mobilenav/MobileBottomNav'
+import { ClipboardIcon } from './mobilenav/icons'
+import { launchFocus, focusWords } from './mobilenav/launchFocus'
 import {
   dockDestinations, moreSections, itemLabel, badgeCount, totalBadges,
 } from './mobilenav/mobileNav'
@@ -510,6 +512,10 @@ const PROFILE_MENU_ITEMS = [
 const WelcomeTour = lazy(() => import('../tour/WelcomeTour'))
 const HelpCentre = lazy(() => import('../help/HelpCentre'))
 
+// Launch's "Happening today" rows: green while live, amber once it has ended
+// with the register still open, blue when it is about to start.
+const FOCUS_COLOURS = { live: '#22C55E', finish: '#F59E0B', soon: '#60A5FA' }
+
 // One line under each area in the phone's More sheet, so a tile says what is
 // behind it. Icons and one-word names were all a newcomer had to go on.
 const MORE_HINTS = {
@@ -604,6 +610,7 @@ export default function Dashboard({ session, org }) {
   const [showQRSheet, setShowQRSheet] = React.useState(false);
   const [showReportIncident, setShowReportIncident] = React.useState(false);
   const [navBadges, setNavBadges] = React.useState({ registers: 0, mentoring: 0, volunteers: 0 })
+  const [todaySessions, setTodaySessions] = React.useState([])
   const isMobileBottomNav = useMobileBottomNav()
   const { isTablet } = useBreakpoint()
   const [tabletNavOpen, setTabletNavOpen] = React.useState(false)
@@ -728,7 +735,8 @@ export default function Dashboard({ session, org }) {
     const load = async () => {
       const todayStr = todayInLondon()
       const [{ data: sess }, { count: mentoringCount }, { data: asks }] = await Promise.all([
-        supabase.from('sessions').select('id').eq('org_id', org.id).eq('session_date', todayStr),
+        // Enough of each row to tell live from ended (see launchFocus.js).
+        supabase.from('sessions').select('id, title, session_date, end_date, start_time, end_time, status, cancelled_at, closed_at, session_type').eq('org_id', org.id).eq('session_date', todayStr),
         supabase.from('mentoring_referrals').select('id', { count: 'exact', head: true }).eq('org_id', org.id).eq('status', 'awaiting_match'),
         supabase.from('session_volunteer_requests').select('session_id').eq('org_id', org.id).eq('status', 'requested'),
       ])
@@ -748,6 +756,7 @@ export default function Dashboard({ session, org }) {
         registerCount = count || 0
       }
       setNavBadges({ registers: registerCount, mentoring: mentoringCount || 0, volunteers: volunteerAsks })
+      setTodaySessions(sess || [])
     }
     load()
     // A hidden tab has nobody looking at it; catch up when it is shown again.
@@ -949,6 +958,16 @@ export default function Dashboard({ session, org }) {
 
   // Every count the mobile bar can show, in one shape, so the dock badges, the
   // More roll-up and the sheet all read from the same numbers.
+  // Launch on a phone leads with today's register: live now, ended but still
+  // open, or about to start. Re-read with the badge every 30 seconds, so the
+  // item changes from "Open live register" to "Finish" as the session ends.
+  const canOpenRegisters = hasModule('registers') && moduleLevel('registers') !== 'none' && !hiddenItems.includes('registers')
+  const launchFocusActions = canOpenRegisters ? launchFocus(todaySessions).map(f => ({
+    key: `focus:${f.session.id}`, emphasis: 'focus', kind: f.kind, ...focusWords(f, terms),
+    icon: ClipboardIcon, color: FOCUS_COLOURS[f.kind],
+    onSelect: () => handleSetTab('registers', { sessionId: f.session.id }),
+  })) : []
+
   const mobileBadges = React.useMemo(
     () => ({ ...navBadges, forms: unreadSubs.length }),
     [navBadges, unreadSubs.length]
@@ -1520,6 +1539,7 @@ export default function Dashboard({ session, org }) {
             onReportIncident={() => { setShowProfile(false); setShowReportIncident(true) }}
             onAddVolunteer={() => handleSetTab('volunteers')}
             onScanQR={() => { setShowProfile(false); setShowQRSheet(true) }}
+            focusActions={launchFocusActions}
           />
         )}
         {showQRSheet && <QRShareSheet org={org} onClose={() => setShowQRSheet(false)} />}

@@ -18,7 +18,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 // screen for the entire session, next to whatever the user was actually
 // reading — and it kept the compositor busy on a phone all day to say nothing.
 // Motion here is now tied to what the user does: press, and open/close.
-export default function LaunchActionButton({ open, onClick, reducedMotion }) {
+export default function LaunchActionButton({ open, onClick, reducedMotion, live = false }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, flexShrink: 0 }}>
       <div style={{ position: 'relative', width: 56, height: 56 }}>
@@ -53,7 +53,7 @@ export default function LaunchActionButton({ open, onClick, reducedMotion }) {
       </AnimatePresence>
       <motion.button
         onClick={onClick}
-        aria-label={open ? 'Close quick actions' : 'Open quick actions'}
+        aria-label={open ? 'Close quick actions' : live ? 'Open quick actions (a session is live)' : 'Open quick actions'}
         aria-expanded={open}
         whileTap={{ scale: 0.93 }}
         animate={{ rotate: open ? 45 : 0 }}
@@ -78,6 +78,10 @@ export default function LaunchActionButton({ open, onClick, reducedMotion }) {
           />
         </svg>
       </motion.button>
+      {/* Still, not pulsing: the bar is on screen all day (see above). */}
+      {live && !open && (
+        <span aria-hidden="true" style={{ position: 'absolute', top: 1, right: 1, width: 14, height: 14, borderRadius: '50%', background: '#22C55E', border: '2.5px solid #0B1023', boxSizing: 'border-box', pointerEvents: 'none' }} />
+      )}
       </div>
       <span style={{ fontSize: 11, fontWeight: 800, color: open ? '#A78BFA' : 'rgba(255,255,255,0.78)', whiteSpace: 'nowrap' }}>Launch</span>
     </div>
