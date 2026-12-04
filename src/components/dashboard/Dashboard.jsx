@@ -510,6 +510,29 @@ const PROFILE_MENU_ITEMS = [
 const WelcomeTour = lazy(() => import('../tour/WelcomeTour'))
 const HelpCentre = lazy(() => import('../help/HelpCentre'))
 
+// One line under each area in the phone's More sheet, so a tile says what is
+// behind it. Icons and one-word names were all a newcomer had to go on.
+const MORE_HINTS = {
+  today: () => 'What is on and what needs you',
+  calendar: () => 'Everything, by day',
+  planner: t => `Plan and review ${t.sessions}`,
+  projects: () => 'Holiday clubs and runs of days',
+  registers: () => 'Who is here, live',
+  children: () => 'Profiles, contacts and consents',
+  team: () => 'Staff accounts and access',
+  volunteers: () => 'Rota, cover and training',
+  office: () => 'Forms, newsletters, HR, payments',
+  safeguarding: () => 'Concerns and cases',
+  risk_assessments: () => 'Assessments and reviews',
+  medical_alerts: () => 'Allergies and conditions',
+  reports: () => 'Reports for funders and the team',
+  impact_outcomes: () => 'Outcomes you record',
+  messaging: () => 'Messages to families and staff',
+  settings: () => 'Your workspace',
+  branding: () => 'Logo, colours and font',
+  help: () => 'Guides and how to reach us',
+}
+
 export default function Dashboard({ session, org }) {
   const [tab, setTab] = useState(() => {
     // A page reload fully remounts this component, wiping any in-memory
@@ -1459,6 +1482,7 @@ export default function Dashboard({ session, org }) {
                         >
                           <div style={{ fontSize: 24, marginBottom: 8, color: 'var(--text)' }}><Icon name={item.icon} size={24} /></div>
                           <div style={{ fontSize: 14, fontWeight: 900, color: 'var(--text)' }}>{itemLabel(item, terms)}</div>
+                          {MORE_HINTS[item.id] && <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text3)', marginTop: 3, lineHeight: 1.35 }}>{MORE_HINTS[item.id](terms)}</div>}
                           {badge > 0 && (
                             <motion.span
                               initial={prefersReducedMotion ? false : { scale: 0.2 }}

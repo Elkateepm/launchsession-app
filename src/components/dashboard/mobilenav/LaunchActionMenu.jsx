@@ -124,7 +124,7 @@ export default function LaunchActionMenu({ open, onClose, actions, reducedMotion
 
               {grouped.map(group => (
                 <div key={group.name} style={{ display: 'flex', flexDirection: 'column', gap: 7, marginTop: 5 }}>
-                  <div style={{ fontSize: 10, fontWeight: 800, letterSpacing: 0.9, textTransform: 'uppercase', color: 'rgba(255,255,255,0.34)', padding: '0 4px' }}>
+                  <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: 0.9, textTransform: 'uppercase', color: 'rgba(255,255,255,0.6)', padding: '0 4px' }}>
                     {group.name}
                   </div>
                   {group.items.map(a => renderRow(a, 'default'))}

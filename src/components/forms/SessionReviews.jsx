@@ -10,6 +10,7 @@ import { sessionDay } from './sessionFeedback'
 import { TONES, toneOf, outOfTen, reviewPulse, commonWords, reviewChips } from './reviewRules'
 import ReviewChips from './ReviewChips'
 import MoodFace from './MoodFace'
+import Hint from '../shared/Hint'
 
 // Forms → Reviews: how each session that has run went, as people told it.
 //
@@ -377,6 +378,10 @@ export default function SessionReviews({ reviews, forms, loading, onAsk, onQuick
   return (
     <div>
       <Pulse pulse={pulse} words={words} onPick={r => setOpen(r.session.id)} isMobile={isMobile} />
+
+      <Hint id="reviews-how-the-mood-works" title="Where the mood comes from" style={{ marginBottom: 16 }}>
+        Each reply's first scale question (such as "How was today?") gives a mark, with the best answer counting as 10. The lead's reflection rating counts as one more. For more replies, put the Quick review QR code up at the end of a {terms.session}.
+      </Hint>
 
       <h2 style={{ margin: '0 2px 10px', fontSize: 17, fontWeight: 900, color: 'var(--text)', letterSpacing: -0.2 }}>
         Finished {terms.sessions} <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text3)' }}>{reviews.length}</span>

@@ -46,6 +46,7 @@ test('only the close button closes it: not Escape, not a click outside', async (
   fireEvent.keyDown(window, { key: 'Escape' })
   fireEvent.click(screen.getByRole('dialog', { name: 'Register' }))
   expect(onClose).not.toHaveBeenCalled()
-  fireEvent.click(screen.getByRole('button', { name: 'Close register' }))
+  // Named for what it does: "Close register" is the action that ends the session.
+  fireEvent.click(screen.getByRole('button', { name: /Leave the register/ }))
   expect(onClose).toHaveBeenCalledTimes(1)
 })

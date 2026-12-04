@@ -2,6 +2,9 @@ import React, { useCallback, useEffect, useRef, useState } from 'react'
 import OverlayPortal from '../shared/OverlayPortal'
 import { supabase } from '../../lib/supabase'
 import { useTerms } from '../../context/OrgContext'
+import { useModuleAccess } from '../../context/ModuleAccessContext'
+import { makeModuleLevel } from '../../lib/moduleAccess'
+import QuickReviewSheet from '../forms/QuickReview'
 
 export const attendanceToResolve = rows => ({
   onsite: rows.filter(row => row.status === 'signed_in').length,
@@ -9,6 +12,28 @@ export const attendanceToResolve = rows => ({
 })
 
 const button = { minHeight: 44, padding: '12px 16px', borderRadius: 12, border: '1px solid var(--border)', background: 'var(--surface, #fff)', color: 'var(--text, #111827)', fontSize: 14, fontWeight: 700, cursor: 'pointer' }
+
+// Where the session is in its finish: the three steps as a bar, the current
+// one filled, the done ones ticked. It was one line of capitals.
+function Steps({ at }) {
+  const steps = ['Attendance', 'Close', 'Reflect']
+  return (
+    <ol aria-label="Finishing steps" style={{ display: 'flex', gap: 6, listStyle: 'none', padding: 0, margin: '0 0 4px' }}>
+      {steps.map((label, i) => {
+        const done = i < at, now = i === at
+        return (
+          <li key={label} aria-current={now ? 'step' : undefined} style={{
+            flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5, minHeight: 30, borderRadius: 99, fontSize: 12, fontWeight: 800,
+            background: now ? 'var(--org-primary, #2563EB)' : done ? 'var(--ok-bg, #DCFCE7)' : 'var(--surface-hover, #F1F5F9)',
+            color: now ? 'var(--org-on-primary, #fff)' : done ? 'var(--ok-text, #166534)' : 'var(--text3, #64748B)',
+          }}>
+            {done ? '✓' : `${i + 1}.`} {label}
+          </li>
+        )
+      })}
+    </ol>
+  )
+}
 
 // All entry points use the same finish check. Read attendance again at the
 // point of closing; the list that opened this dialog may be stale.
@@ -19,6 +44,10 @@ export default function EndSessionFlow({ session, org, authUserId, canCloseRegis
   const [busy, setBusy] = useState(false)
   const [closed, setClosed] = useState(null)
   const [confirmAbsent, setConfirmAbsent] = useState(false)
+  const [quick, setQuick] = useState(false)
+  // The Quick review QR is a Forms feature: offered only where Forms is.
+  const { levels } = useModuleAccess()
+  const canQuickReview = !!org?.slug && makeModuleLevel(org, levels)('forms') !== 'none'
   const working = useRef(false)
   const panel = useRef(null)
   const summary = attendanceToResolve(rows || [])
@@ -73,6 +102,12 @@ export default function EndSessionFlow({ session, org, authUserId, canCloseRegis
     setClosed(data)
   })
 
+  const blockedBy = rows === null ? null
+    : !canCloseRegister ? 'Only staff can close the register.'
+    : summary.onsite ? `${summary.onsite} still signed in: sign ${summary.onsite === 1 ? 'them' : 'them all'} out first.`
+      : summary.unmarked ? `${summary.unmarked} not marked yet: mark them, or tick the box and mark them absent.`
+        : null
+
   const dismiss = () => { if (!working.current) { if (closed) onClosed(closed); else onClose() } }
   const keyDown = e => {
     if (e.key === 'Escape') { e.stopPropagation(); dismiss() }
@@ -87,19 +122,26 @@ export default function EndSessionFlow({ session, org, authUserId, canCloseRegis
   return <OverlayPortal><div onClick={dismiss} style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,.6)', zIndex: 10400, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
     <section ref={panel} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="finish-title" aria-busy={busy} onKeyDown={keyDown} onClick={e => e.stopPropagation()}
       style={{ background: 'var(--surface, #fff)', color: 'var(--text, #111827)', borderRadius: 20, padding: 24, width: 460, maxWidth: '100%', boxSizing: 'border-box', maxHeight: '85dvh', overflowY: 'auto' }}>
-      <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--org-ink, #2563EB)', letterSpacing: 1 }}>ATTENDANCE → CLOSE → REFLECT</div>
+      <Steps at={closed ? 2 : rows && !summary.onsite && !summary.unmarked ? 1 : 0} />
       <h2 id="finish-title" style={{ fontSize: 21, margin: '10px 0 6px' }}>{closed ? `${terms.Session} closed` : `Finish ${terms.session}`}</h2>
       <p style={{ color: 'var(--text2, #64748B)', marginTop: 0 }}>{session.title}</p>
       {error && <p role="alert" style={{ color: 'var(--danger-text)', background: 'var(--danger-bg)', padding: 12, borderRadius: 10 }}>{error}</p>}
       {closed ? <>
         <p role="status">Attendance is saved and the register is closed.</p>
-        <p style={{ color: 'var(--text2, #64748B)', lineHeight: 1.6 }}>Capture outcomes and follow-up actions while they are fresh. You can also return to the reflection from the planner.</p>
+        <p style={{ color: 'var(--text2, #64748B)', lineHeight: 1.6 }}>Now review it while it is fresh: a few lines on how it went, and what people thought. It waits under {terms.Sessions || 'Sessions'} → Follow-up until it is reviewed.</p>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           {onReflect && <button style={{ ...button, background: 'var(--org-primary, #2563EB)', color: 'var(--org-on-primary, #fff)' }} onClick={() => { onClosed(closed); onReflect(session.id) }}>Continue to reflection →</button>}
+          {canQuickReview && <button style={button} onClick={() => setQuick(true)}>Show the Quick review QR code</button>}
           <button style={button} onClick={dismiss}>Done for now</button>
         </div>
       </> : <>
         <p style={{ lineHeight: 1.6, color: 'var(--text2, #64748B)' }}>Check departures and absences, then close the register. Reflection comes next.</p>
+        {canQuickReview && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', borderRadius: 12, background: 'var(--org-a05, #F8FAFC)', border: '1px solid var(--org-a20, #E2E8F0)', marginBottom: 14 }}>
+            <span style={{ flex: 1, fontSize: 13, lineHeight: 1.45, color: 'var(--text2, #475569)' }}><strong style={{ color: 'var(--text, #111827)' }}>Before everyone leaves:</strong> put up the Quick review QR code. Three taps each, and it counts towards this {terms.session}’s review.</span>
+            <button style={{ ...button, padding: '8px 12px', fontSize: 13, flexShrink: 0 }} onClick={() => setQuick(true)}>Show QR</button>
+          </div>
+        )}
         {rows === null ? <p role="status">{error ? 'Attendance has not been verified.' : 'Checking attendance…'}</p> : <div style={{ display: 'grid', gap: 10, marginBottom: 16 }}>
           <button disabled={busy} style={{ ...button, textAlign: 'left' }} onClick={() => onReview('signed_in')}>
             {summary.onsite ? `${summary.onsite} still on site — record departures →` : '✓ Everyone has left or is marked absent'}
@@ -117,7 +159,8 @@ export default function EndSessionFlow({ session, org, authUserId, canCloseRegis
         </div>}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           {error && <button disabled={busy} style={button} onClick={() => run(readAttendance)}>Refresh attendance</button>}
-          <button disabled={busy || rows === null || !!summary.onsite || !!summary.unmarked || !canCloseRegister} onClick={finish}
+          {blockedBy && <p id="close-blocked" style={{ margin: 0, fontSize: 13, lineHeight: 1.5, color: 'var(--warn-text, #92400E)', background: 'var(--warn-bg, #FEF3C7)', padding: '8px 12px', borderRadius: 10 }}>{blockedBy}</p>}
+          <button aria-describedby={blockedBy ? 'close-blocked' : undefined} disabled={busy || rows === null || !!summary.onsite || !!summary.unmarked || !canCloseRegister} onClick={finish}
             style={{ ...button, background: 'var(--org-primary, #2563EB)', color: 'var(--org-on-primary, #fff)', opacity: busy || rows === null || summary.onsite || summary.unmarked || !canCloseRegister ? .5 : 1 }}>
             {busy ? 'Saving…' : 'Close register'}
           </button>
@@ -125,5 +168,7 @@ export default function EndSessionFlow({ session, org, authUserId, canCloseRegis
         </div>
       </>}
     </section>
-  </div></OverlayPortal>
+  </div>
+  {quick && <QuickReviewSheet org={org} session={session} userId={authUserId} onClose={() => setQuick(false)} />}
+  </OverlayPortal>
 }

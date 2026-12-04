@@ -19,31 +19,34 @@ export function TrialBanner({ org, now, isAdmin, onChoosePlan }) {
   if (days === null || days <= 0) return null
 
   const urgent = days <= URGENT_DAYS
+  // `button` is the fill behind the white button text: the themed text colours
+  // it used held only 3.8:1 against white.
   const tone = urgent
-    ? { bg: 'rgba(239,68,68,0.07)', border: 'rgba(239,68,68,0.22)', text: 'var(--danger-text)' }
-    : { bg: 'rgba(59,130,246,0.06)', border: 'rgba(59,130,246,0.16)', text: 'var(--info-text)' }
+    ? { bg: 'rgba(239,68,68,0.07)', border: 'rgba(239,68,68,0.22)', text: 'var(--danger-text)', button: '#B91C1C' }
+    : { bg: 'rgba(59,130,246,0.06)', border: 'rgba(59,130,246,0.16)', text: 'var(--info-text)', button: '#1D4ED8' }
 
+  // One row on a phone too: stacked, it took a tenth of the screen on every
+  // page, above the page itself.
   return (
-    <div style={{ padding: '6px 20px 0' }}>
+    <div style={{ padding: isMobile ? '6px 12px 0' : '6px 20px 0' }}>
       <div style={{
-        display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12,
-        flexWrap: 'wrap', padding: '9px 14px', borderRadius: 10,
+        display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: isMobile ? 8 : 12,
+        padding: isMobile ? '5px 6px 5px 12px' : '9px 14px', borderRadius: 10,
         background: tone.bg, border: `1px solid ${tone.border}`,
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
           <span style={{ fontSize: 13 }} aria-hidden="true">{urgent ? '⏳' : '🚀'}</span>
           <span style={{ fontSize: 13, color: tone.text, fontWeight: 600 }}>
-            {days === 1 ? 'Last day of your free trial' : `${days} days left on your free trial`}
+            {days === 1 ? 'Last day of your free trial' : isMobile ? `${days} days left of your trial` : `${days} days left on your free trial`}
           </span>
         </div>
         {isAdmin && (
           <button
             onClick={onChoosePlan}
             style={{
-              minHeight: 32, padding: '6px 14px', borderRadius: 8, border: 'none',
-              background: tone.text, color: '#fff', fontSize: 12.5, fontWeight: 700,
-              cursor: 'pointer', fontFamily: 'inherit', flexShrink: 0,
-              width: isMobile ? '100%' : 'auto',
+              minHeight: isMobile ? 36 : 32, padding: '6px 14px', borderRadius: 8, border: 'none',
+              background: tone.button, color: '#fff', fontSize: 12.5, fontWeight: 700,
+              cursor: 'pointer', fontFamily: 'inherit', flexShrink: 0, whiteSpace: 'nowrap',
             }}
           >
             Choose a plan

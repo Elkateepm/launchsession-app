@@ -50,8 +50,10 @@ export function Team({ form, setForm, staff }) {
 }
 
 export function Safety({ form, setForm, ...risk }) {
+  const terms = useTerms()
   return (
     <>
+      <p className="sf-hint" style={{ marginTop: 0 }}>Tick what this needs. Each one becomes a check, and anything still missing shows on the {terms.session}’s card and under Before the day.</p>
       {(form.risk_assessment_required || form.pending_risk_assessment_id) && <div><span className="sf-label">Risk assessment</span><RiskPicker form={form} setForm={setForm} {...risk} /></div>}
       {REQUIREMENTS.map(g => (
         <div key={g.group} role="group" aria-label={g.group}>

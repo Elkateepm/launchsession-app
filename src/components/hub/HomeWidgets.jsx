@@ -298,22 +298,26 @@ export function ArrivalsCard({ weeks, terms, onOpen }) {
 // session with the group already picked.
 const reviewDay = iso => fmt(iso, { weekday: 'short', day: 'numeric', month: 'short' })
 
-export function PostSessionReviewCard({ items, terms, audiences, onAsk, onReflect, onReport }) {
+export function PostSessionReviewCard({ items, terms, audiences, onAsk, onReflect, onReport, onQuick, onAll }) {
   const [open, setOpen] = useState(null)
   if (!items.length) return null
+  // The Quick review QR only helps while people are still about: offered for
+  // what ran today.
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/London' })
   const due = items.filter(i => i.todo > 0).length
   const chip = (ok, text) => <span style={{ fontSize: 11.5, fontWeight: 800, padding: '3px 8px', borderRadius: 99, background: ok ? 'var(--ok-bg)' : 'var(--warn-bg)', color: ok ? 'var(--ok-text)' : 'var(--warn-text)', whiteSpace: 'nowrap' }}>{text}</span>
   const pill = { minHeight: 40, padding: '0 12px', borderRadius: 10, border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', fontSize: 12.5, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit', display: 'inline-flex', alignItems: 'center', gap: 6 }
   return (
-    <section aria-label="Post session review" style={card}>
+    <section aria-label="Post-session review" style={card}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
         <WidgetBadge icon="✅" from="var(--org-primary, #1B9AAA)" to="#BE185D" />
         <div style={{ flex: 1, minWidth: 0 }}>
-          <h2 style={heading}>Post session review</h2>
+          <h2 style={heading}>Post-session review</h2>
           <div style={{ fontSize: 12.5, color: 'var(--text3)', marginTop: 2 }}>
             {due ? `${due} recent ${due === 1 ? terms.session : terms.sessions} still to review` : `Recent ${terms.sessions} all reviewed`}
           </div>
         </div>
+        {onAll && <button type="button" onClick={onAll} style={{ minHeight: 40, padding: '0 12px', borderRadius: 10, border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--org-ink, var(--text))', fontSize: 12.5, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit', flexShrink: 0 }}>All reviews</button>}
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         {items.map(({ session: s, hasReflection, reflectionDue, sent, replies }) => {
@@ -337,6 +341,7 @@ export function PostSessionReviewCard({ items, terms, audiences, onAsk, onReflec
                 </button>}
                 {onReflect && <button type="button" onClick={() => onReflect(s)} style={pill}>{hasReflection ? 'Update reflection' : 'Reflect'}</button>}
                 {onReport && <button type="button" onClick={() => onReport(s)} style={pill}>Report</button>}
+                {onQuick && s.session_date === today && <button type="button" onClick={() => onQuick(s)} aria-label={`Quick review QR code for ${s.title}`} style={pill}><Icon name="📱" /> QR code</button>}
               </div>
               {showing && <div role="group" aria-label={`Who to send the questionnaire to for ${s.title}`} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 8, marginTop: 10 }}>
                 {audiences.map(a => (

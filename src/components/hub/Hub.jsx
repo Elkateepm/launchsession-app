@@ -1226,8 +1226,8 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
             )}
           </div>
           <h2 style={{ margin: 0, fontSize: isMobile ? 19 : 23, fontWeight: 900, color: '#fff', letterSpacing: -0.5, fontFamily: 'var(--font-display, sans-serif)' }}>{activeSession?.title}</h2>
-          <p style={{ margin: '5px 0 0', fontSize: 13, color: 'rgba(255,255,255,0.5)', fontWeight: 500 }}>
-            {activeSession?.start_time || ''}{activeSession?.end_time ? ` – ${activeSession.end_time}` : ''}
+          <p style={{ margin: '5px 0 0', fontSize: 13, color: 'rgba(255,255,255,0.72)', fontWeight: 500 }}>
+            {activeSession?.start_time ? String(activeSession.start_time).slice(0, 5) : ''}{activeSession?.end_time ? `–${String(activeSession.end_time).slice(0, 5)}` : ''}
             {activeSession?.location ? ` · ${activeSession.location}` : ''}
           </p>
         </div>
@@ -1699,12 +1699,12 @@ function RegisterAndStaffContent({
           </button>
         )}
         <div style={{ display: 'flex', gap: 8, marginTop: 14 }}>
-          <button onClick={onOpenNotes} style={{ flex: 1, minHeight: 44, padding: '10px', borderRadius: 10, border: '1px solid rgba(255,255,255,0.14)', background: 'rgba(255,255,255,0.05)', color: '#fff', fontSize: 11.5, fontWeight: 700, cursor: 'pointer' }}><Icon name="📝" /> Notes ({sessionNotes.length})</button>
+          <button onClick={onOpenNotes} style={{ flex: 1, minHeight: 48, padding: '10px', borderRadius: 12, border: '1px solid rgba(255,255,255,0.14)', background: 'rgba(255,255,255,0.05)', color: '#fff', fontSize: 13.5, fontWeight: 700, cursor: 'pointer' }}><Icon name="📝" /> Notes ({sessionNotes.length})</button>
           {!activeSession?.closed_at && (
             canCloseRegister ? (
-              <button onClick={onOpenClosure} style={{ flex: 1, minHeight: 44, padding: '10px', borderRadius: 10, border: 'none', background: 'linear-gradient(135deg, #2563EB, #7C3AED)', color: '#fff', fontSize: 11.5, fontWeight: 800, cursor: 'pointer' }}>Close register</button>
+              <button onClick={onOpenClosure} style={{ flex: 1.4, minHeight: 48, padding: '10px', borderRadius: 12, border: 'none', background: 'linear-gradient(135deg, #2563EB, #7C3AED)', color: '#fff', fontSize: 14, fontWeight: 800, cursor: 'pointer' }}><Icon name="🔒" /> Close register</button>
             ) : (
-              <span title="Only a staff member can close this register" style={{ flex: 1, padding: '10px', borderRadius: 10, border: '1px dashed rgba(255,255,255,0.18)', background: 'rgba(255,255,255,0.03)', color: 'rgba(255,255,255,0.4)', fontSize: 11.5, fontWeight: 700, textAlign: 'center' }}><Icon name="🔒" /> Staff only to close</span>
+              <span title="Only a staff member can close this register" style={{ flex: 1, padding: '10px', borderRadius: 10, border: '1px dashed rgba(255,255,255,0.18)', background: 'rgba(255,255,255,0.03)', color: 'rgba(255,255,255,0.7)', fontSize: 12.5, fontWeight: 700, textAlign: 'center' }}><Icon name="🔒" /> Staff close the register</span>
             )
           )}
         </div>
@@ -4023,11 +4023,11 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
                     <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px 10px', marginTop: 14, paddingTop: 14, borderTop: '1px solid rgba(255,255,255,0.08)' }}>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
                         <span style={{ fontSize: 14, fontWeight: 900, color: '#fff' }}>{attendedCount}</span>
-                        <span style={{ fontSize: 10, fontWeight: 700, color: 'rgba(255,255,255,0.4)', textTransform: 'uppercase', letterSpacing: 0.4 }}>{cardStatus === 'ended' ? 'Attended' : 'Signed in'}</span>
+                        <span style={{ fontSize: 11, fontWeight: 700, color: 'rgba(255,255,255,0.72)', textTransform: 'uppercase', letterSpacing: 0.4 }}>{cardStatus === 'ended' ? 'Attended' : 'Signed in'}</span>
                       </div>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
                         <span style={{ fontSize: 14, fontWeight: 900, color: '#fff' }}>{cardStatus === 'upcoming' ? stats.expected : stats.absent}</span>
-                        <span style={{ fontSize: 10, fontWeight: 700, color: 'rgba(255,255,255,0.4)', textTransform: 'uppercase', letterSpacing: 0.4 }}>{cardStatus === 'upcoming' ? 'Expected' : 'Absent'}</span>
+                        <span style={{ fontSize: 11, fontWeight: 700, color: 'rgba(255,255,255,0.72)', textTransform: 'uppercase', letterSpacing: 0.4 }}>{cardStatus === 'upcoming' ? 'Expected' : 'Absent'}</span>
                       </div>
                       <div style={{ flex: 1 }} />
                       {visibleStaff.length > 0 && (
@@ -4130,8 +4130,12 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
                           compact
                         />
                       )}
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11.5, fontWeight: 900, color: '#fff', background: 'rgba(255,255,255,0.1)', border: '1px solid rgba(255,255,255,0.14)', borderRadius: 99, padding: '6px 12px 6px 13px' }}>
-                        {ctaLabel} <span className="ls-card-arrow" style={{ display: 'inline-block' }}><Icon name="→" /></span>
+                      {/* The card's own action, drawn as one: the whole card opens the
+                          register, but on a phone this was the smallest chip at the
+                          end of a row of seven. Full width there, so it reads as
+                          the thing to press. */}
+                      <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6, fontSize: isMobile ? 14 : 12.5, fontWeight: 900, borderRadius: isMobile ? 12 : 99, padding: isMobile ? '0 16px' : '7px 14px', minHeight: isMobile ? 46 : undefined, width: isMobile ? '100%' : undefined, boxSizing: 'border-box', ...(isClosed ? { color: '#fff', background: 'rgba(255,255,255,0.1)', border: '1px solid rgba(255,255,255,0.14)' } : { color: '#0B1023', background: '#fff', border: '1px solid #fff' }) }}>
+                        {isLiveNow && !isClosed ? 'Open live register' : ctaLabel} <span className="ls-card-arrow" style={{ display: 'inline-block' }}><Icon name="→" /></span>
                       </span>
                     </div>
                   </div>
@@ -4139,7 +4143,7 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
 
                 {openLiveSessionId === s.id && !isClosed && createPortal(
                   <div style={{
-                    position: 'fixed', inset: 0, zIndex: 1000, display: 'flex', flexDirection: 'column',
+                    position: 'fixed', inset: 0, zIndex: 10100, display: 'flex', flexDirection: 'column',
                     background: isMobile ? '#0B1023' : 'rgba(8,11,23,0.7)',
                     alignItems: isMobile ? 'stretch' : 'center', justifyContent: isMobile ? 'flex-start' : 'center',
                     padding: isMobile ? 0 : 24, boxSizing: 'border-box',
@@ -4152,8 +4156,8 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
                       flex: isMobile ? 1 : undefined,
                     }}>
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 8, padding: '14px 14px 0', background: '#0B1023' }}>
-                        <button onClick={() => setOpenLiveSessionId(null)} aria-label="Close" style={{
-                          width: 36, height: 36, borderRadius: '50%', border: '1px solid rgba(255,255,255,0.2)',
+                        <button onClick={() => setOpenLiveSessionId(null)} aria-label="Leave the register (it stays open)" style={{
+                          width: 44, height: 44, borderRadius: '50%', border: '1px solid rgba(255,255,255,0.2)',
                           background: 'rgba(255,255,255,0.1)', color: '#fff', fontSize: 18, fontWeight: 700,
                           display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer',
                         }}><Icon name="✕" /></button>
@@ -4355,7 +4359,9 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
             audiences={hasModule('forms') ? REVIEW_AUDIENCES : []}
             onAsk={(s, audience) => go('forms', { feedbackSessionId: s.id, feedbackAudience: audience })}
             onReflect={canEdit('planner') ? s => go('planner', { reflectSessionId: s.id }) : null}
-            onReport={hasModule('planner') ? s => setReportSession(s) : null} />
+            onReport={hasModule('planner') ? s => setReportSession(s) : null}
+            onQuick={hasModule('forms') ? s => setQuickReviewFor(s) : null}
+            onAll={hasModule('forms') ? () => go('forms', { section: 'reviews' }) : null} />
         </div>}
         {quickReviewFor && (
           <QuickReviewSheet org={org} session={quickReviewFor} userId={session?.user?.id} onClose={() => setQuickReviewFor(null)}

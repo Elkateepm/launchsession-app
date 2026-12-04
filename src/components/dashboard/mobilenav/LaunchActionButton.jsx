@@ -79,7 +79,7 @@ export default function LaunchActionButton({ open, onClick, reducedMotion }) {
         </svg>
       </motion.button>
       </div>
-      <span style={{ fontSize: 10, fontWeight: 800, color: open ? '#A78BFA' : 'rgba(255,255,255,0.7)', whiteSpace: 'nowrap' }}>Launch</span>
+      <span style={{ fontSize: 11, fontWeight: 800, color: open ? '#A78BFA' : 'rgba(255,255,255,0.78)', whiteSpace: 'nowrap' }}>Launch</span>
     </div>
   )
 }
