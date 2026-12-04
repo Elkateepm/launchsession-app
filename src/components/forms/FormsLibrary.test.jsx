@@ -93,6 +93,34 @@ test('sessions that have just run are one tap from asking about them', () => {
   expect(onAsk).toHaveBeenCalledWith(ran)
 })
 
+test('finished sessions sit under a Post-session reviews heading, each labelled in words', () => {
+  const onAsk = jest.fn()
+  const onReviews = jest.fn()
+  const onQuick = jest.fn()
+  const done = { id: 's1', title: 'Football Fridays', session_date: '2026-11-27', end_time: '19:00:00' }
+  const fresh = { id: 's2', title: 'Cook and Create', session_date: '2026-11-26' }
+  const reviews = [
+    { session: done, state: 'in', score: 0.9, replies: [{}, {}], asked: true, reflection: { overall_rating: 5 } },
+    { session: fresh, state: 'todo', score: null, replies: [], asked: false, reflection: null },
+  ]
+  setup({ ranSessions: [done, fresh], reviews, onAsk, onReviews, onQuick, askedLabel: () => '' })
+  const panel = screen.getByRole('region', { name: 'Post-session reviews' })
+  // How the day reads depends on today; the time it ended does not.
+  expect(within(panel).getByText(/^Ended .+ at 19:00$/)).toBeInTheDocument()
+  expect(within(panel).getByText('9/10 · Great')).toBeInTheDocument()
+  expect(within(panel).getByText('2 replies')).toBeInTheDocument()
+  expect(within(panel).getByText('Reflection written')).toBeInTheDocument()
+  expect(within(panel).getByText('Not asked yet')).toBeInTheDocument()
+  fireEvent.click(within(panel).getByRole('button', { name: /See how Football Fridays/ }))
+  expect(onReviews).toHaveBeenCalledWith(done)
+  fireEvent.click(within(panel).getByRole('button', { name: 'Quick review QR code for Cook and Create' }))
+  expect(onQuick).toHaveBeenCalledWith(fresh)
+  fireEvent.click(within(panel).getByRole('button', { name: /All reviews/ }))
+  expect(onReviews).toHaveBeenCalledWith(null)
+  // The forms have a heading of their own below.
+  expect(screen.getByRole('region', { name: /Your forms/ })).toBeInTheDocument()
+})
+
 test('More holds the rarer jobs, and Archive archives', () => {
   const h = setup()
   const [expRow] = row('Expense Claim')

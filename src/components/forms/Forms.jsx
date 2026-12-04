@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react'
-import { MotionConfig } from 'framer-motion'
+import { MotionConfig, motion } from 'framer-motion'
 import { supabase } from '../../lib/supabase'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { ResponseInbox } from './FormsOverview'
@@ -15,7 +15,8 @@ import Icon from '../../lib/icons'
 import { withAlpha } from '../../lib/withAlpha'
 import SessionReviews from './SessionReviews'
 import QuickReviewSheet from './QuickReview'
-import { buildReviews } from './reviewRules'
+import { buildReviews, reviewPulse, outOfTen } from './reviewRules'
+import { useTerms } from '../../context/OrgContext'
 import SessionReport from '../reports/SessionReport'
 
 
@@ -571,8 +572,42 @@ function NewFormMenu({ onBlank, onTemplates, onCopy, onImport, fullWidth }) {
   )
 }
 
+// The four parts of Forms as large labelled buttons, each with what it holds,
+// so they read as the way around this page. Thin underlined tabs sat under
+// Office's own row of tabs and looked like more of the same.
+function SectionTabs({ sections, current, onPick, isMobile }) {
+  return (
+    <div role="tablist" aria-label="Parts of Forms"
+      style={{ display: 'grid', gridTemplateColumns: isMobile ? 'repeat(2, minmax(0, 1fr))' : `repeat(${sections.length}, minmax(0, 1fr))`, gap: isMobile ? 8 : 10, marginBottom: 22 }}>
+      {sections.map(t => {
+        const on = current === t.key
+        return (
+          <motion.button key={t.key} type="button" role="tab" aria-selected={on} onClick={() => onPick(t.key)} whileTap={{ scale: 0.97 }}
+            style={{
+              display: 'flex', alignItems: 'center', gap: 11, minHeight: 66, padding: isMobile ? '10px 10px' : '11px 14px', borderRadius: 16, textAlign: 'left', cursor: 'pointer', fontFamily: 'inherit', boxSizing: 'border-box', minWidth: 0,
+              border: on ? '1.5px solid transparent' : '1.5px solid var(--border)', background: on ? 'var(--org-solid)' : 'var(--surface)', color: on ? 'var(--org-on-solid)' : 'var(--text)',
+              boxShadow: on ? '0 12px 26px -16px rgba(15,23,42,0.55)' : 'none', transition: 'background 160ms ease, color 160ms ease, border-color 160ms ease',
+            }}>
+            <span aria-hidden="true" style={{ width: isMobile ? 34 : 40, height: isMobile ? 34 : 40, borderRadius: 12, flexShrink: 0, display: 'grid', placeItems: 'center', fontSize: isMobile ? 16 : 19, background: on ? 'var(--org-on-solid)' : t.color, color: on ? 'var(--org-solid)' : '#fff' }}>
+              <Icon name={t.icon} />
+            </span>
+            <span style={{ flex: 1, minWidth: 0 }}>
+              <span style={{ display: 'block', fontSize: isMobile ? 13.5 : 15, fontWeight: 900, lineHeight: 1.2, letterSpacing: -0.2 }}>{t.label}</span>
+              <span style={{ display: 'block', fontSize: 12, fontWeight: 700, marginTop: 3, color: on ? 'inherit' : 'var(--text3)', opacity: on ? 0.9 : 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.hint}</span>
+            </span>
+            {t.badge > 0 && (
+              <span aria-label={`${t.badge} new`} style={{ minWidth: 22, height: 22, padding: '0 7px', boxSizing: 'border-box', borderRadius: 99, flexShrink: 0, fontSize: 11.5, fontWeight: 900, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: on ? 'var(--org-on-solid)' : 'var(--org-solid)', color: on ? 'var(--org-solid)' : 'var(--org-on-solid)' }}>{t.badge}</span>
+            )}
+          </motion.button>
+        )
+      })}
+    </div>
+  )
+}
+
 export default function Forms({ org, session, isAdmin, askAbout, onNavigate, initialSection }) {
   const isMobile = useIsMobile()
+  const terms = useTerms()
   const authUserId = session?.user?.id
   const [forms, setForms] = useState([])
   const [submissions, setSubmissions] = useState([])
@@ -742,12 +777,17 @@ export default function Forms({ org, session, isAdmin, askAbout, onNavigate, ini
     />
   )
 
+  const pulse = reviewPulse(reviews)
+  const reviewHint = [
+    pulse.score != null && `${outOfTen(pulse.score)}/10 lately`,
+    pulse.toAsk > 0 && `${pulse.toAsk} not asked`,
+  ].filter(Boolean).join(' · ') || `How your ${terms.sessions} went`
   const sections = [
-    { key: 'forms', label: 'Forms', icon: 'forms', count: forms.length },
-    { key: 'reviews', label: 'Reviews', icon: '📊', count: reviews.filter(r => r.state === 'in').length || null },
+    { key: 'forms', label: 'Forms', icon: 'forms', color: '#2563EB', hint: `${forms.length} ${forms.length === 1 ? 'form' : 'forms'}` },
+    { key: 'reviews', label: 'Post-session reviews', icon: '⭐', color: '#7C3AED', hint: reviewHint },
     // Hidden from someone who may read no replies: it could only ever be empty.
-    (isAdmin || forms.some(canViewSubmissions)) && { key: 'replies', label: 'Replies', icon: '📬', badge: unreadCount },
-    isAdmin && { key: 'templates', label: 'Ready-made', icon: 'templates' },
+    (isAdmin || forms.some(canViewSubmissions)) && { key: 'replies', label: 'Replies', icon: '📬', color: '#0369A1', hint: unreadCount ? `${unreadCount} new` : 'What people sent', badge: unreadCount },
+    isAdmin && { key: 'templates', label: 'Ready-made', icon: 'templates', color: '#0F766E', hint: `${TEMPLATES.length} to start from` },
   ].filter(Boolean)
 
   return (
@@ -757,7 +797,7 @@ export default function Forms({ org, session, isAdmin, askAbout, onNavigate, ini
       <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'flex-end', gap: 14, marginBottom: 18 }}>
         <div style={{ minWidth: 0 }}>
           <h1 style={{ fontSize: isMobile ? 24 : 28, fontWeight: 800, color: 'var(--text)', letterSpacing: -0.6, margin: 0 }}>Forms</h1>
-          <p style={{ fontSize: 13.5, color: 'var(--text3)', margin: '4px 0 0', lineHeight: 1.5 }}>Make a form, share the link, read who replied.</p>
+          <p style={{ fontSize: 13.5, color: 'var(--text3)', margin: '4px 0 0', lineHeight: 1.5 }}>Make forms, read the replies, and see how your {terms.sessions} went.</p>
         </div>
         {isAdmin && (
           <NewFormMenu
@@ -770,21 +810,8 @@ export default function Forms({ org, session, isAdmin, askAbout, onNavigate, ini
         )}
       </div>
 
-      <div role="tablist" aria-label="Forms" style={{ display: 'flex', gap: 4, marginBottom: 18, borderBottom: '1px solid var(--border)', overflowX: 'auto' }}>
-        {sections.map(t => {
-          const on = section === t.key
-          return (
-            <button key={t.key} type="button" role="tab" aria-selected={on}
-              onClick={() => (t.key === 'replies' ? openReplies() : setSection(t.key))}
-              style={{ minHeight: 46, padding: '0 14px', border: 'none', borderBottom: `3px solid ${on ? 'var(--org-primary)' : 'transparent'}`, background: 'transparent', color: on ? 'var(--org-ink)' : 'var(--text3)', fontSize: 14, fontWeight: 800, whiteSpace: 'nowrap', cursor: 'pointer', fontFamily: 'inherit', display: 'inline-flex', alignItems: 'center', gap: 7 }}>
-              {t.icon && <span aria-hidden="true" style={{ display: 'inline-flex', fontSize: 15 }}><Icon name={t.icon} /></span>}
-              {t.label}
-              {t.count > 0 && <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text3)' }}>{t.count}</span>}
-              {t.badge > 0 && <span aria-label={`${t.badge} new`} style={{ minWidth: 20, height: 20, padding: '0 6px', boxSizing: 'border-box', borderRadius: 99, background: 'var(--org-solid)', color: 'var(--org-on-solid)', fontSize: 11, fontWeight: 900, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>{t.badge}</span>}
-            </button>
-          )
-        })}
-      </div>
+      <SectionTabs sections={sections} current={section} isMobile={isMobile}
+        onPick={key => (key === 'replies' ? openReplies() : setSection(key))} />
 
       {section === 'forms' && (
         <FormsLibrary

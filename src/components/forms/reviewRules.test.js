@@ -1,6 +1,6 @@
 import {
   headlineField, scoreAnswer, replyScore, toneOf, outOfTen, buildReviews, reviewPulse, commonWords, replyWeeks,
-  quickReviewForm, quickReviewRow, QUICK_PURPOSE,
+  quickReviewForm, quickReviewRow, QUICK_PURPOSE, reviewChips,
 } from './reviewRules'
 import { audienceOf, SESSION_TEMPLATES } from './sessionFeedback'
 
@@ -94,4 +94,16 @@ test('replies per week for the card chart', () => {
     { form_id: 'a', created_at: '2026-01-01T09:00:00Z' },
   ], now, 4)
   expect(w.a).toEqual([0, 0, 1, 2])
+})
+
+test('a finished session is labelled in words: mood, who was asked, reflection', () => {
+  const text = r => reviewChips(r).map(c => c.text)
+  expect(text(undefined)).toEqual(['Not asked yet'])
+  expect(text({ replies: [], asked: true })).toEqual(['Asked · no replies yet'])
+  // A score from the lead's reflection alone sits beside "Not asked yet", so
+  // it no longer reads as replies that never came.
+  expect(text({ replies: [], asked: false, score: 0.875, reflection: { overall_rating: 4.5 } }))
+    .toEqual(['8.8/10 · Great', 'Not asked yet', 'Reflection written'])
+  expect(text({ replies: [{}], asked: true, score: 0.5 })).toEqual(['5/10 · Mixed', '1 reply'])
+  expect(reviewChips({ replies: [{}, {}] }).find(c => c.key === 'feedback')).toMatchObject({ text: '2 replies', tone: 'ok' })
 })
