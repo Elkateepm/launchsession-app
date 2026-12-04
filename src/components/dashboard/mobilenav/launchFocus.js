@@ -45,10 +45,31 @@ export function launchFocus(sessions = [], now = new Date(), { soonMinutes = 60,
     .slice(0, limit)
 }
 
-/** The row's words: label, hint and a short tag, using the organisation's own term for a session. */
-export function focusWords({ kind, session: s, minutes }, terms = {}) {
+/**
+ * The rows Launch shows: the `show` most urgent, whether several are on at
+ * once, and how many did not fit. Several clubs running side by side is
+ * normal on a Saturday, so the menu has to tell them apart and must not
+ * quietly drop the rest.
+ */
+export function focusRows(sessions = [], now = new Date(), { show = 3 } = {}) {
+  const all = launchFocus(sessions, now, { limit: Infinity })
+  return { items: all.slice(0, show), many: all.length > 1, hidden: Math.max(0, all.length - show), total: all.length }
+}
+
+/**
+ * The row's words: label, hint and a short tag, using the organisation's own
+ * term for a session. With one session on, the label is what the row does;
+ * with several, it is the session's name, so three "Open live register" rows
+ * cannot be mistaken for one another.
+ */
+export function focusWords({ kind, session: s, minutes }, terms = {}, { many = false } = {}) {
   const word = terms.session || 'session'
   const title = s.title || `Untitled ${word}`
+  if (many) {
+    if (kind === 'live') return { label: title, hint: `Open live register${s.end_time ? ` · until ${hhmm(s.end_time)}` : ''}`, tag: 'Live now' }
+    if (kind === 'finish') return { label: title, hint: `Ended${s.end_time ? ` at ${hhmm(s.end_time)}` : ''} · close the register, then review it`, tag: 'Ended' }
+    return { label: title, hint: `Starts at ${hhmm(s.start_time)}${minutes != null ? ` (in ${minutes} min)` : ''} · open the register early`, tag: 'Soon' }
+  }
   if (kind === 'live') {
     return { label: 'Open live register', hint: `${title}${s.end_time ? ` · until ${hhmm(s.end_time)}` : ''}`, tag: 'Live now' }
   }

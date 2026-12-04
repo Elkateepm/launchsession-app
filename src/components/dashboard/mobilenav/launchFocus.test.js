@@ -1,4 +1,4 @@
-import { launchFocus, focusWords } from './launchFocus'
+import { launchFocus, focusRows, focusWords } from './launchFocus'
 
 // December: London is on UTC, so these are London wall-clock times.
 const at = hm => new Date(`2026-12-04T${hm}:00Z`)
@@ -35,4 +35,15 @@ test('the row says what it will do, in the organisation’s own word', () => {
   expect(focusWords({ kind: 'live', session: s('Swim', '17:00', '19:00') }, terms)).toEqual({ label: 'Open live register', hint: 'Swim · until 19:00', tag: 'Live now' })
   expect(focusWords({ kind: 'finish', session: s('Swim', '17:00', '19:00') }, terms)).toMatchObject({ label: 'Finish the class', tag: 'Ended' })
   expect(focusWords({ kind: 'soon', session: s('Swim', '18:00', '19:00'), minutes: 25 }, terms).hint).toBe('Swim starts at 18:00 (in 25 min)')
+})
+
+test('several on at once: each row is named for its session, and none is dropped quietly', () => {
+  const list = [s('Football', '17:00', '19:00'), s('Netball', '17:00', '18:30'), s('Art club', '16:30', '18:00'), s('Cooking', '15:00', '17:00'), s('Drama', '18:00', '19:30')]
+  const rows = focusRows(list, at('17:30'))
+  expect(rows).toMatchObject({ many: true, total: 5, hidden: 2 })
+  expect(rows.items.map(f => f.session.id)).toEqual(['Art club', 'Football', 'Netball'])
+  expect(focusWords(rows.items[0], {}, { many: true })).toEqual({ label: 'Art club', hint: 'Open live register · until 18:00', tag: 'Live now' })
+  expect(focusWords({ kind: 'finish', session: list[3] }, {}, { many: true }).label).toBe('Cooking')
+  // One on its own keeps the plain wording.
+  expect(focusRows([list[0]], at('17:30'))).toMatchObject({ many: false, hidden: 0, total: 1 })
 })

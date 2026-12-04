@@ -44,7 +44,7 @@ import Payments from '../payments/Payments'
 import ResourceCentre from '../resources/ResourceCentre'
 import MobileBottomNav from './mobilenav/MobileBottomNav'
 import { ClipboardIcon } from './mobilenav/icons'
-import { launchFocus, focusWords } from './mobilenav/launchFocus'
+import { focusRows, focusWords } from './mobilenav/launchFocus'
 import {
   dockDestinations, moreSections, itemLabel, badgeCount, totalBadges,
 } from './mobilenav/mobileNav'
@@ -961,12 +961,22 @@ export default function Dashboard({ session, org }) {
   // Launch on a phone leads with today's register: live now, ended but still
   // open, or about to start. Re-read with the badge every 30 seconds, so the
   // item changes from "Open live register" to "Finish" as the session ends.
+  // With several on at once, each row is named for its session; past three,
+  // a last row opens Registers, where any of today's can be picked.
   const canOpenRegisters = hasModule('registers') && moduleLevel('registers') !== 'none' && !hiddenItems.includes('registers')
-  const launchFocusActions = canOpenRegisters ? launchFocus(todaySessions).map(f => ({
-    key: `focus:${f.session.id}`, emphasis: 'focus', kind: f.kind, ...focusWords(f, terms),
-    icon: ClipboardIcon, color: FOCUS_COLOURS[f.kind],
-    onSelect: () => handleSetTab('registers', { sessionId: f.session.id }),
-  })) : []
+  const focus = canOpenRegisters ? focusRows(todaySessions) : { items: [], many: false, hidden: 0, total: 0 }
+  const launchFocusActions = [
+    ...focus.items.map(f => ({
+      key: `focus:${f.session.id}`, emphasis: 'focus', kind: f.kind, ...focusWords(f, terms, { many: focus.many }),
+      icon: ClipboardIcon, color: FOCUS_COLOURS[f.kind],
+      onSelect: () => handleSetTab('registers', { sessionId: f.session.id }),
+    })),
+    ...(focus.hidden > 0 ? [{
+      key: 'focus:all', emphasis: 'focus', kind: 'more', count: focus.hidden, label: `All ${focus.total} on today`,
+      hint: `${focus.hidden} more · pick one on Registers`, icon: ClipboardIcon, color: '#94A3B8',
+      onSelect: () => handleSetTab('registers'),
+    }] : []),
+  ]
 
   const mobileBadges = React.useMemo(
     () => ({ ...navBadges, forms: unreadSubs.length }),

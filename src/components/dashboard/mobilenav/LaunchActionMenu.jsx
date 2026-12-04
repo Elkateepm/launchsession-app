@@ -26,6 +26,8 @@ export default function LaunchActionMenu({ open, onClose, actions, reducedMotion
   const enriched = (actions || []).map(a => ({ ...ACTION_META[a.key], ...a }))
   // Today's live, ending or about-to-start sessions (see launchFocus.js).
   const focus = enriched.filter(a => a.emphasis === 'focus')
+  // Every session on today, counting the ones folded into "All N on today".
+  const focusTotal = focus.reduce((n, a) => n + (a.kind === 'more' ? (a.count || 0) : 1), 0)
   const primary = enriched.filter(a => a.emphasis === 'primary')
   const danger = enriched.filter(a => a.emphasis === 'danger')
   const grouped = []
@@ -126,7 +128,7 @@ export default function LaunchActionMenu({ open, onClose, actions, reducedMotion
               {focus.length > 0 && (
                 <div role="group" aria-label="Happening today" style={{ display: 'flex', flexDirection: 'column', gap: 7, paddingBottom: 10, marginBottom: 3, borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
                   <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: 0.9, textTransform: 'uppercase', color: 'rgba(255,255,255,0.6)', padding: '0 4px' }}>
-                    Happening today
+                    Happening today{focusTotal > 1 ? ` · ${focusTotal}` : ''}
                   </div>
                   {focus.map(a => renderRow(a, 'primary'))}
                 </div>
