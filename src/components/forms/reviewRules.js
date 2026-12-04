@@ -132,8 +132,26 @@ export function buildReviews({ sessions = [], forms = [], submissions = [], refl
     const score = scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : null
     const wasAsked = (asked[session.id]?.asked || []).length > 0
     const state = replies.length || reflection ? 'in' : wasAsked ? 'waiting' : 'todo'
-    return { session, replies, reflection, audiences, tones, score, voices: scores.length, quote, state }
+    return { session, replies, reflection, audiences, tones, score, voices: scores.length, quote, state, asked: wasAsked }
   })
+}
+
+/**
+ * The labels a finished session carries, in words: its mood when there is
+ * one, whether people were asked and answered, and whether the lead wrote a
+ * reflection. A score with "Not asked yet" beside it then reads as what it
+ * is (the lead's rating) instead of a contradiction.
+ */
+export function reviewChips(review) {
+  const chips = []
+  const tone = toneOf(review?.score)
+  if (tone) chips.push({ key: 'mood', text: `${outOfTen(review.score)}/10 · ${tone.label}`, tone: 'mood', color: tone.color })
+  const n = review?.replies?.length || 0
+  chips.push(n ? { key: 'feedback', text: `${n} ${n === 1 ? 'reply' : 'replies'}`, tone: 'ok', icon: '💬' }
+    : review?.asked ? { key: 'feedback', text: 'Asked · no replies yet', tone: 'warn', icon: 'clock' }
+      : { key: 'feedback', text: 'Not asked yet', tone: 'muted', icon: '📤' })
+  if (review?.reflection) chips.push({ key: 'reflection', text: 'Reflection written', tone: 'ok', icon: '✏️' })
+  return chips
 }
 
 // ─── across sessions ─────────────────────────────────────────────────

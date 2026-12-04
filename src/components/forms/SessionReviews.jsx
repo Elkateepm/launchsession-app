@@ -7,7 +7,8 @@ import { withAlpha } from '../../lib/withAlpha'
 import { feedbackSummary } from '../../lib/sessionReport'
 import { CARD, BTN, BTN_BRAND, FormSheet } from './FormsLibrary'
 import { sessionDay } from './sessionFeedback'
-import { TONES, toneOf, outOfTen, reviewPulse, commonWords } from './reviewRules'
+import { TONES, toneOf, outOfTen, reviewPulse, commonWords, reviewChips } from './reviewRules'
+import ReviewChips from './ReviewChips'
 import MoodFace from './MoodFace'
 
 // Forms → Reviews: how each session that has run went, as people told it.
@@ -30,7 +31,7 @@ export const WHO = {
 const whoLabel = (key, terms) => { const l = (WHO[key] || WHO.other).label; return typeof l === 'function' ? l(terms) : l }
 
 const STATE = {
-  in: { label: 'Replies in', icon: '✓' },
+  in: { label: 'Reviewed', icon: '✓' },
   waiting: { label: 'Waiting for replies', icon: 'clock' },
   todo: { label: 'Not asked yet', icon: '📤' },
 }
@@ -99,7 +100,7 @@ function Pulse({ pulse, words, onPick, isMobile }) {
       <span aria-hidden="true" style={{ position: 'absolute', right: -60, top: -80, width: 260, height: 260, borderRadius: '50%', border: '2px solid currentColor', opacity: 0.12 }} />
       <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'minmax(230px, 300px) minmax(0, 1fr)', gap: isMobile ? 16 : 28, alignItems: 'center', position: 'relative' }}>
         <div>
-          <h2 id="reviews-pulse" style={{ margin: 0, fontSize: 13, fontWeight: 900, letterSpacing: 1.2, textTransform: 'uppercase', opacity: 0.85 }}>Post session pulse</h2>
+          <h2 id="reviews-pulse" style={{ margin: 0, fontSize: 13, fontWeight: 900, letterSpacing: 1.2, textTransform: 'uppercase', opacity: 0.85 }}>Post-session pulse · last 30 days</h2>
           <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginTop: 12 }}>
             <MoodFace score={pulse.score} size={68} ring />
             <div>
@@ -187,6 +188,8 @@ function ReviewCard({ review, index, terms, onOpen, onAsk, onQuick }) {
         )}
       </div>
 
+      <ReviewChips chips={reviewChips(review).filter(c => c.key !== 'mood')} />
+
       {state === 'in' ? (
         <>
           <ToneBar tones={tones} />
@@ -199,17 +202,17 @@ function ReviewCard({ review, index, terms, onOpen, onAsk, onQuick }) {
         </>
       ) : (
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 700, color: state === 'waiting' ? 'var(--warn-text)' : 'var(--text3)', padding: '8px 10px', borderRadius: 10, background: state === 'waiting' ? 'var(--warn-bg)' : 'var(--surface-hover)' }}>
-          <Icon name={status.icon} /> {state === 'waiting' ? 'Asked. No replies yet.' : `Nobody has said how this ${terms.session} went.`}
+          <Icon name={status.icon} /> {state === 'waiting' ? 'Replies appear here as they come in.' : `Nobody has said how this ${terms.session} went yet.`}
         </div>
       )}
 
       <div style={{ flex: 1 }} />
-      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 6 }}>
         {state === 'in'
-          ? <button type="button" onClick={() => onOpen(review)} style={{ ...BTN_BRAND, flex: '1 1 auto' }}><Icon name="📊" /> See review{replies.length ? ` · ${replies.length}` : ''}</button>
-          : <button type="button" onClick={() => onAsk(session)} style={{ ...BTN_BRAND, flex: '1 1 auto' }}><Icon name="📤" /> Ask how it went</button>}
-        <button type="button" onClick={() => onQuick(session)} aria-label={`Quick review QR code for ${session.title}`} style={{ ...BTN, flex: '0 1 auto' }}><Icon name="📱" /> QR</button>
-        {state === 'in' && <button type="button" onClick={() => onAsk(session)} aria-label={`Ask more people about ${session.title}`} style={{ ...BTN, flex: '0 1 auto' }}><Icon name="📤" /> Ask</button>}
+          ? <button type="button" onClick={() => onOpen(review)} style={{ ...BTN_BRAND, gridColumn: '1 / -1' }}><Icon name="📊" /> See the review{replies.length ? ` · ${replies.length} ${replies.length === 1 ? 'reply' : 'replies'}` : ''}</button>
+          : <button type="button" onClick={() => onAsk(session)} style={{ ...BTN_BRAND, gridColumn: '1 / -1' }}><Icon name="📤" /> Ask how it went</button>}
+        {state === 'in' && <button type="button" onClick={() => onAsk(session)} aria-label={`Ask more people about ${session.title}`} style={{ ...BTN, padding: '0 8px' }}><Icon name="📤" /> Ask people</button>}
+        <button type="button" onClick={() => onQuick(session)} aria-label={`Quick review QR code for ${session.title}`} style={{ ...BTN, padding: '0 8px', ...(state === 'in' ? {} : { gridColumn: '1 / -1' }) }}><Icon name="📱" /> QR code</button>
       </div>
     </motion.article>
   )
@@ -264,7 +267,7 @@ export function ReviewSheet({ review, forms, onClose, onAsk, onQuick, onReport, 
   const quotes = groups.flatMap(g => g.quotes.map(q => ({ ...q, form: g.name })))
 
   return (
-    <FormSheet title={session.title} subtitle={`${sessionDay(session)} · ${replies.length} ${replies.length === 1 ? 'reply' : 'replies'}${reflection ? ' · lead reflection' : ''}`} onClose={onClose} maxWidth={780}>
+    <FormSheet title={session.title} subtitle={`Post-session review · ${sessionDay(session)} · ${replies.length} ${replies.length === 1 ? 'reply' : 'replies'}${reflection ? ' · lead reflection' : ''}`} onClose={onClose} maxWidth={780}>
       <div style={{ display: 'flex', gap: 16, alignItems: 'center', padding: 14, borderRadius: 16, background: tone ? withAlpha(tone.color, '1A') : 'var(--surface-hover)', marginBottom: 14, flexWrap: 'wrap' }}>
         <MoodFace score={score} size={64} />
         <div style={{ flex: '1 1 200px', minWidth: 0 }}>
@@ -334,7 +337,7 @@ export function ReviewSheet({ review, forms, onClose, onAsk, onQuick, onReport, 
 
 // ─── the page ────────────────────────────────────────────────────────
 
-const FILTERS = [['all', 'All'], ['in', 'Replies in'], ['waiting', 'Waiting'], ['todo', 'Not asked']]
+const FILTERS = [['all', 'All'], ['in', 'Reviewed'], ['waiting', 'Waiting for replies'], ['todo', 'Not asked yet']]
 
 export default function SessionReviews({ reviews, forms, loading, onAsk, onQuick, onReport, onReflect, onReplies, openId }) {
   const isMobile = useIsMobile()
@@ -375,6 +378,9 @@ export default function SessionReviews({ reviews, forms, loading, onAsk, onQuick
     <div>
       <Pulse pulse={pulse} words={words} onPick={r => setOpen(r.session.id)} isMobile={isMobile} />
 
+      <h2 style={{ margin: '0 2px 10px', fontSize: 17, fontWeight: 900, color: 'var(--text)', letterSpacing: -0.2 }}>
+        Finished {terms.sessions} <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text3)' }}>{reviews.length}</span>
+      </h2>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 14 }}>
         <div role="group" aria-label="Show reviews" style={{ display: 'flex', gap: 4, padding: 4, borderRadius: 13, background: 'var(--surface-hover)', overflowX: 'auto', maxWidth: '100%', boxSizing: 'border-box' }}>
           {FILTERS.map(([key, label]) => (
