@@ -28,6 +28,14 @@ const RECIPIENT_ID = (() => {
   } catch { return null }
 })()
 
+// ?preview=1: staff looking at the form from inside the app. Everything works
+// as it does for the person filling it in, except that nothing is sent: a
+// preview must never become a real reply, and on a session's questionnaire a
+// test answer would otherwise count towards its review.
+export const isPreviewLink = () => {
+  try { return new URLSearchParams(window.location.search).get('preview') === '1' } catch { return false }
+}
+
 // ?s=<session_id>, or a third part of the path in a WhatsApp button: the
 // session this form is being asked about. Checked the same
 // way, and read when the form loads. The database ignores one the form was not
@@ -157,6 +165,11 @@ function FieldInput({ field, value, onChange, invalid, accent, id }) {
 function Shell({ org, primary, secondary, children }) {
   return (
     <div style={{ minHeight: '100dvh', background: 'var(--surface2)', paddingBottom: 48 }}>
+      {isPreviewLink() && (
+        <div role="note" style={{ position: 'sticky', top: 0, zIndex: 5, padding: '9px 16px', textAlign: 'center', background: '#1E293B', color: '#fff', fontSize: 13, fontWeight: 700 }}>
+          Preview — nothing you enter here is sent
+        </div>
+      )}
       <div style={{
         background: `linear-gradient(135deg, ${primary} 0%, ${secondary} 100%)`,
         padding: '26px 20px 34px',
@@ -352,6 +365,7 @@ export default function PublicForm() {
 
   const submit = async () => {
     if (!validateSection()) return
+    if (isPreviewLink()) { setStatus('done'); return }
     setStatus('submitting')
     const reply = { p_form_id: form.id, p_data: data, p_name: nameFrom(data), p_recipient_id: RECIPIENT_ID }
     let { error: e } = await supabase.rpc('submit_public_form', sessionId ? { ...reply, p_session_id: sessionId } : reply)
@@ -411,7 +425,7 @@ export default function PublicForm() {
               display: 'inline-block', padding: '10px 16px', borderRadius: 12,
               background: 'var(--surface2)', fontSize: 13.5, color: 'var(--text2)', fontWeight: 600,
             }}>{form.name}</div>
-            <div style={{ fontSize: 13, color: 'var(--text-faint)', marginTop: 18 }}>You can close this page.</div>
+            <div style={{ fontSize: 13, color: 'var(--text-faint)', marginTop: 18 }}>{isPreviewLink() ? 'Preview: this is what people see after sending. Nothing was sent.' : 'You can close this page.'}</div>
           </div>
         </Card>
       </Shell>

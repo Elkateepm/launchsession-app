@@ -56,6 +56,24 @@ test('a session link says which session, and the reply still arrives on a databa
   expect(sends).toEqual([SESSION, undefined])
 })
 
+test('a preview says so on every screen and never sends a reply', async () => {
+  window.history.pushState({}, '', `/forms/riverside/f1?s=${SESSION}&preview=1`)
+  const calls = []
+  supabase.rpc.mockImplementation((fn, args) => {
+    calls.push(fn)
+    if (fn === 'get_public_form') return Promise.resolve({ data: [{ id: 'f1', name: 'How was it?', fields: [], org_name: 'Riverside' }], error: null })
+    if (fn === 'get_public_form_session') return Promise.resolve({ data: [{ title: 'Football Fridays', session_date: '2026-11-27' }], error: null })
+    return Promise.resolve({ error: null })
+  })
+  render(<PublicForm />)
+  expect(await screen.findByText('Preview — nothing you enter here is sent')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Start' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Submit' }))
+  expect(await screen.findByText('Thank you')).toBeInTheDocument()
+  expect(screen.getByText(/Nothing was sent/)).toBeInTheDocument()
+  expect(calls).not.toContain('submit_public_form')
+})
+
 describe('fieldHint', () => {
   const { fieldHint, EMERGENCY_CONTACT_HINT } = require('./PublicForm')
   test('explains the emergency contact even on forms saved without a hint', () => {

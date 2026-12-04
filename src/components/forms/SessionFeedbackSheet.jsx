@@ -8,6 +8,7 @@ import { withAlpha } from '../../lib/withAlpha'
 import { QRCard } from '../shared/QRShareSheet'
 import { BTN, BTN_BRAND, FormSheet } from './FormsLibrary'
 import WhatsAppSend, { PeopleList, useWhatsapp } from './WhatsAppSend'
+import FormPreviewSheet from './FormPreviewSheet'
 import {
   AUDIENCES, audienceByKey, formsFor, formFromTemplate, recipientsFor, sessionDay, sessionFormLink,
 } from './sessionFeedback'
@@ -63,6 +64,7 @@ export default function SessionFeedbackSheet({ org, userId, isAdmin, forms, sess
   const [busy, setBusy] = useState(null)
   const [copied, setCopied] = useState(false)
   const [showQr, setShowQr] = useState(false)
+  const [previewing, setPreviewing] = useState(false)
   const [error, setError] = useState('')
   const [done, setDone] = useState(null) // { sent, failed }
 
@@ -252,7 +254,7 @@ export default function SessionFeedbackSheet({ org, userId, isAdmin, forms, sess
                         style={{ flex: 1, minWidth: 0, minHeight: 44, padding: '0 12px', borderRadius: 11, border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', fontSize: 14, fontWeight: 700, fontFamily: 'inherit' }}>
                         {choices.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
                       </select>
-                      <button type="button" onClick={() => window.open(url, '_blank', 'noopener')} style={{ ...BTN, flexShrink: 0 }}><Icon name="👁" /> Preview</button>
+                      <button type="button" onClick={() => setPreviewing(true)} style={{ ...BTN, flexShrink: 0 }}><Icon name="👁" /> Preview</button>
                     </div>
                   </div>
 
@@ -288,6 +290,7 @@ export default function SessionFeedbackSheet({ org, userId, isAdmin, forms, sess
           {error && <div role="alert" style={errorBox}>{error}</div>}
         </>
       )}
+      {previewing && url && <FormPreviewSheet url={url} title={form?.name} onClose={() => setPreviewing(false)} />}
     </FormSheet>
   )
 }

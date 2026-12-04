@@ -13,6 +13,7 @@ import {
 } from './formsRules'
 import { sessionDay } from './sessionFeedback'
 import MoodFace from './MoodFace'
+import FormPreviewSheet from './FormPreviewSheet'
 import ReviewChips from './ReviewChips'
 import { replyWeeks, reviewChips } from './reviewRules'
 
@@ -276,6 +277,7 @@ export function ShareSheet({ org, form, onClose, onEmail, onWhatsApp }) {
   const isMobile = useIsMobile()
   const [copied, setCopied] = useState(false)
   const [showQr, setShowQr] = useState(false)
+  const [previewing, setPreviewing] = useState(false)
   const url = formLink(org, form)
 
   const copy = async () => {
@@ -302,13 +304,14 @@ export function ShareSheet({ org, form, onClose, onEmail, onWhatsApp }) {
             <button type="button" onClick={() => { onClose(); onEmail(form) }} style={{ ...BTN, padding: '0 8px' }}><Icon name="✉️" /> Email it</button>
             <button type="button" onClick={() => { onClose(); onWhatsApp(form) }} style={{ ...BTN, padding: '0 8px' }}><Icon name="💬" /> WhatsApp it</button>
             <button type="button" aria-expanded={showQr} onClick={() => setShowQr(v => !v)} style={{ ...BTN, padding: '0 8px' }}><Icon name="📱" /> {showQr ? 'Hide QR' : 'QR code'}</button>
-            <button type="button" onClick={() => window.open(url, '_blank', 'noopener')} style={{ ...BTN, padding: '0 8px' }}><Icon name="👁" /> Preview</button>
+            <button type="button" onClick={() => setPreviewing(true)} style={{ ...BTN, padding: '0 8px' }}><Icon name="👁" /> Preview</button>
           </div>
           {showQr && (
             <div style={{ marginTop: 18 }}>
               <QRCard icon={<Icon name="forms" />} title={form.name} subtitle="Scan to open the form" url={url} primary="var(--org-solid)" />
             </div>
           )}
+          {previewing && <FormPreviewSheet url={url} title={form.name} onClose={() => setPreviewing(false)} />}
     </FormSheet>
   )
 }
@@ -463,6 +466,7 @@ export default function FormsLibrary({
   const [narrow, setNarrow] = useState(null) // { lookalike } | { closing: true }
   const [menuFor, setMenuFor] = useState(null)
   const [shareFor, setShareFor] = useState(null)
+  const [previewFor, setPreviewFor] = useState(null)
   const today = todayLondon()
 
   const stats = useMemo(() => replyStats(submissions), [submissions])
@@ -505,7 +509,7 @@ export default function FormsLibrary({
     if (!isAdmin) return []
     const s = statusOf(form)
     return [
-      s === 'active' && { label: 'Preview', icon: '👁', run: () => window.open(formLink(org, form), '_blank', 'noopener') },
+      s === 'active' && { label: 'Preview', icon: '👁', run: () => setPreviewFor(form) },
       { label: 'Make a copy', icon: '📋', run: () => onDuplicate(form) },
       { label: 'Who can read replies', icon: '🔒', run: () => onAccess(form) },
       s === 'draft' && { label: 'Publish', icon: '✅', run: () => onSetStatus(form, 'active') },
@@ -649,6 +653,7 @@ export default function FormsLibrary({
       )}
 
       {shareFor && <ShareSheet org={org} form={shareFor} onClose={() => setShareFor(null)} onEmail={onEmail} onWhatsApp={onWhatsApp} />}
+      {previewFor && <FormPreviewSheet url={formLink(org, previewFor)} title={previewFor.name} onClose={() => setPreviewFor(null)} />}
     </div>
   )
 }
