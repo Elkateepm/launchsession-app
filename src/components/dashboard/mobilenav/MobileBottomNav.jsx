@@ -53,6 +53,7 @@ export default function MobileBottomNav({
   onReportIncident,
   onAddVolunteer,
   onScanQR,
+  focusActions = [],   // today's live / ending / starting sessions, first in Launch
 }) {
   const [menuOpen, setMenuOpen] = useState(false)
   const [toast, setToast] = useState('')
@@ -76,6 +77,7 @@ export default function MobileBottomNav({
   const dockTabs = ['home', ...destinations.map(d => d.tab)]
 
   const actions = [
+    ...focusActions,
     { key: 'newSession', label: 'New Session', icon: DEFAULT_ACTION_ICONS.newSession, color: 'var(--violet-text)', onSelect: onNewSession },
     { key: 'payments', label: 'Payments', icon: DEFAULT_ACTION_ICONS.payments, color: 'var(--ok-text)', onSelect: onPayments },
     { key: 'scanQR', label: 'Sign-Up QR', icon: DEFAULT_ACTION_ICONS.scanQR, color: 'var(--info-text)', onSelect: handleScanQR },
@@ -143,7 +145,8 @@ export default function MobileBottomNav({
           )}
 
           <div style={{ display: 'flex', justifyContent: 'center' }}>
-            <LaunchActionButton open={menuOpen} onClick={() => setMenuOpen(v => !v)} reducedMotion={reducedMotion} />
+            <LaunchActionButton open={menuOpen} onClick={() => setMenuOpen(v => !v)} reducedMotion={reducedMotion}
+              live={focusActions.some(a => a.kind === 'live')} />
           </div>
 
           {/* Destinations are picked from what this organisation and this member
