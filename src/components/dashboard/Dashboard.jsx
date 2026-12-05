@@ -1310,7 +1310,7 @@ export default function Dashboard({ session, org }) {
           />
           {planEnded
             ? <ReadOnlyBanner isAdmin={isAdmin} onChoosePlan={goToBilling} />
-            : <TrialBanner org={org} now={trialNow} isAdmin={isAdmin} onChoosePlan={goToBilling} />}
+            : effectiveTab !== 'home' && <TrialBanner org={org} now={trialNow} isAdmin={isAdmin} onChoosePlan={goToBilling} />}
           {effectiveTab === '__no_access' && (
             <NoModuleAccess
               label={(ACCESS_MODULES.find(m => m.key === tabAccessKey) || {}).label || 'This area'}

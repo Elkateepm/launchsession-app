@@ -3,7 +3,7 @@ import { useHrAttention } from '../../lib/hrAccess'
 import { motion, AnimatePresence } from "framer-motion";
 import { createPortal } from "react-dom";
 import { supabase } from "../../lib/supabase";
-import { useIsMobile } from "../../hooks/useIsMobile";
+import { useIsMobile, useBreakpoint } from "../../hooks/useIsMobile";
 import { useRealtimeTable } from "../../lib/useRealtimeTable";
 import { useCoalescedReload } from "../../lib/coalescedReload";
 import { useOrgSettings } from "../../hooks/useOrgSettings";
@@ -29,7 +29,7 @@ import { useTrialClock } from '../../hooks/useTrialClock'
 import { useModuleAccess } from '../../context/ModuleAccessContext'
 import { todayOverview, monthReflectionCount } from './homeOverview'
 import GettingStarted from './GettingStarted'
-import { DaySpine, GlanceStats, QuickJump, LearningBrief, WeatherStrip, HeroStats, hubHomeKeyframes } from './HubHomeSections'
+import { DaySpine, GlanceStats, QuickJump, LearningBrief, WeatherStrip, hubHomeKeyframes } from './HubHomeSections'
 import { RiskRow, useSessionRisk, SessionRiskChip } from '../riskassessments/SessionRiskRow'
 import { WeekStrip, NextUpCard, BirthdaysCard, ComingUpCard, ArrivalsCard, PostSessionReviewCard } from './HomeWidgets'
 import { postSessionReviewItems, countBySession } from './postSessionReview'
@@ -2996,6 +2996,7 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
   const [medicalReviews, setMedicalReviews] = useState([]);
   const [loading, setLoading] = useState(true);
   const isMobile = useIsMobile();
+  const { isDesktop } = useBreakpoint();
   // The open register stays open until its × is pressed. Clicking outside it
   // no longer closes it, and it is remembered for this browser tab, so
   // leaving Home, a refresh or Home reloading brings it back as it was.
@@ -3489,9 +3490,25 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
   if (loading) return <div style={styles.page}><div style={styles.loading}>Loading...</div></div>;
 
   const dayOverview = todayOverview(sessions, attendance, sessionStaffList, today);
+  // Today's numbers for the side rail: the same four counts the hero used
+  // to show as frosted pills. Hidden when they would all read 0.
+  const railNumbers = [
+    { key: 'today', icon: 'calendar', value: dayOverview.sessions, label: `${terms.Sessions} today`, onClick: () => go('calendar') },
+    hasModule('registers') && { key: 'expected', icon: 'children', value: dayOverview.people, label: `${terms.People} booked`, onClick: () => go('registers') },
+    hasModule('registers') && { key: 'arrived', icon: 'check', value: dayOverview.arrived, label: 'Arrived', onClick: () => go('registers') },
+    { key: 'staff', icon: 'team', value: dayOverview.staff, label: 'Team on', onClick: () => go('planner') },
+  ].filter(Boolean).filter(n => n.value);
+  // The rail's quick actions are the same chips the hero used to carry, so
+  // they only show when ReportChips would render something: a concern can be
+  // raised, or the role can log an injury (owner/admin/manager/staff). Without
+  // this the panel would render as an empty titled card for a volunteer.
+  const railQuickActions = !todayHasLiveSession && (canRaiseConcern || ['owner', 'admin', 'manager', 'staff'].includes(userProfile?.role));
   const pad = isMobile ? 16 : 22;
   // Staggered entrance for Home's sections, top to bottom.
   const rise = (n) => ({ className: 'ls-rise', style: { animationDelay: `${80 + n * 70}ms` } });
+  // Small-caps label for the reorganised Home sections (Today's sessions,
+  // Coming up, Explore).
+  const sectionLabel = { fontSize: 11, fontWeight: 850, letterSpacing: 1.2, textTransform: 'uppercase', color: 'var(--text3)', margin: '2px 2px 12px' };
 
   return (
     <div style={styles.page}>
@@ -3817,36 +3834,6 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
             </div>
           </div>
 
-          {/* Nothing is running, so there is no session to attribute a report
-              to. The chips sit on the hero and whatever is reported arrives
-              unattached unless the reporter attaches it themselves. The moment
-              something goes live they move onto that session's card instead. */}
-          {!todayHasLiveSession && (
-            <div style={{ position: 'relative', zIndex: 2, marginTop: 14 }}>
-              <ReportChips
-                org={org}
-                userProfile={userProfile}
-                people={children}
-                linkedSession={null}
-                canRaiseConcern={canRaiseConcern}
-                onRaiseConcern={raiseConcern}
-                isMobile={isMobile}
-                onOpenAccidentBook={hasModule('safeguarding') ? openAccidentBook : null}
-                variant="onDark"
-              />
-            </div>
-          )}
-
-          {/* Today's numbers as frosted pills on the banner. Hidden when they
-              would all read 0: the summary line already says nothing is on. */}
-          <div style={{ marginTop: 16, position: 'relative', zIndex: 2 }}>
-            <HeroStats isMobile={isMobile} items={[
-              { key: 'today', icon: 'calendar', value: dayOverview.sessions, label: `${terms.Sessions} today`, onClick: () => go('calendar') },
-              hasModule('registers') && { key: 'expected', icon: 'children', value: dayOverview.people, label: `${terms.People} booked`, onClick: () => go('registers') },
-              hasModule('registers') && { key: 'arrived', icon: 'check', value: dayOverview.arrived, label: 'Arrived', onClick: () => go('registers') },
-              { key: 'staff', icon: 'team', value: dayOverview.staff, label: 'Team on', onClick: () => go('planner') },
-            ].filter(Boolean)} />
-          </div>
           {/* The ribbon earns its place when there are several things to fit
               into the day. With one, the session card below already says
               when, where and who, so the ribbon only repeated it. */}
@@ -3863,6 +3850,12 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
           </div>}
         </div>
       </header>
+
+      {/* This week sits directly under the intro: the week at a glance is the
+          first thing after the day summary, before anything that needs doing. */}
+      <div {...rise(1)} style={{ ...rise(1).style, padding: `${pad}px ${pad}px 0` }}>
+        <WeekStrip days={widgetWeek} terms={terms} isMobile={isMobile} onPick={date => go('calendar', { date })} />
+      </div>
 
       {showPushPrompt && (
         <div style={{ padding: `${pad}px ${pad}px 0` }}>
@@ -3886,8 +3879,92 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
         </div>
       )}
       <GettingStarted org={org} userRole={userProfile?.role} onNavigate={go} pad={pad} />
-      {/* ── LIVE SESSION HERO ── */}
-      <div style={{ padding: `${pad}px ${pad}px 0` }}>
+      {/* Sections rise in one after another (rise(n) staggers them), so the
+          page settles top-down instead of everything appearing at once.
+          Reduced-motion users get it all immediately; see hubHomeKeyframes.
+          On a wide screen the rail (today's numbers and quick actions) sits
+          beside the three sections that need the day's attention; below
+          1024px everything stacks in the same order, rail after the review. */}
+      <section aria-label="Daily command centre" style={{ display: 'grid', gridTemplateColumns: isDesktop ? 'minmax(0,1fr) 330px' : 'minmax(0,1fr)', alignItems: 'start', gap: 18, padding: pad, paddingBottom: 100 }}>
+        <div {...rise(0)} style={{ ...rise(0).style, minWidth: 0, ...(isDesktop ? { gridColumn: 1, gridRow: 1 } : null) }}>
+          {(() => {
+            // Plain words, how urgent it is, and the one next step for each.
+            const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
+            const items = []
+            if (hasModule('safeguarding') && concerns.length > 0) {
+              items.push({
+                key: 'safeguarding', icon: '🛡️', urgency: 'urgent', snoozable: false,
+                title: `${plural(concerns.length, 'safeguarding concern', 'safeguarding concerns')} to review`,
+                detail: 'Open and waiting for next steps. These need someone today.',
+                action: 'Review now', onAction: () => go('safeguarding'),
+              })
+            }
+            if (canEdit('people') && ['owner', 'admin'].includes(userProfile?.role) && pendingRegistrations > 0) {
+              items.push({
+                key: 'registrations', icon: '🧒', urgency: 'soon',
+                title: `${plural(pendingRegistrations, 'new registration', 'new registrations')} to approve`,
+                detail: 'Sent in by parents, who are waiting to hear back.',
+                action: 'Review', onAction: () => go('children', { openRegistrationRequests: true }),
+              })
+            }
+            if (canEdit('planner') && completedWithoutReflection.length > 0) {
+              const n = completedWithoutReflection.length
+              const newest = completedWithoutReflection[0]
+              const oldest = completedWithoutReflection[n - 1]
+              const days = oldest ? Math.floor((Date.now() - new Date(oldest.session_date).getTime()) / 86400000) : 0
+              items.push({
+                key: 'reflections', icon: 'edit', urgency: days > 14 ? 'soon' : 'later',
+                title: `${plural(n, 'reflection', 'reflections')} to write`,
+                // The most recent first: it is the one people still remember.
+                detail: n === 1
+                  ? `For "${newest.title || terms.Session}" on ${formatDate(newest.session_date)}. A few lines while it's fresh.`
+                  : `Start with the latest, "${newest.title || terms.Session}" on ${formatDate(newest.session_date)}, while it's fresh.${days > 0 ? ` The oldest is ${days} day${days === 1 ? '' : 's'} old.` : ''}`,
+                action: 'Write this one', onAction: () => go('planner', { reflectSessionId: newest.id }),
+                secondary: n > 1 ? { label: 'See all', onClick: () => setShowReflectionsModal(true) } : null,
+              })
+            }
+            // Asked from the volunteer app; they wait until someone says yes or no.
+            const asking = canEdit('volunteers') ? openRequests(helpRequests, Object.fromEntries(sessions.map(s => [s.id, s])), today) : []
+            if (asking.length > 0) {
+              items.push({
+                key: 'volunteer_requests', icon: '🙋', urgency: requestUrgency(asking, today),
+                title: requestHeadline(asking, volunteerNames),
+                detail: requestDetail(asking),
+                action: 'Review', onAction: () => go('volunteers'),
+              })
+            }
+            if (hasModule('medical_alerts') && medicalAlertsNeedingReview > 0) {
+              items.push({
+                key: 'medical', icon: '💊', urgency: 'soon',
+                title: `${plural(medicalAlertsNeedingReview, 'medical record', 'medical records')} to check`,
+                detail: 'Not confirmed in the last six months. A quick check keeps the register safe.',
+                action: 'Check them', onAction: () => go('medical_alerts'),
+              })
+            }
+            if (hasModule('resource_booking') && checkedOutCount > 0) {
+              items.push({
+                key: 'resources', icon: '📦', urgency: 'later',
+                title: `${plural(checkedOutCount, 'item', 'items')} still signed out`,
+                detail: 'Kit or equipment that has not been marked as returned.',
+                action: "See what's out", onAction: () => go('resource_booking'),
+              })
+            }
+            if (hrAttention.show) {
+              items.push({
+                key: 'hr', icon: 'hr', urgency: hrAttention.urgent > 0 ? 'soon' : 'later',
+                title: plural(hrAttention.count, 'HR task', 'HR tasks'),
+                detail: hrAttention.urgent > 0
+                  ? `${hrAttention.urgent} overdue. Compliance checks, supervisions or case actions.`
+                  : 'Compliance checks, supervisions and case actions.',
+                action: 'Open HR', onAction: () => go('hr'),
+              })
+            }
+            return <AttentionList items={items} today={today} isMobile={isMobile} storageKey={`ls_attention_hidden_${orgId}_${session?.user?.id || 'me'}`} />
+          })()}
+        </div>
+        {/* Today's sessions, in time order: the live cards and any register
+            still open from earlier in the day. */}
+        <div {...rise(1)} style={{ ...rise(1).style, minWidth: 0, ...(isDesktop ? { gridColumn: 1, gridRow: 2 } : null) }}>
       {liveHeroSession ? (
         (() => {
           const getSessionMeta = (s) => {
@@ -4295,6 +4372,7 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
 
           return (
             <div>
+              <h2 style={sectionLabel}>Today's {terms.Sessions.toLowerCase()}</h2>
               {closedGroup.length > 0 && (
                 <div style={{
                   display: 'inline-flex', gap: 3, marginBottom: 14, padding: 4,
@@ -4370,89 +4448,8 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
           )
         })()
       ) : null}
-      </div>
-
-      {/* Sections rise in one after another (rise(n) staggers them), so the
-          page settles top-down instead of everything appearing at once.
-          Reduced-motion users get it all immediately; see hubHomeKeyframes. */}
-      <section aria-label="Daily command centre" style={{ display: 'grid', gridTemplateColumns: isMobile ? 'minmax(0,1fr)' : 'repeat(2,minmax(0,1fr))', alignItems: 'start', gap: 16, padding: pad, paddingBottom: 100 }}>
-        <div {...rise(0)} style={{ ...rise(0).style, gridColumn: '1 / -1', minWidth: 0 }}>
-          {(() => {
-            // Plain words, how urgent it is, and the one next step for each.
-            const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
-            const items = []
-            if (hasModule('safeguarding') && concerns.length > 0) {
-              items.push({
-                key: 'safeguarding', icon: '🛡️', urgency: 'urgent', snoozable: false,
-                title: `${plural(concerns.length, 'safeguarding concern', 'safeguarding concerns')} to review`,
-                detail: 'Open and waiting for next steps. These need someone today.',
-                action: 'Review now', onAction: () => go('safeguarding'),
-              })
-            }
-            if (canEdit('people') && ['owner', 'admin'].includes(userProfile?.role) && pendingRegistrations > 0) {
-              items.push({
-                key: 'registrations', icon: '🧒', urgency: 'soon',
-                title: `${plural(pendingRegistrations, 'new registration', 'new registrations')} to approve`,
-                detail: 'Sent in by parents, who are waiting to hear back.',
-                action: 'Review', onAction: () => go('children', { openRegistrationRequests: true }),
-              })
-            }
-            if (canEdit('planner') && completedWithoutReflection.length > 0) {
-              const n = completedWithoutReflection.length
-              const newest = completedWithoutReflection[0]
-              const oldest = completedWithoutReflection[n - 1]
-              const days = oldest ? Math.floor((Date.now() - new Date(oldest.session_date).getTime()) / 86400000) : 0
-              items.push({
-                key: 'reflections', icon: 'edit', urgency: days > 14 ? 'soon' : 'later',
-                title: `${plural(n, 'reflection', 'reflections')} to write`,
-                // The most recent first: it is the one people still remember.
-                detail: n === 1
-                  ? `For "${newest.title || terms.Session}" on ${formatDate(newest.session_date)}. A few lines while it's fresh.`
-                  : `Start with the latest, "${newest.title || terms.Session}" on ${formatDate(newest.session_date)}, while it's fresh.${days > 0 ? ` The oldest is ${days} day${days === 1 ? '' : 's'} old.` : ''}`,
-                action: 'Write this one', onAction: () => go('planner', { reflectSessionId: newest.id }),
-                secondary: n > 1 ? { label: 'See all', onClick: () => setShowReflectionsModal(true) } : null,
-              })
-            }
-            // Asked from the volunteer app; they wait until someone says yes or no.
-            const asking = canEdit('volunteers') ? openRequests(helpRequests, Object.fromEntries(sessions.map(s => [s.id, s])), today) : []
-            if (asking.length > 0) {
-              items.push({
-                key: 'volunteer_requests', icon: '🙋', urgency: requestUrgency(asking, today),
-                title: requestHeadline(asking, volunteerNames),
-                detail: requestDetail(asking),
-                action: 'Review', onAction: () => go('volunteers'),
-              })
-            }
-            if (hasModule('medical_alerts') && medicalAlertsNeedingReview > 0) {
-              items.push({
-                key: 'medical', icon: '💊', urgency: 'soon',
-                title: `${plural(medicalAlertsNeedingReview, 'medical record', 'medical records')} to check`,
-                detail: 'Not confirmed in the last six months. A quick check keeps the register safe.',
-                action: 'Check them', onAction: () => go('medical_alerts'),
-              })
-            }
-            if (hasModule('resource_booking') && checkedOutCount > 0) {
-              items.push({
-                key: 'resources', icon: '📦', urgency: 'later',
-                title: `${plural(checkedOutCount, 'item', 'items')} still signed out`,
-                detail: 'Kit or equipment that has not been marked as returned.',
-                action: "See what's out", onAction: () => go('resource_booking'),
-              })
-            }
-            if (hrAttention.show) {
-              items.push({
-                key: 'hr', icon: 'hr', urgency: hrAttention.urgent > 0 ? 'soon' : 'later',
-                title: plural(hrAttention.count, 'HR task', 'HR tasks'),
-                detail: hrAttention.urgent > 0
-                  ? `${hrAttention.urgent} overdue. Compliance checks, supervisions or case actions.`
-                  : 'Compliance checks, supervisions and case actions.',
-                action: 'Open HR', onAction: () => go('hr'),
-              })
-            }
-            return <AttentionList items={items} today={today} isMobile={isMobile} storageKey={`ls_attention_hidden_${orgId}_${session?.user?.id || 'me'}`} />
-          })()}
         </div>
-        {reviewItems.length > 0 && (hasModule('forms') || hasModule('planner')) && <div {...rise(1)} style={{ ...rise(1).style, gridColumn: '1 / -1', minWidth: 0 }}>
+        {reviewItems.length > 0 && (hasModule('forms') || hasModule('planner')) && <div {...rise(1)} style={{ ...rise(1).style, minWidth: 0, ...(isDesktop ? { gridColumn: 1, gridRow: 3 } : null) }}>
           <PostSessionReviewCard items={reviewItems} terms={terms}
             audiences={hasModule('forms') ? REVIEW_AUDIENCES : []}
             org={org} userId={session?.user?.id}
@@ -4463,32 +4460,36 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
             onAll={hasModule('forms') ? () => go('forms', { section: 'reviews' }) : null}
             onQuestionnaireSent={() => requestHubReload()} />
         </div>}
-        {quickReviewFor && (
-          <QuickReviewSheet org={org} session={quickReviewFor} userId={session?.user?.id} onClose={() => setQuickReviewFor(null)}
-            onOpenReviews={() => go('forms', { section: 'reviews' })} />
+        {(railNumbers.length > 0 || railQuickActions) && (
+          <aside aria-label="Today in numbers and quick actions" style={{ minWidth: 0, ...(isDesktop ? { gridColumn: 2, gridRow: '1 / span 3' } : null) }}>
+            {railNumbers.length > 0 && (
+              <Panel title="Today in numbers">
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                  {railNumbers.map(n => (
+                    <button key={n.key} type="button" onClick={n.onClick} style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 44, padding: '8px 4px', border: 'none', background: 'none', cursor: 'pointer', textAlign: 'left', fontFamily: 'inherit', borderBottom: '1px solid var(--border)' }}>
+                      <span aria-hidden="true" style={{ fontSize: 16, width: 24, textAlign: 'center' }}><Icon name={n.icon} /></span>
+                      <span style={{ fontSize: 22, fontWeight: 900, color: 'var(--text)', minWidth: 44 }}>{n.value}</span>
+                      <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text2)' }}>{n.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </Panel>
+            )}
+            {railQuickActions && (
+              <div style={{ marginTop: 16 }}>
+                <Panel title="Quick actions">
+                  <ReportChips org={org} userProfile={userProfile} people={children} linkedSession={null} canRaiseConcern={canRaiseConcern} onRaiseConcern={raiseConcern} isMobile={isMobile} onOpenAccidentBook={hasModule('safeguarding') ? openAccidentBook : null} variant="light" />
+                </Panel>
+              </div>
+            )}
+          </aside>
         )}
-        {reflectSession && (
-          <ReflectionModal session={reflectSession} org={org}
-            existing={(reflections || []).find(r => r.session_id === reflectSession.id) || null}
-            plannedOutcomes={[]}
-            existingActions={reflectActions}
-            teamMembers={reflectTeam}
-            onClose={() => setReflectSession(null)}
-            onSaved={(next) => { const done = reflectSession; setReflectSession(null); requestHubReload(); if (next?.report) setReportSession(done) }}
-          />
-        )}
-        {reportSession && <SessionReport org={org} sessionId={reportSession.id} onClose={() => setReportSession(null)}
-          onReflect={canEdit('planner') ? s => { setReportSession(null); openReflect(s) } : null} />}
-        <div {...rise(1)} style={{ ...rise(1).style, gridColumn: '1 / -1', minWidth: 0 }}>
-          <ActivityShuffle key={JSON.stringify([orgId, session?.user?.id])} orgId={orgId} userId={session?.user?.id}
-            today={today} canPlan={canEdit('planner')} />
-        </div>
-        {/* Widgets: the week at a glance, the next session counting down,
-            what is worth planning for, birthdays and arrivals. Each one opens
-            the page that deals with it. */}
-        <div {...rise(1)} style={{ ...rise(1).style, gridColumn: '1 / -1', minWidth: 0 }}>
-          <WeekStrip days={widgetWeek} terms={terms} isMobile={isMobile} onPick={date => go('calendar', { date })} />
-        </div>
+        {/* Widgets: the next session counting down, what is worth planning
+            for, birthdays and arrivals. Each one opens the page that
+            deals with it. */}
+        <div {...rise(2)} style={{ ...rise(2).style, minWidth: 0, ...(isDesktop ? { gridColumn: '1 / -1', gridRow: 4 } : null) }}>
+          <h2 style={sectionLabel}>Coming up</h2>
+          <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'minmax(0,1fr)' : 'repeat(2,minmax(0,1fr))', alignItems: 'start', gap: 16 }}>
         <div {...rise(2)} style={{ ...rise(2).style, minWidth: 0 }}>
           <NextUpCard org={org} sessions={sessions} attendance={attendance} terms={terms}
             after={strictlyTodaySessions.length ? today : undefined}
@@ -4508,14 +4509,24 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
         {widgetArrivals.some(w => w.count) && <div {...rise(4)} style={{ ...rise(4).style, minWidth: 0 }}>
           <ArrivalsCard weeks={widgetArrivals} terms={terms} onOpen={hasModule('reports') ? () => go('reports') : null} />
         </div>}
-        {quickJumpActions.length > 0 && <div {...rise(1)} style={{ ...rise(1).style, minWidth: 0 }}>
-          <Panel title="Quick actions"><QuickJump isMobile={isMobile} primary={primary} actions={quickJumpActions} wide /></Panel>
-        </div>}
         <div {...rise(2)} style={{ ...rise(2).style, minWidth: 0 }}>
           <WeekAheadCard sessions={upcomingSessions.filter(s => s.session_date > today)} today={today} primary={primary} terms={terms}
             onOpenSession={setInfoModalSession} onPlan={canEdit('planner') ? () => go('planner', { autoOpenWizard: true }) : null}
             onCalendar={() => go('calendar')} onRegisters={hasModule('registers') ? () => go('registers') : null} />
         </div>
+          </div>
+        </div>
+        {/* Explore: useful, but never urgent, so it lives at the bottom. */}
+        <div {...rise(3)} style={{ ...rise(3).style, minWidth: 0, ...(isDesktop ? { gridColumn: '1 / -1', gridRow: 5 } : null) }}>
+          <h2 style={sectionLabel}>Explore</h2>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16, minWidth: 0 }}>
+        <div {...rise(1)} style={{ ...rise(1).style, gridColumn: '1 / -1', minWidth: 0 }}>
+          <ActivityShuffle key={JSON.stringify([orgId, session?.user?.id])} orgId={orgId} userId={session?.user?.id}
+            today={today} canPlan={canEdit('planner')} />
+        </div>
+        {quickJumpActions.length > 0 && <div {...rise(1)} style={{ ...rise(1).style, minWidth: 0 }}>
+          <Panel title="Shortcuts"><QuickJump isMobile={isMobile} primary={primary} actions={quickJumpActions} wide /></Panel>
+        </div>}
         {activeProject && <div {...rise(3)} style={{ ...rise(3).style, gridColumn: '1 / -1', minWidth: 0 }}>
           {activeProject && (
             <div style={{
@@ -4572,7 +4583,40 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
           </Panel>
         </div>}
         {hasModule('messaging') && ['admin', 'owner', 'manager', 'staff'].includes(userProfile?.role) && <div {...rise(7)} style={{ ...rise(7).style, gridColumn: '1 / -1' }}><AnnouncementsPanel orgId={orgId} primary={primary} userId={session?.user?.id} /></div>}
+          </div>
+        </div>
+        {showTrialDays && (
+          <div style={{ minWidth: 0, ...(isDesktop ? { gridColumn: '1 / -1', gridRow: 6 } : null) }}>
+            <div style={{ border: '1.5px dashed var(--border)', borderRadius: 12, padding: '10px 14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+              <span style={{ fontSize: 13, color: trialDaysLeft <= 3 ? '#DC2626' : 'var(--text2)', fontWeight: 600 }}>
+                {trialDaysLeft === 1 ? 'Last day of your free trial.' : `${trialDaysLeft} days left on your free trial.`}
+              </span>
+              {['owner', 'admin'].includes(userProfile?.role) && (
+                <button type="button" onClick={() => go('settings', { section: 'billing' })} style={{ minHeight: 44, padding: '0 14px', borderRadius: 10, border: 'none', background: 'none', color: 'var(--org-ink)', fontSize: 13, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit' }}>
+                  Choose a plan →
+                </button>
+              )}
+            </div>
+          </div>
+        )}
       </section>
+
+        {quickReviewFor && (
+          <QuickReviewSheet org={org} session={quickReviewFor} userId={session?.user?.id} onClose={() => setQuickReviewFor(null)}
+            onOpenReviews={() => go('forms', { section: 'reviews' })} />
+        )}
+        {reflectSession && (
+          <ReflectionModal session={reflectSession} org={org}
+            existing={(reflections || []).find(r => r.session_id === reflectSession.id) || null}
+            plannedOutcomes={[]}
+            existingActions={reflectActions}
+            teamMembers={reflectTeam}
+            onClose={() => setReflectSession(null)}
+            onSaved={(next) => { const done = reflectSession; setReflectSession(null); requestHubReload(); if (next?.report) setReportSession(done) }}
+          />
+        )}
+        {reportSession && <SessionReport org={org} sessionId={reportSession.id} onClose={() => setReportSession(null)}
+          onReflect={canEdit('planner') ? s => { setReportSession(null); openReflect(s) } : null} />}
 
       {/* The floating "Report a Cause for Concern" button that sat here is gone.
           Raising a concern is still one click from Home in the quick actions,
