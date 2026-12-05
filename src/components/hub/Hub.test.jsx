@@ -162,3 +162,25 @@ test('an overrun row opens the original paper sheet directly, and still offers r
   expect(screen.queryByRole('dialog', { name: /Type up a paper register/ })).not.toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: /Leave the register/ }))
 })
+
+test('Home puts This week under the intro, ahead of the command centre, with Explore last', async () => {
+  const { container } = render(<Hub org={org} userProfile={{ role: 'admin' }} onNavigate={jest.fn()} />)
+  await screen.findByRole('region', { name: 'Daily command centre' })
+  const html = container.innerHTML
+  // This week sits directly under the intro card, before the grid that holds
+  // Needs attention, today's sessions and the review.
+  expect(html.indexOf('This week')).toBeLessThan(html.indexOf('Daily command centre'))
+  // Coming up comes after the review, and Explore is the last section.
+  expect(html.indexOf('Coming up')).toBeGreaterThan(html.indexOf('Daily command centre'))
+  expect(html.indexOf('Explore')).toBeGreaterThan(html.indexOf('Coming up'))
+})
+
+test('on a trial, Home ends with a small footer strip that opens billing', async () => {
+  const trialOrg = { ...org, plan: 'trial', trial_expires_at: new Date(Date.now() + 6 * 24 * 60 * 60 * 1000).toISOString() }
+  const onNavigate = jest.fn()
+  render(<Hub org={trialOrg} userProfile={{ role: 'admin' }} onNavigate={onNavigate} />)
+  await screen.findByRole('region', { name: 'Daily command centre' })
+  expect(screen.getByText(/left on your free trial/)).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Choose a plan →' }))
+  expect(onNavigate).toHaveBeenCalledWith('settings', { section: 'billing' })
+})
