@@ -37,6 +37,7 @@ import { AUDIENCES } from '../forms/sessionFeedback'
 import QuickReviewSheet from '../forms/QuickReview'
 import SessionReport from '../reports/SessionReport'
 import AttentionList from './AttentionList'
+import ActivityShuffle from './ActivityShuffle'
 import RegisterNameSearch from './RegisterNameSearch'
 import WalkInComposer from './WalkInComposer'
 import { exactNameMatches, walkInRecord } from '../../lib/walkIn'
@@ -4444,6 +4445,10 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
         )}
         {reportSession && <SessionReport org={org} sessionId={reportSession.id} onClose={() => setReportSession(null)}
           onReflect={canEdit('planner') ? s => { setReportSession(null); go('planner', { reflectSessionId: s.id }) } : null} />}
+        <div {...rise(1)} style={{ ...rise(1).style, gridColumn: '1 / -1', minWidth: 0 }}>
+          <ActivityShuffle key={JSON.stringify([orgId, session?.user?.id])} orgId={orgId} userId={session?.user?.id}
+            today={today} canPlan={canEdit('planner')} />
+        </div>
         {/* Widgets: the week at a glance, the next session counting down,
             what is worth planning for, birthdays and arrivals. Each one opens
             the page that deals with it. */}

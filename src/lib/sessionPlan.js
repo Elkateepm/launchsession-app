@@ -7,6 +7,8 @@
 // and the minutes before it, so moving or resizing one block never leaves the
 // rest showing stale times.
 
+import { deck, asPlanActivity } from './activityDeck'
+
 export const KINDS = [
   { key: 'welcome', label: 'Welcome & check-in', icon: '👋' },
   { key: 'warmup', label: 'Warm-up', icon: '🔥' },
@@ -255,6 +257,7 @@ export const STARTER_ACTIVITIES = [
   { kind: 'reflection', title: 'Rose, thorn, bud', minutes: 10, details: 'Each person shares a rose (something good), a thorn (something hard) and a bud (something they look forward to).', outcome: 'wellbeing' },
   { kind: 'reflection', title: 'Thumbs up, thumbs down', minutes: 5, details: 'Quick show of thumbs for each part of the session, so staff know what to keep and what to change.', outcome: 'communication' },
   { kind: 'admin', title: 'Sign-out and collection', minutes: 10, details: 'Collect equipment together, then sign each young person out to an approved adult.', safety: 'Check collection permissions before anyone leaves.' },
+  ...deck.map(asPlanActivity),
 ].map(a => ({ ...a, equipment: a.equipment || [], starter: true }))
 
 /** One line for a card or a drawer: how many activities, and how they fit. */
