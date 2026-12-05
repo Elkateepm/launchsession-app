@@ -37,7 +37,7 @@ function downloadText(filename, text, mime = 'text/csv') {
 export default function PastSessionRegister({
   session, org, grouped, rows, staffRows, peopleProfiles, teamPeople, notes, auditLog,
   userRole, authUserId, groupLabel, safeguardingCount,
-  onClose, onOpenNotes, onOpenChild, onReload, backLabel = 'Back to registers',
+  onClose, onOpenNotes, onOpenChild, onReload, hasReflection, onReflect, backLabel = 'Back to registers',
 }) {
   const isMobile = useIsMobile()
   // Collapsed by default on a phone, where the summary was occupying the
@@ -123,6 +123,20 @@ export default function PastSessionRegister({
     downloadText(orgFilename(org, `${session.title}-emergency-record-${session.session_date}`, 'csv', { date: false }), toCsv([header, ...body]))
   }
 
+  // How it went, next to the attendance: the dark register offered this
+  // straight after closing, and a register opened later should too.
+  const reflectButton = onReflect && (
+    <button type="button" onClick={onReflect} style={{
+      minHeight: 44, padding: '0 14px', borderRadius: 10, cursor: 'pointer', fontFamily: 'inherit',
+      fontSize: 12.5, fontWeight: 800, whiteSpace: 'nowrap', flexShrink: 0,
+      // A row of its own on a phone: beside the summary, "48 of 48 attended · 100%" had no room.
+      ...(isMobile ? { width: '100%', marginTop: 8 } : {}),
+      ...(hasReflection
+        ? { border: '1px solid var(--border)', background: 'var(--surface2)', color: 'var(--text2)' }
+        : { border: 'none', background: 'var(--org-solid, #0E7C86)', color: 'var(--org-on-solid, #fff)' }),
+    }}><Icon name={hasReflection ? '📝' : '⭐'} /> {hasReflection ? 'View reflection' : 'Add reflection'}</button>
+  )
+
   return (
     <div style={{
       position: 'fixed', inset: 0, background: 'var(--surface2)', zIndex: 10200,
@@ -153,7 +167,10 @@ export default function PastSessionRegister({
         {/* Says the same thing as the "Attendance closed" pill on the banner.
             Worth the words on a desktop; not worth a row of the viewport on a
             phone. */}
-        {!isMobile && <div style={{ fontSize: 12, color: 'var(--text-faint)', marginTop: 8 }}>This session has ended and the final attendance record is locked.</div>}
+        {!isMobile && <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 8 }}>
+          <div style={{ flex: 1, fontSize: 12, color: 'var(--text-faint)' }}>This session has ended and the final attendance record is locked.</div>
+          {reflectButton}
+        </div>}
 
         {session.reopened_at && !session.closed_at && (
           <div style={{ marginTop: 10, background: 'var(--warn-bg)', border: '1px solid var(--warn-border)', borderRadius: 10, padding: '8px 12px', fontSize: 12, color: 'var(--warn-text)', fontWeight: 700 }}>
@@ -177,6 +194,7 @@ export default function PastSessionRegister({
             <span style={{ color: 'var(--text-faint)' }}>{summaryOpen ? 'Hide' : 'Details'}</span>
           </button>
         )}
+        {isMobile && reflectButton}
         {(!isMobile || summaryOpen) && (
         <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'repeat(3, minmax(0,1fr))' : 'repeat(auto-fit,minmax(90px,1fr))', gap: 8, marginTop: isMobile ? 10 : 14 }}>
           <Stat label="Expected" value={totalExpected} color="var(--text3)" />
@@ -254,10 +272,12 @@ export default function PastSessionRegister({
       <div className="no-print" style={{ background: 'var(--surface)', borderTop: '1px solid var(--border)', padding: '12px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', position: 'relative' }}>
         <div>
           <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text2)' }}>Attendance closed</div>
-          <div style={{ fontSize: 11.5, color: 'var(--text-faint)' }}>Final attendance recorded: {attendedTotal} attended · {grouped.absent.length} absent · {grouped.signed_out.length} signed out</div>
+          {/* The summary above already says this on a phone, and here it
+              squeezed View summary onto two lines. */}
+          {!isMobile && <div style={{ fontSize: 11.5, color: 'var(--text-faint)' }}>Final attendance recorded: {attendedTotal} attended · {grouped.absent.length} absent · {grouped.signed_out.length} signed out</div>}
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
-          <button onClick={() => setShowSummary(true)} style={{ minHeight: 44, padding: '0 16px', borderRadius: 10, border: 'none', background: 'var(--org-primary, #1B9AAA)', color: 'var(--org-on-primary, #fff)', fontSize: 13, fontWeight: 800, cursor: 'pointer' }}>View summary</button>
+          <button onClick={() => setShowSummary(true)} style={{ minHeight: 44, padding: '0 16px', borderRadius: 10, border: 'none', background: 'var(--org-primary, #1B9AAA)', color: 'var(--org-on-primary, #fff)', fontSize: 13, fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap' }}>View summary</button>
           <button onClick={() => setShowMore(v => !v)} aria-label="More options" style={{ ...ghostBtn, minWidth: 44, padding: '10px 12px' }}>⋯</button>
         </div>
         {showMore && (

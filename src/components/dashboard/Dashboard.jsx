@@ -16,6 +16,7 @@ import { makeModuleLevel, ACCESS_MODULES } from '../../lib/moduleAccess'
 import { useModuleAccess } from '../../context/ModuleAccessContext'
 import Registers from '../registers/Registers'
 import RegisterSheet from '../registers/RegisterSheet'
+import PastRegisterPage from '../registers/PastRegisterPage'
 import BrandNudge from '../settings/branding/BrandNudge'
 import PoliciesLibrary from '../policies/PoliciesLibrary'
 import { useBreakpoint, useIsMobile } from '../../hooks/useIsMobile'
@@ -562,6 +563,32 @@ export default function Dashboard({ session, org }) {
   const [registersKey, setRegistersKey] = useState(0)
   // The register a button opened, shown over the current page.
   const [registerSheetId, setRegisterSheetId] = useState(null)
+  // A closed register's own page (PastRegisterPage) and the words on its way
+  // back. Kept in the address as ?register= so a refresh, or a link someone
+  // shares, opens the same register.
+  const [pastRegister, setPastRegister] = useState(() => {
+    try {
+      const id = new URLSearchParams(window.location.search).get('register')
+      return id ? { id, backLabel: 'Back' } : null
+    } catch (e) { return null }
+  })
+  const setRegisterParam = (id) => {
+    try {
+      const params = new URLSearchParams(window.location.search)
+      if (id) params.set('register', id); else params.delete('register')
+      window.history.replaceState(null, '', `${window.location.pathname}?${params.toString()}`)
+    } catch (e) { /* best-effort, as persistTab */ }
+  }
+  const openPastRegister = (id, backLabel) => {
+    setRegisterSheetId(null)
+    setPastRegister({ id, backLabel: backLabel || 'Back' })
+    setRegisterParam(id)
+  }
+  const closePastRegister = () => {
+    setPastRegister(null)
+    setRegisterParam(null)
+    bumpSessions()
+  }
   const [reflectSessionId, setReflectSessionId] = useState(null)
   const [feedbackSession, setFeedbackSession] = useState(null)
   const [formsSection, setFormsSection] = useState(null)
@@ -664,6 +691,10 @@ export default function Dashboard({ session, org }) {
 
   // keepNavOpen: a side-menu row that drops its sections down leaves the
   // tablet menu open, so you can see them and pick one.
+  // Back on a closed register's page names the page it was opened over.
+  const BACK_TO = { registers: 'Back to registers', calendar: 'Back to calendar', projects: 'Back to projects', projects_list: 'Back to projects', home: 'Back to Home', today: 'Back to Today', safeguarding: 'Back to Safeguarding Hub' }
+  const backLabelFor = (t) => (t === 'planner' ? `Back to ${terms.sessions}` : BACK_TO[t] || 'Back')
+
   const handleSetTab = (t, payload, { keepNavOpen } = {}) => {
     t = TAB_ALIASES[t] || t
     // Help & support is in Settings' own menu, but is its own page: only admins
@@ -684,8 +715,11 @@ export default function Dashboard({ session, org }) {
     // dark one Home's session cards open), over the page you are on, so
     // closing it leaves you where you were. It has no view-only mode, so
     // view-only access goes to the Registers page instead.
+    // A register the caller knows is closed goes straight to its own page;
+    // the dark register sends any other that turns out closed there too.
     if (t === 'registers' && payload?.sessionId && hasModule('registers') && moduleLevel('registers') === 'edit') {
-      setRegisterSheetId(payload.sessionId)
+      if (payload.closed) openPastRegister(payload.sessionId, payload.backLabel || backLabelFor(tab))
+      else setRegisterSheetId(payload.sessionId)
       return
     }
     if (t === 'registers') setRegistersKey(k => k + 1)
@@ -1579,7 +1613,14 @@ export default function Dashboard({ session, org }) {
       {registerSheetId && (
         <RegisterSheet key={registerSheetId} sessionId={registerSheetId} org={org}
           authUserId={session?.user?.id} userRole={userProfile?.role} onNavigate={handleSetTab}
+          onClosedRegister={id => openPastRegister(id, backLabelFor(tab))}
           onClose={() => { setRegisterSheetId(null); bumpSessions(); setRegistersKey(k => k + 1) }} />
+      )}
+      {pastRegister && hasModule('registers') && moduleLevel('registers') === 'edit' && (
+        <PastRegisterPage key={pastRegister.id} sessionId={pastRegister.id} org={org}
+          authUserId={session?.user?.id} userRole={userProfile?.role} backLabel={pastRegister.backLabel}
+          onNavigate={handleSetTab} onClose={closePastRegister}
+          onOpenLive={id => { setPastRegister(null); setRegisterParam(null); setRegisterSheetId(id) }} />
       )}
       <AnimatePresence>
       {showProfile && (

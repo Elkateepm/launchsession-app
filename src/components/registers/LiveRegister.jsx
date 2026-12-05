@@ -72,7 +72,7 @@ function fmtTime(d) {
   return new Date(d).toLocaleTimeString('en-GB', { timeZone: 'Europe/London', hour: 'numeric', minute: '2-digit' })
 }
 
-export default function LiveRegister({ session: initialSession, org, authUserId, userRole, onClose, onNavigate, backLabel = 'Back to registers' }) {
+export default function LiveRegister({ session: initialSession, org, authUserId, userRole, onClose, onNavigate, hasReflection, onReflect, backLabel = 'Back to registers' }) {
   const { levels: accessLevels } = useModuleAccess() || {}
   const canOpenSafeguarding = (accessLevels?.safeguarding || 'edit') !== 'none'
   const [session, setSession] = useState(initialSession)
@@ -387,6 +387,8 @@ export default function LiveRegister({ session: initialSession, org, authUserId,
           onOpenNotes={() => setShowNotes(true)}
           onOpenChild={(child) => setSelectedChild(child)}
           onReload={load}
+          hasReflection={hasReflection}
+          onReflect={onReflect}
         />
         {showNotes && (
           <NotesPanel notes={notes} onClose={() => setShowNotes(false)} onAdd={handleAddNote} onRaiseSafeguarding={handleRaiseSafeguardingConcern} children={children} />

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { supabase } from '../../lib/supabase'
 import { useIsMobile } from '../../hooks/useIsMobile'
@@ -13,10 +13,15 @@ import { LiveSessionPanel, ModalEdgeFade } from '../hub/Hub'
 //
 // Home already has the session, its young people and attendance loaded; this
 // loads them for one session so any page can open it.
-export default function RegisterSheet({ sessionId, org, authUserId, userRole, onClose, onNavigate }) {
+export default function RegisterSheet({ sessionId, org, authUserId, userRole, onClose, onNavigate, onClosedRegister }) {
   const isMobile = useIsMobile()
   const [state, setState] = useState({ loading: true })
   const [retry, setRetry] = useState(0)
+  // A register that was already closed opens on its own page instead
+  // (PastRegisterPage): this window is for running a session. One closed
+  // from in here stays here, on its summary, as before.
+  const toPage = useRef(onClosedRegister)
+  toPage.current = onClosedRegister
 
   useEffect(() => {
     let live = true
@@ -29,6 +34,7 @@ export default function RegisterSheet({ sessionId, org, authUserId, userRole, on
     ]).then(([s, c, a, r]) => {
       if (!live) return
       if (s.error || !s.data) { setState({ error: true }); return }
+      if (s.data.closed_at && toPage.current) { toPage.current(sessionId); return }
       setState({ session: s.data, children: c.data || [], attendance: a.data || [], reflections: r.data || [] })
     }).catch(() => { if (live) setState({ error: true }) })
     return () => { live = false }
