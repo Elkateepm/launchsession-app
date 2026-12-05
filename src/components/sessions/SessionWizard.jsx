@@ -11,8 +11,9 @@ import { riskStateLabel } from '../../lib/riskMatch'
 import { createSessions, loadSessionParts, newSeriesId, partsToCopy, saveSessionChanges } from '../../lib/sessionSave'
 import {
   REQUIREMENTS, TYPE_PRESETS, changeLabels, earlierPlans, emptyForm, expectedIds, hhmm, missingToSave,
-  nextDateFor, plannedDates, repeatPhrase, restoreDraft, sessionToForm, stillToDo, templateToForm, whenLine, withDate, worthKeeping,
+  nextDateFor, plannedDates, repeatHolidays, repeatPhrase, restoreDraft, sessionToForm, stillToDo, templateToForm, whenLine, withDate, worthKeeping,
 } from '../../lib/sessionForm'
+import { nationFor } from '../../lib/bankHolidays'
 import { Fold } from './form/parts'
 import Essentials from './form/Essentials'
 import { FormsToSend, Notes, Safety, Team } from './form/Extras'
@@ -76,6 +77,8 @@ export default function SessionWizard({ org, session, bubbleDefs, onCancel, onPu
   const [tried, setTried] = useState(null) // 'draft' | 'live' once a save was refused
   const [saving, setSaving] = useState(null), [error, setError] = useState(''), [done, setDone] = useState(null)
   const [progress, setProgress] = useState(null) // { done, total } while a weekly repeat is saved
+  // Whose bank holidays a weekly repeat leaves out (England and Wales unless the organisation is elsewhere).
+  const nation = nationFor(org)
   const heading = useRef(null), peopleReady = useRef(null), staffReady = useRef(null), copying = useRef(0), alive = useRef(true)
   useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
   useEffect(() => { heading.current?.focus({ preventScroll: true }) }, [done])
@@ -260,8 +263,9 @@ export default function SessionWizard({ org, session, bubbleDefs, onCancel, onPu
   const create = async status => {
     const blocked = missingToSave(form, { draft: status === 'draft' })
     if (blocked.length) return refuse(status, blocked)
-    const dates = plannedDates(form)
+    const dates = plannedDates(form, nation)
     if (!dates.length) { setError('None of the days picked come before the end date. Pick a later one.'); goTo('essentials', 'sf-repeat_until'); return }
+    const skipped = form.repeat_keep_holidays ? [] : repeatHolidays(form, nation)
     setSaving(status); setError('')
     const series = dates.length > 1 ? newSeriesId() : null
     const { made, missed } = await saveDates(status, dates, series)
@@ -269,7 +273,7 @@ export default function SessionWizard({ org, session, bubbleDefs, onCancel, onPu
     clearDraft()
     const used = templates.find(t => t.id === templateId)
     if (used) supabase.from('session_templates').update({ use_count: (used.use_count || 0) + 1, last_used_at: new Date().toISOString() }).eq('id', templateId).then(() => {})
-    setSaving(null); setDone({ sessions: made, dates, missed, series, status })
+    setSaving(null); setDone({ sessions: made, dates, missed, series, status, skipped })
     setHistory(h => [...made, ...h])
     if (onPublished) onPublished(made[0])
   }
@@ -311,12 +315,13 @@ export default function SessionWizard({ org, session, bubbleDefs, onCancel, onPu
     const times = form.start_time ? `${hhmm(form.start_time)}${form.end_time ? `–${hhmm(form.end_time)}` : ''}${form.location ? ` at ${form.location}` : ''}.` : form.location ? `At ${form.location}.` : ''
     const series = weekly && `${done.missed.length ? `Created ${done.sessions.length} of ${done.dates.length} ${terms.sessions}` : `${done.sessions.length} ${terms.sessions} planned`}${repeatPhrase(done.dates)}.`
     const missedReason = done.missed[0]?.message
+    const leftOut = done.skipped?.length ? `Left out for bank holidays: ${listed(done.skipped.map(d => shortDate(d).replace(/ /g, '\u00a0')))}.` : ''
     return screen(
       <div className={`${shell} sf-done`}><div>
         <div className="sf-tick"><Icon name="✓" /></div>
         <h1 ref={heading} tabIndex={-1}>{s.title}</h1>
         <p>{weekly
-          ? `${series} ${isDraft ? 'They’re in Drafts for when you’re ready to finish them.' : times}`.trim()
+          ? [series, isDraft ? 'They’re in Drafts for when you’re ready to finish them.' : times, leftOut].filter(Boolean).join(' ')
           : isDraft ? 'Saved in Drafts for when you’re ready to finish it.' : `${whenLine(form)}${form.location ? ` at ${form.location}` : ''}. The register is ready.`}</p>
         {done.missed.length > 0 && <div className="sf-note sf-note--warn" role="alert" style={{ marginBottom: 22, textAlign: 'left' }}>
           <span>{listed(done.missed.map(m => shortDate(m.date)))} {done.missed.length === 1 ? 'was' : 'were'} not saved{missedReason ? `: ${plain(missedReason)}` : '.'}</span>
@@ -369,7 +374,7 @@ export default function SessionWizard({ org, session, bubbleDefs, onCancel, onPu
     <ul>{todo.map(t => <li key={t.label}><button type="button" onClick={() => goTo(t.section, t.focus)}><i data-urgent={t.urgent || undefined} />{t.label}</button></li>)}</ul>
   </div>
   const lead = staff.find(s => s.id === form.lead_staff_id)?.full_name
-  const dates = isEditing ? [] : plannedDates(form)
+  const dates = isEditing ? [] : plannedDates(form, nation)
   const many = dates.length > 1
   const savingLabel = progress ? `Saving ${Math.min(progress.done + 1, progress.total)} of ${progress.total}…` : 'Saving…'
   const fold = (id, icon, title, children, needsParts = true) => (

@@ -124,9 +124,13 @@ test('turned off again, it is one session as before', async () => {
 
 test('half a year at most, and it says so', async () => {
   await planWeekly('2099-12-31')
-  expect(repeatCount()).toHaveTextContent('26 sessions, every Friday until 26 Jun. That’s the most in one go.')
+  // Good Friday, 10 April 2099, is left out and does not count towards the 26 weeks.
+  expect(repeatCount()).toHaveTextContent('25 sessions, every Friday until 26 Jun. That’s the most in one go. Leaves out Fri 10 Apr: a bank holiday in England and Wales.')
+  expect(screen.getByRole('button', { name: 'Create 25 sessions' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Save 25 drafts' })).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Keep bank holidays' }))
+  expect(repeatCount()).toHaveTextContent('26 sessions, every Friday until 26 Jun. That’s the most in one go. Includes Fri 10 Apr: a bank holiday in England and Wales.')
   expect(screen.getByRole('button', { name: 'Create 26 sessions' })).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Save 26 drafts' })).toBeInTheDocument()
 })
 
 test('an end date too soon makes only the first, and says to pick another', async () => {
@@ -225,4 +229,42 @@ test('when none of the days picked come before the end date, nothing is created 
   expect(await screen.findByText('None of the days picked come before the end date. Pick a later one.')).toBeInTheDocument()
   expect(inSeries()).toEqual([])
   expect(created()).toBeUndefined()
+})
+
+// Christmas Day 2099 and New Year's Day 2100 are both Fridays.
+async function overChristmas() {
+  await planWeekly()
+  fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2099-12-11' } })
+  fireEvent.change(screen.getByLabelText('Until'), { target: { value: '2100-02-12' } })
+}
+
+test('bank holidays are left out of a weekly repeat, and the done screen says which', async () => {
+  await overChristmas()
+  expect(repeatCount()).toHaveTextContent('8 sessions, every Friday until 12 Feb. Leaves out Fri 25 Dec and Fri 1 Jan: bank holidays in England and Wales.')
+  expect(screen.getByRole('checkbox', { name: 'Keep bank holidays' })).not.toBeChecked()
+  fireEvent.click(screen.getByRole('button', { name: 'Create 8 sessions' }))
+  expect(await screen.findByText(/^8 sessions planned, every Friday until 12 Feb\. 09:00–11:00\. Left out for bank holidays: Fri 25 Dec and Fri 1 Jan\.$/)).toBeInTheDocument()
+  const dates = inSeries().map(c => c.p_session_date)
+  expect(dates).toEqual(['2099-12-11', '2099-12-18', '2100-01-08', '2100-01-15', '2100-01-22', '2100-01-29', '2100-02-05', '2100-02-12'])
+})
+
+test('“Keep bank holidays” puts them back', async () => {
+  await overChristmas()
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Keep bank holidays' }))
+  expect(repeatCount()).toHaveTextContent('10 sessions, every Friday until 12 Feb. Includes Fri 25 Dec and Fri 1 Jan: bank holidays in England and Wales.')
+  fireEvent.click(screen.getByRole('button', { name: 'Create 10 sessions' }))
+  expect(await screen.findByText(/^10 sessions planned, every Friday until 12 Feb\. 09:00–11:00\.$/)).toBeInTheDocument()
+  expect(inSeries()).toHaveLength(10)
+  expect(inSeries().map(c => c.p_session_date)).toEqual(expect.arrayContaining(['2099-12-25', '2100-01-01']))
+})
+
+test('an organisation in Scotland has Scotland’s bank holidays', async () => {
+  render(<SessionWizard org={{ ...org, charity_regulator: 'oscr' }} session={session} onCancel={() => {}} onPublished={() => {}} />)
+  await screen.findByRole('option', { name: 'Sam Taylor' })
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Monday club' } })
+  fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2099-12-21' } })
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Repeat every week' }))
+  fireEvent.change(screen.getByLabelText('Until'), { target: { value: '2100-01-11' } })
+  // Boxing Day's substitute, and the 2nd of January's, which only Scotland has.
+  expect(repeatCount()).toHaveTextContent('2 sessions, every Monday until 11 Jan. Leaves out Mon 28 Dec and Mon 4 Jan: bank holidays in Scotland.')
 })
