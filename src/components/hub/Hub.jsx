@@ -4003,7 +4003,7 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
                     announced as one control by a screen reader. The title is
                     the keyboard's way in. */}
                 {hasEnded && !isClosed && !expandedEndedIds.has(s.id) ? (
-                  <OverrunRow session={s} stats={stats} end={endDT}
+                  <OverrunRow session={s} stats={stats} staffCount={staffList.length} end={endDT}
                     onOpen={() => setOpenLiveSessionId(s.id)}
                     onPaper={canEdit('registers') ? () => setOpenLiveSessionId(s.id, true) : undefined}
                     onReview={canEdit('registers') && ['admin', 'owner', 'staff'].includes(userProfile?.role) ? () => setClosingSession(s) : undefined}

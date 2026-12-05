@@ -9,12 +9,17 @@ const button = {
 }
 const icon = { size: 17, 'aria-hidden': true }
 
-export default function OverrunRow({ session, stats, end, onOpen, onPaper, onReview, onExpand }) {
+export default function OverrunRow({ session, stats, staffCount = 0, end, onOpen, onPaper, onReview, onExpand }) {
   const mobile = useIsMobile()
   const mins = Math.max(0, Math.floor((Date.now() - end) / 60000))
   const elapsed = mins >= 60 ? Math.floor(mins / 60) + 'h ' + mins % 60 + 'm' : mins + 'm'
   const attended = stats.signedIn + stats.signedOut
   const empty = !attended && !stats.expected && !stats.absent
+  // A walk-in has no expected list, so "Absent" is always 0 and means
+  // nothing — show how many staff are on the session instead.
+  const counts = session.allow_walk_ins
+    ? [[attended, 'Attended'], [staffCount, 'Staff'], [stats.expected, 'Unmarked']]
+    : [[attended, 'Attended'], [stats.absent, 'Absent'], [stats.expected, 'Unmarked']]
   const time = [session.start_time, session.end_time].filter(Boolean).map(t => t.slice(0, 5)).join('–')
   return (
     <article aria-label={session.title + ' open register'} style={{
@@ -35,7 +40,7 @@ export default function OverrunRow({ session, stats, end, onOpen, onPaper, onRev
       <div style={{ flex: mobile ? '1 0 100%' : '0 1 auto', minWidth: 0, fontSize: 13, fontWeight: 650, color: 'var(--text2)' }}>
         {empty ? 'No names on the register yet' : <>
           <div style={{ display: 'flex', gap: 20 }}>
-            {[[attended, 'Attended'], [stats.absent, 'Absent'], [stats.expected, 'Unmarked']].map(([n, label]) => (
+            {counts.map(([n, label]) => (
               <div key={label}><strong style={{ display: 'block', fontSize: 19, color: 'var(--text)' }}>{n}</strong>{label}</div>
             ))}
           </div>
