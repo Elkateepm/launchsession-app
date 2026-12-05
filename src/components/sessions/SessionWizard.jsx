@@ -11,7 +11,7 @@ import { riskStateLabel } from '../../lib/riskMatch'
 import { createSessions, loadSessionParts, newSeriesId, partsToCopy, saveSessionChanges } from '../../lib/sessionSave'
 import {
   REQUIREMENTS, TYPE_PRESETS, changeLabels, earlierPlans, emptyForm, expectedIds, hhmm, missingToSave,
-  nextDateFor, plannedDates, restoreDraft, sessionToForm, stillToDo, templateToForm, whenLine, withDate, worthKeeping,
+  nextDateFor, plannedDates, repeatPhrase, restoreDraft, sessionToForm, stillToDo, templateToForm, whenLine, withDate, worthKeeping,
 } from '../../lib/sessionForm'
 import { Fold } from './form/parts'
 import Essentials from './form/Essentials'
@@ -260,8 +260,9 @@ export default function SessionWizard({ org, session, bubbleDefs, onCancel, onPu
   const create = async status => {
     const blocked = missingToSave(form, { draft: status === 'draft' })
     if (blocked.length) return refuse(status, blocked)
-    setSaving(status); setError('')
     const dates = plannedDates(form)
+    if (!dates.length) { setError('None of the days picked come before the end date. Pick a later one.'); goTo('essentials', 'sf-repeat_until'); return }
+    setSaving(status); setError('')
     const series = dates.length > 1 ? newSeriesId() : null
     const { made, missed } = await saveDates(status, dates, series)
     if (!made.length) { setSaving(null); setError(plain(missed[0]?.message)); return }
@@ -308,7 +309,7 @@ export default function SessionWizard({ org, session, bubbleDefs, onCancel, onPu
     const again = nextDateFor(s, history)
     const planAgain = () => { setForm(f => withDate({ ...f, form_ids: [] }, again)); setDone(null); setTried(null); setNotice(null); setOpen([]) }
     const times = form.start_time ? `${hhmm(form.start_time)}${form.end_time ? `–${hhmm(form.end_time)}` : ''}${form.location ? ` at ${form.location}` : ''}.` : form.location ? `At ${form.location}.` : ''
-    const series = weekly && `${done.missed.length ? `Created ${done.sessions.length} of ${done.dates.length} ${terms.sessions}` : `${done.sessions.length} ${terms.sessions} planned`}, every ${format(parseISO(done.dates[0]), 'EEEE')} until ${format(parseISO(done.dates[done.dates.length - 1]), 'd\u00a0MMM')}.`
+    const series = weekly && `${done.missed.length ? `Created ${done.sessions.length} of ${done.dates.length} ${terms.sessions}` : `${done.sessions.length} ${terms.sessions} planned`}${repeatPhrase(done.dates)}.`
     const missedReason = done.missed[0]?.message
     return screen(
       <div className={`${shell} sf-done`}><div>
@@ -402,7 +403,7 @@ export default function SessionWizard({ org, session, bubbleDefs, onCancel, onPu
         {!compact && <aside className="sf-side sf-card">
           <ul className="sf-facts" style={todoList ? undefined : { margin: 0, padding: 0, border: 0 }}>
             <li><strong>{form.title || `New ${terms.session}`}</strong></li>
-            <li><Icon name="📅" /><span>{whenLine(form)}{many && <><br />Then every week, {dates.length} in all</>}</span></li>
+            <li><Icon name="📅" /><span>{whenLine(form)}{many && <><br />{dates.length} in all{repeatPhrase(dates)}</>}</span></li>
             <li><Icon name="📍" /><span>{form.location || 'No place yet'}</span></li>
             <li><Icon name="👤" /><span>{lead ? `Led by ${lead}` : 'No lead yet'}</span></li>
             {parts === 'ready' && <li><Icon name="👥" /><span>{ids.length ? `${ids.length} expected${limit > 0 ? ` of ${limit}` : ''}` : form.allow_walk_ins ? 'Open to walk-ins' : 'Nobody expected yet'}</span></li>}
@@ -413,6 +414,7 @@ export default function SessionWizard({ org, session, bubbleDefs, onCancel, onPu
 
       <footer className="sf-foot">
         {error && <div role="alert">{error}</div>}
+        {many && !leaving && <p className="sf-foot-note">{dates.length} {terms.sessions}{repeatPhrase(dates)}</p>}
         {leaving ? <div className="sf-foot-row">
           <p>Leave without saving your changes?</p>
           <button className="sf-btn" onClick={onCancel}>Leave</button>

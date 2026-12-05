@@ -88,7 +88,7 @@ export function emptyForm(today = londonDate()) {
     medication_support_required: false, venue_confirmation_required: false,
     emergency_contact_sheet_required: false, reflection_required: true,
     form_ids: [], outcome_areas: [], pending_risk_assessment_id: null,
-    still_planning: false, repeat_weekly: false, repeat_until: '',
+    still_planning: false, repeat_weekly: false, repeat_until: '', repeat_days: [],
   }
 }
 
@@ -182,24 +182,60 @@ export function whenLine(form) {
 
 // ─── Every week ─────────────────────────────────────────────────
 
-/** Half a year of a weekly club at most. Longer than that is planned again later. */
-export const MAX_WEEKLY = 26
+/** Half a year ahead at most, and no more than 60 sessions in one go. */
+export const REPEAT_WEEKS = 26
+export const MAX_REPEATS = 60
 
-/** The furthest a weekly repeat starting on `first` can reach. */
-export const lastWeekly = first => (first ? day(first, (MAX_WEEKLY - 1) * 7) : '')
+const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+/** The week from Monday, as it runs in the UK. `n` is Date#getDay(): Sunday is 0. */
+export const WEEK = [1, 2, 3, 4, 5, 6, 0].map(n => ({ n, short: DAY_NAMES[n].slice(0, 3), long: DAY_NAMES[n] }))
+export const weekdayOf = date => parseISO(date).getDay()
 
-/** Where a new repeat stops until it is changed: ten in all. */
+/** The furthest a repeat that starts on `first` can reach: 26 weeks, that day included. */
+export const lastRepeat = first => (first ? day(first, REPEAT_WEEKS * 7 - 1) : '')
+
+/** Where a new repeat stops until it is changed: ten weeks on. */
 export const defaultUntil = first => day(first, 9 * 7)
 
+/** The weekdays a repeat runs on: the ones picked, or else the first date's own. */
+export const repeatDays = form => (form.repeat_days?.length ? form.repeat_days : form.session_date ? [weekdayOf(form.session_date)] : [])
+
 /**
- * The dates of a weekly repeat: `first`, then every seven days up to and
- * including `until`, and never more than MAX_WEEKLY of them.
+ * Every date from `first` to `until`, both included, that falls on one of
+ * `days`: never past 26 weeks and never more than MAX_REPEATS. With no days,
+ * the first date's own weekday. With no end, only the first date itself.
  */
-export function weeklyDates(first, until, max = MAX_WEEKLY) {
+export function repeatDates(first, until, days, max = MAX_REPEATS) {
   if (!first) return []
-  const dates = [first]
-  for (let d = day(first, 7); until && d <= until && dates.length < max; d = day(d, 7)) dates.push(d)
+  const on = new Set(days?.length ? days : [weekdayOf(first)])
+  const end = [until > first ? until : first, lastRepeat(first)].sort()[0]
+  const dates = []
+  for (let d = first; d <= end && dates.length < max; d = day(d, 1)) if (on.has(weekdayOf(d))) dates.push(d)
   return dates
+}
+
+/** Whether `until` reaches past the last of `dates`: one of the limits cut it short. */
+export function repeatCut(dates, until, days) {
+  if (!dates.length || !until) return false
+  const last = dates[dates.length - 1]
+  for (let i = 1; i <= 7; i++) if (days.includes(weekdayOf(day(last, i)))) return day(last, i) <= until
+  return false
+}
+
+/**
+ * What a repeat makes, to follow its count: ", every Friday until 12 Feb" on
+ * one day a week, ": Mon, Wed and Fri until 27 Feb" on several, ", every day
+ * until 8 Feb" on all seven. Read from the dates themselves, so it never names
+ * a day that has no session.
+ */
+export function repeatPhrase(dates) {
+  if (dates.length < 2) return ''
+  const on = WEEK.filter(w => dates.some(d => weekdayOf(d) === w.n))
+  const until = format(parseISO(dates[dates.length - 1]), 'd\u00a0MMM')
+  if (on.length === 1) return `, every ${on[0].long} until ${until}`
+  if (on.length === 7) return `, every day until ${until}`
+  const names = on.map(w => w.short)
+  return `: ${names.slice(0, -1).join(', ')} and ${names[names.length - 1]} until ${until}`
 }
 
 /** A trip over several days is not a weekly club, and its copies could overlap. */
@@ -208,7 +244,7 @@ export const canRepeat = form => !!form.session_date && !(canSpanDays(form) && e
 /** Every date this form would create a session on. */
 export function plannedDates(form) {
   if (!form.session_date) return []
-  return form.repeat_weekly && canRepeat(form) ? weeklyDates(form.session_date, form.repeat_until) : [form.session_date]
+  return form.repeat_weekly && canRepeat(form) ? repeatDates(form.session_date, form.repeat_until, repeatDays(form)) : [form.session_date]
 }
 
 // ─── What it insists on ─────────────────────────────────────────

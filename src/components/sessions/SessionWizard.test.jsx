@@ -124,14 +124,14 @@ test('turned off again, it is one session as before', async () => {
 
 test('half a year at most, and it says so', async () => {
   await planWeekly('2099-12-31')
-  expect(repeatCount()).toHaveTextContent('26 sessions, every Friday until 26 Jun. 26 is the most in one go.')
+  expect(repeatCount()).toHaveTextContent('26 sessions, every Friday until 26 Jun. That’s the most in one go.')
   expect(screen.getByRole('button', { name: 'Create 26 sessions' })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Save 26 drafts' })).toBeInTheDocument()
 })
 
 test('an end date too soon makes only the first, and says to pick another', async () => {
   await planWeekly('2099-01-05')
-  expect(repeatCount()).toHaveTextContent('Pick an end date at least a week after the first.')
+  expect(repeatCount()).toHaveTextContent('Only one session fits. Pick a later end date.')
   expect(screen.getByRole('button', { name: 'Create session' })).toBeInTheDocument()
 })
 
@@ -169,4 +169,60 @@ test('changing a session that already exists offers no repeat', async () => {
   render(<SessionWizard org={org} session={session} editSession={old} onCancel={() => {}} />)
   expect(await screen.findByRole('heading', { name: 'Edit Friday Youth Night' })).toBeInTheDocument()
   expect(screen.queryByRole('checkbox', { name: 'Repeat every week' })).not.toBeInTheDocument()
+})
+
+const day = name => screen.getByRole('button', { name })
+
+test('several days a week: the start date’s day is on, others add to the count, one call each, one series', async () => {
+  await planWeekly('2099-01-16')
+  expect(day('Friday')).toHaveAttribute('aria-pressed', 'true')
+  expect(day('Monday')).toHaveAttribute('aria-pressed', 'false')
+  expect(repeatCount()).toHaveTextContent('3 sessions, every Friday until 16 Jan.')
+  fireEvent.click(day('Monday'))
+  fireEvent.click(day('Wednesday'))
+  expect(repeatCount()).toHaveTextContent('7 sessions: Mon, Wed and Fri until 16 Jan.')
+  // Said again beside the button, which carries the count.
+  expect(screen.getByText('7 sessions: Mon, Wed and Fri until 16 Jan')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Create 7 sessions' }))
+  expect(await screen.findByText(/^7 sessions planned: Mon, Wed and Fri until 16 Jan\./)).toBeInTheDocument()
+  const calls = inSeries()
+  expect(calls.map(c => c.p_session_date)).toEqual(['2099-01-02', '2099-01-05', '2099-01-07', '2099-01-09', '2099-01-12', '2099-01-14', '2099-01-16'])
+  expect(new Set(calls.map(c => c.p_series_id)).size).toBe(1)
+  expect(new Set(calls.map(c => `${c.p_start_time}–${c.p_end_time}`))).toEqual(new Set(['09:00–11:00']))
+})
+
+test('the last day on stays on', async () => {
+  await planWeekly('2099-01-16')
+  fireEvent.click(day('Friday'))
+  expect(day('Friday')).toHaveAttribute('aria-pressed', 'true')
+  expect(repeatCount()).toHaveTextContent('3 sessions, every Friday until 16 Jan.')
+})
+
+test('a start date that is not one of the days picked: the first is on the next one that is', async () => {
+  await planWeekly('2099-01-16')
+  fireEvent.click(day('Wednesday'))
+  fireEvent.click(day('Friday'))
+  expect(repeatCount()).toHaveTextContent('2 sessions, every Wednesday until 14 Jan. The first is on Wed 7 Jan.')
+  fireEvent.click(screen.getByRole('button', { name: 'Create 2 sessions' }))
+  expect(await screen.findByText(/^2 sessions planned, every Wednesday until 14 Jan\./)).toBeInTheDocument()
+  expect(inSeries().map(c => c.p_session_date)).toEqual(['2099-01-07', '2099-01-14'])
+})
+
+test('until days are picked, the day follows the date', async () => {
+  await planWeekly('2099-01-16')
+  fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2099-01-06' } })
+  expect(day('Tuesday')).toHaveAttribute('aria-pressed', 'true')
+  expect(day('Friday')).toHaveAttribute('aria-pressed', 'false')
+  expect(repeatCount()).toHaveTextContent('2 sessions, every Tuesday until 13 Jan.')
+})
+
+test('when none of the days picked come before the end date, nothing is created and it says why', async () => {
+  await planWeekly('2099-01-05')
+  fireEvent.click(day('Wednesday'))
+  fireEvent.click(day('Friday'))
+  expect(repeatCount()).toHaveTextContent('None of those days come before the end date. Pick a later one.')
+  fireEvent.click(screen.getByRole('button', { name: 'Create session' }))
+  expect(await screen.findByText('None of the days picked come before the end date. Pick a later one.')).toBeInTheDocument()
+  expect(inSeries()).toEqual([])
+  expect(created()).toBeUndefined()
 })

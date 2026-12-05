@@ -5,8 +5,8 @@ import { useTerms } from '../../../context/OrgContext'
 import { GroupsQuickSetupModal } from '../../registers/Registers'
 import { Check, Chip, Field, toggled } from './parts'
 import {
-  MAX_WEEKLY, REQUIREMENTS, SESSION_TYPES, TYPE_PRESETS, canRepeat, canSpanDays, defaultUntil, durationLabel, endDateFor, isOvernight, lastWeekly,
-  plannedDates, withDate, withStart, withType,
+  REQUIREMENTS, SESSION_TYPES, TYPE_PRESETS, WEEK, canRepeat, canSpanDays, defaultUntil, durationLabel, endDateFor, isOvernight, lastRepeat,
+  plannedDates, repeatCut, repeatDays, repeatPhrase, withDate, withStart, withType,
 } from '../../../lib/sessionForm'
 
 const COMMON = ['activity', 'sports', 'workshop', 'trip']
@@ -34,26 +34,36 @@ function Kind({ form, setForm, isEditing }) {
   )
 }
 
-/** A weekly club planned in one go: the same session on the same weekday until a date. */
+/** A weekly club planned in one go: the same session on the days picked, every week until a date. */
 function Repeat({ form, setForm }) {
   const terms = useTerms()
   if (!canRepeat(form)) return null
   const dates = plannedDates(form)
-  const last = lastWeekly(form.session_date)
+  const days = repeatDays(form)
   const toggle = () => setForm(f => ({ ...f, repeat_weekly: !f.repeat_weekly, repeat_until: f.repeat_until > f.session_date ? f.repeat_until : defaultUntil(f.session_date) }))
+  // One day always stays on: a repeat with no days would make nothing.
+  const pick = n => setForm(f => { const next = toggled(repeatDays(f), n); return next.length ? { ...f, repeat_days: next } : f })
+  const on = d => format(parseISO(d), 'EEE d\u00a0MMM')
   return (
     <div className="sf-repeat">
       <Check checked={form.repeat_weekly} onChange={toggle}><span>Repeat every week</span></Check>
       {form.repeat_weekly && <>
+        <div className="sf-repeat-days" role="group" aria-labelledby="sf-repeat-days">
+          <span id="sf-repeat-days" className="sf-label">Days</span>
+          <div className="sf-days">
+            {WEEK.map(w => <Chip key={w.n} on={days.includes(w.n)} aria-label={w.long} onClick={() => pick(w.n)}>{w.short}</Chip>)}
+          </div>
+        </div>
         <div className="sf-row sf-row--pair">
-          <Field id="sf-repeat_until" type="date" label="Until" min={format(addDays(parseISO(form.session_date), 7), 'yyyy-MM-dd')} max={last}
+          <Field id="sf-repeat_until" type="date" label="Until" min={format(addDays(parseISO(form.session_date), 1), 'yyyy-MM-dd')} max={lastRepeat(form.session_date)}
             value={form.repeat_until} aria-describedby="sf-repeat-count" onChange={e => setForm(f => ({ ...f, repeat_until: e.target.value }))} />
         </div>
         <p id="sf-repeat-count" className="sf-hint" role="status">
           {dates.length > 1 ? <>
-            <strong>{dates.length} {terms.sessions}</strong>, every {format(parseISO(form.session_date), 'EEEE')} until {format(parseISO(dates[dates.length - 1]), 'd\u00a0MMM')}.
-            {form.repeat_until > last && ` ${MAX_WEEKLY} is the most in one go.`}
-          </> : 'Pick an end date at least a week after the first.'}
+            <strong>{dates.length} {terms.sessions}</strong>{repeatPhrase(dates)}.
+            {dates[0] !== form.session_date && ` The first is on ${on(dates[0])}.`}
+            {repeatCut(dates, form.repeat_until, days) && ' That’s the most in one go.'}
+          </> : dates.length ? `Only one ${terms.session} fits. Pick a later end date.` : 'None of those days come before the end date. Pick a later one.'}
         </p>
       </>}
     </div>
