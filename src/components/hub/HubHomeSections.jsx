@@ -1,4 +1,5 @@
 import React from 'react'
+import { dayLanes } from './dayLanes'
 import Icon from '../../lib/icons'
 import { withAlpha } from '../../lib/withAlpha'
 
@@ -112,6 +113,17 @@ export function DaySpine({ sessions, statsFor, primary, secondary, isMobile, onO
   const step = isMobile ? Math.max(baseStep, Math.ceil(span / 4 / 60) * 60) : baseStep
   for (let m = from; m <= to; m += step) hourMarks.push(m)
 
+  // Sessions that overlap get a row each (see dayLanes.js). A block is at
+  // least 72px wide (56px on a phone), roughly 6% (17%) of the ribbon, so that
+  // much of the day counts as taken even by a shorter session.
+  const { laneOf, lanes } = React.useMemo(
+    () => dayLanes(sessions, { minMinutes: span * (isMobile ? 0.17 : 0.06) }),
+    [sessions, span, isMobile]
+  )
+  const laneGap = 6
+  const laneH = lanes > 1 ? (isMobile ? 34 : 38) : (isMobile ? 48 : 42)
+  const ribbonH = 14 + lanes * laneH + (lanes - 1) * laneGap
+
   // The next thing that hasn't finished yet — what the countdown counts to.
   const upNext = React.useMemo(() => {
     const withTimes = sessions
@@ -142,7 +154,7 @@ export function DaySpine({ sessions, statsFor, primary, secondary, isMobile, onO
         ))}
       </div>
 
-      <div style={{ height: isMobile ? 62 : 56, background: 'rgba(255,255,255,0.07)', borderRadius: 14, position: 'relative', overflow: 'hidden' }}>
+      <div style={{ height: ribbonH, background: 'rgba(255,255,255,0.07)', borderRadius: 14, position: 'relative', overflow: 'hidden', transition: 'height 240ms ease' }}>
         {hourMarks.slice(1, -1).map(m => (
           <div key={m} style={{ position: 'absolute', top: 0, bottom: 0, width: 1, background: 'rgba(255,255,255,0.07)', left: `${pct(m)}%` }} />
         ))}
@@ -171,7 +183,7 @@ export function DaySpine({ sessions, statsFor, primary, secondary, isMobile, onO
               onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpenSession && onOpenSession(s) } }}
               title={`${s.title} — ${(s.start_time || '').slice(0, 5)}${s.end_time ? `–${s.end_time.slice(0, 5)}` : ''}`}
               style={{
-                position: 'absolute', top: 7, bottom: 7, left: `${left}%`, right: `${Math.max(0, right)}%`,
+                position: 'absolute', top: 7 + (laneOf[s.id] || 0) * (laneH + laneGap), height: laneH, left: `${left}%`, right: `${Math.max(0, right)}%`,
                 minWidth: compact ? 26 : isMobile ? 56 : 72, borderRadius: 11, cursor: 'pointer', overflow: 'hidden',
                 display: 'flex', alignItems: 'center', justifyContent: compact ? 'center' : 'flex-start',
                 gap: compact ? 0 : 9, padding: compact ? 0 : isMobile ? '0 9px' : '0 12px',
