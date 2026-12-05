@@ -1,7 +1,7 @@
 import {
   addedByName, canRepeat, changeLabels, changedColumns, earlierPlans, emptyForm, endDateFor, expectedIds, missingToSave, nextDateFor,
   restoreDraft, sessionToForm, stillToDo, templateToForm, whenLine, withDate, withStart, withType, worthKeeping,
-  MAX_REPEATS, defaultUntil, lastRepeat, plannedDates, repeatCut, repeatDates, repeatDays, repeatPhrase,
+  MAX_REPEATS, defaultUntil, lastRepeat, plannedDates, repeatCut, repeatDates, repeatDays, repeatHolidays, repeatPhrase, repeatPlan, repeatSkip,
 } from './sessionForm'
 
 const today = '2026-12-03' // a Thursday
@@ -202,5 +202,50 @@ describe('every week, on the days picked', () => {
     expect(restoreDraft({ ...planned, title: 'Youth club' }, today)).toMatchObject({ repeat_weekly: true, repeat_until: '2027-02-05', repeat_days: [1, 3] })
     // A draft from before there was a repeat starts without one.
     expect(restoreDraft({ title: 'Youth club', session_date: '2026-12-11' }, today)).toMatchObject({ repeat_weekly: false, repeat_until: '', repeat_days: [] })
+  })
+})
+
+describe('bank holidays in a weekly repeat', () => {
+  // Fridays from 11 December 2026: Christmas Day and New Year's Day are Fridays too.
+  const fridays = { ...emptyForm(today), title: 'Youth club', session_date: '2026-12-11', end_date: '2026-12-11', repeat_weekly: true, repeat_until: '2027-02-12' }
+  test('are left out, and come back when kept', () => {
+    expect(plannedDates(fridays)).toEqual(['2026-12-11', '2026-12-18', '2027-01-08', '2027-01-15', '2027-01-22', '2027-01-29', '2027-02-05', '2027-02-12'])
+    expect(repeatHolidays(fridays)).toEqual(['2026-12-25', '2027-01-01'])
+    const kept = { ...fridays, repeat_keep_holidays: true }
+    expect(plannedDates(kept)).toHaveLength(10)
+    expect(repeatHolidays(kept)).toEqual(['2026-12-25', '2027-01-01'])
+    expect(repeatSkip(kept)).toBeNull()
+  })
+  test('the date picked stays, even on a bank holiday', () => {
+    // 4 May 2026 is the early May bank holiday, 25 May the spring one.
+    const mondays = { ...fridays, session_date: '2026-05-04', end_date: '2026-05-04', repeat_until: '2026-06-01' }
+    expect(plannedDates(mondays)).toEqual(['2026-05-04', '2026-05-11', '2026-05-18', '2026-06-01'])
+    expect(repeatHolidays(mondays)).toEqual(['2026-05-25'])
+  })
+  test('a one-off on a bank holiday is just that', () => {
+    expect(plannedDates({ ...fridays, repeat_weekly: false, session_date: '2026-12-25', end_date: '2026-12-25' })).toEqual(['2026-12-25'])
+    expect(repeatHolidays({ ...fridays, repeat_weekly: false })).toEqual([])
+  })
+  test('a day left out does not count towards the 60', () => {
+    const plan = repeatPlan('2026-12-14', '2027-06-01', [0, 1, 2, 3, 4, 5, 6], { skip: new Set(['2026-12-25', '2026-12-26', '2026-12-28', '2027-01-01']) })
+    expect(plan.dates).toHaveLength(MAX_REPEATS)
+    expect(plan.dates[plan.dates.length - 1]).toBe('2027-02-15')
+    expect(plan.skipped).toEqual(['2026-12-25', '2026-12-26', '2026-12-28', '2027-01-01'])
+  })
+  test('a bank holiday after the last date is not the limit cutting it short', () => {
+    expect(repeatCut(['2026-12-11', '2026-12-18'], '2026-12-25', [5], new Set(['2026-12-25']))).toBe(false)
+    expect(repeatCut(['2026-12-11', '2026-12-18'], '2026-12-25', [5])).toBe(true)
+    expect(repeatCut(['2026-12-11', '2026-12-18'], '2027-01-08', [5], new Set(['2026-12-25', '2027-01-01']))).toBe(true)
+  })
+  test('each nation its own: Scotland leaves out 2 January', () => {
+    // Mondays: 28 December is Boxing Day's substitute everywhere, 4 January the 2nd of January's in Scotland.
+    const mondays = { ...fridays, session_date: '2026-12-21', end_date: '2026-12-21', repeat_until: '2027-01-11' }
+    expect(plannedDates(mondays, 'england-and-wales')).toEqual(['2026-12-21', '2027-01-04', '2027-01-11'])
+    expect(plannedDates(mondays, 'scotland')).toEqual(['2026-12-21', '2027-01-11'])
+    expect(repeatHolidays(mondays, 'scotland')).toEqual(['2026-12-28', '2027-01-04'])
+  })
+  test('the tick is kept with the draft, and an older draft leaves holidays out', () => {
+    expect(restoreDraft({ ...fridays, repeat_keep_holidays: true }, today)).toMatchObject({ repeat_keep_holidays: true })
+    expect(restoreDraft({ title: 'Youth club', session_date: '2026-12-11', repeat_weekly: true }, today)).toMatchObject({ repeat_keep_holidays: false })
   })
 })

@@ -5,6 +5,7 @@
 import { addDays, differenceInCalendarDays, format, parseISO } from 'date-fns'
 import { londonDate } from './sessionPhase'
 import { riskStateLabel } from './riskMatch'
+import { holidaysBetween } from './bankHolidays'
 
 export const SESSION_TYPES = [
   { key: 'activity',    label: 'Regular Session',  short: 'Regular',     icon: '🏃', color: 'var(--org-primary, #1B9AAA)' },
@@ -88,7 +89,7 @@ export function emptyForm(today = londonDate()) {
     medication_support_required: false, venue_confirmation_required: false,
     emergency_contact_sheet_required: false, reflection_required: true,
     form_ids: [], outcome_areas: [], pending_risk_assessment_id: null,
-    still_planning: false, repeat_weekly: false, repeat_until: '', repeat_days: [],
+    still_planning: false, repeat_weekly: false, repeat_until: '', repeat_days: [], repeat_keep_holidays: false,
   }
 }
 
@@ -202,23 +203,36 @@ export const repeatDays = form => (form.repeat_days?.length ? form.repeat_days :
 
 /**
  * Every date from `first` to `until`, both included, that falls on one of
- * `days`: never past 26 weeks and never more than MAX_REPEATS. With no days,
- * the first date's own weekday. With no end, only the first date itself.
+ * `days`: never past 26 weeks and never more than `max`. With no days, the
+ * first date's own weekday. With no end, only the first date itself. A date in
+ * `skip` (a bank holiday) is set aside in `skipped` and does not count towards
+ * `max`.
  */
-export function repeatDates(first, until, days, max = MAX_REPEATS) {
-  if (!first) return []
+export function repeatPlan(first, until, days, { max = MAX_REPEATS, skip = null } = {}) {
+  if (!first) return { dates: [], skipped: [] }
   const on = new Set(days?.length ? days : [weekdayOf(first)])
   const end = [until > first ? until : first, lastRepeat(first)].sort()[0]
-  const dates = []
-  for (let d = first; d <= end && dates.length < max; d = day(d, 1)) if (on.has(weekdayOf(d))) dates.push(d)
-  return dates
+  const dates = [], skipped = []
+  for (let d = first; d <= end && dates.length < max; d = day(d, 1)) {
+    if (!on.has(weekdayOf(d))) continue
+    if (skip?.has(d)) skipped.push(d)
+    else dates.push(d)
+  }
+  return { dates, skipped }
 }
 
-/** Whether `until` reaches past the last of `dates`: one of the limits cut it short. */
-export function repeatCut(dates, until, days) {
+/** The dates of `repeatPlan` on their own. */
+export const repeatDates = (first, until, days, max = MAX_REPEATS, skip = null) => repeatPlan(first, until, days, { max, skip }).dates
+
+/**
+ * Whether `until` reaches past the last of `dates`: one of the limits cut it
+ * short. A bank holiday left out after the last date is not a session lost.
+ */
+export function repeatCut(dates, until, days, skip = null) {
   if (!dates.length || !until) return false
-  const last = dates[dates.length - 1]
-  for (let i = 1; i <= 7; i++) if (days.includes(weekdayOf(day(last, i)))) return day(last, i) <= until
+  for (let d = day(dates[dates.length - 1], 1), i = 0; d <= until && i < 400; d = day(d, 1), i++) {
+    if (days.includes(weekdayOf(d)) && !skip?.has(d)) return true
+  }
   return false
 }
 
@@ -241,10 +255,35 @@ export function repeatPhrase(dates) {
 /** A trip over several days is not a weekly club, and its copies could overlap. */
 export const canRepeat = form => !!form.session_date && !(canSpanDays(form) && endDateFor(form) > form.session_date)
 
+// The bank holidays a repeat could reach, in the organisation's own nation
+// (bankHolidays.js), except the date picked: that one was chosen on purpose.
+function holidaysInReach(form, nation) {
+  const off = holidaysBetween(form.session_date, lastRepeat(form.session_date), nation)
+  off.delete(form.session_date)
+  return off
+}
+
+/** What a repeat leaves out: the bank holidays, unless "Keep bank holidays" is ticked. */
+export const repeatSkip = (form, nation) => (form.repeat_keep_holidays || !form.session_date ? null : holidaysInReach(form, nation))
+
 /** Every date this form would create a session on. */
-export function plannedDates(form) {
+export function plannedDates(form, nation) {
   if (!form.session_date) return []
-  return form.repeat_weekly && canRepeat(form) ? repeatDates(form.session_date, form.repeat_until, repeatDays(form)) : [form.session_date]
+  if (!(form.repeat_weekly && canRepeat(form))) return [form.session_date]
+  return repeatDates(form.session_date, form.repeat_until, repeatDays(form), MAX_REPEATS, repeatSkip(form, nation))
+}
+
+/**
+ * The bank holidays on the days a repeat runs, other than the date picked:
+ * the ones it leaves out, or with "Keep bank holidays" ticked, the ones it
+ * includes.
+ */
+export function repeatHolidays(form, nation) {
+  if (!form.session_date || !(form.repeat_weekly && canRepeat(form))) return []
+  const off = holidaysInReach(form, nation)
+  return form.repeat_keep_holidays
+    ? plannedDates(form, nation).filter(d => off.has(d))
+    : repeatPlan(form.session_date, form.repeat_until, repeatDays(form), { skip: off }).skipped
 }
 
 // ─── What it insists on ─────────────────────────────────────────

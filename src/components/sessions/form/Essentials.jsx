@@ -6,8 +6,9 @@ import { GroupsQuickSetupModal } from '../../registers/Registers'
 import { Check, Chip, Field, toggled } from './parts'
 import {
   REQUIREMENTS, SESSION_TYPES, TYPE_PRESETS, WEEK, canRepeat, canSpanDays, defaultUntil, durationLabel, endDateFor, isOvernight, lastRepeat,
-  plannedDates, repeatCut, repeatDays, repeatPhrase, withDate, withStart, withType,
+  plannedDates, repeatCut, repeatDays, repeatHolidays, repeatPhrase, repeatSkip, withDate, withStart, withType,
 } from '../../../lib/sessionForm'
+import { NATIONS, nationFor } from '../../../lib/bankHolidays'
 
 const COMMON = ['activity', 'sports', 'workshop', 'trip']
 
@@ -35,15 +36,24 @@ function Kind({ form, setForm, isEditing }) {
 }
 
 /** A weekly club planned in one go: the same session on the days picked, every week until a date. */
-function Repeat({ form, setForm }) {
+function Repeat({ form, setForm, org }) {
   const terms = useTerms()
   if (!canRepeat(form)) return null
-  const dates = plannedDates(form)
+  // Bank holidays are left out unless kept: Christmas Day is not a club night.
+  const nation = nationFor(org)
+  const dates = plannedDates(form, nation)
   const days = repeatDays(form)
+  const holidays = repeatHolidays(form, nation)
   const toggle = () => setForm(f => ({ ...f, repeat_weekly: !f.repeat_weekly, repeat_until: f.repeat_until > f.session_date ? f.repeat_until : defaultUntil(f.session_date) }))
   // One day always stays on: a repeat with no days would make nothing.
   const pick = n => setForm(f => { const next = toggled(repeatDays(f), n); return next.length ? { ...f, repeat_days: next } : f })
   const on = d => format(parseISO(d), 'EEE d\u00a0MMM')
+  // "Fri 25 Dec" never splits across lines.
+  const whole = d => format(parseISO(d), 'EEE\u00a0d\u00a0MMM')
+  const named = list => {
+    const parts = list.length > 5 ? [...list.slice(0, 4).map(whole), `${list.length - 4} more`] : list.map(whole)
+    return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0]
+  }
   return (
     <div className="sf-repeat">
       <Check checked={form.repeat_weekly} onChange={toggle}><span>Repeat every week</span></Check>
@@ -62,9 +72,11 @@ function Repeat({ form, setForm }) {
           {dates.length > 1 ? <>
             <strong>{dates.length} {terms.sessions}</strong>{repeatPhrase(dates)}.
             {dates[0] !== form.session_date && ` The first is on ${on(dates[0])}.`}
-            {repeatCut(dates, form.repeat_until, days) && ' That’s the most in one go.'}
+            {repeatCut(dates, form.repeat_until, days, repeatSkip(form, nation)) && ' That’s the most in one go.'}
           </> : dates.length ? `Only one ${terms.session} fits. Pick a later end date.` : 'None of those days come before the end date. Pick a later one.'}
+          {holidays.length > 0 && ` ${form.repeat_keep_holidays ? 'Includes' : 'Leaves out'} ${named(holidays)}: ${holidays.length === 1 ? 'a bank holiday' : 'bank holidays'} in ${NATIONS[nation]}.`}
         </p>
+        {holidays.length > 0 && <Check checked={!!form.repeat_keep_holidays} onChange={() => setForm(f => ({ ...f, repeat_keep_holidays: !f.repeat_keep_holidays }))}><span>Keep bank holidays</span></Check>}
       </>}
     </div>
   )
@@ -173,7 +185,7 @@ export default function Essentials({ form, setForm, errors, startFrom, isEditing
         {isOvernight(form) && !(canSpanDays(form) && form.end_date > form.session_date)
           ? <p className="sf-hint" role="status" style={{ color: 'var(--warn-text)' }}>Finishes the next day, after {length}. Check the times if that’s not right.</p>
           : form.start_time && form.start_time === form.end_time && endDateFor(form) === form.session_date && <p className="sf-hint" style={{ color: 'var(--warn-text)' }}>It starts and ends at the same time.</p>}
-        {!isEditing && <Repeat form={form} setForm={setForm} />}
+        {!isEditing && <Repeat form={form} setForm={setForm} org={org} />}
       </div>
       <div className="sf-row">
         <Place form={form} setForm={setForm} venues={venues} places={places} />
