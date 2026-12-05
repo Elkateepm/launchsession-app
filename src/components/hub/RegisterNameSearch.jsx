@@ -9,7 +9,7 @@ const button = {
   background: 'transparent', color: '#fff', font: 'inherit', fontSize: 13, fontWeight: 700, cursor: 'pointer',
 }
 
-export default function RegisterNameSearch({ value, onChange, rosterMatches, findWalkInMatches, onPick, onWalkIn, onClear, pendingIds, closed, isMobile }) {
+export default function RegisterNameSearch({ value, onChange, rosterMatches, findWalkInMatches, onPick, onWalkIn, onClear, pendingIds, closed, isMobile, trailing }) {
   const listId = useId()
   const input = useRef(null)
   const [open, setOpen] = useState(false)
@@ -63,7 +63,10 @@ export default function RegisterNameSearch({ value, onChange, rosterMatches, fin
     if (event.repeat) return
     if (active) { pick(active); return }
     if (closed || !value.trim()) return
-    if (!rosterMatches.length && onWalkIn) { openWalkIn(); return }
+    // A walk-in is added at once now, so Enter only adds one when nobody on
+    // file matches at all -- otherwise it would make a duplicate of someone
+    // who is simply not on today's list.
+    if (!getMatches().length && onWalkIn) { openWalkIn(); return }
     // Keep quick Enter for a roster match. If someone's name also matches a
     // walk-in, consider both before choosing whom to mark.
     const target = enterTarget(open ? matches : getMatches(), value)
@@ -86,6 +89,7 @@ export default function RegisterNameSearch({ value, onChange, rosterMatches, fin
         <ChevronDown size={17} aria-hidden="true" style={{ position: 'absolute', right: 12, top: 14, pointerEvents: 'none', color: '#CBD5E1', transform: expanded ? 'rotate(180deg)' : undefined }} />
       </div>
       {onClear && <button type="button" style={button} onClick={() => { onClear(); setActiveId(null); input.current?.focus(); setOpen(true) }}>Clear</button>}
+      {trailing}
     </div>
     {expanded && <div id={listId} role="listbox" aria-label="Matching people"
       style={{ marginTop: 5, maxHeight: 'min(240px, 35dvh)', overflowY: 'auto', overscrollBehavior: 'contain', padding: 4, borderRadius: 11, border: '1px solid rgba(255,255,255,.22)', background: '#172338' }}>
@@ -107,6 +111,6 @@ export default function RegisterNameSearch({ value, onChange, rosterMatches, fin
       })}
     </div>}
     {value.trim() && onWalkIn && <button type="button" onClick={openWalkIn}
-      style={{ ...button, marginTop: 8, maxWidth: '100%', overflowWrap: 'anywhere' }}>+ Add walk-in for “{value.trim()}”</button>}
+      style={{ ...button, marginTop: 8, maxWidth: '100%', overflowWrap: 'anywhere' }}>+ Add “{value.trim()}” as a walk-in</button>}
   </div>
 }
