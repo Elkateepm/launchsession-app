@@ -141,6 +141,27 @@ test('post-session review: filters and search narrow the list', () => {
   expect(screen.getByText(/Nothing matches/)).toBeInTheDocument()
 })
 
+test('post-session review: only three sessions show until Show more is tapped', () => {
+  const items = [
+    reviewItem('one', '2026-11-28', { session: { title: 'One Session' } }),
+    reviewItem('two', '2026-11-29', { session: { title: 'Two Session' } }),
+    reviewItem('three', '2026-11-30', { session: { title: 'Three Session' } }),
+    reviewItem('four', '2026-12-01', { session: { title: 'Four Session' } }),
+    reviewItem('five', '2026-12-02', { session: { title: 'Five Session' } }),
+  ]
+  render(<PostSessionReviewCard {...reviewProps(items)} />)
+  expect(screen.getByText('One Session')).toBeInTheDocument()
+  expect(screen.getByText('Three Session')).toBeInTheDocument()
+  expect(screen.queryByText('Four Session')).not.toBeInTheDocument()
+  expect(screen.queryByText('Five Session')).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Show 2 more sessions' }))
+  expect(screen.getByText('Four Session')).toBeInTheDocument()
+  expect(screen.getByText('Five Session')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Show less' }))
+  expect(screen.queryByText('Four Session')).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Show 2 more sessions' })).toBeInTheDocument()
+})
+
 test('post-session review: the questionnaire menu emails, copies the link and shows the QR code', async () => {
   const onAsk = jest.fn()
   const onQuick = jest.fn()

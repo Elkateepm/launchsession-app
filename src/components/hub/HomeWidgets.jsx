@@ -341,9 +341,12 @@ export function PostSessionReviewCard({ items, terms, audiences, org, userId, on
   const [query, setQuery] = useState('')
   const [menuFor, setMenuFor] = useState(null)
   const [askFor, setAskFor] = useState(null)
+  const [showAll, setShowAll] = useState(false)
   const [copyNote, setCopyNote] = useState(null)
   const copyTimer = useRef(null)
   useEffect(() => () => { if (copyTimer.current) clearTimeout(copyTimer.current) }, [])
+  // A new filter or search starts the list collapsed again.
+  useEffect(() => { setShowAll(false) }, [filter, query])
   if (!items.length) return null
   // The Quick review QR only helps while people are still about: offered for
   // what ran today.
@@ -355,6 +358,9 @@ export function PostSessionReviewCard({ items, terms, audiences, org, userId, on
   const counts = { all: items.length, reflection: due, reflected, questionnaire: toAsk }
   const filters = ['all', 'reflection', 'reflected', ...(audiences.length > 0 ? ['questionnaire'] : [])]
   const shown = filterReviewItems(items, { filter, query })
+  // Keep the card short: three sessions, the rest behind one tap.
+  const visible = showAll ? shown : shown.slice(0, 3)
+  const hiddenCount = shown.length - visible.length
   const startHere = shown.find(i => i.todo > 0)
   const parts = []
   if (due) parts.push(`${due} ${due === 1 ? 'reflection' : 'reflections'} still to write`)
@@ -420,8 +426,9 @@ export function PostSessionReviewCard({ items, terms, audiences, org, userId, on
           Nothing matches — try a different filter or search.
         </div>
       ) : (
+        <>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 12 }}>
-          {shown.map(({ session: s, hasReflection, reflectionDue, sent, replies }) => {
+          {visible.map(({ session: s, hasReflection, reflectionDue, sent, replies }) => {
             const isStartHere = startHere?.session.id === s.id
             return (
               <div key={s.id} style={{ border: '1px solid var(--border)', borderRadius: 14, padding: 12, background: 'var(--surface2, var(--surface))' }}>
@@ -478,6 +485,13 @@ export function PostSessionReviewCard({ items, terms, audiences, org, userId, on
             )
           })}
         </div>
+        {shown.length > 3 && (
+          <button type="button" onClick={() => setShowAll(!showAll)} aria-expanded={showAll}
+            style={{ ...linkBtn, width: '100%', marginTop: 10, textAlign: 'center' }}>
+            {showAll ? 'Show less' : `Show ${hiddenCount} more ${terms.sessions}`}
+          </button>
+        )}
+        </>
       )}
     </section>
   )
