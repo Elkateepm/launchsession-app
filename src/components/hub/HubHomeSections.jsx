@@ -1,5 +1,6 @@
 import React from 'react'
 import { dayLanes } from './dayLanes'
+import { sessionIcon } from '../../lib/sessionIcon'
 import Icon from '../../lib/icons'
 import { withAlpha } from '../../lib/withAlpha'
 
@@ -70,6 +71,17 @@ const toMin = (t) => {
 }
 
 const two = (n) => String(n).padStart(2, '0')
+
+// A session's picture (see lib/sessionIcon.js), with a red dot while it is on.
+// It used to be a football for every session, or a red circle once live.
+function SessionGlyph({ session, live, size }) {
+  return (
+    <span aria-hidden="true" style={{ position: 'relative', flexShrink: 0, fontSize: size, lineHeight: 1 }}>
+      {sessionIcon(session)}
+      {live && <span style={{ position: 'absolute', top: -3, right: -4, width: 8, height: 8, borderRadius: '50%', background: '#EF4444', border: '1.5px solid #fff', boxSizing: 'border-box' }} />}
+    </span>
+  )
+}
 
 // ─── Day spine ───────────────────────────────────────────────────────────────
 // A horizontal ribbon of the working day with each session drawn as a block and
@@ -199,7 +211,7 @@ export function DaySpine({ sessions, statsFor, primary, secondary, isMobile, onO
               {tot > 0 && (
                 <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: `${Math.round((done / tot) * 100)}%`, background: 'rgba(255,255,255,0.22)', transition: 'width 500ms ease' }} />
               )}
-              <span style={{ fontSize: 15, position: 'relative', flexShrink: 0 }}>{live ? '🔴' : '⚽'}</span>
+              <SessionGlyph session={s} live={live} size={15} />
               {!compact && (
               <div style={{ minWidth: 0, position: 'relative' }}>
                 <div style={{ fontSize: 12.5, fontWeight: 800, color: '#fff', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{s.title}</div>
@@ -244,7 +256,7 @@ export function DaySpine({ sessions, statsFor, primary, secondary, isMobile, onO
                   border: '1px solid rgba(255,255,255,0.16)', cursor: 'pointer', outline: 'none',
                 }}
               >
-                <span style={{ fontSize: 14, flexShrink: 0 }}>{live ? '🔴' : '⚽'}</span>
+                <SessionGlyph session={s} live={live} size={14} />
                 <div style={{ minWidth: 0, flex: 1 }}>
                   <div style={{ fontSize: 12.5, fontWeight: 800, color: '#fff', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{s.title}</div>
                   <div style={{ fontSize: 10.5, color: 'rgba(255,255,255,0.6)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
