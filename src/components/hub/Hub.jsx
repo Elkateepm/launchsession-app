@@ -12,6 +12,7 @@ import ReportChips from "../incidents/ReportChips";
 import LiveRegister from "../registers/LiveRegister";
 import EndSessionFlow from "../registers/EndSessionFlow";
 import PaperRegister from "../registers/PaperRegister";
+import AddPeopleToRegister from "../registers/AddPeopleToRegister";
 import { InviteParentModal, AddChildQuickModal } from "../children/ChildrenDirectory";
 import AddPersonChooser from "../children/AddPersonChooser";
 import HandoverRegistration from "../children/HandoverRegistration";
@@ -613,6 +614,7 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
   const [signOutChild, setSignOutChild] = useState(null)
   const [absentChild, setAbsentChild] = useState(null)
   const [walkInOpen, setWalkInOpen] = useState(false)
+  const [showAddPeople, setShowAddPeople] = useState(false)
   const [showClosure, setShowClosure] = useState(false)
   const [showNotes, setShowNotes] = useState(false)
   const [showPaper, setShowPaper] = useState(false)
@@ -1066,6 +1068,26 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
       return false
     } finally { walkInSaving.current = false }
   }
+  // Adding the people expected, from the register's own Add page: one insert
+  // of Expected rows, the same rows a planned session writes for its roster.
+  const handleAddExpected = async (ids) => {
+    const fresh = ids.filter(id => !sessionChildIds.has(id))
+    if (!fresh.length) return true
+    writeSeq.current += 1
+    const { data, error } = await supabase.from('attendance')
+      .insert(fresh.map(child_id => ({ org_id: orgId, session_id: activeSession.id, child_id, status: 'expected' }))).select()
+    if (error || !data) {
+      showRegToast(typeof navigator !== 'undefined' && navigator.onLine === false
+        ? 'No connection — nobody was added. Try again when you are back online.'
+        : 'Could not add them — please try again.')
+      return false
+    }
+    writeSeq.current += 1
+    setLocalAttendance(prev => [...prev, ...data])
+    setRegTab('expected')
+    showRegToast(`${data.length} added to the register`)
+    return true
+  }
   // The walk-in box also suggests people already on file, on the list or not.
   const findAnyoneForWalkIn = query => searchRegister(regRows.filter(inBubble), query).concat(findWalkInMatches(query))
 
@@ -1111,15 +1133,6 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
     if (endDT && (endDT - nowTick) <= 15 * 60000) return 'ending'
     return 'live'
   }, [activeSession, isSessionEnded, nowTick])
-
-  const handleStartSession = async () => {
-    const now = new Date().toISOString()
-    const { data, error } = await supabase.from('sessions').update({ opened_at: now, opened_by: authUserId, register_opened_at: activeSession.register_opened_at || now })
-      .eq('org_id', orgId).eq('id', activeSession.id).is('closed_at', null).is('opened_at', null).select('id').single()
-    if (error || !data) { showRegToast('Could not start. Refresh and try again.'); return }
-    setActiveSession(prev => ({ ...prev, opened_at: now, register_opened_at: prev.register_opened_at || now }))
-    setRegToast('✓ Session started — register is live')
-  }
 
   // A sheet to take the register on paper (no phone, no signal, a busy door).
   const handlePrintSheet = () => {
@@ -1213,6 +1226,8 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
               onCancel={handleCancelSession}
               onPaperRegister={() => { setShowOverflowMenu(false); setShowPaper(true) }}
               onPrintSheet={handlePrintSheet}
+              addPeopleLabel={`Add ${terms.people}`}
+              onAddPeople={() => { setShowOverflowMenu(false); setShowAddPeople(true) }}
             />
           )}
         </div>
@@ -1262,7 +1277,6 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
           {sessionPhase === 'upcoming' && (
             <UpcomingSessionBody
               session={activeSession} minsToStart={minsToStart} registerOpen={registerOpen}
-              onStartSession={canStart ? handleStartSession : undefined}
             />
           )}
           {registerOpen && (
@@ -1276,7 +1290,7 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
               onAbsent={setAbsentChild}
               findWalkInMatches={findWalkInMatches}
               walkIn={{ open: walkInOpen, setOpen: setWalkInOpen, onAdd: handleAddWalkIn, findMatches: findAnyoneForWalkIn, onPickExisting: handleSearchPick }}
-              onAddPeople={onNavigate ? () => onNavigate('planner', { editSessionId: activeSession.id }) : undefined}
+              onAddPeople={() => setShowAddPeople(true)}
               onOpenProfile={onNavigate ? id => onNavigate('children', { openChildId: id }) : undefined}
               terms={terms}
               searchAll={searchAll} onSearchPick={handleSearchPick} pendingIds={pendingIds}
@@ -1354,6 +1368,11 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
     {absentChild && (
       <HubAbsentSheet child={absentChild} onClose={() => setAbsentChild(null)} onMark={handleMarkAbsent} />
     )}
+    {showAddPeople && !activeSession?.closed_at && (
+      <AddPeopleToRegister people={people} onRegisterIds={sessionChildIds} sessionTitle={activeSession?.title} terms={terms}
+        groupOf={child => configuredGroupLabels.get((child.group_name || '').trim().toLowerCase()) || null}
+        onClose={() => setShowAddPeople(false)} onAdd={handleAddExpected} />
+    )}
     {showNotes && (
       <HubNotesPanel notes={sessionNotes} childList={targetedChildren} onClose={() => setShowNotes(false)} onAdd={handleAddRegNote} onRaiseSafeguarding={handleRaiseSafeguardingConcern} />
     )}
@@ -1405,7 +1424,7 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
 }
 
 // ── ••• overflow menu: Edit / View details / Duplicate / Cancel ──────────
-function SessionOverflowMenu({ isClosed, isUpcoming, duplicating, cancelling, onClose, onEdit, onViewDetails, onDuplicate, onCancel, onPaperRegister, onPrintSheet }) {
+function SessionOverflowMenu({ isClosed, isUpcoming, duplicating, cancelling, onClose, onEdit, onViewDetails, onDuplicate, onCancel, onPaperRegister, onPrintSheet, onAddPeople, addPeopleLabel }) {
   return (
     <>
       <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 4 }} />
@@ -1415,6 +1434,7 @@ function SessionOverflowMenu({ isClosed, isUpcoming, duplicating, cancelling, on
         boxShadow: '0 20px 50px rgba(0,0,0,0.4)', padding: 6, overflow: 'hidden',
       }}>
         {[
+          ...(onAddPeople && !isClosed ? [{ label: `👥 ${addPeopleLabel}`, onClick: onAddPeople }] : []),
           ...(onPaperRegister ? [{ label: '📝 Type up a paper register', onClick: onPaperRegister }] : []),
           ...(onPrintSheet && !isClosed ? [{ label: '🖨 Print a paper register', onClick: onPrintSheet }] : []),
           { label: '✏️ Edit session', onClick: onEdit },
@@ -1457,7 +1477,7 @@ function RegisterPhasePill({ phase, registerOpen }) {
 }
 
 // ── UPCOMING state: one line with the countdown and Start ──
-function UpcomingSessionBody({ session, minsToStart, registerOpen, onStartSession }) {
+function UpcomingSessionBody({ session, minsToStart, registerOpen }) {
   // Null means there is no countdown to show, and the heading falls back to
   // "<session> is due to start now". 'Starting now' was truthy, so once the
   // session reached its start time the heading read "Starts in Starting now".
@@ -1475,12 +1495,6 @@ function UpcomingSessionBody({ session, minsToStart, registerOpen, onStartSessio
           {registerOpen ? 'Register is open. Signing the first person in starts the session.' : 'This register is closed.'}
         </div>
       </div>
-      {onStartSession && (
-        <button type="button" onClick={onStartSession}
-          style={{ minHeight: 44, padding: '0 16px', borderRadius: 11, border: 'none', background: '#16A34A', color: '#fff', fontSize: 13, fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap', fontFamily: 'inherit' }}>
-          ▶ Start session
-        </button>
-      )}
     </div>
   )
 }

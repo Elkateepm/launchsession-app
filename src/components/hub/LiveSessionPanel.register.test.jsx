@@ -35,6 +35,9 @@ jest.mock('../../lib/supabase', () => ({
         result: one => {
           mockCalls.push(q)
           if (table === 'children' && q.op === 'insert') return Promise.resolve({ data: { id: 'new-child', ...q.payload }, error: null })
+          if (table === 'attendance' && q.op === 'insert' && Array.isArray(q.payload)) {
+            return Promise.resolve({ data: q.payload.map(r => ({ id: 'added-' + r.child_id, ...r })), error: null })
+          }
           if (table === 'attendance' && q.op === 'insert') {
             return Promise.resolve({ data: { id: 'added-' + q.payload.child_id, ...q.payload }, error: null })
           }
@@ -96,7 +99,8 @@ test('the first sign-in starts the session; a volunteer only reads back what the
 
 test('staff starting by first sign-in write opened_at, guarded against restarting', async () => {
   renderPanel('staff')
-  expect(screen.getByRole('button', { name: /Start session/ })).toBeInTheDocument()
+  // No Start button for anyone: the first sign-in starts the session.
+  expect(screen.queryByRole('button', { name: /Start session/ })).not.toBeInTheDocument()
   fireEvent.click(screen.getAllByRole('button', { name: 'Sign in' })[1])
   await screen.findByText('LIVE SESSION')
   const start = mockCalls.find(c => c.table === 'sessions' && c.op === 'update')
@@ -286,4 +290,28 @@ test('a re-render with the same session does not undo the start the first sign-i
   await screen.findByText('LIVE SESSION')
   rerender(<LiveSessionPanel sessions={[mockSession]} attendance={mockAttendance} {...props} />)
   expect(screen.getByText('LIVE SESSION')).toBeInTheDocument()
+})
+
+test('Add young people opens its own page and adds the chosen people as expected', async () => {
+  mockAttendance = []
+  const others = [...children, { id: 'c4', first_name: 'Dee', last_name: 'Ray' }]
+  renderPanel('staff', { id: 'o1' }, others)
+  fireEvent.click(screen.getByRole('button', { name: '+ Add young people' }))
+  const page = screen.getByRole('dialog', { name: 'Add young people' })
+  expect(within(page).getByText('4 not on this register')).toBeInTheDocument()
+  fireEvent.change(within(page).getByRole('searchbox'), { target: { value: 'ben' } })
+  fireEvent.click(within(page).getByRole('checkbox'))
+  fireEvent.change(within(page).getByRole('searchbox'), { target: { value: '' } })
+  fireEvent.click(within(page).getByLabelText(/Dee Ray/))
+  await act(async () => { fireEvent.click(within(page).getByRole('button', { name: 'Add 2 to the register' })) })
+  const ins = mockCalls.find(c => c.table === 'attendance' && c.op === 'insert')
+  expect(ins.payload).toEqual([
+    { org_id: 'o1', session_id: 's1', child_id: 'c2', status: 'expected' },
+    { org_id: 'o1', session_id: 's1', child_id: 'c4', status: 'expected' },
+  ])
+  expect(screen.queryByRole('dialog', { name: 'Add young people' })).not.toBeInTheDocument()
+  expect(await screen.findByText('2 added to the register')).toBeInTheDocument()
+  expect(screen.getAllByRole('button', { name: 'Sign in' })).toHaveLength(2)
+  // Nothing about the session changed: it starts with the first sign-in.
+  expect(mockCalls.some(c => c.table === 'sessions' && c.op === 'update')).toBe(false)
 })
