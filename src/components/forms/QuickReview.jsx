@@ -39,6 +39,15 @@ async function linkToSession({ orgId, sessionId, formId }) {
   if (error) throw new Error('This session could not be linked to the Quick review. You may need edit access to Forms.')
 }
 
+// The Quick review link for a session, for sharing outside the QR sheet:
+// the same form the sheet finds or makes, linked to this session, which is
+// what marks the session as asked. Home's post-session review copies it.
+export async function getQuickReviewLink({ org, session, userId }) {
+  const form = await findOrMakeForm({ orgId: org.id, userId })
+  await linkToSession({ orgId: org.id, sessionId: session.id, formId: form.id })
+  return sessionFormLink(window.location.origin, org, form, session)
+}
+
 // The code alone, large, for a projector or a phone held up to a room.
 function BigQR({ url, size }) {
   const ref = React.useRef(null)

@@ -5,6 +5,7 @@
 // Rules here, the card in HomeWidgets.jsx.
 
 import { sessionPhase } from '../../lib/sessionPhase'
+import { displayTitle } from '../../lib/sessionForm'
 
 export const REVIEW_WINDOW_DAYS = 14
 export const REVIEW_LIMIT = 5
@@ -16,9 +17,9 @@ const minusDays = (iso, n) => {
 }
 
 /**
- * Finished sessions from the last two weeks, newest first, each with what is
- * still open. `asked` maps session id to the number of questionnaires sent,
- * `replies` to the number of answers; both may be missing while they load.
+ * Finished sessions from the last two weeks, unfinished first, then oldest
+ * first: the review is worked through in the order sessions ran, so the
+ * longest-waiting one is the one to start on.
  */
 export function postSessionReviewItems(sessions = [], { reflections = [], asked = {}, replies = {}, today, now = new Date(), days = REVIEW_WINDOW_DAYS, limit = REVIEW_LIMIT } = {}) {
   if (!today) return []
@@ -34,8 +35,8 @@ export function postSessionReviewItems(sessions = [], { reflections = [], asked 
       return { session: s, hasReflection, reflectionDue, sent, replies: answers, todo: (reflectionDue ? 1 : 0) + (sent ? 0 : 1) }
     })
     .sort((a, b) => (b.todo > 0) - (a.todo > 0)
-      || String(b.session.session_date).localeCompare(String(a.session.session_date))
-      || String(b.session.start_time || '').localeCompare(String(a.session.start_time || '')))
+      || String(a.session.session_date).localeCompare(String(b.session.session_date))
+      || String(a.session.start_time || '').localeCompare(String(b.session.start_time || '')))
     .slice(0, limit)
 }
 
@@ -44,3 +45,19 @@ export const countBySession = rows => (rows || []).reduce((m, r) => {
   if (r.session_id) m[r.session_id] = (m[r.session_id] || 0) + 1
   return m
 }, {})
+
+/**
+ * The card's filters and search, kept pure so they are tested here. Search
+ * matches what the card shows: the displayed title (without a trailing
+ * " — Day N" on a recurring session) and the venue.
+ */
+export function filterReviewItems(items = [], { filter = 'all', query = '' } = {}) {
+  const q = String(query || '').trim().toLowerCase()
+  return items.filter(({ session: s, hasReflection, reflectionDue, sent }) => {
+    if (filter === 'reflection' && !reflectionDue) return false
+    if (filter === 'reflected' && !hasReflection) return false
+    if (filter === 'questionnaire' && sent > 0) return false
+    if (!q) return true
+    return `${displayTitle(s)} ${(s.location || '')}`.toLowerCase().includes(q)
+  })
+}
