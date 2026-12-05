@@ -1,6 +1,9 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import Icon from '../../lib/icons'
 import { withAlpha } from '../../lib/withAlpha'
+import { filterReviewItems } from './postSessionReview'
+import { displayTitle } from '../../lib/sessionForm'
+import { getQuickReviewLink } from '../forms/QuickReview'
 import { KINDS, sessionTypeMeta, timeRange } from '../../lib/calendarItems'
 import { londonNow } from '../../lib/sessionPhase'
 import { orgBrand } from '../shared/OrgPageHero'
@@ -294,68 +297,188 @@ export function ArrivalsCard({ weeks, terms, onOpen }) {
 // ── Post session review ──────────────────────────────────────────────────────
 // Sessions that have just finished, with the three things that follow one:
 // send participants a questionnaire, write the lead's reflection, and read the
-// session report. Questionnaires go through the Forms sender, opened on this
-// session with the group already picked.
+// session report. The list runs oldest first so the longest-waiting session
+// is the one to start on. Questionnaires go through the Forms sender, opened
+// on this session with the group already picked; the Quick review link can
+// also be copied straight from here, and its QR code shown while the day is
+// still today.
 const reviewDay = iso => fmt(iso, { weekday: 'short', day: 'numeric', month: 'short' })
 
-export function PostSessionReviewCard({ items, terms, audiences, onAsk, onReflect, onReport, onQuick, onAll }) {
-  const [open, setOpen] = useState(null)
+// Copy text without a prompt: the clipboard API where it exists, a hidden
+// textarea where it does not.
+async function copyText(text) {
+  if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(text); return }
+  const ta = document.createElement('textarea')
+  ta.value = text
+  ta.style.position = 'fixed'
+  ta.style.opacity = '0'
+  document.body.appendChild(ta)
+  ta.select()
+  const ok = document.execCommand ? document.execCommand('copy') : false
+  document.body.removeChild(ta)
+  if (!ok) throw new Error('Could not copy the link.')
+}
+
+// Progress ring: the arc fills as reflections are written.
+function ReviewRing({ done, total, size = 56 }) {
+  const r = (size - 8) / 2
+  const c = 2 * Math.PI * r
+  const frac = total ? done / total : 1
+  return (
+    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label={`${done} of ${total} reflections done`} style={{ flexShrink: 0 }}>
+      <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--border)" strokeWidth={6} />
+      <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--org-solid, var(--org-primary))" strokeWidth={6} strokeLinecap="round"
+        strokeDasharray={c} strokeDashoffset={c * (1 - frac)} transform={`rotate(-90 ${size / 2} ${size / 2})`} />
+      <text x="50%" y="50%" dominantBaseline="central" textAnchor="middle" style={{ fontSize: 13, fontWeight: 900, fill: 'var(--text)' }}>{done}/{total}</text>
+    </svg>
+  )
+}
+
+const FILTER_LABELS = { all: 'All', reflection: 'Needs reflection', reflected: 'Reflected', questionnaire: 'Questionnaire pending' }
+
+export function PostSessionReviewCard({ items, terms, audiences, org, userId, onAsk, onReflect, onReport, onQuick, onAll, onQuestionnaireSent }) {
+  const [filter, setFilter] = useState('all')
+  const [query, setQuery] = useState('')
+  const [menuFor, setMenuFor] = useState(null)
+  const [askFor, setAskFor] = useState(null)
+  const [copyNote, setCopyNote] = useState(null)
+  const copyTimer = useRef(null)
+  useEffect(() => () => { if (copyTimer.current) clearTimeout(copyTimer.current) }, [])
   if (!items.length) return null
   // The Quick review QR only helps while people are still about: offered for
   // what ran today.
   const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/London' })
-  const due = items.filter(i => i.todo > 0).length
+  const reflected = items.filter(i => i.hasReflection).length
+  const due = items.filter(i => i.reflectionDue).length
+  const toAsk = items.filter(i => !i.sent).length
+  const oldestWaiting = items.find(i => i.todo > 0)
+  const counts = { all: items.length, reflection: due, reflected, questionnaire: toAsk }
+  const filters = ['all', 'reflection', 'reflected', ...(audiences.length > 0 ? ['questionnaire'] : [])]
+  const shown = filterReviewItems(items, { filter, query })
+  const startHere = shown.find(i => i.todo > 0)
+  const parts = []
+  if (due) parts.push(`${due} ${due === 1 ? 'reflection' : 'reflections'} still to write`)
+  if (toAsk) parts.push(`${toAsk} questionnaire${toAsk === 1 ? '' : 's'} to send`)
+  if (oldestWaiting) parts.push(`oldest waiting ${reviewDay(oldestWaiting.session.session_date)}`)
+  const subtitle = parts.length ? parts.join(' · ') : `Recent ${terms.sessions} all reviewed`
   const chip = (ok, text) => <span style={{ fontSize: 11.5, fontWeight: 800, padding: '3px 8px', borderRadius: 99, background: ok ? 'var(--ok-bg)' : 'var(--warn-bg)', color: ok ? 'var(--ok-text)' : 'var(--warn-text)', whiteSpace: 'nowrap' }}>{text}</span>
-  const pill = { minHeight: 40, padding: '0 12px', borderRadius: 10, border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', fontSize: 12.5, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit', display: 'inline-flex', alignItems: 'center', gap: 6 }
+  const pill = { minHeight: 44, padding: '0 14px', borderRadius: 12, border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', fontSize: 13, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit', display: 'inline-flex', alignItems: 'center', gap: 6 }
+  const primaryPill = { ...pill, border: 'none', background: 'var(--org-solid, var(--org-primary))', color: 'var(--org-on-solid, #fff)' }
+  const menuItem = { minHeight: 44, padding: '0 12px', borderRadius: 11, border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', fontSize: 13.5, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left', width: '100%' }
+
+  const copyLink = async (s) => {
+    setCopyNote(null)
+    try {
+      const url = await getQuickReviewLink({ org, session: s, userId })
+      await copyText(url)
+      setCopyNote({ id: s.id, kind: 'copied', text: 'Link copied — share it with anyone who came.' })
+      setMenuFor(null)
+      if (copyTimer.current) clearTimeout(copyTimer.current)
+      copyTimer.current = setTimeout(() => setCopyNote(null), 4000)
+      if (onQuestionnaireSent) onQuestionnaireSent()
+    } catch (e) {
+      setCopyNote({ id: s.id, kind: 'error', text: e?.message || 'Could not copy the link.' })
+    }
+  }
+
   return (
     <section aria-label="Post-session review" style={card}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
         <WidgetBadge icon="✅" from="var(--org-primary, #1B9AAA)" to="#BE185D" />
         <div style={{ flex: 1, minWidth: 0 }}>
           <h2 style={heading}>Post-session review</h2>
-          <div style={{ fontSize: 12.5, color: 'var(--text3)', marginTop: 2 }}>
-            {due ? `${due} recent ${due === 1 ? terms.session : terms.sessions} still to review` : `Recent ${terms.sessions} all reviewed`}
-          </div>
+          <div style={{ fontSize: 12.5, color: 'var(--text3)', marginTop: 2 }}>{subtitle}</div>
         </div>
-        {onAll && <button type="button" onClick={onAll} style={{ minHeight: 40, padding: '0 12px', borderRadius: 10, border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--org-ink, var(--text))', fontSize: 12.5, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit', flexShrink: 0 }}>All reviews</button>}
+        <ReviewRing done={reflected} total={items.length} />
       </div>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        {items.map(({ session: s, hasReflection, reflectionDue, sent, replies }) => {
-          const showing = open === s.id
-          return (
-            <div key={s.id} style={{ border: '1px solid var(--border)', borderRadius: 14, padding: 12, background: 'var(--surface2, var(--surface))' }}>
-              <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start', flexWrap: 'wrap' }}>
-                <div style={{ flex: 1, minWidth: 160 }}>
-                  <div style={{ fontSize: 14, fontWeight: 850, color: 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.title}</div>
-                  <div style={{ fontSize: 12, color: 'var(--text3)', marginTop: 2 }}>{reviewDay(s.session_date)}{s.location ? ` · ${s.location}` : ''}</div>
-                </div>
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                  {chip(hasReflection || !reflectionDue, hasReflection ? 'Reflected' : reflectionDue ? 'Reflection due' : 'No reflection needed')}
-                  {audiences.length > 0 && chip(sent > 0, sent ? `${replies} ${replies === 1 ? 'reply' : 'replies'}` : 'No questionnaire yet')}
-                </div>
-              </div>
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
-                {audiences.length > 0 && <button type="button" aria-expanded={showing} onClick={() => setOpen(showing ? null : s.id)}
-                  style={{ ...pill, border: 'none', background: 'var(--org-solid, var(--org-primary))', color: 'var(--org-on-solid, #fff)' }}>
-                  Send questionnaire {showing ? '▴' : '▾'}
-                </button>}
-                {onReflect && <button type="button" onClick={() => onReflect(s)} style={pill}>{hasReflection ? 'Update reflection' : 'Reflect'}</button>}
-                {onReport && <button type="button" onClick={() => onReport(s)} style={pill}>Report</button>}
-                {onQuick && s.session_date === today && <button type="button" onClick={() => onQuick(s)} aria-label={`Quick review QR code for ${s.title}`} style={pill}><Icon name="📱" /> QR code</button>}
-              </div>
-              {showing && <div role="group" aria-label={`Who to send the questionnaire to for ${s.title}`} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 8, marginTop: 10 }}>
-                {audiences.map(a => (
-                  <button key={a.key} type="button" onClick={() => onAsk(s, a.key)}
-                    style={{ minHeight: 52, padding: '8px 10px', borderRadius: 11, border: `1.5px solid ${withAlpha(a.color, '55')}`, background: withAlpha(a.color, '12'), color: 'var(--text)', textAlign: 'left', cursor: 'pointer', fontFamily: 'inherit' }}>
-                    <span style={{ display: 'block', fontSize: 13, fontWeight: 850 }}><Icon name={a.icon} /> {a.label(terms)}</span>
-                    <span style={{ display: 'block', fontSize: 11.5, color: 'var(--text3)', marginTop: 2 }}>{a.hint}</span>
-                  </button>
-                ))}
-              </div>}
-            </div>
-          )
-        })}
+
+      {due === 0 && toAsk === 0 && filter === 'all' && !query && (
+        <div role="status" style={{ marginTop: 12, padding: '10px 12px', borderRadius: 12, background: 'var(--ok-bg)', color: 'var(--ok-text)', fontSize: 13, fontWeight: 800 }}>
+          ✓ All caught up — every session reviewed.
+        </div>
+      )}
+
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginTop: 14 }}>
+        <div role="group" aria-label="Filter sessions" style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          {filters.map(key => {
+            const on = filter === key
+            return (
+              <button key={key} type="button" aria-pressed={on} onClick={() => setFilter(key)}
+                style={{ minHeight: 40, padding: '0 12px', borderRadius: 99, border: on ? 'none' : '1px solid var(--border)', background: on ? 'var(--org-solid, var(--org-primary))' : 'var(--surface)', color: on ? 'var(--org-on-solid, #fff)' : 'var(--text2)', fontSize: 12.5, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit' }}>
+                {FILTER_LABELS[key]} · {counts[key]}
+              </button>
+            )
+          })}
+        </div>
+        <input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder={`Search ${terms.sessions} or places`} aria-label={`Search ${terms.sessions} or places`}
+          style={{ flex: '1 1 180px', minWidth: 0, minHeight: 44, borderRadius: 12, border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', fontSize: 14, padding: '0 12px', fontFamily: 'inherit' }} />
+        {onAll && <button type="button" onClick={onAll} style={linkBtn}>All reviews</button>}
       </div>
+
+      {shown.length === 0 ? (
+        <div role="status" style={{ marginTop: 14, padding: '16px 12px', borderRadius: 14, background: 'var(--surface2, var(--surface))', color: 'var(--text3)', fontSize: 13.5, textAlign: 'center' }}>
+          Nothing matches — try a different filter or search.
+        </div>
+      ) : (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 12 }}>
+          {shown.map(({ session: s, hasReflection, reflectionDue, sent, replies }) => {
+            const isStartHere = startHere?.session.id === s.id
+            return (
+              <div key={s.id} style={{ border: '1px solid var(--border)', borderRadius: 14, padding: 12, background: 'var(--surface2, var(--surface))' }}>
+                <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
+                  <div aria-hidden="true" style={{ width: 46, flexShrink: 0, textAlign: 'center', padding: '6px 0', borderRadius: 12, background: 'var(--surface)', border: '1px solid var(--border)' }}>
+                    <div style={{ fontSize: 10, fontWeight: 850, letterSpacing: .8, textTransform: 'uppercase', color: 'var(--text3)' }}>{fmt(s.session_date, { weekday: 'short' })}</div>
+                    <div style={{ fontSize: 19, fontWeight: 900, lineHeight: 1.15, color: 'var(--text)' }}>{fmt(s.session_date, { day: 'numeric' })}</div>
+                    <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--text3)' }}>{fmt(s.session_date, { month: 'short' })}</div>
+                  </div>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: 14, fontWeight: 850, color: 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{displayTitle(s)}</div>
+                    <div style={{ fontSize: 12, color: 'var(--text3)', marginTop: 2 }}>{reviewDay(s.session_date)}{s.location ? ` · ${s.location}` : ''}</div>
+                    {audiences.length > 0 && (
+                      <div style={{ fontSize: 12, color: 'var(--text3)', marginTop: 2 }}>
+                        {sent > 0 ? `Questionnaire sent · ${replies} ${replies === 1 ? 'reply' : 'replies'}` : 'No questionnaire sent yet'}
+                      </div>
+                    )}
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6, flexShrink: 0 }}>
+                    {isStartHere && <span style={{ fontSize: 11, fontWeight: 850, padding: '3px 8px', borderRadius: 99, background: 'var(--org-solid, var(--org-primary))', color: 'var(--org-on-solid, #fff)', whiteSpace: 'nowrap' }}>Start here</span>}
+                    {chip(hasReflection || !reflectionDue, hasReflection ? 'Reflected' : reflectionDue ? 'Reflection due' : 'No reflection needed')}
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginTop: 10 }}>
+                  {onReflect && <button type="button" onClick={() => onReflect(s)} style={primaryPill}>{hasReflection ? 'Update reflection' : 'Reflect'}</button>}
+                  {audiences.length > 0 && (
+                    <button type="button" aria-expanded={menuFor === s.id} aria-haspopup="menu" onClick={() => { setMenuFor(menuFor === s.id ? null : s.id); setAskFor(null); setCopyNote(null) }} style={pill}>
+                      Send questionnaire {menuFor === s.id ? '▴' : '▾'}
+                    </button>
+                  )}
+                  {onReport && <button type="button" onClick={() => onReport(s)} style={{ ...linkBtn, minHeight: 44, padding: '0 10px' }}>Report</button>}
+                  {copyNote?.id === s.id && copyNote.kind === 'copied' && <span role="status" style={{ fontSize: 12.5, fontWeight: 800, color: 'var(--ok-text)' }}>✓ Link copied</span>}
+                </div>
+                {menuFor === s.id && (
+                  <div role="menu" aria-label={`Questionnaire options for ${displayTitle(s)}`} style={{ display: 'grid', gap: 6, marginTop: 10 }}>
+                    <button type="button" role="menuitem" onClick={() => { setMenuFor(null); setAskFor(s.id) }} style={menuItem}>Email to attendees</button>
+                    {org?.id && <button type="button" role="menuitem" onClick={() => copyLink(s)} style={menuItem}>Copy feedback link</button>}
+                    {onQuick && s.session_date === today && <button type="button" role="menuitem" onClick={() => { setMenuFor(null); onQuick(s) }} style={menuItem}><Icon name="📱" /> Show QR code</button>}
+                  </div>
+                )}
+                {copyNote?.id === s.id && copyNote.kind === 'error' && (
+                  <div role="alert" style={{ marginTop: 10, padding: '9px 12px', borderRadius: 11, background: 'var(--danger-bg)', color: 'var(--danger-text)', fontSize: 12.5, fontWeight: 700 }}>{copyNote.text}</div>
+                )}
+                {askFor === s.id && <div role="group" aria-label={`Who to send the questionnaire to for ${displayTitle(s)}`} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 8, marginTop: 10 }}>
+                  {audiences.map(a => (
+                    <button key={a.key} type="button" onClick={() => onAsk(s, a.key)}
+                      style={{ minHeight: 52, padding: '8px 10px', borderRadius: 11, border: `1.5px solid ${withAlpha(a.color, '55')}`, background: withAlpha(a.color, '12'), color: 'var(--text)', textAlign: 'left', cursor: 'pointer', fontFamily: 'inherit' }}>
+                      <span style={{ display: 'block', fontSize: 13, fontWeight: 850 }}><Icon name={a.icon} /> {a.label(terms)}</span>
+                      <span style={{ display: 'block', fontSize: 11.5, color: 'var(--text3)', marginTop: 2 }}>{a.hint}</span>
+                    </button>
+                  ))}
+                </div>}
+              </div>
+            )
+          })}
+        </div>
+      )}
     </section>
   )
 }

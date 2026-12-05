@@ -1,12 +1,24 @@
 import React from 'react'
 import { render, screen, fireEvent } from '@testing-library/react'
-import { WeekStrip, NextUpCard, ComingUpCard, BirthdaysCard, ArrivalsCard } from './HomeWidgets'
+import { WeekStrip, NextUpCard, ComingUpCard, BirthdaysCard, ArrivalsCard, PostSessionReviewCard } from './HomeWidgets'
 import { weekStrip, comingUp } from './homeWidgetData'
+import { getQuickReviewLink } from '../forms/QuickReview'
 
 jest.mock('../riskassessments/SessionRiskRow', () => ({ RiskRow: () => null, useSessionRisk: () => [null] }))
+jest.mock('../forms/QuickReview', () => ({ getQuickReviewLink: jest.fn() }))
 
 const terms = { session: 'session', sessions: 'sessions', Session: 'Session', people: 'young people', People: 'Young People' }
-const org = { id: 'o1', name: 'Riverside', primary_color: '#0E7C86' }
+const org = { id: 'o1', slug: 'riverside', name: 'Riverside', primary_color: '#0E7C86' }
+const audiences = [{ key: 'young', icon: '🙂', color: '#BE185D', label: () => 'Young people', hint: 'What they enjoyed' }]
+const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/London' })
+
+const reviewItem = (id, date, extra = {}) => {
+  const { session: sessionExtra, ...rest } = extra
+  return {
+    session: { id, title: id, session_date: date, start_time: '18:00', end_time: '20:00', session_type: 'activity', location: 'Hays Business Centre', ...sessionExtra },
+    hasReflection: false, reflectionDue: true, sent: 0, replies: 0, todo: 2, ...rest,
+  }
+}
 
 test('this week: each day opens the calendar on that date', () => {
   const onPick = jest.fn()
@@ -48,4 +60,119 @@ test('birthdays and arrivals stay out of the way when there is nothing to show',
 test('a birthday today is called out', () => {
   render(<BirthdaysCard items={[{ person: { id: 'c1', first_name: 'Amara' }, date: '2026-11-20', age: 12, isToday: true }]} terms={terms} onOpen={jest.fn()} />)
   expect(screen.getByText('Turns 12 today 🎉')).toBeInTheDocument()
+})
+
+// ── Post-session review ────────────────────────────────────────────────
+
+const reviewProps = (items, extra = {}) => ({
+  items, terms, audiences, org, userId: 'u1',
+  onAsk: jest.fn(), onReflect: jest.fn(), onReport: jest.fn(), onQuick: jest.fn(), onAll: jest.fn(), onQuestionnaireSent: jest.fn(),
+  ...extra,
+})
+
+test('post-session review: progress, oldest first, Start here on the oldest unfinished session', () => {
+  const items = [
+    reviewItem('alpha', '2026-11-28', { session: { title: 'Alpha Session' } }),
+    reviewItem('beta', '2026-12-02', { session: { title: 'Beta Session' } }),
+    reviewItem('gamma', '2026-12-01', { session: { title: 'Gamma Session' }, hasReflection: true, reflectionDue: false, sent: 1, replies: 2, todo: 0 }),
+  ]
+  const { container } = render(<PostSessionReviewCard {...reviewProps(items)} />)
+  expect(screen.getByRole('img', { name: '1 of 3 reflections done' })).toBeInTheDocument()
+  expect(screen.getByText(/2 reflections still to write/)).toBeInTheDocument()
+  expect(screen.getByText(/2 questionnaires to send/)).toBeInTheDocument()
+  expect(screen.getByText(/oldest waiting Sat 28 Nov/)).toBeInTheDocument()
+  expect(screen.getAllByText('Start here')).toHaveLength(1)
+  const html = container.innerHTML
+  expect(html.indexOf('Alpha Session')).toBeLessThan(html.indexOf('Beta Session'))
+  expect(html.indexOf('Beta Session')).toBeLessThan(html.indexOf('Gamma Session'))
+})
+
+test('post-session review: titles show without the Day number on recurring sessions', () => {
+  const items = [
+    reviewItem('venchie', '2026-12-01', { session: { title: 'Venchie Youth Sessions — Day 46' } }),
+    reviewItem('trip', '2026-12-02', { session: { title: 'PGL Summer Residential — Day 2', session_type: 'residential' } }),
+  ]
+  render(<PostSessionReviewCard {...reviewProps(items)} />)
+  expect(screen.getByText('Venchie Youth Sessions')).toBeInTheDocument()
+  expect(screen.queryByText(/Day 46/)).not.toBeInTheDocument()
+  expect(screen.getByText('PGL Summer Residential — Day 2')).toBeInTheDocument()
+})
+
+test('post-session review: one status pill per session, questionnaire as quiet text', () => {
+  const items = [
+    reviewItem('due', '2026-12-01', { session: { title: 'Due Session' } }),
+    reviewItem('done', '2026-12-02', { session: { title: 'Done Session' }, hasReflection: true, reflectionDue: false, sent: 1, replies: 3, todo: 0 }),
+  ]
+  render(<PostSessionReviewCard {...reviewProps(items)} />)
+  expect(screen.getByText('Reflection due')).toBeInTheDocument()
+  expect(screen.getByText('Reflected')).toBeInTheDocument()
+  expect(screen.getByText('No questionnaire sent yet')).toBeInTheDocument()
+  expect(screen.getByText('Questionnaire sent · 3 replies')).toBeInTheDocument()
+})
+
+test('post-session review: Reflect opens the reflection, reflected sessions offer an update', () => {
+  const onReflect = jest.fn()
+  const items = [
+    reviewItem('due', '2026-12-01', { session: { title: 'Due Session' } }),
+    reviewItem('done', '2026-12-02', { session: { title: 'Done Session' }, hasReflection: true, reflectionDue: false, sent: 1, todo: 0 }),
+  ]
+  render(<PostSessionReviewCard {...reviewProps(items, { onReflect })} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Reflect' }))
+  expect(onReflect).toHaveBeenCalledWith(items[0].session)
+  fireEvent.click(screen.getByRole('button', { name: 'Update reflection' }))
+  expect(onReflect).toHaveBeenCalledWith(items[1].session)
+})
+
+test('post-session review: filters and search narrow the list', () => {
+  const items = [
+    reviewItem('alpha', '2026-11-28', { session: { title: 'Alpha Session' } }),
+    reviewItem('beta', '2026-12-02', { session: { title: 'Beta Session', location: 'Jack Kane Sports Centre' } }),
+    reviewItem('gamma', '2026-12-01', { session: { title: 'Gamma Session' }, hasReflection: true, reflectionDue: false, sent: 1, todo: 0 }),
+  ]
+  render(<PostSessionReviewCard {...reviewProps(items)} />)
+  fireEvent.click(screen.getByRole('button', { name: /Needs reflection/ }))
+  expect(screen.queryByText('Gamma Session')).not.toBeInTheDocument()
+  expect(screen.getByText('Alpha Session')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: /All · 3/ }))
+  fireEvent.change(screen.getByPlaceholderText(/Search sessions/), { target: { value: 'jack kane' } })
+  expect(screen.queryByText('Alpha Session')).not.toBeInTheDocument()
+  expect(screen.getByText('Beta Session')).toBeInTheDocument()
+  fireEvent.change(screen.getByPlaceholderText(/Search sessions/), { target: { value: 'zzz' } })
+  expect(screen.getByText(/Nothing matches/)).toBeInTheDocument()
+})
+
+test('post-session review: the questionnaire menu emails, copies the link and shows the QR code', async () => {
+  const onAsk = jest.fn()
+  const onQuick = jest.fn()
+  const onQuestionnaireSent = jest.fn()
+  const writeText = jest.fn().mockResolvedValue(undefined)
+  Object.assign(navigator, { clipboard: { writeText } })
+  getQuickReviewLink.mockClear()
+  getQuickReviewLink.mockResolvedValue('https://launchsession.co.uk/forms/riverside/f1?s=s1')
+  const items = [reviewItem('s1', today, { session: { title: 'Today Session' } })]
+  render(<PostSessionReviewCard {...reviewProps(items, { onAsk, onQuick, onQuestionnaireSent })} />)
+  fireEvent.click(screen.getByRole('button', { name: /Send questionnaire/ }))
+  expect(screen.getByRole('menuitem', { name: 'Email to attendees' })).toBeInTheDocument()
+  expect(screen.getByRole('menuitem', { name: 'Copy feedback link' })).toBeInTheDocument()
+  expect(screen.getByRole('menuitem', { name: /Show QR code/ })).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Email to attendees' }))
+  fireEvent.click(screen.getByRole('button', { name: /Young people/ }))
+  expect(onAsk).toHaveBeenCalledWith(items[0].session, 'young')
+  fireEvent.click(screen.getByRole('button', { name: /Send questionnaire/ }))
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Copy feedback link' }))
+  expect(await screen.findByText(/Link copied/)).toBeInTheDocument()
+  expect(getQuickReviewLink).toHaveBeenCalledWith({ org, session: items[0].session, userId: 'u1' })
+  expect(writeText).toHaveBeenCalledWith('https://launchsession.co.uk/forms/riverside/f1?s=s1')
+  expect(onQuestionnaireSent).toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: /Send questionnaire/ }))
+  fireEvent.click(screen.getByRole('menuitem', { name: /Show QR code/ }))
+  expect(onQuick).toHaveBeenCalledWith(items[0].session)
+})
+
+test('post-session review: Report opens the session report', () => {
+  const onReport = jest.fn()
+  const items = [reviewItem('s1', '2026-12-01', { session: { title: 'One Session' } })]
+  render(<PostSessionReviewCard {...reviewProps(items, { onReport })} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Report' }))
+  expect(onReport).toHaveBeenCalledWith(items[0].session)
 })

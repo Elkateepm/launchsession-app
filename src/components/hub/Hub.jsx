@@ -35,6 +35,7 @@ import { WeekStrip, NextUpCard, BirthdaysCard, ComingUpCard, ArrivalsCard, PostS
 import { postSessionReviewItems, countBySession } from './postSessionReview'
 import { AUDIENCES } from '../forms/sessionFeedback'
 import QuickReviewSheet from '../forms/QuickReview'
+import ReflectionModal from '../sessions/ReflectionModal'
 import SessionReport from '../reports/SessionReport'
 import AttentionList from './AttentionList'
 import ActivityShuffle from './ActivityShuffle'
@@ -3448,6 +3449,27 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
   const [reviewCounts, setReviewCounts] = useState({ asked: {}, replies: {} });
   const [reportSession, setReportSession] = useState(null);
   const [quickReviewFor, setQuickReviewFor] = useState(null);
+  // Reflecting from the review card opens the same modal the planner opens,
+  // in place, with the session's open follow-up actions and the org's team
+  // for owners. The planner's own route still works for every other entry
+  // point, and the modal's draft is shared, so a half-written reflection
+  // carries across either way in.
+  const [reflectSession, setReflectSession] = useState(null);
+  const [reflectActions, setReflectActions] = useState([]);
+  const [reflectTeam, setReflectTeam] = useState([]);
+  const openReflect = useCallback((s) => {
+    if (!s) return
+    const full = sessions.find(x => x.id === (s.id || s)) || s
+    setReflectSession(full)
+    if (!orgId) return
+    Promise.all([
+      supabase.from('session_follow_up_actions').select('*').eq('org_id', orgId).eq('session_id', full.id).order('due_date'),
+      supabase.from('user_profiles').select('id, full_name').eq('org_id', orgId).order('full_name'),
+    ]).then(([a, t]) => {
+      setReflectActions(a.data || [])
+      setReflectTeam(t.data || [])
+    }).catch(() => {})
+  }, [orgId, sessions]);
   const reviewBase = useMemo(() => postSessionReviewItems(sessions, { reflections, today, limit: 50 }), [sessions, reflections, today]);
   const reviewIds = reviewBase.map(i => i.session.id).join(',');
   useEffect(() => {
@@ -4433,18 +4455,30 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
         {reviewItems.length > 0 && (hasModule('forms') || hasModule('planner')) && <div {...rise(1)} style={{ ...rise(1).style, gridColumn: '1 / -1', minWidth: 0 }}>
           <PostSessionReviewCard items={reviewItems} terms={terms}
             audiences={hasModule('forms') ? REVIEW_AUDIENCES : []}
+            org={org} userId={session?.user?.id}
             onAsk={(s, audience) => go('forms', { feedbackSessionId: s.id, feedbackAudience: audience })}
-            onReflect={canEdit('planner') ? s => go('planner', { reflectSessionId: s.id }) : null}
+            onReflect={canEdit('planner') ? s => openReflect(s) : null}
             onReport={hasModule('planner') ? s => setReportSession(s) : null}
             onQuick={hasModule('forms') ? s => setQuickReviewFor(s) : null}
-            onAll={hasModule('forms') ? () => go('forms', { section: 'reviews' }) : null} />
+            onAll={hasModule('forms') ? () => go('forms', { section: 'reviews' }) : null}
+            onQuestionnaireSent={() => requestHubReload()} />
         </div>}
         {quickReviewFor && (
           <QuickReviewSheet org={org} session={quickReviewFor} userId={session?.user?.id} onClose={() => setQuickReviewFor(null)}
             onOpenReviews={() => go('forms', { section: 'reviews' })} />
         )}
+        {reflectSession && (
+          <ReflectionModal session={reflectSession} org={org}
+            existing={(reflections || []).find(r => r.session_id === reflectSession.id) || null}
+            plannedOutcomes={[]}
+            existingActions={reflectActions}
+            teamMembers={reflectTeam}
+            onClose={() => setReflectSession(null)}
+            onSaved={(next) => { const done = reflectSession; setReflectSession(null); requestHubReload(); if (next?.report) setReportSession(done) }}
+          />
+        )}
         {reportSession && <SessionReport org={org} sessionId={reportSession.id} onClose={() => setReportSession(null)}
-          onReflect={canEdit('planner') ? s => { setReportSession(null); go('planner', { reflectSessionId: s.id }) } : null} />}
+          onReflect={canEdit('planner') ? s => { setReportSession(null); openReflect(s) } : null} />}
         <div {...rise(1)} style={{ ...rise(1).style, gridColumn: '1 / -1', minWidth: 0 }}>
           <ActivityShuffle key={JSON.stringify([orgId, session?.user?.id])} orgId={orgId} userId={session?.user?.id}
             today={today} canPlan={canEdit('planner')} />
