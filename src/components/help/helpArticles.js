@@ -285,8 +285,8 @@ export const HELP_ARTICLES = [
     keywords: 'print offline no signal wifi sheet',
     steps: [
       'Open the register, press **•••** and choose **Print a paper register**.',
-      'Afterwards, open it again and press **Took it on paper? Type it up**.',
-      'Enter the times, add a photo of the sheet if you want to keep it, and press **Save**.',
+      'Afterwards, press **Enter from paper** on Home or open the original register and choose **Enter from paper**. Staff can also do this in a closed register.',
+      'Add any missing names, mark attendance and check the times against the sheet. You can attach a photo. Press **Save**. Closing an open register is a separate step.',
     ],
     open: { label: 'Open Registers', tab: 'registers' },
   },

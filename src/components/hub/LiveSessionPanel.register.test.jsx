@@ -18,7 +18,7 @@ jest.mock('../../lib/supabase', () => ({
       getSession: () => Promise.resolve({ data: { session: null } }),
       getUser: () => Promise.resolve({ data: { user: null } }),
     },
-    storage: { from: () => ({ createSignedUrl: () => Promise.resolve({ data: null }), createSignedUrls: () => Promise.resolve({ data: [] }) }) },
+    storage: { from: () => ({ list: async () => ({ data: [] }), createSignedUrl: () => Promise.resolve({ data: null }), createSignedUrls: () => Promise.resolve({ data: [] }) }) },
     rpc: () => Promise.resolve({ data: null, error: null }),
     channel: () => ({ on() { return this }, subscribe() { return this } }),
     removeChannel: () => {},
@@ -314,4 +314,13 @@ test('Add young people opens its own page and adds the chosen people as expected
   expect(screen.getAllByRole('button', { name: 'Sign in' })).toHaveLength(2)
   // Nothing about the session changed: it starts with the first sign-in.
   expect(mockCalls.some(c => c.table === 'sessions' && c.op === 'update')).toBe(false)
+})
+
+test('a past register with no live start offers paper entry above the live controls', async () => {
+  mockSession = { ...mockSession, session_date: '2020-07-03' }
+  renderPanel('staff')
+  expect(screen.queryByText(/due to start now/)).not.toBeInTheDocument()
+  expect(screen.getByText(/OVERRUN · STILL OPEN/)).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: /Enter from paper/ }))
+  expect(await screen.findByRole('dialog', { name: /Type up a paper register/ })).toHaveTextContent('3 Jul 2020')
 })

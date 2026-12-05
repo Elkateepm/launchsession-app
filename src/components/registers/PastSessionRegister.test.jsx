@@ -2,7 +2,8 @@ import React from 'react'
 import { render, screen, fireEvent } from '@testing-library/react'
 import PastSessionRegister from './PastSessionRegister'
 
-jest.mock('../../lib/supabase', () => ({ supabase: { from: jest.fn() } }))
+jest.mock('../../lib/supabase', () => ({ supabase: { from: jest.fn(), storage: { from: () => ({ list: async () => ({ data: [] }) }) } } }))
+jest.mock('../../lib/storageUrl', () => ({ signMany: async () => [] }))
 jest.mock('../../hooks/useIsMobile', () => ({ useIsMobile: () => true }))
 jest.mock('../shared/SignedImg', () => () => null)
 jest.mock('./AttendanceCorrectionModal', () => () => null)
@@ -66,4 +67,17 @@ test('once one is written it offers to show it instead', () => {
 test('no reflection button where there is nowhere to write one', () => {
   renderWithReflection({})
   expect(screen.queryByRole('button', { name: /reflection/i })).not.toBeInTheDocument()
+})
+
+test('staff can type a closed sheet without reopening, including people missing from the roster', () => {
+  renderWithReflection({ childList: [child('b', 'Ben')] })
+  fireEvent.click(screen.getByRole('button', { name: /Enter from paper/ }))
+  expect(screen.getByRole('note')).toHaveTextContent('correction')
+  fireEvent.focus(screen.getByPlaceholderText('Search or choose a name'))
+  expect(screen.getByRole('button', { name: /Ben Example/ })).toBeInTheDocument()
+})
+
+test('volunteers cannot change a closed sheet', () => {
+  renderWithReflection({ userRole: 'volunteer' })
+  expect(screen.queryByRole('button', { name: /Enter from paper/ })).not.toBeInTheDocument()
 })

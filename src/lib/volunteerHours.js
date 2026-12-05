@@ -30,7 +30,10 @@ export function sessionEndsAt(session) {
   if (!session?.session_date) return null
   const overnight = session.end_time && session.start_time && session.end_time < session.start_time
   const multiDay = ['trip', 'residential', 'holiday'].includes(session.session_type)
-  const endDate = (overnight || multiDay) && session.end_date > session.session_date ? session.end_date : session.session_date
+  let endDate = (overnight || multiDay) && session.end_date > session.session_date ? session.end_date : session.session_date
+  if (overnight && endDate === session.session_date) {
+    endDate = dayInLondon(new Date(Date.parse(session.session_date + 'T12:00:00Z') + 86400000))
+  }
   return londonInstant(endDate, session.end_time || '23:59:59')
 }
 

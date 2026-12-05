@@ -11,6 +11,8 @@ import CauseForConcernForm from "../safeguarding/CauseForConcernForm";
 import ReportChips from "../incidents/ReportChips";
 import LiveRegister from "../registers/LiveRegister";
 import EndSessionFlow from "../registers/EndSessionFlow";
+import OverrunRow from './OverrunRow'
+import { londonInstant, sessionEndsAt } from '../../lib/volunteerHours'
 import PaperRegister from "../registers/PaperRegister";
 import AddPeopleToRegister from "../registers/AddPeopleToRegister";
 import { InviteParentModal, AddChildQuickModal } from "../children/ChildrenDirectory";
@@ -22,6 +24,7 @@ import { notifyEvent } from "../../services/notifyEvent";
 import { makeModuleLevel, makeHasModule, trialDaysRemaining, planLabel } from '../../lib/moduleAccess'
 import { orgBrand, OrgLogo } from '../shared/OrgPageHero'
 import { darken } from '../../lib/brandColors'
+import { useNow } from '../../hooks/useNow'
 import { useTrialClock } from '../../hooks/useTrialClock'
 import { useModuleAccess } from '../../context/ModuleAccessContext'
 import { todayOverview, monthReflectionCount } from './homeOverview'
@@ -47,7 +50,7 @@ import { carryAssessmentToSession } from '../../lib/sessionRiskAssessment'
 import { withAlpha } from '../../lib/withAlpha'
 import { todayInLondon } from '../../lib/today'
 import { printSheetHtml } from '../../lib/paperRegister'
-import { registerIsOpen, startsOnSignIn, canStartSession, openedSession, startSessionOnFirstSignIn, searchRegister, rowAction, undoPatch, bulkSignOutAllowed, collectorCheck } from '../../lib/registerOpening'
+import { registerIsOpen, startsOnSignIn, openedSession, startSessionOnFirstSignIn, searchRegister, rowAction, undoPatch, bulkSignOutAllowed, collectorCheck } from '../../lib/registerOpening'
 import { openRequests, requestUrgency, requestHeadline, requestDetail } from '../../lib/volunteerRequests'
 
 // Participants first: the card is mainly for asking the people who came.
@@ -590,7 +593,7 @@ export function ModalEdgeFade({ colour = '#0B1023' }) {
 
 // Exported for RegisterSheet: every "Open register" in the app opens this
 // same register, not only the session cards on Home.
-export function LiveSessionPanel({ sessions, childList, attendance, primary, secondary, orgId, org, authUserId, userRole, reflections, onNavigate, getLiveSessionStats, onViewDetails, onClosed, autoStartKiosk, onAutoKioskHandled }) {
+export function LiveSessionPanel({ sessions, childList, attendance, primary, secondary, orgId, org, authUserId, userRole, reflections, onNavigate, getLiveSessionStats, onViewDetails, onClosed, autoStartKiosk, onAutoKioskHandled, initiallyPaper = false, onPaperSaved, onRegisterClosed }) {
   const isMobile = useIsMobile()
   const terms = useTerms()
   const [activeSession, setActiveSession] = useState(sessions[0])
@@ -617,7 +620,7 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
   const [showAddPeople, setShowAddPeople] = useState(false)
   const [showClosure, setShowClosure] = useState(false)
   const [showNotes, setShowNotes] = useState(false)
-  const [showPaper, setShowPaper] = useState(false)
+  const [showPaper, setShowPaper] = useState(initiallyPaper)
   // { msg, undo? } -- a sign-in, sign-out or absence can be taken back for a
   // few seconds, which is what a mis-tap at a busy door needs.
   const [regToast, setRegToastState] = useState(null)
@@ -636,7 +639,7 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
   // Every local write bumps this; a poll that began before a write is
   // discarded rather than painting stale rows over it.
   const writeSeq = React.useRef(0)
-  const canStart = canStartSession(userRole)
+  const { levels: registerAccess } = useModuleAccess()
   const [sessionStaff, setSessionStaff] = useState([])
   const [staffProfiles, setStaffProfiles] = useState({})
   const [sessionNotes, setSessionNotes] = useState([])
@@ -1103,36 +1106,24 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
     return () => clearInterval(interval)
   }, [])
 
-  const isSessionEnded = React.useMemo(() => {
-    if (!activeSession?.session_date) return false
-    // Only use end_date when the session genuinely crosses midnight (end_time earlier than start_time).
-    // Some sessions carry a stray/incorrect end_date even when they're same-day — don't blindly trust it.
-    const crossesMidnight = !!(activeSession.start_time && activeSession.end_time && activeSession.end_time < activeSession.start_time)
-    const endDateStr = (crossesMidnight && activeSession.end_date) || activeSession.session_date
-    const endDateTime = new Date(`${endDateStr}T${activeSession.end_time || '23:59'}`)
-    return endDateTime < nowTick
-  }, [activeSession, nowTick])
+  const endDT = sessionEndsAt(activeSession)
+  const isSessionEnded = !!endDT && endDT <= nowTick
+  const canUsePaper = (!registerAccess?.registers || registerAccess.registers === 'edit') && (!activeSession?.closed_at || canCloseRegister)
+  const registerDate = activeSession?.session_date
+    ? new Date(activeSession.session_date + 'T12:00:00Z').toLocaleDateString('en-GB', { timeZone: 'Europe/London', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
+    : ''
 
   const activeReflection = (reflections || []).find(r => r.session_id === activeSession?.id) || null
   const hasReflection = !!activeReflection
 
-  // ── Session lifecycle: Upcoming → Live → Ending → Closed ──
-  // The register is open for arrivals from the start, before the start time
-  // too (lib/registerOpening). "Live" begins when the session is started:
-  // by the lead tapping Start, or by the first person being signed in.
-  // "Ending" begins 15 min before scheduled end.
-  const sessionStartDT = activeSession?.session_date && activeSession?.start_time ? new Date(`${activeSession.session_date}T${activeSession.start_time}`) : null
+  // A paper-only register may never have had a live sign-in.
+  const sessionStartDT = activeSession?.session_date && activeSession?.start_time ? londonInstant(activeSession.session_date, activeSession.start_time) : null
   const minsToStart = sessionStartDT ? Math.round((sessionStartDT - nowTick) / 60000) : null
   const registerOpen = registerIsOpen(activeSession)
-  const sessionPhase = React.useMemo(() => {
-    if (!activeSession) return 'upcoming'
-    if (activeSession.closed_at) return 'closed'
-    if (!activeSession.opened_at) return 'upcoming'
-    if (isSessionEnded) return 'ending'
-    const endDT = activeSession.session_date && activeSession.end_time ? new Date(`${activeSession.session_date}T${activeSession.end_time}`) : null
-    if (endDT && (endDT - nowTick) <= 15 * 60000) return 'ending'
-    return 'live'
-  }, [activeSession, isSessionEnded, nowTick])
+  const sessionPhase = activeSession?.closed_at ? 'closed'
+    : isSessionEnded ? 'overrun'
+    : !activeSession?.opened_at ? 'upcoming'
+    : endDT && endDT - nowTick <= 15 * 60000 ? 'ending' : 'live'
 
   // A sheet to take the register on paper (no phone, no signal, a busy door).
   const handlePrintSheet = () => {
@@ -1206,7 +1197,7 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
           <RegisterPhasePill phase={sessionPhase} registerOpen={registerOpen} />
           <h2 style={{ margin: '6px 0 0', fontSize: isMobile ? 19 : 23, lineHeight: 1.2, fontWeight: 900, color: '#fff', letterSpacing: -0.5, fontFamily: 'var(--font-display, sans-serif)', overflowWrap: 'anywhere' }}>{activeSession?.title}</h2>
           <p style={{ margin: '4px 0 0', fontSize: 13, lineHeight: 1.4, color: 'rgba(255,255,255,0.72)', fontWeight: 500 }}>
-            {activeSession?.start_time ? String(activeSession.start_time).slice(0, 5) : ''}{activeSession?.end_time ? `–${String(activeSession.end_time).slice(0, 5)}` : ''}
+            {registerDate && registerDate + ' · '}{activeSession?.start_time ? String(activeSession.start_time).slice(0, 5) : ''}{activeSession?.end_time ? `–${String(activeSession.end_time).slice(0, 5)}` : ''}
             {activeSession?.location ? ` · ${activeSession.location}` : ''}
           </p>
         </div>
@@ -1224,7 +1215,7 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
               onViewDetails={() => { setShowOverflowMenu(false); onViewDetails && onViewDetails(activeSession) }}
               onDuplicate={handleDuplicateSession}
               onCancel={handleCancelSession}
-              onPaperRegister={() => { setShowOverflowMenu(false); setShowPaper(true) }}
+              onPaperRegister={canUsePaper ? () => { setShowOverflowMenu(false); setShowPaper(true) } : undefined}
               onPrintSheet={handlePrintSheet}
               addPeopleLabel={`Add ${terms.people}`}
               onAddPeople={() => { setShowOverflowMenu(false); setShowAddPeople(true) }}
@@ -1235,6 +1226,21 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
       {sessionPhase === 'ending' && !canCloseRegister && (
         <div style={{ padding: '10px 22px 0', fontSize: 12, color: 'rgba(255,255,255,0.6)', textAlign: 'center' }}>
           Only a staff member can close this register — it'll stay open until one does.
+        </div>
+      )}
+
+      {(sessionPhase === 'overrun' || sessionPhase === 'closed') && canUsePaper && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, padding: isMobile ? 14 : '16px 22px', background: 'rgba(255,255,255,.06)', position: 'relative' }}>
+          <div style={{ flex: '1 1 230px', color: '#fff' }}>
+            <strong style={{ fontSize: 16 }}>Took attendance on paper?</strong>
+            <div style={{ marginTop: 4, fontSize: 13, lineHeight: 1.45, color: '#E2E8F0' }}>
+              Record arrivals, departures and absences for {registerDate}.
+              {activeSession.closed_at ? ' Changes are logged as corrections.' : ' The live controls below use the current time.'}
+            </div>
+          </div>
+          <button type="button" onClick={() => setShowPaper(true)} style={{ width: isMobile ? '100%' : undefined, minHeight: 46, padding: '0 18px', background: '#fff', color: '#111827', border: 0, borderRadius: 11, cursor: 'pointer', font: 'inherit', fontWeight: 800 }}>
+            <Icon name="📝" /> Enter from paper
+          </button>
         </div>
       )}
 
@@ -1256,7 +1262,6 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
             onAbsent={setAbsentChild}
             searchAll={searchAll} onSearchPick={handleSearchPick} pendingIds={pendingIds}
             onBulkSignIn={handleBulkSignIn} onBulkSignOut={bulkSignOutAllowed(org) ? handleBulkSignOut : undefined}
-            onPaperRegister={() => setShowPaper(true)}
             sessionStaff={sessionStaff} staffProfiles={staffProfiles} onStaffSignIn={handleStaffSignIn} onStaffSignOut={handleStaffSignOut}
             sessionNotes={sessionNotes} onOpenNotes={() => setShowNotes(true)}
             canCloseRegister={canCloseRegister} onOpenClosure={() => setShowClosure(true)}
@@ -1295,25 +1300,12 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
               terms={terms}
               searchAll={searchAll} onSearchPick={handleSearchPick} pendingIds={pendingIds}
               onBulkSignIn={handleBulkSignIn} onBulkSignOut={bulkSignOutAllowed(org) ? handleBulkSignOut : undefined}
-              onPaperRegister={() => setShowPaper(true)}
+              onPaperRegister={canUsePaper && !isSessionEnded ? () => setShowPaper(true) : undefined}
               sessionStaff={sessionStaff} staffProfiles={staffProfiles} onStaffSignIn={handleStaffSignIn} onStaffSignOut={handleStaffSignOut}
               sessionNotes={sessionNotes} onOpenNotes={() => setShowNotes(true)}
               canCloseRegister={canCloseRegister} onOpenClosure={() => setShowClosure(true)}
               showStatBar processedCount={processedCount} totalCount={regRows.length}
             />
-          )}
-
-          {/* Fixed to the screen, not the panel: the panel clips its overflow,
-              so a toast inside it sat below the fold on a phone, with its Undo
-              out of reach. */}
-          {regToast && createPortal(
-            <div role="status" aria-live="polite" style={{ position: 'fixed', left: 16, right: 16, bottom: 'calc(16px + env(safe-area-inset-bottom, 0px))', zIndex: 10500, maxWidth: 480, margin: '0 auto', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, background: 'rgba(15,23,42,0.97)', border: '1px solid rgba(255,255,255,0.18)', borderRadius: 14, padding: '6px 6px 6px 14px', minHeight: 52, boxSizing: 'border-box', fontSize: 13, fontWeight: 700, color: '#fff', boxShadow: '0 16px 40px -12px rgba(0,0,0,0.7)' }}>
-              <span>{regToast.msg}</span>
-              {regToast.undo && (
-                <button type="button" onClick={regToast.undo} style={{ minHeight: 44, minWidth: 72, padding: '0 16px', borderRadius: 10, border: '1px solid rgba(255,255,255,0.3)', background: 'rgba(255,255,255,0.12)', color: '#fff', fontSize: 13, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit' }}>Undo</button>
-              )}
-            </div>,
-            document.body
           )}
 
           {isSessionEnded && !hasReflection && (
@@ -1335,6 +1327,19 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
       <style>{`@keyframes pulse-live{0%,100%{opacity:1;transform:scale(1)}50%{opacity:0.4;transform:scale(1.6)}}`}</style>
     </div>
 
+    {/* Fixed to the screen, not the panel: the panel clips its overflow,
+        so a toast inside it sat below the fold on a phone, with its Undo
+        out of reach. */}
+    {regToast && createPortal(
+      <div role="status" aria-live="polite" style={{ position: 'fixed', left: 16, right: 16, bottom: 'calc(16px + env(safe-area-inset-bottom, 0px))', zIndex: 10500, maxWidth: 480, margin: '0 auto', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, background: 'rgba(15,23,42,0.97)', border: '1px solid rgba(255,255,255,0.18)', borderRadius: 14, padding: '6px 6px 6px 14px', minHeight: 52, boxSizing: 'border-box', fontSize: 13, fontWeight: 700, color: '#fff', boxShadow: '0 16px 40px -12px rgba(0,0,0,0.7)' }}>
+        <span>{regToast.msg}</span>
+        {regToast.undo && (
+          <button type="button" onClick={regToast.undo} style={{ minHeight: 44, minWidth: 72, padding: '0 16px', borderRadius: 10, border: '1px solid rgba(255,255,255,0.3)', background: 'rgba(255,255,255,0.12)', color: '#fff', fontSize: 13, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit' }}>Undo</button>
+        )}
+      </div>,
+      document.body
+    )}
+
     {/* Sticky footer — only for the ending state, stays visible while the register scrolls */}
     {sessionPhase === 'ending' && (
       <div style={{
@@ -1347,9 +1352,7 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
         backdropFilter: 'blur(8px)',
       }}>
         <div style={{ fontSize: 12.5, color: '#fff', fontWeight: 700 }}>
-          {isSessionEnded
-            ? `${regGrouped.signed_in.length} still on site · ${regGrouped.expected.length} arrivals to resolve.`
-            : 'Session ending soon.'}
+          Finishing soon.
         </div>
         {canCloseRegister ? (
           <button onClick={() => setShowClosure(true)}
@@ -1376,17 +1379,21 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
     {showNotes && (
       <HubNotesPanel notes={sessionNotes} childList={targetedChildren} onClose={() => setShowNotes(false)} onAdd={handleAddRegNote} onRaiseSafeguarding={handleRaiseSafeguardingConcern} />
     )}
-    {showPaper && (
-      <PaperRegister session={activeSession} org={org} orgId={orgId} authUserId={authUserId} canStart={canStart}
+    {showPaper && canUsePaper && (
+      <PaperRegister session={activeSession} org={org} orgId={orgId}
         rows={regRows} childList={people}
         onClose={() => setShowPaper(false)}
-        onSaved={(saved, sessionPatch, count) => {
+        onSaved={(saved, sessionPatch, count, added) => {
           writeSeq.current += 1
           const byId = new Map(saved.map(a => [a.id, a]))
           setLocalAttendance(prev => [...prev.map(a => byId.get(a.id) || a), ...saved.filter(a => !prev.some(p => p.id === a.id))])
-          const firstIn = saved.map(a => a.signed_in_at).filter(Boolean).sort()[0]
           if (sessionPatch) setActiveSession(prev => ({ ...prev, ...sessionPatch }))
-          else if (firstIn) setActiveSession(prev => openedSession(prev, firstIn, authUserId))
+          if (added.length) setAddedPeople(prev => [...prev, ...added])
+          onPaperSaved?.(saved, sessionPatch, added)
+          setRegSearch('')
+          setBubbleFilter('all')
+          if (saved.length) setRegTab(saved[0].status)
+          if (activeSession.closed_at) setShowDetailsForClosed(true)
           setShowPaper(false)
           showRegToast(`${count} ${count === 1 ? 'entry' : 'entries'} saved from the paper register`)
         }} />
@@ -1395,7 +1402,7 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
       <EndSessionFlow session={activeSession} org={org} authUserId={authUserId} canCloseRegister={canCloseRegister}
         onClose={() => setShowClosure(false)}
         onReview={nextTab => { setShowClosure(false); setRegTab(nextTab); setRegSearch(''); setBubbleFilter('all') }}
-        onClosed={saved => { setActiveSession(saved); setShowClosure(false) }}
+        onClosed={saved => { setActiveSession(saved); setShowClosure(false); onRegisterClosed?.(saved) }}
         onReflect={onNavigate ? id => onNavigate('planner', { reflectSessionId: id }) : undefined} />
     )}
 
@@ -1461,6 +1468,7 @@ function SessionOverflowMenu({ isClosed, isUpcoming, duplicating, cancelling, on
 // The status pill at the top of the register.
 const PHASE_PILLS = {
   closed: { label: 'CLOSED', color: 'var(--text-faint)', bg: 'rgba(148,163,184,0.16)', border: 'rgba(148,163,184,0.35)' },
+  overrun: { label: 'OVERRUN · STILL OPEN', color: '#FDE68A', bg: 'rgba(251,191,36,.12)', border: 'rgba(251,191,36,.32)' },
   ending: { label: 'ENDING', color: '#FB923C', bg: 'rgba(249,115,22,0.14)', border: 'rgba(249,115,22,0.35)', pulse: true },
   upcoming: { label: 'UPCOMING', color: '#FBBF24', bg: 'rgba(251,191,36,0.14)', border: 'rgba(251,191,36,0.32)' },
   live: { label: 'LIVE SESSION', color: '#4ADE80', bg: 'rgba(34,197,94,0.14)', border: 'rgba(34,197,94,0.32)', pulse: true },
@@ -1735,7 +1743,7 @@ function RegisterAndStaffContent({
         </div>
         {onPaperRegister && !selecting && (
           <button type="button" onClick={onPaperRegister} style={{ ...btn, display: 'block', margin: '6px auto 0', border: 'none', background: 'transparent', color: 'rgba(255,255,255,0.7)', fontSize: 12.5, fontWeight: 700, textDecoration: 'underline' }}>
-            📝 Took it on paper? Type it up
+            📝 Enter from paper
           </button>
         )}
       </div>
@@ -2993,7 +3001,9 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
   const [openLiveSessionId, setOpenLiveSessionIdState] = useState(() => {
     try { return orgId ? sessionStorage.getItem(openRegisterKey) : null } catch (e) { return null }
   });
-  const setOpenLiveSessionId = useCallback((id) => {
+  const [paperRequestId, setPaperRequestId] = useState(null);
+  const setOpenLiveSessionId = useCallback((id, paper = false) => {
+    setPaperRequestId(paper ? id : null);
     setOpenLiveSessionIdState(id);
     try {
       if (id) sessionStorage.setItem(openRegisterKey, id);
@@ -3106,9 +3116,30 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
       supabase.from("session_volunteer_requests").select("id, session_id, user_id, created_at").eq("org_id", orgId).eq("status", "requested"),
       supabase.from("user_profiles").select("id, full_name, preferred_name").eq("org_id", orgId).eq("role", "volunteer"),
     ]);
+    // Large organisations can hit the API row cap before today's registers.
+    // Complete just the visible rosters so a paper sheet never starts from
+    // an arbitrary slice of older attendance.
+    let homeAttendance = attendanceData || []
+    if (homeAttendance.length >= 1000) {
+      const day = todayInLondon()
+      const ids = (sessionData || []).filter(s => s.session_date === day && !s.cancelled_at).map(s => s.id)
+      if (ids.length) {
+        const current = []
+        for (let start = 0; ; start += 1000) {
+          const { data, error } = await supabase.from('attendance').select('*').eq('org_id', orgId)
+            .in('session_id', ids).order('id').range(start, start + 999)
+          if (error || !data) break
+          current.push(...data)
+          if (data.length < 1000) {
+            homeAttendance = [...homeAttendance.filter(a => !ids.includes(a.session_id)), ...current]
+            break
+          }
+        }
+      }
+    }
     setSessions(sessionData || []);
     setProjects(projectData || []);
-    setAttendance(attendanceData || []);
+    setAttendance(homeAttendance);
     setConcerns(concernData || []);
     setChildren(childData || []);
     setReflections(reflectionData || []);
@@ -3173,7 +3204,7 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
       // NOT just "ended less than 24h ago", which would keep any finished
       // session pinned as the hero card for most of the next day.
       if (s.session_date === yesterdayStr && s.end_time) {
-        const endDateTime = new Date(`${s.session_date}T${s.end_time}`)
+        const endDateTime = sessionEndsAt(s)
         return endDateTime > now
       }
       // Include tomorrow's sessions starting within next 24h
@@ -3208,6 +3239,7 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
     }).sort((a, b) => new Date(b.session_date) - new Date(a.session_date));
   }, [sessions, reflections]);
 
+  const cardNow = useNow(todaySessions.length > 0, 30000)
   const todaySessionIds = useMemo(() => new Set(todaySessions.map(s => s.id)), [todaySessions]);
   // A remembered register whose session has since closed, or is no longer
   // on today's list, is forgotten rather than reopening later.
@@ -3351,7 +3383,7 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
     const si = records.filter(a => a.status === "signed_in").length;
     const absent = records.filter(a => a.status === "absent").length;
     const so = records.filter(a => a.status === "signed_out").length;
-    const expected = records.filter(a => a.status === "expected").length;
+    const expected = records.filter(a => isExpectedStatus(a.status)).length;
     const total = records.length;
     return { signedIn: si, absent, signedOut: so, expected, percent: total > 0 ? Math.round((si / total) * 100) : 0 };
   };
@@ -3836,15 +3868,15 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
       {liveHeroSession ? (
         (() => {
           const getSessionMeta = (s) => {
-            const now = new Date()
-            const startDT = s.start_time ? new Date(`${s.session_date}T${s.start_time}`) : null
-            const endDT = s.end_time ? new Date(`${s.session_date}T${s.end_time}`) : null
+            const now = cardNow
+            const startDT = s.start_time ? londonInstant(s.session_date, s.start_time) : null
+            const endDT = sessionEndsAt(s)
             // A session is "ended" if it's actually been closed (register closed_at set),
             // not just because the scheduled end time has passed — a manually-closed
             // session should show as Ended everywhere, even if it's still within its
             // scheduled window. This keeps Home in sync with the session detail panel,
             // which already treats closed_at as the source of truth.
-            const hasEnded = !!s.closed_at || (!!endDT && endDT < now)
+            const hasEnded = !!s.closed_at || (!!endDT && endDT <= now)
             const isLiveNow = !hasEnded && (!startDT || startDT <= now)
             return { startDT, endDT, hasEnded, isLiveNow }
           }
@@ -3910,6 +3942,14 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
                 getLiveSessionStats={getLiveSessionStats}
                 onViewDetails={(sess) => setInfoModalSession(sess)}
                 onClosed={() => setOpenLiveSessionId(null)}
+                initiallyPaper={paperRequestId === s.id}
+                onPaperSaved={(saved, updated, added) => {
+                  if (added.length) setChildren(prev => [...prev, ...added])
+                  const changed = new Set(saved.map(a => a.id))
+                  setAttendance(prev => [...prev.filter(a => !changed.has(a.id)), ...saved])
+                  if (updated) setSessions(prev => prev.map(item => item.id === s.id ? { ...item, ...updated } : item))
+                }}
+                onRegisterClosed={saved => setSessions(prev => prev.map(item => item.id === saved.id ? saved : item))}
                 autoStartKiosk={kioskRequestSessionId === s.id}
                 onAutoKioskHandled={() => setKioskRequestSessionId(null)}
               />
@@ -3939,7 +3979,13 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
                     holds buttons of its own, and a button inside a button is
                     announced as one control by a screen reader. The title is
                     the keyboard's way in. */}
-                <motion.div
+                {hasEnded && !isClosed && !expandedEndedIds.has(s.id) ? (
+                  <OverrunRow session={s} stats={stats} end={endDT}
+                    onOpen={() => setOpenLiveSessionId(s.id)}
+                    onPaper={canEdit('registers') ? () => setOpenLiveSessionId(s.id, true) : undefined}
+                    onReview={canEdit('registers') && ['admin', 'owner', 'staff'].includes(userProfile?.role) ? () => setClosingSession(s) : undefined}
+                    onExpand={() => toggleEndedExpanded(s.id)} />
+                ) : <motion.div
                   onClick={() => (isClosed ? openRegisterForSession(s.id) : setOpenLiveSessionId(s.id))}
                   className="ls-livecard"
                   initial={{ opacity: 0, y: 18, scale: 0.97 }}
@@ -3978,7 +4024,7 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
                           <span style={{ fontSize: 10, fontWeight: 900, letterSpacing: 0.7, textTransform: 'uppercase', color: cardStatus === 'live' ? 'var(--danger-border)' : cardStatus === 'upcoming' ? 'var(--warn-border)' : (hasEnded && !isClosed) ? 'var(--danger-border)' : 'var(--text-faint)' }}>{statusLabel}</span>
                         </div>
                         {cardStatus === 'ended' && (
-                          <button className="ls-tap" onClick={() => toggleEndedExpanded(s.id)} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, marginLeft: 8, marginBottom: 10, background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.14)', borderRadius: 99, padding: '3px 10px', fontSize: 10, fontWeight: 800, color: 'rgba(255,255,255,0.55)', cursor: 'pointer' }}>
+                          <button className="ls-tap" onClick={e => { e.stopPropagation(); toggleEndedExpanded(s.id) }} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, marginLeft: 8, marginBottom: 10, background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.14)', borderRadius: 99, padding: '3px 10px', fontSize: 10, fontWeight: 800, color: 'rgba(255,255,255,0.55)', cursor: 'pointer' }}>
                             ▲ Collapse
                           </button>
                         )}
@@ -4169,7 +4215,7 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
                       </span>
                     </div>
                   </div>
-                </motion.div>
+                </motion.div>}
 
                 {openLiveSessionId === s.id && !isClosed && createPortal(
                   <div style={{
@@ -4271,28 +4317,27 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
                 </div>
               ) : displayList.map(s => {
                 const meta = getSessionMeta(s)
-                if (meta.hasEnded && !expandedEndedIds.has(s.id)) {
+                if (s.closed_at && !expandedEndedIds.has(s.id)) {
                   const stats = getLiveSessionStats(s)
                   const attended = stats.signedIn + stats.signedOut
                   const total = stats.signedIn + stats.absent + stats.signedOut + stats.expected
-                  const isClosed = !!s.closed_at
                   return (
                     <button key={s.id} onClick={() => toggleEndedExpanded(s.id)} style={{
                       flex: '1 1 100%', display: 'flex', alignItems: 'center', gap: 10, textAlign: 'left', cursor: 'pointer',
                       background: brandCardBg,
-                      border: isClosed ? '1px solid rgba(255,255,255,0.08)' : '1px solid rgba(248,113,113,0.35)', borderRadius: 14, padding: '10px 14px', boxSizing: 'border-box',
+                      border: '1px solid rgba(255,255,255,0.08)', borderRadius: 14, padding: '10px 14px', boxSizing: 'border-box',
                     }}>
-                      <span style={{ width: 30, height: 30, borderRadius: 9, background: isClosed ? 'rgba(148,163,184,0.16)' : 'rgba(248,113,113,0.16)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14, flexShrink: 0 }}>{isClosed ? '🔒' : '🔺'}</span>
+                      <span style={{ width: 30, height: 30, borderRadius: 9, background: 'rgba(148,163,184,0.16)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14, flexShrink: 0 }}>🔒</span>
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ fontSize: 12.5, fontWeight: 800, color: '#fff', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.title}</div>
-                        <div style={{ fontSize: 10.5, color: isClosed ? 'var(--text-faint)' : 'var(--danger-border)' }}>{isClosed ? 'Closed' : 'Overrun — still open'} · {attended}/{total} attended</div>
+                        <div style={{ fontSize: 10.5, color: 'rgba(255,255,255,.75)' }}>Closed · {attended}/{total} attended</div>
                       </div>
                       <span style={{ fontSize: 10, fontWeight: 800, color: 'rgba(255,255,255,0.55)', flexShrink: 0, whiteSpace: 'nowrap' }}>▾ Expand</span>
                     </button>
                   )
                 }
                 return (
-                  <div key={s.id} className="ls-hub-today-session-item" style={{ flex: `1 1 ${cardBasis}`, minWidth: displayList.length >= 3 ? 300 : 280, boxSizing: 'border-box' }}>
+                  <div key={s.id} className="ls-hub-today-session-item" style={{ flex: meta.hasEnded ? '1 1 100%' : `1 1 ${cardBasis}`, minWidth: meta.hasEnded ? 0 : displayList.length >= 3 ? 300 : 280, boxSizing: 'border-box' }}>
                     {renderCard(s)}
                   </div>
                 )

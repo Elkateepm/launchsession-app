@@ -1,3 +1,5 @@
+import { withAlpha } from './withAlpha'
+
 // Typing up a paper register after the session.
 //
 // When the door is too busy for a phone (or there is no signal), staff tick a
@@ -8,10 +10,6 @@
 //
 // The rules are pure so they can be tested: times are London wall-clock times
 // on the session's own date, and only rows that actually change are saved.
-
-export const PAPER_NOTE = 'From the paper register'
-export const PAPER_ABSENCE = 'Absent (paper register)'
-export const PAPER_CORRECTION_REASON = 'Typed up from the paper register'
 
 const HHMM = /^([01]\d|2[0-3]):([0-5]\d)$/
 export const hhmm = t => (t ? String(t).slice(0, 5) : '')
@@ -49,7 +47,9 @@ export function londonHHMM(iso) {
 export function sheetDates(session) {
   const start = session?.session_date || null
   const crosses = !!(session?.start_time && session?.end_time && hhmm(session.end_time) < hhmm(session.start_time))
-  return { inDate: start, outDate: crosses ? (session?.end_date || start) : start, crosses }
+  const tomorrow = start && crosses ? new Date(Date.parse(start + 'T12:00:00Z') + 86400000) : null
+  const next = tomorrow ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(tomorrow) : start
+  return { inDate: start, outDate: crosses ? (session.end_date > start ? session.end_date : next) : start, crosses }
 }
 
 export function defaultTimes(session) {
@@ -77,67 +77,55 @@ export function entryProblem(entry, session) {
   return null
 }
 
-function outIso(session, entry) {
-  const { inDate, outDate, crosses } = sheetDates(session)
-  return londonIso(crosses && entry.out < entry.in ? outDate : inDate, entry.out)
-}
-
-// The attendance change for one entry, or null when it would change nothing.
-export function patchFor(entry, att, session, userId) {
+// Keep the exact original instant when a minute field hasn't changed. Entering
+// a departure must not round a live arrival or move it to a different day.
+export function patchFor(entry, att, session) {
   if (!entry?.kind || entryProblem(entry, session)) return null
   const now = entryFromAttendance(att)
-  const same = now.kind === entry.kind && (entry.kind === 'absent'
-    || (now.in === entry.in && (entry.kind === 'in' || now.out === entry.out)))
-  if (same) return null
-  const { inDate } = sheetDates(session)
-  if (entry.kind === 'absent') {
-    return { status: 'absent', absence_reason: PAPER_ABSENCE, signed_in_at: null, signed_in_by: null, signed_out_at: null, signed_out_by: null }
+  if (now.kind === entry.kind && (entry.kind === 'absent'
+    || (now.in === entry.in && (entry.kind === 'in' || now.out === entry.out)))) return null
+  if (entry.kind === 'absent') return { status: 'absent', signed_in_at: null, signed_out_at: null }
+  const { inDate, outDate, crosses } = sheetDates(session)
+  const arrivalDay = crosses && entry.in <= hhmm(session.end_time) ? outDate : inDate
+  const departureDay = crosses && entry.out < entry.in ? outDate : arrivalDay
+  return {
+    status: entry.kind === 'in' ? 'signed_in' : 'signed_out',
+    signed_in_at: now.in === entry.in ? att.signed_in_at : londonIso(arrivalDay, entry.in),
+    signed_out_at: entry.kind === 'in' ? null : now.out === entry.out ? att.signed_out_at : londonIso(departureDay, entry.out),
   }
-  const base = { signed_in_at: londonIso(inDate, entry.in), signed_in_by: att?.signed_in_by || userId || null, absence_reason: null }
-  if (entry.kind === 'in') return { status: 'signed_in', ...base, signed_out_at: null, signed_out_by: null }
-  return { status: 'signed_out', ...base, signed_out_at: outIso(session, entry), signed_out_by: att?.signed_out_by || userId || null, collection_note: att?.collection_note || PAPER_NOTE }
 }
 
 // rows: [{ child, att }]; entries: { [childId]: entry }.
 // Returns { changes: [{ child, att, patch }], problems: [{ child, problem }] }.
-export function paperChanges({ rows, entries, session, userId }) {
+export function paperChanges({ rows, entries, session }) {
   const changes = []
   const problems = []
   rows.forEach(({ child, att }) => {
     const entry = entries[child.id]
     if (!entry?.kind) return
+    const original = entryFromAttendance(att)
+    if (entry.kind === original.kind && entry.in === original.in && entry.out === original.out) return
     const problem = entryProblem(entry, session)
     if (problem) { problems.push({ child, problem }); return }
-    const patch = patchFor(entry, att, session, userId)
+    const patch = patchFor(entry, att, session)
+    if (patch?.signed_out_at && Date.parse(patch.signed_out_at) < Date.parse(patch.signed_in_at)) {
+      problems.push({ child, problem: 'They left before they arrived.' })
+      return
+    }
     if (patch) changes.push({ child, att, patch })
   })
   return { changes, problems }
 }
 
-// One update per identical patch (usually one or two: everyone on the sheet
-// shares the session's times), and one insert for people with no row yet.
-export function saveBatches(changes, { orgId, sessionId }) {
-  const updates = new Map()
-  const inserts = []
-  changes.forEach(({ child, att, patch }) => {
-    if (!att?.id) { inserts.push({ org_id: orgId, session_id: sessionId, child_id: child.id, ...patch }); return }
-    const key = JSON.stringify(patch)
-    if (!updates.has(key)) updates.set(key, { patch, ids: [] })
-    updates.get(key).ids.push(att.id)
-  })
-  return { updates: [...updates.values()], inserts }
-}
-
-// Audit rows for a closed register: every change is a correction.
-export function correctionRows(changes, { orgId, sessionId, userId }) {
+// Send the original marks too. If another device changed one while the
+// sheet was open, the database rejects the batch instead of overwriting it.
+export function paperEntries(changes) {
   return changes.map(({ child, att, patch }) => ({
-    org_id: orgId, session_id: sessionId, attendance_id: att?.id || null, child_id: child.id,
-    previous_status: att?.status || null, new_status: patch.status, reason: PAPER_CORRECTION_REASON, corrected_by: userId,
+    ...(child.newWalkIn ? { first_name: child.first_name, last_name: child.last_name } : { child_id: child.id }),
+    attendance_id: att?.id || null, previous_status: att?.status || null,
+    previous_in: att?.signed_in_at || null, previous_out: att?.signed_out_at || null,
+    status: patch.status, arrived: patch.signed_in_at, departed: patch.signed_out_at,
   }))
-}
-
-export function earliestIn(changes) {
-  return changes.map(c => c.patch.signed_in_at).filter(Boolean).sort()[0] || null
 }
 
 export const paperSheetFolder = (orgId, sessionId) => `${orgId}/registers/${sessionId}`
@@ -192,7 +180,7 @@ export function printSheetHtml({ session, org, brand, orgName, people, blankLine
 h1{font-size:20px;margin:0}.org{font-size:12px;font-weight:700;opacity:.85;text-transform:uppercase;letter-spacing:.6px;margin:0 0 2px}
 p{margin:0 0 12px;color:#475569;font-size:13px}table{width:100%;border-collapse:collapse;font-size:13px}
 th{${cell};text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.5px;background:${b.band};color:#fff;border-color:${b.band}}
-tr.alt td{background:${b.primary}0d}.foot{margin-top:12px;display:flex;justify-content:space-between;font-size:11px;color:#64748b;border-top:3px solid ${b.primary};padding-top:8px}
+tr.alt td{background:${withAlpha(b.primary, '0d')}}.foot{margin-top:12px;display:flex;justify-content:space-between;font-size:11px;color:#64748b;border-top:3px solid ${b.primary};padding-top:8px}
 @media print{.no-print{display:none!important}body{padding:0}tr{page-break-inside:avoid}thead{display:table-header-group}}</style>
 </head><body>
 <div class="no-print" style="float:right;display:flex;gap:8px;align-items:center;margin:0 0 10px 10px;flex-wrap:wrap;justify-content:flex-end">

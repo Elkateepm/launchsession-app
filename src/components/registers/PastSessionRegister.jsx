@@ -1,5 +1,7 @@
 import React, { useState, useMemo } from 'react'
 import { supabase } from '../../lib/supabase'
+import PaperRegister from './PaperRegister'
+import { useModuleAccess } from '../../context/ModuleAccessContext'
 import AttendanceCorrectionModal from './AttendanceCorrectionModal'
 import RegisterHero, { BandPill } from './RegisterHero'
 import SignedImg from '../shared/SignedImg'
@@ -14,13 +16,13 @@ import { formatDuration, teamMinutes } from '../../lib/volunteerHours'
 
 function fmtTime(d) {
   if (!d) return ''
-  return new Date(d).toLocaleTimeString('en-GB', { hour: 'numeric', minute: '2-digit' })
+  return new Date(d).toLocaleTimeString('en-GB', { timeZone: 'Europe/London', hour: 'numeric', minute: '2-digit' })
 }
 // Session times come back from Postgres as 12:00:00.
 const hhmm = t => String(t || '').slice(0, 5)
 function fmtDateTime(d) {
   if (!d) return ''
-  return new Date(d).toLocaleString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', hour: 'numeric', minute: '2-digit' })
+  return new Date(d).toLocaleString('en-GB', { timeZone: 'Europe/London', day: 'numeric', month: 'long', year: 'numeric', hour: 'numeric', minute: '2-digit' })
 }
 function toCsv(rows) {
   const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`
@@ -35,7 +37,7 @@ function downloadText(filename, text, mime = 'text/csv') {
 }
 
 export default function PastSessionRegister({
-  session, org, grouped, rows, staffRows, peopleProfiles, teamPeople, notes, auditLog,
+  session, org, grouped, rows, childList, staffRows, peopleProfiles, teamPeople, notes, auditLog,
   userRole, authUserId, groupLabel, safeguardingCount,
   onClose, onOpenNotes, onOpenChild, onReload, hasReflection, onReflect, backLabel = 'Back to registers',
 }) {
@@ -49,6 +51,9 @@ export default function PastSessionRegister({
   const [tab, setTab] = useState(() => grouped.expected.length ? 'expected' : grouped.signed_in.length ? 'signed_in' : grouped.signed_out.length ? 'signed_out' : grouped.absent.length ? 'absent' : 'expected')
   const tabFade = useScrollFade(tab)
   const [search, setSearch] = useState('')
+  const [showPaper, setShowPaper] = useState(false)
+  const [paperMessage, setPaperMessage] = useState('')
+  const { levels } = useModuleAccess()
   const [showCorrection, setShowCorrection] = useState(false)
   const [showReopen, setShowReopen] = useState(false)
   const [showSummary, setShowSummary] = useState(false)
@@ -56,6 +61,7 @@ export default function PastSessionRegister({
   const [showMore, setShowMore] = useState(false)
 
   const canCorrect = ['admin', 'owner', 'staff'].includes(userRole)
+  const canUsePaper = canCorrect && (!levels?.registers || levels.registers === 'edit')
   const canReopen = ['admin', 'owner'].includes(userRole)
   const canExport = ['admin', 'owner', 'staff'].includes(userRole)
 
@@ -168,10 +174,15 @@ export default function PastSessionRegister({
             Worth the words on a desktop; not worth a row of the viewport on a
             phone. */}
         {!isMobile && <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 8 }}>
-          <div style={{ flex: 1, fontSize: 12, color: 'var(--text-faint)' }}>This session has ended and the final attendance record is locked.</div>
+          <div style={{ flex: 1, fontSize: 12, color: 'var(--text-faint)' }}>This register is closed. Changes to attendance are logged as corrections.</div>
           {reflectButton}
         </div>}
 
+        {canUsePaper && <button type="button" onClick={() => setShowPaper(true)} style={{
+          ...ghostBtn, minHeight: 44, marginTop: 10, width: isMobile ? '100%' : undefined,
+          background: 'var(--org-solid, var(--org-primary))', color: 'var(--org-on-solid, #fff)', border: 'none',
+        }}><Icon name="📝" /> Enter from paper</button>}
+        {paperMessage && <div role="status" style={{ marginTop: 8, fontSize: 13, color: 'var(--text2)' }}>{paperMessage}</div>}
         {session.reopened_at && !session.closed_at && (
           <div style={{ marginTop: 10, background: 'var(--warn-bg)', border: '1px solid var(--warn-border)', borderRadius: 10, padding: '8px 12px', fontSize: 12, color: 'var(--warn-text)', fontWeight: 700 }}>
             Register reopened by {reopenedByName} at {fmtTime(session.reopened_at)}
@@ -291,6 +302,17 @@ export default function PastSessionRegister({
         )}
       </div>
 
+      {showPaper && canUsePaper && (
+        <PaperRegister session={session} org={org} orgId={org.id} rows={rows} childList={childList}
+          onClose={() => setShowPaper(false)}
+          onSaved={(saved, updated, count) => {
+            setShowPaper(false)
+            setSearch('')
+            setTab(saved[0].status)
+            setPaperMessage(count + (count === 1 ? ' paper entry saved' : ' paper entries saved') + ' in the correction history.')
+            onReload()
+          }} />
+      )}
       {showCorrection && (
         <AttendanceCorrectionModal session={session} org={org} rows={rows} authUserId={authUserId} groupLabel={groupLabel}
           onClose={() => setShowCorrection(false)} onDone={() => { setShowCorrection(false); onReload() }} />
@@ -498,6 +520,11 @@ function RegisterAuditHistory({ childId, auditLog, peopleProfiles, rows, onClose
             {entries.map(e => (
               <div key={e.id} style={{ background: 'var(--surface2)', borderRadius: 10, padding: 12, fontSize: 12.5 }}>
                 <div style={{ fontWeight: 700, color: 'var(--text)', marginBottom: 4 }}>{e.previous_status || 'unmarked'} → {e.new_status || 'unmarked'}</div>
+                {(e.previous_signed_in_at || e.new_signed_in_at) && (
+                  <div style={{ color: 'var(--text2)', marginBottom: 4 }}>
+                    {fmtTime(e.previous_signed_in_at) || '—'} / {fmtTime(e.previous_signed_out_at) || '—'} → {fmtTime(e.new_signed_in_at) || '—'} / {fmtTime(e.new_signed_out_at) || '—'} (arrival / departure)
+                  </div>
+                )}
                 <div style={{ color: 'var(--text2)', marginBottom: 4 }}>{e.correction_reason}</div>
                 <div style={{ color: 'var(--text-faint)', fontSize: 11 }}>{peopleProfiles[e.changed_by] || 'A team member'} · {fmtDateTime(e.changed_at)}</div>
               </div>

@@ -1,5 +1,5 @@
 import React from 'react'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { render, screen, fireEvent, within } from '@testing-library/react'
 import Hub, { SessionQuickActions } from './Hub'
 import { supabase } from '../../lib/supabase'
 import { useModuleAccess } from '../../context/ModuleAccessContext'
@@ -138,4 +138,27 @@ test('failed attachment keeps the picker open and shows the save error', async (
   expect(await screen.findByRole('alert')).toHaveTextContent('Permission denied')
   expect(screen.getByPlaceholderText('Search risk assessments…')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: /Day trip assessment/ })).toBeEnabled()
+})
+
+test('an overrun row opens the original paper sheet directly, and still offers review and the live register', async () => {
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date())
+  const item = { id: 'late', org_id: org.id, title: 'Morning club', session_date: today, start_time: '00:00', end_time: '00:00', location: 'Hall' }
+  supabase.storage = { from: () => ({ list: async () => ({ data: [] }) }) }
+  supabase.from.mockImplementation(table => {
+    const query = { then: resolve => Promise.resolve({ data: table === 'sessions' ? [item] : [], error: null }).then(resolve) }
+    for (const method of ['select', 'eq', 'order', 'is', 'in', 'not', 'limit', 'gte', 'lte', 'single']) query[method] = () => query
+    return query
+  })
+  render(<Hub org={org} userProfile={{ role: 'staff' }} onNavigate={jest.fn()} />)
+  const row = within(await screen.findByRole('article', { name: 'Morning club open register' }))
+  expect(row.getByText('No names on the register yet')).toBeInTheDocument()
+  expect(row.getByRole('button', { name: 'Review & close' })).toBeInTheDocument()
+  fireEvent.click(row.getByRole('button', { name: 'Enter from paper' }))
+  expect(await screen.findByRole('dialog', { name: /Type up a paper register/ })).toHaveTextContent('Morning club')
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  fireEvent.click(screen.getByRole('button', { name: /Leave the register/ }))
+  fireEvent.click(row.getByRole('button', { name: 'Open register' }))
+  expect(screen.getByText('Took attendance on paper?')).toBeInTheDocument()
+  expect(screen.queryByRole('dialog', { name: /Type up a paper register/ })).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: /Leave the register/ }))
 })

@@ -378,7 +378,7 @@ export default function LiveRegister({ session: initialSession, org, authUserId,
     return (
       <>
         <PastSessionRegister
-          session={session} org={org} grouped={grouped} rows={rows} staffRows={staffRows}
+          session={session} org={org} grouped={grouped} rows={rows} childList={children} staffRows={staffRows}
           peopleProfiles={staffProfiles} teamPeople={teamPeople} notes={notes} auditLog={auditLog}
           userRole={userRole} authUserId={authUserId} groupLabel={groupLabel}
           safeguardingCount={safeguardingCount}
