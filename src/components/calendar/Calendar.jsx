@@ -671,9 +671,9 @@ function SessionDetails({ session: s, today, access, staffCount, bookedCount, as
   const primaryAction = phase === 'draft'
     ? { label: 'Continue planning', go: () => onNavigate('planner', { editSessionId: s.id }) }
     : register && (phase === 'live' || onTheDay)
-      ? { label: 'Open register', go: () => onNavigate('registers', { sessionId: s.id, returnTo: 'calendar' }) }
+      ? { label: 'Open register', go: () => onNavigate('registers', { sessionId: s.id, closed: !!s.closed_at, returnTo: 'calendar' }) }
       : register && phase === 'completed'
-        ? { label: 'View register', go: () => onNavigate('registers', { sessionId: s.id, returnTo: 'calendar' }) }
+        ? { label: 'View register', go: () => onNavigate('registers', { sessionId: s.id, closed: !!s.closed_at, returnTo: 'calendar' }) }
         : null
 
   const links = [

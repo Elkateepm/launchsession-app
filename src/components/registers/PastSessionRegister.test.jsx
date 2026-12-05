@@ -1,5 +1,5 @@
 import React from 'react'
-import { render, screen } from '@testing-library/react'
+import { render, screen, fireEvent } from '@testing-library/react'
 import PastSessionRegister from './PastSessionRegister'
 
 jest.mock('../../lib/supabase', () => ({ supabase: { from: jest.fn() } }))
@@ -41,4 +41,29 @@ test('someone never signed out shows as that, not as a second count of "Attended
   expect(screen.getByText(/^Signed in at .* · Not signed out$/)).toBeInTheDocument()
   // The allergy itself, not just that there is one.
   expect(screen.getByLabelText('Allergy: Peanuts')).toHaveTextContent('Peanuts')
+})
+
+function renderWithReflection(extra) {
+  const grouped = { expected: [], signed_in: [], absent: [], signed_out: [{ child: child('a', 'Amara'), att: { status: 'signed_out' } }] }
+  return render(<PastSessionRegister session={session} org={{ id: 'o1', name: 'Club' }} grouped={grouped} rows={grouped.signed_out} staffRows={[]} peopleProfiles={{}}
+    notes={[]} auditLog={[]} userRole="staff" authUserId="u1" groupLabel={g => g || 'Ungrouped'} safeguardingCount={0}
+    onClose={() => {}} onOpenNotes={() => {}} onOpenChild={() => {}} onReload={() => {}} {...extra} />)
+}
+
+test('a closed register asks for a reflection, as the dark register did after closing', () => {
+  const onReflect = jest.fn()
+  renderWithReflection({ onReflect })
+  fireEvent.click(screen.getByRole('button', { name: /Add reflection/ }))
+  expect(onReflect).toHaveBeenCalled()
+})
+
+test('once one is written it offers to show it instead', () => {
+  renderWithReflection({ onReflect: () => {}, hasReflection: true })
+  expect(screen.getByRole('button', { name: /View reflection/ })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /Add reflection/ })).not.toBeInTheDocument()
+})
+
+test('no reflection button where there is nowhere to write one', () => {
+  renderWithReflection({})
+  expect(screen.queryByRole('button', { name: /reflection/i })).not.toBeInTheDocument()
 })

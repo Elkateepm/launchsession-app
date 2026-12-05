@@ -1475,10 +1475,10 @@ export default function Registers({ org, onNavigate, autoOpenAdd, canOpenRegiste
   }, [showPastRegisters, orgId])
 
   const openPastSession = async (s) => {
-    // The same register page every other "open register" goes to; it shows a
-    // closed register as one. View-only access keeps the read-only summary,
+    // Its own branded page (PastRegisterPage), opened over this list so Back
+    // comes back to it. View-only access keeps the read-only summary,
     // because the register page has no view-only mode.
-    if (canOpenRegister && onNavigate) { setShowPastRegisters(false); onNavigate('registers', { sessionId: s.id }); return }
+    if (canOpenRegister && onNavigate) { onNavigate('registers', { sessionId: s.id, closed: true, backLabel: 'Past registers' }); return }
     setViewingPastLoading(true)
     setViewingPastSession(s)
     const { data } = await supabase.from('attendance').select('*').eq('org_id', orgId).eq('session_id', s.id)

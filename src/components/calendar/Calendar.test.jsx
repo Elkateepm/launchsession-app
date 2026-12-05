@@ -75,7 +75,8 @@ test("a session opens with its register on the day, and links to its other pages
   fireEvent.click(within(panel).getByText('Football'))
   // "Open register" while it can still be taken, "View register" once it has finished.
   fireEvent.click(await screen.findByRole('button', { name: /(Open|View) register/ }))
-  expect(onNavigate).toHaveBeenCalledWith('registers', { sessionId: 's1', returnTo: 'calendar' })
+  // Not closed, so the live register; a closed one goes straight to its own page.
+  expect(onNavigate).toHaveBeenCalledWith('registers', { sessionId: 's1', closed: false, returnTo: 'calendar' })
 })
 
 test('without planning rights there is nothing to plan or edit', async () => {
