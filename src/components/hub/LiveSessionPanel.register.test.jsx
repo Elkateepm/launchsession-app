@@ -34,6 +34,7 @@ jest.mock('../../lib/supabase', () => ({
         single: () => api.result(true), maybeSingle: () => api.result(true),
         result: one => {
           mockCalls.push(q)
+          if (table === 'children' && q.op === 'insert') return Promise.resolve({ data: { id: 'new-child', ...q.payload }, error: null })
           if (table === 'attendance' && q.op === 'insert') {
             return Promise.resolve({ data: { id: 'added-' + q.payload.child_id, ...q.payload }, error: null })
           }
@@ -153,16 +154,68 @@ test('a failed save says so and does not claim a sign-in', async () => {
   supabase.from = realFrom
 })
 
-test.each(['click', 'enter'])('starts a walk-in from the register search by %s', method => {
+test.each(['click', 'enter'])('a walk-in typed into the search is added and signed in in one step (%s)', async method => {
   renderPanel()
   const search = screen.getByRole('combobox', { name: 'Find someone to sign in or out' })
   fireEvent.change(search, { target: { value: 'Alex Van Dyke' } })
-  if (method === 'enter') fireEvent.keyDown(search, { key: 'Enter' })
-  else fireEvent.click(screen.getByRole('button', { name: /Add walk-in for/ }))
-  expect(screen.getByPlaceholderText('Search by name...')).toHaveValue('Alex Van Dyke')
-  expect(screen.getByPlaceholderText('First name *')).toHaveValue('Alex')
-  expect(screen.getByPlaceholderText('Last name')).toHaveValue('Van Dyke')
-  expect(screen.getByRole('button', { name: 'Create & Sign In' })).toBeDisabled()
+  await act(async () => {
+    if (method === 'enter') fireEvent.keyDown(search, { key: 'Enter' })
+    else fireEvent.click(screen.getByRole('button', { name: /Add “Alex Van Dyke” as a walk-in/ }))
+  })
+  const child = mockCalls.find(c => c.table === 'children' && c.op === 'insert')
+  expect(child.payload).toEqual({ org_id: 'o1', first_name: 'Alex', last_name: 'Van Dyke', emergency_contact_name: null, emergency_contact_phone: null, is_walk_in: true, profile_incomplete: true, active: true })
+  await waitFor(() => expect(mockCalls.some(c => c.table === 'attendance' && c.op === 'insert')).toBe(true))
+  expect(mockCalls.find(c => c.table === 'attendance' && c.op === 'insert').payload)
+    .toMatchObject({ org_id: 'o1', session_id: 's1', status: 'signed_in', signed_in_by: 'u1' })
+  expect(await screen.findByText(/Alex added as a walk-in and signed in/)).toBeInTheDocument()
+  // On the list straight away, with a way to add their details later.
+  fireEvent.click(screen.getByRole('tab', { name: /Signed in/ }))
+  await waitFor(() => expect(search).toHaveValue(''))
+  expect(screen.getByText(/Alex Van Dyke/)).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Add their details' })).toBeInTheDocument()
+})
+
+test('Enter on a name that matches someone on file does not make a duplicate', () => {
+  mockAttendance = [mockAttendance[0]]
+  renderPanel('staff')
+  const box = screen.getByRole('combobox')
+  fireEvent.change(box, { target: { value: 'Benjamin' } })
+  fireEvent.change(box, { target: { value: 'Ben' } })
+  fireEvent.keyDown(box, { key: 'Enter' })
+  expect(mockCalls.some(c => c.table === 'children' && c.op === 'insert')).toBe(false)
+})
+
+test('the Walk-in button opens a one-line form: name, Add, signed in', async () => {
+  renderPanel('staff')
+  fireEvent.click(screen.getByRole('button', { name: '+ Walk-in' }))
+  const name = screen.getByLabelText('Walk-in')
+  expect(name).toHaveFocus()
+  fireEvent.change(name, { target: { value: 'Zara Khan' } })
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Add' })) })
+  expect(mockCalls.find(c => c.table === 'children' && c.op === 'insert').payload).toMatchObject({ first_name: 'Zara', last_name: 'Khan', is_walk_in: true })
+  await waitFor(() => expect(name).toHaveValue(''))
+  // Stays open for the next arrival.
+  expect(screen.getByLabelText('Walk-in')).toBeInTheDocument()
+})
+
+test('a walk-in whose name is already on file is signed in on that record', async () => {
+  mockAttendance = [mockAttendance[0], mockAttendance[1]]
+  renderPanel('staff')
+  fireEvent.click(screen.getByRole('button', { name: '+ Walk-in' }))
+  const name = screen.getByLabelText('Walk-in')
+  fireEvent.change(name, { target: { value: 'cal ng' } })
+  expect(screen.getByRole('button', { name: /Cal Ng.*Sign in/ })).toBeInTheDocument()
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Add' })) })
+  expect(mockCalls.some(c => c.table === 'children' && c.op === 'insert')).toBe(false)
+  expect(mockCalls.find(c => c.table === 'attendance' && c.op === 'insert').payload).toMatchObject({ child_id: 'c3', status: 'signed_in' })
+})
+
+test('an empty register offers Walk-in and adding the people expected', () => {
+  mockAttendance = []
+  renderPanel('staff')
+  expect(screen.getByText('Nobody on this register yet')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '+ Add young people' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '+ Walk-in' })).toBeInTheDocument()
 })
 
 test('opening an empty register shows existing people who can be signed in as walk-ins', async () => {
@@ -224,4 +277,13 @@ test('closed register suggestions are read-only and limited to the roster', () =
   expect(box).toHaveValue('Ada Lovelace')
   expect(box).toHaveAttribute('aria-expanded', 'false')
   expect(mockCalls.some(c => c.op !== 'select')).toBe(false)
+})
+
+test('a re-render with the same session does not undo the start the first sign-in made', async () => {
+  const props = { childList: children, primary: '#123456', secondary: '#654321', orgId: 'o1', org: { id: 'o1' }, authUserId: 'u1', userRole: 'staff', reflections: [], onNavigate: () => {}, getLiveSessionStats: () => ({}) }
+  const { rerender } = render(<LiveSessionPanel sessions={[mockSession]} attendance={mockAttendance} {...props} />)
+  fireEvent.click(screen.getAllByRole('button', { name: 'Sign in' })[0])
+  await screen.findByText('LIVE SESSION')
+  rerender(<LiveSessionPanel sessions={[mockSession]} attendance={mockAttendance} {...props} />)
+  expect(screen.getByText('LIVE SESSION')).toBeInTheDocument()
 })

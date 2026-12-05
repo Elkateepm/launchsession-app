@@ -34,6 +34,8 @@ import QuickReviewSheet from '../forms/QuickReview'
 import SessionReport from '../reports/SessionReport'
 import AttentionList from './AttentionList'
 import RegisterNameSearch from './RegisterNameSearch'
+import WalkInComposer from './WalkInComposer'
+import { exactNameMatches, walkInRecord } from '../../lib/walkIn'
 import { weekStrip, birthdaysSoon, comingUp, weeklyArrivals } from './homeWidgetData'
 import { monthAttendance as calcMonthAttendance, reachedThisMonth as calcReachedThisMonth } from './glanceStats'
 import { useTerms } from '../../context/OrgContext'
@@ -589,6 +591,7 @@ export function ModalEdgeFade({ colour = '#0B1023' }) {
 // same register, not only the session cards on Home.
 export function LiveSessionPanel({ sessions, childList, attendance, primary, secondary, orgId, org, authUserId, userRole, reflections, onNavigate, getLiveSessionStats, onViewDetails, onClosed, autoStartKiosk, onAutoKioskHandled }) {
   const isMobile = useIsMobile()
+  const terms = useTerms()
   const [activeSession, setActiveSession] = useState(sessions[0])
   // Only staff/admin/owner can close a register — volunteers can sign
   // children in and out, but the register must stay open until a staff
@@ -609,7 +612,7 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
   const [regSearch, setRegSearch] = useState('')
   const [signOutChild, setSignOutChild] = useState(null)
   const [absentChild, setAbsentChild] = useState(null)
-  const [showWalkIn, setShowWalkIn] = useState(false)
+  const [walkInOpen, setWalkInOpen] = useState(false)
   const [showClosure, setShowClosure] = useState(false)
   const [showNotes, setShowNotes] = useState(false)
   const [showPaper, setShowPaper] = useState(false)
@@ -718,7 +721,11 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
 
   // Keep local attendance in sync
   React.useEffect(() => { setLocalAttendance(attendance) }, [attendance])
-  React.useEffect(() => { if (sessions.length) setActiveSession(sessions[0]) }, [sessions])
+  // Follow the session itself, not the array: callers pass a new [session]
+  // on every render, which put a session the first sign-in had just started
+  // back to "not started" whenever the parent re-rendered (a phone rotating).
+  const givenSession = sessions[0]
+  React.useEffect(() => { if (givenSession) setActiveSession(givenSession) }, [givenSession])
 
   // Closed sessions are historical records — default to the tab that's actually useful.
   React.useEffect(() => {
@@ -726,6 +733,13 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
       setRegTab(prev => prev === 'expected' ? 'signed_out' : prev)
     }
   }, [activeSession?.id, activeSession?.closed_at])
+
+  // Walk-ins added here are not in childList, which was loaded before they
+  // existed, so keep them alongside it or they would not show on the list.
+  const [addedPeople, setAddedPeople] = useState([])
+  const people = useMemo(() => addedPeople.length
+    ? [...childList, ...addedPeople.filter(p => !childList.some(c => c.id === p.id))]
+    : childList, [childList, addedPeople])
 
   const sessionAttendance = localAttendance.filter(a => a.session_id === activeSession?.id)
 
@@ -756,8 +770,8 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
   const targetedChildren = useMemo(() => {
     if (!activeSession) return []
     const ids = new Set(sessionAttendance.map(a => a.child_id))
-    return childList.filter(c => ids.has(c.id))
-  }, [activeSession, sessionAttendance, childList])
+    return people.filter(c => ids.has(c.id))
+  }, [activeSession, sessionAttendance, people])
 
   // Live group breakdown — union of children targeted by this session's bubbles AND any
   // walk-ins who have an attendance record but weren't in a targeted group. Using attendance
@@ -765,7 +779,7 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
   // group was actually signed in/expected, even though the session was already configured for it.
   const sessionChildIds = new Set(sessionAttendance.map(a => a.child_id))
   const targetedChildIds = new Set(targetedChildren.map(c => c.id))
-  const sessionChildren = childList.filter(ch => sessionChildIds.has(ch.id) || targetedChildIds.has(ch.id))
+  const sessionChildren = people.filter(ch => sessionChildIds.has(ch.id) || targetedChildIds.has(ch.id))
   // Only ever show pills for groups that actually exist in org settings right now —
   // a child's group_name can go stale (group renamed/deleted) without the child
   // record itself being touched, and that shouldn't resurrect a phantom group.
@@ -805,7 +819,7 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
   const inBubble = r => bubbleFilter === 'all' || configuredGroupLabels.get((r.child.group_name || '').trim().toLowerCase()) === bubbleFilter
   const searchAll = q => searchRegister(regRows.filter(inBubble), q)
   const findWalkInMatches = query => {
-    const available = childList.filter(child => !sessionChildIds.has(child.id)).map(child => ({ child, att: null }))
+    const available = people.filter(child => !sessionChildIds.has(child.id)).map(child => ({ child, att: null }))
     return searchRegister(available.filter(inBubble), query)
   }
 
@@ -1015,19 +1029,45 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
     if (onNavigate) onNavigate('safeguarding', { subTab: 'concerns' })
   }
 
-  const handleSelectExistingWalkIn = async (child) => {
-    if (await handleRegSignIn(child)) setShowWalkIn(false)
+  // Walk-in in one step: a name, then Add, and they are signed in. It writes
+  // the same records the old form did (a children row flagged is_walk_in +
+  // profile_incomplete, then a signed_in attendance row); details such as an
+  // emergency contact come later from their profile. Returns true when done.
+  const walkInSaving = React.useRef(false)
+  const handleAddWalkIn = async (name) => {
+    if (walkInSaving.current || !registerIsOpen(activeSession)) return false
+    const same = exactNameMatches(people, name)
+    // Someone already on file: sign them in on their own record.
+    if (same.length === 1) {
+      const child = same[0]
+      if (attendanceByChild[child.id]?.status === 'signed_in') { showRegToast(`${child.first_name} is already signed in`); return true }
+      return handleRegSignIn(child)
+    }
+    if (same.length > 1) {
+      setRegSearch(name)
+      showRegToast(`More than one ${name} — choose the right one from the list.`)
+      return false
+    }
+    walkInSaving.current = true
+    try {
+      const { data, error } = await supabase.from('children').insert(walkInRecord(orgId, name)).select().single()
+      if (error || !data) throw error || new Error('Not saved')
+      setAddedPeople(prev => [...prev, data])
+      const now = new Date().toISOString()
+      const saved = await upsertAttendance(data.id, { status: 'signed_in', signed_in_at: now, signed_in_by: authUserId, signed_out_at: null, signed_out_by: null, absence_reason: null })
+      if (!saved) return false
+      showRegToast(`${data.first_name} added as a walk-in and signed in at ${hubFmtTime(now)}`)
+      await startOnFirstSignIn()
+      return true
+    } catch (e) {
+      showRegToast(typeof navigator !== 'undefined' && navigator.onLine === false
+        ? 'No connection — nobody was added. Try again when you are back online.'
+        : 'Could not add the walk-in — please try again.')
+      return false
+    } finally { walkInSaving.current = false }
   }
-
-  const handleCreateWalkIn = async (form) => {
-    const { data } = await supabase.from('children').insert({
-      org_id: orgId, first_name: form.first_name.trim(), last_name: form.last_name.trim() || '',
-      emergency_contact_name: form.emergency_contact_name || null, emergency_contact_phone: form.emergency_contact_phone || null,
-      is_walk_in: true, profile_incomplete: true, active: true,
-    }).select().single()
-    if (data) { await handleRegSignIn(data) }
-    setShowWalkIn(false)
-  }
+  // The walk-in box also suggests people already on file, on the list or not.
+  const findAnyoneForWalkIn = query => searchRegister(regRows.filter(inBubble), query).concat(findWalkInMatches(query))
 
   const requiredRatio = hubRequiredRatio(activeSession, org)
   const signedInStaffCount = sessionStaff.filter(s => s.signed_in_at).length || sessionStaff.length
@@ -1138,115 +1178,50 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
     <div ref={kioskContainerRef} style={{ position: 'relative' }}>
     <div style={{ background: `linear-gradient(160deg, var(--org-a35) 0%, ${withAlpha(secondary, '33')} 45%, transparent 100%), linear-gradient(160deg, #0B1023 0%, #131B33 55%, #0F1729 100%)`, borderRadius: sessionPhase === 'ending' ? '22px 22px 0 0' : 22, overflow: 'hidden', position: 'relative', boxShadow: `0 1px 0 rgba(255,255,255,0.06) inset, 0 24px 60px -20px rgba(0,0,0,0.5), 0 0 0 1px rgba(255,255,255,0.07)`, marginBottom: 0 }}>
 
-      {/* Ambient brand glow */}
-      <div style={{ position: 'absolute', top: -60, right: -40, width: 260, height: 200, borderRadius: '50%', background: `radial-gradient(circle, var(--org-a10), transparent 70%)`, pointerEvents: 'none' }} />
-      <div style={{ position: 'absolute', bottom: -50, left: -30, width: 220, height: 180, borderRadius: '50%', background: `radial-gradient(circle, ${withAlpha(secondary, '18')}, transparent 70%)`, pointerEvents: 'none' }} />
+      {/* Ambient brand glow, clipped on its own layer: hanging past the
+          panel's edge it made the panel scrollable sideways, and focusing the
+          walk-in box then slid the whole register off to one side. */}
+      <div aria-hidden="true" style={{ position: 'absolute', inset: 0, overflow: 'hidden', pointerEvents: 'none' }}>
+        <div style={{ position: 'absolute', top: -60, right: -40, width: 260, height: 200, borderRadius: '50%', background: `radial-gradient(circle, var(--org-a10), transparent 70%)` }} />
+        <div style={{ position: 'absolute', bottom: -50, left: -30, width: 220, height: 180, borderRadius: '50%', background: `radial-gradient(circle, ${withAlpha(secondary, '18')}, transparent 70%)` }} />
+      </div>
 
-      {/* ═══ HEADER — same shape in every state: logo, actions, title, time/location, status chip ═══ */}
-      <div style={{ padding: '20px 22px 16px', borderBottom: '1px solid rgba(255,255,255,0.07)', position: 'relative' }}>
-        {/* The logo at its own proportions: in the corner on a desktop, where
-            the title is inset 130px either side, and centred above the title
-            on a phone, where a corner logo would sit under a long title. */}
-        {!isMobile && <span style={{ position: 'absolute', top: 20, left: 22, zIndex: 1 }}><OrgLogo org={org} height={52} maxWidth={104} /></span>}
-
-        {!isMobile && (
-          <div style={{ position: 'absolute', top: 20, right: 22, display: 'flex', gap: 8, zIndex: 3 }}>
-            {sessionPhase !== 'closed' && (
-              <button onClick={() => setShowWalkIn(true)}
-                style={{ padding: '11px 14px', borderRadius: 13, border: '1px solid rgba(255,255,255,0.2)', background: 'rgba(255,255,255,0.1)', color: '#fff', fontWeight: 800, fontSize: 12.5, cursor: 'pointer', whiteSpace: 'nowrap', backdropFilter: 'blur(6px)' }}>
-                + Walk-in
-              </button>
-            )}
-            <div style={{ position: 'relative' }}>
-              <button onClick={() => setShowOverflowMenu(v => !v)} aria-label="More actions" title="More actions"
-                style={{ width: 40, height: 40, borderRadius: 13, border: '1px solid rgba(255,255,255,0.2)', background: 'rgba(255,255,255,0.1)', color: '#fff', fontSize: 16, fontWeight: 900, cursor: 'pointer', backdropFilter: 'blur(6px)' }}>
-                •••
-              </button>
-              {showOverflowMenu && (
-                <SessionOverflowMenu
-                  isClosed={sessionPhase === 'closed'} isUpcoming={sessionPhase === 'upcoming'}
-                  duplicating={duplicating} cancelling={cancelling}
-                  onClose={() => setShowOverflowMenu(false)}
-                  onEdit={() => { setShowOverflowMenu(false); onNavigate && onNavigate('planner', { editSessionId: activeSession.id }) }}
-                  onViewDetails={() => { setShowOverflowMenu(false); onViewDetails && onViewDetails(activeSession) }}
-                  onDuplicate={handleDuplicateSession}
-                  onCancel={handleCancelSession}
-                  onPaperRegister={() => { setShowOverflowMenu(false); setShowPaper(true) }}
-                  onPrintSheet={handlePrintSheet}
-                />
-              )}
-            </div>
-          </div>
-        )}
-        {isMobile && (
-          <div style={{ position: 'absolute', top: 20, right: 22, zIndex: 3 }}>
-            <button onClick={() => setShowOverflowMenu(v => !v)} aria-label="More actions"
-              style={{ width: 38, height: 38, borderRadius: 12, border: '1px solid rgba(255,255,255,0.2)', background: 'rgba(255,255,255,0.1)', color: '#fff', fontSize: 15, fontWeight: 900, cursor: 'pointer', backdropFilter: 'blur(6px)' }}>
-              •••
-            </button>
-            {showOverflowMenu && (
-              <SessionOverflowMenu
-                isClosed={sessionPhase === 'closed'} isUpcoming={sessionPhase === 'upcoming'}
-                duplicating={duplicating} cancelling={cancelling}
-                onClose={() => setShowOverflowMenu(false)}
-                onEdit={() => { setShowOverflowMenu(false); onNavigate && onNavigate('planner', { editSessionId: activeSession.id }) }}
-                onViewDetails={() => { setShowOverflowMenu(false); onViewDetails && onViewDetails(activeSession) }}
-                onDuplicate={handleDuplicateSession}
-                onCancel={handleCancelSession}
-                onPaperRegister={() => { setShowOverflowMenu(false); setShowPaper(true) }}
-                onPrintSheet={handlePrintSheet}
-              />
-            )}
-          </div>
-        )}
-
-        <div style={{ textAlign: 'center', marginBottom: sessionPhase !== 'closed' && isMobile ? 14 : 0, padding: isMobile ? '0 56px' : '0 130px' }}>
-          {isMobile && <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 12 }}><OrgLogo org={org} height={38} maxWidth={150} /></div>}
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, marginBottom: 7 }}>
-            {sessionPhase === 'closed' ? (
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, background: 'rgba(148,163,184,0.16)', border: '1px solid rgba(148,163,184,0.35)', borderRadius: 99, padding: '3px 10px', fontSize: 10, fontWeight: 900, color: 'var(--text-faint)', letterSpacing: 0.8 }}>
-                <span style={{ width: 5, height: 5, background: 'var(--text-faint)', borderRadius: '50%' }}></span>
-                CLOSED
-              </span>
-            ) : sessionPhase === 'ending' ? (
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, background: 'rgba(249,115,22,0.14)', border: '1px solid rgba(249,115,22,0.35)', borderRadius: 99, padding: '3px 10px', fontSize: 10, fontWeight: 900, color: '#FB923C', letterSpacing: 0.8 }}>
-                <span style={{ width: 5, height: 5, background: '#FB923C', borderRadius: '50%', animation: 'pulse-live 1.5s infinite' }}></span>
-                ENDING
-              </span>
-            ) : sessionPhase === 'upcoming' ? (
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, background: 'rgba(251,191,36,0.14)', border: '1px solid rgba(251,191,36,0.32)', borderRadius: 99, padding: '3px 10px', fontSize: 10, fontWeight: 900, color: '#FBBF24', letterSpacing: 0.8 }}>
-                <span style={{ width: 5, height: 5, background: '#FBBF24', borderRadius: '50%' }}></span>
-                {registerOpen ? 'REGISTER OPEN' : 'UPCOMING'}
-              </span>
-            ) : (
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, background: 'rgba(34,197,94,0.14)', border: '1px solid rgba(34,197,94,0.32)', borderRadius: 99, padding: '3px 10px', fontSize: 10, fontWeight: 900, color: '#4ADE80', letterSpacing: 0.8, boxShadow: '0 2px 10px rgba(34,197,94,0.15)' }}>
-                <span style={{ width: 5, height: 5, background: '#4ADE80', borderRadius: '50%', animation: 'pulse-live 1.5s infinite', boxShadow: '0 0 6px #4ADE80' }}></span>
-                LIVE SESSION
-              </span>
-            )}
-          </div>
-          <h2 style={{ margin: 0, fontSize: isMobile ? 19 : 23, fontWeight: 900, color: '#fff', letterSpacing: -0.5, fontFamily: 'var(--font-display, sans-serif)' }}>{activeSession?.title}</h2>
-          <p style={{ margin: '5px 0 0', fontSize: 13, color: 'rgba(255,255,255,0.72)', fontWeight: 500 }}>
+      {/* ═══ HEADER — one row in every state: logo, status and title, ••• ═══ */}
+      <div style={{ padding: isMobile ? '16px 14px 14px 16px' : '20px 20px 18px 22px', borderBottom: '1px solid rgba(255,255,255,0.07)', position: 'relative', zIndex: 3, display: 'flex', alignItems: 'flex-start', gap: isMobile ? 12 : 16 }}>
+        <OrgLogo org={org} height={isMobile ? 44 : 52} maxWidth={isMobile ? 80 : 104} />
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <RegisterPhasePill phase={sessionPhase} registerOpen={registerOpen} />
+          <h2 style={{ margin: '6px 0 0', fontSize: isMobile ? 19 : 23, lineHeight: 1.2, fontWeight: 900, color: '#fff', letterSpacing: -0.5, fontFamily: 'var(--font-display, sans-serif)', overflowWrap: 'anywhere' }}>{activeSession?.title}</h2>
+          <p style={{ margin: '4px 0 0', fontSize: 13, lineHeight: 1.4, color: 'rgba(255,255,255,0.72)', fontWeight: 500 }}>
             {activeSession?.start_time ? String(activeSession.start_time).slice(0, 5) : ''}{activeSession?.end_time ? `–${String(activeSession.end_time).slice(0, 5)}` : ''}
             {activeSession?.location ? ` · ${activeSession.location}` : ''}
           </p>
         </div>
-
-        {isMobile && sessionPhase !== 'closed' && (
-          <div style={{ display: 'flex', gap: 8, marginTop: 14 }}>
-            <button onClick={() => setShowWalkIn(true)}
-              style={{ flex: 1, padding: '11px 10px', borderRadius: 13, border: '1px solid rgba(255,255,255,0.2)', background: 'rgba(255,255,255,0.1)', color: '#fff', fontWeight: 800, fontSize: 12.5, cursor: 'pointer', whiteSpace: 'nowrap', backdropFilter: 'blur(6px)' }}>
-              + Walk-in
-            </button>
-          </div>
-        )}
-
-        {sessionPhase === 'ending' && !canCloseRegister && (
-          <div style={{ marginTop: 14, fontSize: 11.5, color: 'rgba(255,255,255,0.5)', textAlign: 'center' }}>
-            Only a staff member can close this register — it'll stay open until one does.
-          </div>
-        )}
+        <div style={{ position: 'relative', flexShrink: 0 }}>
+          <button onClick={() => setShowOverflowMenu(v => !v)} aria-label="More actions" title="More actions" aria-expanded={showOverflowMenu}
+            style={{ width: 44, height: 44, borderRadius: 13, border: '1px solid rgba(255,255,255,0.2)', background: 'rgba(255,255,255,0.1)', color: '#fff', fontSize: 15, fontWeight: 900, cursor: 'pointer', backdropFilter: 'blur(6px)' }}>
+            •••
+          </button>
+          {showOverflowMenu && (
+            <SessionOverflowMenu
+              isClosed={sessionPhase === 'closed'} isUpcoming={sessionPhase === 'upcoming'}
+              duplicating={duplicating} cancelling={cancelling}
+              onClose={() => setShowOverflowMenu(false)}
+              onEdit={() => { setShowOverflowMenu(false); onNavigate && onNavigate('planner', { editSessionId: activeSession.id }) }}
+              onViewDetails={() => { setShowOverflowMenu(false); onViewDetails && onViewDetails(activeSession) }}
+              onDuplicate={handleDuplicateSession}
+              onCancel={handleCancelSession}
+              onPaperRegister={() => { setShowOverflowMenu(false); setShowPaper(true) }}
+              onPrintSheet={handlePrintSheet}
+            />
+          )}
+        </div>
       </div>
+      {sessionPhase === 'ending' && !canCloseRegister && (
+        <div style={{ padding: '10px 22px 0', fontSize: 12, color: 'rgba(255,255,255,0.6)', textAlign: 'center' }}>
+          Only a staff member can close this register — it'll stay open until one does.
+        </div>
+      )}
 
       {/* ═══ BODY — content changes entirely based on state ═══ */}
       {sessionPhase === 'closed' ? (
@@ -1270,11 +1245,11 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
             sessionStaff={sessionStaff} staffProfiles={staffProfiles} onStaffSignIn={handleStaffSignIn} onStaffSignOut={handleStaffSignOut}
             sessionNotes={sessionNotes} onOpenNotes={() => setShowNotes(true)}
             canCloseRegister={canCloseRegister} onOpenClosure={() => setShowClosure(true)}
-            showStatBar={false}
+            showStatBar={false} terms={terms}
           />
         </ClosedSessionSummary>
       ) : (
-        <div style={{ padding: '14px 22px 20px' }}>
+        <div style={{ padding: isMobile ? '14px 14px 18px' : '16px 22px 20px' }}>
           {ratioBreached && (
             <div style={{ marginBottom: 14, background: 'rgba(239,68,68,0.14)', border: '1px solid rgba(239,68,68,0.35)', borderRadius: 12, padding: '10px 14px', fontSize: 12, fontWeight: 700, color: 'var(--danger-text)' }}>
               ⚠ Staff-to-child ratio is currently 1:{currentRatio.toFixed(1)}. Required ratio: 1:{requiredRatio}.
@@ -1287,9 +1262,7 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
           {sessionPhase === 'upcoming' && (
             <UpcomingSessionBody
               session={activeSession} minsToStart={minsToStart} registerOpen={registerOpen}
-              stats={stats} targetedChildren={targetedChildren}
               onStartSession={canStart ? handleStartSession : undefined}
-              onAddYoungPeople={() => onNavigate && onNavigate('planner', { editSessionId: activeSession.id })}
             />
           )}
           {registerOpen && (
@@ -1301,7 +1274,11 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
               activeSession={activeSession} isMobile={isMobile}
               onSignIn={handleRegSignIn} onSignOut={(child) => org?.collection_recording_required === false ? handleQuickSignOut(child) : setSignOutChild(child)}
               onAbsent={setAbsentChild}
-              findWalkInMatches={findWalkInMatches} onSearchWalkIn={() => setShowWalkIn(true)}
+              findWalkInMatches={findWalkInMatches}
+              walkIn={{ open: walkInOpen, setOpen: setWalkInOpen, onAdd: handleAddWalkIn, findMatches: findAnyoneForWalkIn, onPickExisting: handleSearchPick }}
+              onAddPeople={onNavigate ? () => onNavigate('planner', { editSessionId: activeSession.id }) : undefined}
+              onOpenProfile={onNavigate ? id => onNavigate('children', { openChildId: id }) : undefined}
+              terms={terms}
               searchAll={searchAll} onSearchPick={handleSearchPick} pendingIds={pendingIds}
               onBulkSignIn={handleBulkSignIn} onBulkSignOut={bulkSignOutAllowed(org) ? handleBulkSignOut : undefined}
               onPaperRegister={() => setShowPaper(true)}
@@ -1377,15 +1354,12 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
     {absentChild && (
       <HubAbsentSheet child={absentChild} onClose={() => setAbsentChild(null)} onMark={handleMarkAbsent} />
     )}
-    {showWalkIn && (
-      <HubWalkInModal initialName={regSearch.trim()} allChildren={childList} onClose={() => setShowWalkIn(false)} onSelectExisting={handleSelectExistingWalkIn} onCreate={handleCreateWalkIn} />
-    )}
     {showNotes && (
       <HubNotesPanel notes={sessionNotes} childList={targetedChildren} onClose={() => setShowNotes(false)} onAdd={handleAddRegNote} onRaiseSafeguarding={handleRaiseSafeguardingConcern} />
     )}
     {showPaper && (
       <PaperRegister session={activeSession} org={org} orgId={orgId} authUserId={authUserId} canStart={canStart}
-        rows={regRows} childList={childList}
+        rows={regRows} childList={people}
         onClose={() => setShowPaper(false)}
         onSaved={(saved, sessionPatch, count) => {
           writeSeq.current += 1
@@ -1464,48 +1438,49 @@ function SessionOverflowMenu({ isClosed, isUpcoming, duplicating, cancelling, on
   )
 }
 
-// ── UPCOMING state: compact countdown + register-opening info + attendance line ──
-function UpcomingSessionBody({ session, minsToStart, registerOpen, stats, targetedChildren, onStartSession, onAddYoungPeople }) {
+// The status pill at the top of the register.
+const PHASE_PILLS = {
+  closed: { label: 'CLOSED', color: 'var(--text-faint)', bg: 'rgba(148,163,184,0.16)', border: 'rgba(148,163,184,0.35)' },
+  ending: { label: 'ENDING', color: '#FB923C', bg: 'rgba(249,115,22,0.14)', border: 'rgba(249,115,22,0.35)', pulse: true },
+  upcoming: { label: 'UPCOMING', color: '#FBBF24', bg: 'rgba(251,191,36,0.14)', border: 'rgba(251,191,36,0.32)' },
+  live: { label: 'LIVE SESSION', color: '#4ADE80', bg: 'rgba(34,197,94,0.14)', border: 'rgba(34,197,94,0.32)', pulse: true },
+}
+function RegisterPhasePill({ phase, registerOpen }) {
+  const p = PHASE_PILLS[phase] || PHASE_PILLS.live
+  const label = phase === 'upcoming' && registerOpen ? 'REGISTER OPEN' : p.label
+  return (
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: p.bg, border: `1px solid ${p.border}`, borderRadius: 99, padding: '3px 10px', fontSize: 10.5, fontWeight: 900, color: p.color, letterSpacing: 0.8 }}>
+      <span style={{ width: 6, height: 6, background: p.color, borderRadius: '50%', animation: p.pulse ? 'pulse-live 1.5s infinite' : undefined }}></span>
+      {label}
+    </span>
+  )
+}
+
+// ── UPCOMING state: one line with the countdown and Start ──
+function UpcomingSessionBody({ session, minsToStart, registerOpen, onStartSession }) {
   // Null means there is no countdown to show, and the heading falls back to
   // "<session> is due to start now". 'Starting now' was truthy, so once the
   // session reached its start time the heading read "Starts in Starting now".
   const countdownLabel = minsToStart === null || minsToStart <= 0 ? null
     : minsToStart >= 60 ? `${Math.floor(minsToStart / 60)}h ${minsToStart % 60}m` : `${minsToStart}m`
 
+  // The register is already open underneath: no waiting for the start time.
   return (
-    <div>
-      {/* Countdown + start. The register is already open underneath: no
-          waiting for 30 minutes before the start any more. */}
-      <div style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 14, padding: '14px 16px', marginBottom: 12 }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
-          <div style={{ minWidth: 0 }}>
-            <div style={{ fontSize: 15, fontWeight: 900, color: '#fff' }}>
-              {countdownLabel ? `Starts in ${countdownLabel}` : `${session?.title} is due to start now`}
-            </div>
-            <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.6)', marginTop: 2, fontWeight: 600 }}>
-              {registerOpen ? 'Register is open. Signing the first person in starts the session.' : 'This register is closed.'}
-            </div>
-          </div>
-          {onStartSession && (
-            <button type="button" onClick={onStartSession}
-              style={{ minHeight: 44, padding: '0 18px', borderRadius: 11, border: 'none', background: 'linear-gradient(135deg, #16A34A, #22C55E)', color: '#fff', fontSize: 13, fontWeight: 800, cursor: 'pointer', boxShadow: '0 4px 14px rgba(34,197,94,0.35)', whiteSpace: 'nowrap', fontFamily: 'inherit' }}>
-              ▶ Start session
-            </button>
-          )}
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', padding: '12px 12px 12px 14px', marginBottom: 14, borderRadius: 14, background: 'rgba(251,191,36,0.08)', border: '1px solid rgba(251,191,36,0.22)' }}>
+      <div style={{ minWidth: 0, flex: '1 1 180px' }}>
+        <div style={{ fontSize: 15, fontWeight: 900, color: '#fff' }}>
+          {countdownLabel ? `Starts in ${countdownLabel}` : `${session?.title} is due to start now`}
+        </div>
+        <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.68)', marginTop: 2, fontWeight: 600, lineHeight: 1.4 }}>
+          {registerOpen ? 'Register is open. Signing the first person in starts the session.' : 'This register is closed.'}
         </div>
       </div>
-
-      {targetedChildren.length === 0 ? (
-        <div style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 16, padding: 18, textAlign: 'center' }}>
-          <div style={{ fontSize: 12.5, color: 'rgba(255,255,255,0.6)', marginBottom: 14, lineHeight: 1.5 }}>
-            No young people have been added to this session yet. Use + Walk-in for anyone who turns up.
-          </div>
-          <button type="button" onClick={onAddYoungPeople}
-            style={{ minHeight: 44, padding: '0 18px', borderRadius: 11, border: 'none', background: 'var(--org-solid, #2563EB)', color: 'var(--org-on-solid, #fff)', fontSize: 13, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit' }}>
-            + Add young people
-          </button>
-        </div>
-      ) : null}
+      {onStartSession && (
+        <button type="button" onClick={onStartSession}
+          style={{ minHeight: 44, padding: '0 16px', borderRadius: 11, border: 'none', background: '#16A34A', color: '#fff', fontSize: 13, fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap', fontFamily: 'inherit' }}>
+          ▶ Start session
+        </button>
+      )}
     </div>
   )
 }
@@ -1518,12 +1493,14 @@ function RegisterAndStaffContent({
   bubbleGroups = [], bubbleFilter = 'all', setBubbleFilter,
   configuredGroupLabels, getBubbleColor, activeSession, isMobile,
   onSignIn, onSignOut, onAbsent,
-  searchAll, findWalkInMatches, onSearchPick, onSearchWalkIn, pendingIds, onBulkSignIn, onBulkSignOut, onPaperRegister,
+  searchAll, findWalkInMatches, onSearchPick, walkIn, onAddPeople, onOpenProfile, terms, pendingIds, onBulkSignIn, onBulkSignOut, onPaperRegister,
   sessionStaff, staffProfiles, onStaffSignIn, onStaffSignOut,
   sessionNotes, onOpenNotes, canCloseRegister, onOpenClosure,
   showStatBar = true, processedCount, totalCount, hideHeading,
 }) {
   const closed = !!activeSession?.closed_at
+  const rosterSize = Object.values(regGrouped).reduce((n, rows) => n + rows.length, 0)
+  const canWalkIn = !!walkIn && !closed
   const searching = !!regSearch.trim() && !!searchAll
   const list = searching ? searchAll(regSearch) : regSearchFiltered(regGrouped[regTab] || [])
   // Choosing several people: on Expected you sign them in together; on Signed
@@ -1551,32 +1528,38 @@ function RegisterAndStaffContent({
   return (
     <div>
       {showStatBar && (
-        <>
-          <div style={{ background: `linear-gradient(90deg, #16A34A15, #7C3AED15, #2563EB15, #DC262615)`, borderRadius: 14, display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', boxShadow: '0 1px 0 rgba(255,255,255,0.08) inset, 0 10px 24px -12px rgba(0,0,0,0.4)', overflow: 'hidden', backdropFilter: 'blur(6px)', marginBottom: totalCount != null ? 4 : 14 }}>
+        <div style={{ marginBottom: 14 }}>
+          {/* The four lists, in the order a session runs. */}
+          <div role="tablist" aria-label="Register lists" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 4, padding: 4, borderRadius: 14, background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.08)' }}>
             {[
-              { key: 'signed_in',  label: 'Signed In',  value: stats.signedIn,  color: '#4ADE80', icon: '↪' },
-              { key: 'signed_out', label: 'Signed Out', value: stats.signedOut, color: '#C084FC', icon: '↩' },
-              { key: 'expected',   label: 'Expected',   value: stats.expected,  color: '#60A5FA', icon: '👥' },
-              { key: 'absent',     label: 'Absent',      value: stats.absent,    color: '#F87171', icon: '✕' },
-            ].map((s, i) => (
-              <button key={s.key} onClick={() => setRegTab(s.key)}
-                style={{ background: regTab === s.key ? 'rgba(255,255,255,0.12)' : 'transparent', border: 'none', borderRight: i < 3 ? '1px solid rgba(255,255,255,0.12)' : 'none', boxShadow: regTab === s.key ? `inset 0 -2px 0 ${s.color}` : 'none', padding: isMobile ? '10px 4px' : '12px 8px', textAlign: 'center', cursor: 'pointer', display: 'flex', flexDirection: isMobile ? 'column' : 'row', alignItems: 'center', justifyContent: 'center', gap: isMobile ? 2 : 8 }}>
-                <span style={{ fontSize: 12, color: s.color }}><Icon name={s.icon} /></span>
-                <span style={{ fontSize: isMobile ? 16 : 19, fontWeight: 900, color: s.color, letterSpacing: -0.3, fontFamily: 'var(--font-display, sans-serif)', textShadow: '0 1px 4px rgba(0,0,0,0.3)' }}>{s.value}</span>
-                <span style={{ fontSize: isMobile ? 9 : 10, color: 'rgba(255,255,255,0.75)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.4 }}>{s.label}</span>
-              </button>
-            ))}
+              { key: 'expected',   label: 'Expected',   value: stats.expected,  color: '#60A5FA' },
+              { key: 'signed_in',  label: 'Signed in',  value: stats.signedIn,  color: '#4ADE80' },
+              { key: 'signed_out', label: 'Signed out', value: stats.signedOut, color: '#C084FC' },
+              { key: 'absent',     label: 'Absent',     value: stats.absent,    color: '#F87171' },
+            ].map(s => {
+              const on = regTab === s.key
+              return (
+                <button key={s.key} type="button" role="tab" aria-selected={on} onClick={() => setRegTab(s.key)}
+                  style={{ minHeight: 52, padding: '6px 2px', borderRadius: 10, border: 'none', background: on ? 'rgba(255,255,255,0.12)' : 'transparent', boxShadow: on ? `inset 0 -2px 0 ${s.color}` : 'none', cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 1, fontFamily: 'inherit' }}>
+                  <span style={{ fontSize: isMobile ? 18 : 20, lineHeight: 1.1, fontWeight: 900, color: on || s.value ? s.color : 'rgba(255,255,255,0.55)', fontFamily: 'var(--font-display, sans-serif)' }}>{s.value}</span>
+                  <span style={{ fontSize: 11, fontWeight: 700, color: on ? '#fff' : 'rgba(255,255,255,0.65)', whiteSpace: 'nowrap' }}>{s.label}</span>
+                </button>
+              )
+            })}
           </div>
           {totalCount != null && (
-            <div style={{ fontSize: 10.5, color: 'rgba(255,255,255,0.4)', fontWeight: 600, marginBottom: 14 }}>
-              {processedCount} of {totalCount} processed
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 8 }}>
+              <div aria-hidden="true" style={{ flex: 1, height: 4, borderRadius: 99, background: 'rgba(255,255,255,0.08)', overflow: 'hidden' }}>
+                <div style={{ width: `${totalCount ? Math.round((processedCount / totalCount) * 100) : 0}%`, height: '100%', borderRadius: 99, background: 'var(--org-solid, #4ADE80)' }} />
+              </div>
+              <span style={{ fontSize: 11, color: 'rgba(255,255,255,0.6)', fontWeight: 700, whiteSpace: 'nowrap' }}>{processedCount} of {totalCount} processed</span>
             </div>
           )}
-        </>
+        </div>
       )}
 
-      <div style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 16, padding: 14 }}>
-        {!hideHeading && !searching && (
+      <div>
+        {!hideHeading && !searching && !showStatBar && (
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
             <span style={{ fontSize: 11, fontWeight: 800, color: 'rgba(255,255,255,0.55)', textTransform: 'uppercase', letterSpacing: 0.5 }}>
               {{ expected: 'Expected', signed_in: 'Signed in', absent: 'Absent', signed_out: 'Signed out' }[regTab]}
@@ -1589,9 +1572,21 @@ function RegisterAndStaffContent({
         </select>}
         <RegisterNameSearch key={activeSession?.id}
           value={regSearch} onChange={setRegSearch} rosterMatches={searching ? list : searchAll('')}
-          findWalkInMatches={findWalkInMatches} onPick={onSearchPick} onWalkIn={onSearchWalkIn}
+          findWalkInMatches={findWalkInMatches} onPick={onSearchPick}
+          onWalkIn={canWalkIn ? async () => { if (await walkIn.onAdd(regSearch.trim())) setRegSearch('') } : undefined}
           onClear={regSearch || bubbleFilter !== 'all' ? () => { setRegSearch(''); setBubbleFilter('all') } : undefined}
-          pendingIds={pendingIds} closed={closed} isMobile={isMobile} />
+          pendingIds={pendingIds} closed={closed} isMobile={isMobile}
+          trailing={canWalkIn && !walkIn.open ? (
+            <button type="button" onClick={() => walkIn.setOpen(true)}
+              style={{ ...btn, padding: '0 14px', border: '1px solid rgba(255,255,255,0.22)', background: 'rgba(255,255,255,0.1)', color: '#fff', whiteSpace: 'nowrap' }}>
+              + Walk-in
+            </button>
+          ) : null} />
+
+        {canWalkIn && walkIn.open && (
+          <WalkInComposer findMatches={walkIn.findMatches} onAdd={walkIn.onAdd} onPickExisting={walkIn.onPickExisting}
+            onDone={() => walkIn.setOpen(false)} pendingIds={pendingIds} terms={terms} isMobile={isMobile} />
+        )}
 
         {bulkKind && selectable.length > 1 && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
@@ -1616,7 +1611,19 @@ function RegisterAndStaffContent({
         )}
 
         <div style={{ maxHeight: isMobile ? 'none' : 420, overflowY: isMobile ? 'visible' : 'auto', display: 'flex', flexDirection: 'column', gap: 6 }}>
-          {list.length === 0 ? (
+          {rosterSize === 0 && !searching && !closed && !walkIn?.open ? (
+            <div style={{ textAlign: 'center', padding: '22px 14px', borderRadius: 14, border: '1px dashed rgba(255,255,255,0.18)' }}>
+              <div style={{ fontSize: 14, fontWeight: 800, color: '#fff' }}>Nobody on this register yet</div>
+              <div style={{ fontSize: 12.5, color: 'rgba(255,255,255,0.65)', marginTop: 4, lineHeight: 1.5 }}>
+                {canWalkIn ? 'Use + Walk-in for anyone who turns up' : 'Nobody was added before the register opened'}{onAddPeople ? `, or add the ${terms.people} you expect` : ''}.
+              </div>
+              <div style={{ display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap', marginTop: 12 }}>
+                {onAddPeople && (
+                  <button type="button" onClick={onAddPeople} style={{ ...btn, padding: '0 16px', border: '1px solid rgba(255,255,255,0.22)', background: 'transparent', color: '#fff' }}>+ Add {terms.people}</button>
+                )}
+              </div>
+            </div>
+          ) : list.length === 0 ? (
             <div style={{ textAlign: 'center', padding: 20, color: 'rgba(255,255,255,0.5)', fontSize: 12.5 }}>
               {searching ? 'Nobody on this register matches.' : `Nobody in this list${bubbleFilter !== 'all' ? ' in this group' : ''}.`}
             </div>
@@ -1648,6 +1655,15 @@ function RegisterAndStaffContent({
                   </div>
                   {(child.allergies || child.medical_notes || child.has_epipen || child.has_asthma) && (
                     <span style={{ fontSize: 8.5, fontWeight: 800, color: 'var(--danger-text)', background: 'rgba(239,68,68,0.15)', borderRadius: 6, padding: '1px 5px', marginTop: 2, display: 'inline-block' }}>⚕ Medical</span>
+                  )}
+                  {/* A walk-in's details are asked for here, after the door. */}
+                  {child.is_walk_in && child.profile_incomplete && onOpenProfile && !selecting && (
+                    <div>
+                      <button type="button" onClick={() => onOpenProfile(child.id)}
+                        style={{ display: 'inline-flex', alignItems: 'center', minHeight: 44, margin: '-12px 0 -12px -4px', padding: '0 4px', border: 'none', background: 'transparent', color: '#FCD34D', fontSize: 11.5, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit', textDecoration: 'underline' }}>
+                        Add their details
+                      </button>
+                    </div>
                   )}
                 </div>
                 {selecting ? null : closed ? (
@@ -1693,21 +1709,21 @@ function RegisterAndStaffContent({
           </div>
         )}
 
-        {onPaperRegister && !selecting && (
-          <button type="button" onClick={onPaperRegister} style={{ ...btn, width: '100%', marginTop: 12, border: '1px dashed rgba(255,255,255,0.22)', background: 'transparent', color: 'rgba(255,255,255,0.75)', fontSize: 12.5 }}>
-            📝 Took it on paper? Type it up
-          </button>
-        )}
-        <div style={{ display: 'flex', gap: 8, marginTop: 14 }}>
-          <button onClick={onOpenNotes} style={{ flex: 1, minHeight: 48, padding: '10px', borderRadius: 12, border: '1px solid rgba(255,255,255,0.14)', background: 'rgba(255,255,255,0.05)', color: '#fff', fontSize: 13.5, fontWeight: 700, cursor: 'pointer' }}><Icon name="📝" /> Notes ({sessionNotes.length})</button>
+        <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
+          <button onClick={onOpenNotes} style={{ flex: 1, minHeight: 48, padding: '10px', borderRadius: 12, border: '1px solid rgba(255,255,255,0.14)', background: 'rgba(255,255,255,0.05)', color: '#fff', fontSize: 13.5, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}><Icon name="📝" /> Notes ({sessionNotes.length})</button>
           {!activeSession?.closed_at && (
             canCloseRegister ? (
-              <button onClick={onOpenClosure} style={{ flex: 1.4, minHeight: 48, padding: '10px', borderRadius: 12, border: 'none', background: 'linear-gradient(135deg, #2563EB, #7C3AED)', color: '#fff', fontSize: 14, fontWeight: 800, cursor: 'pointer' }}><Icon name="🔒" /> Close register</button>
+              <button onClick={onOpenClosure} style={{ flex: 1.4, minHeight: 48, padding: '10px', borderRadius: 12, border: 'none', background: 'var(--org-solid, #2563EB)', color: 'var(--org-on-solid, #fff)', fontSize: 14, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit' }}><Icon name="🔒" /> Close register</button>
             ) : (
-              <span title="Only a staff member can close this register" style={{ flex: 1, padding: '10px', borderRadius: 10, border: '1px dashed rgba(255,255,255,0.18)', background: 'rgba(255,255,255,0.03)', color: 'rgba(255,255,255,0.7)', fontSize: 12.5, fontWeight: 700, textAlign: 'center' }}><Icon name="🔒" /> Staff close the register</span>
+              <span title="Only a staff member can close this register" style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '10px', borderRadius: 12, border: '1px dashed rgba(255,255,255,0.18)', background: 'rgba(255,255,255,0.03)', color: 'rgba(255,255,255,0.7)', fontSize: 12.5, fontWeight: 700, textAlign: 'center' }}><Icon name="🔒" /> Staff close the register</span>
             )
           )}
         </div>
+        {onPaperRegister && !selecting && (
+          <button type="button" onClick={onPaperRegister} style={{ ...btn, display: 'block', margin: '6px auto 0', border: 'none', background: 'transparent', color: 'rgba(255,255,255,0.7)', fontSize: 12.5, fontWeight: 700, textDecoration: 'underline' }}>
+            📝 Took it on paper? Type it up
+          </button>
+        )}
       </div>
     </div>
   )
