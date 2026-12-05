@@ -22,6 +22,7 @@ import { medicalFlag } from '../../lib/medicalFlag'
 import { useScrollFade } from '../../hooks/useScrollFade'
 import SessionRiskRow from '../riskassessments/SessionRiskRow'
 import { useModuleAccess } from '../../context/ModuleAccessContext'
+import { displayTitle } from '../../lib/sessionForm'
 
 const COLLECTION_TYPES = [
   { key: 'approved_adult', label: 'Approved adult' },
@@ -402,7 +403,7 @@ export default function LiveRegister({ session: initialSession, org, authUserId,
 
   // Pieces of the register, arranged differently on a phone below.
   const header = (
-    <RegisterHero org={org} mobile={isMobile} backLabel={backLabel} onBack={onClose} title={session.title}
+    <RegisterHero org={org} mobile={isMobile} backLabel={backLabel} onBack={onClose} title={displayTitle(session)}
       status={<BandPill color={STATE_BAND_COLOR[registerState]} pulse={registerState === 'live' && (
         <motion.span
           animate={{ opacity: [1, 0.35, 1], scale: [1, 1.25, 1] }}

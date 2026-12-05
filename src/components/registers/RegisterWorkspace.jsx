@@ -7,6 +7,7 @@ import SignedImg from '../shared/SignedImg'
 import OrgPageHero, { orgBrand, heroButtons } from '../shared/OrgPageHero'
 import Hint from '../shared/Hint'
 import { ageOnDate, groupFor, registerView, UNGROUPED } from './registerView'
+import { displayTitle } from '../../lib/sessionForm'
 
 const button = { minHeight: 44, minWidth: 44, borderRadius: 12, padding: '10px 15px', border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', font: 'inherit', fontSize: 13, fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8 }
 const statusLabels = { signed_in: 'On site', signed_out: 'Signed out', absent: 'Absent', expected: 'Expected', unmarked: 'Not marked' }
@@ -78,13 +79,13 @@ export default function RegisterWorkspace({ org, terms, people, sessions, sessio
         {sessions.length > 1 && <label style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', fontSize: 12, fontWeight: 700, color: 'var(--text3)', marginBottom: 16 }}>
           {!mobile && <>Today's {terms.sessions}</>}
           <select aria-label={`Choose today's ${terms.session}`} value={session?.id || ''} onChange={event => { onClearSelection(); onSessionChange(event.target.value) }} style={{ ...button, flex: 1, minWidth: 0, maxWidth: mobile ? '100%' : 440 }}>
-            {sessions.map(item => <option key={item.id} value={item.id}>{item.start_time?.slice(0, 5) || 'Any time'} · {item.title}</option>)}
+            {sessions.map(item => <option key={item.id} value={item.id}>{item.start_time?.slice(0, 5) || 'Any time'} · {displayTitle(item)}</option>)}
           </select>
         </label>}
         {sessionsError ? <div role="alert" style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}><p style={{ flex: 1, fontSize: 14, color: 'var(--warn-text)' }}>{sessionsError}</p><button onClick={onRetrySessions} style={button}>Retry {terms.sessions}</button></div> : sessionsLoading ? <div role="status" style={{ padding: 16 }}>Loading today's {terms.sessions}…</div> : session ? <div style={{ display: 'grid', gridTemplateColumns: mobile ? 'minmax(0, 1fr)' : 'minmax(0, 1.1fr) minmax(0, 1fr)', gap: mobile ? 14 : 32, alignItems: 'center' }}>
           <div style={{ minWidth: 0 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 7, color: closed ? 'var(--text3)' : 'var(--ok-text)', fontSize: 12, fontWeight: 800, marginBottom: 8 }}><span style={{ width: 7, height: 7, borderRadius: '50%', background: 'currentColor' }} />{phaseLabel}</div>
-            {(!mobile || sessions.length < 2) && <h2 style={{ margin: '0 0 10px', fontSize: mobile ? 20 : 26, lineHeight: 1.25, letterSpacing: -.6, overflowWrap: 'anywhere' }}>{session.title}</h2>}
+            {(!mobile || sessions.length < 2) && <h2 style={{ margin: '0 0 10px', fontSize: mobile ? 20 : 26, lineHeight: 1.25, letterSpacing: -.6, overflowWrap: 'anywhere' }}>{displayTitle(session)}</h2>}
             <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', fontSize: 13, color: 'var(--text3)', lineHeight: 1.5 }}>
               {session.start_time && <span><Icon name="🕐" /> {session.start_time.slice(0, 5)}{session.end_time ? ` – ${session.end_time.slice(0, 5)}` : ''}</span>}
               {session.location && <span style={{ overflowWrap: 'anywhere' }}><Icon name="📍" /> {session.location}</span>}

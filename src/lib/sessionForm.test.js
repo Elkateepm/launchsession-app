@@ -1,5 +1,5 @@
 import {
-  addedByName, canRepeat, changeLabels, changedColumns, earlierPlans, emptyForm, endDateFor, expectedIds, missingToSave, nextDateFor,
+  addedByName, canRepeat, changeLabels, changedColumns, displayTitle, earlierPlans, emptyForm, endDateFor, expectedIds, missingToSave, nextDateFor,
   restoreDraft, sessionToForm, stillToDo, templateToForm, whenLine, withDate, withStart, withType, worthKeeping,
   MAX_REPEATS, defaultUntil, lastRepeat, plannedDates, repeatCut, repeatDates, repeatDays, repeatHolidays, repeatPhrase, repeatPlan, repeatSkip,
 } from './sessionForm'
@@ -247,5 +247,18 @@ describe('bank holidays in a weekly repeat', () => {
   test('the tick is kept with the draft, and an older draft leaves holidays out', () => {
     expect(restoreDraft({ ...fridays, repeat_keep_holidays: true }, today)).toMatchObject({ repeat_keep_holidays: true })
     expect(restoreDraft({ title: 'Youth club', session_date: '2026-12-11', repeat_weekly: true }, today)).toMatchObject({ repeat_keep_holidays: false })
+  })
+})
+
+describe('displayTitle', () => {
+  test('a recurring session shows without its stored Day number', () => {
+    expect(displayTitle({ title: 'Running Group — Day 1', session_type: 'activity' })).toBe('Running Group')
+    expect(displayTitle({ title: 'Venchie Youth Sessions — Day 46', session_type: 'activity' })).toBe('Venchie Youth Sessions')
+    expect(displayTitle({ title: 'Football', session_type: 'activity' })).toBe('Football')
+    expect(displayTitle(null)).toBe('')
+  })
+  test('a multi-day session keeps its Day number', () => {
+    expect(displayTitle({ title: 'PGL Summer Residential — Day 2', session_type: 'residential' })).toBe('PGL Summer Residential — Day 2')
+    expect(displayTitle({ title: 'Trip to London — Day 3', session_type: 'trip' })).toBe('Trip to London — Day 3')
   })
 })

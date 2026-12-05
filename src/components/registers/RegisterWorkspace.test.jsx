@@ -126,3 +126,12 @@ test('filter changes clear the hidden bulk selection and delivery shortcuts navi
   fireEvent.click(screen.getByRole('button', { name: 'Sessions' }))
   expect(callbacks.onPlan).toHaveBeenCalled()
 })
+
+test('recurring sessions show without their stored Day number; a residential keeps its', () => {
+  const running = { id: 's3', title: 'Running Group — Day 46', session_type: 'activity', start_time: '07:30' }
+  const residential = { id: 's4', title: 'PGL Summer Residential — Day 2', session_type: 'residential', start_time: '09:00' }
+  render(<RegisterWorkspace {...props()} sessions={[running, residential]} session={running} />)
+  expect(screen.getByRole('option', { name: '07:30 · Running Group' })).toBeInTheDocument()
+  expect(screen.getByRole('option', { name: '09:00 · PGL Summer Residential — Day 2' })).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: 'Running Group' })).toBeInTheDocument()
+})

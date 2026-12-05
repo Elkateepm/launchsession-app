@@ -136,6 +136,18 @@ export function withType(form, key) {
 // ─── Dates and times ────────────────────────────────────────────
 
 export const canSpanDays = form => MULTI_DAY.includes(form.session_type)
+
+/**
+ * What to show for a session's title. Project days are stored as
+ * "Name — Day N" (generate_project_days), which is right for a multi-day
+ * trip or residential but meaningless on a recurring weekly session —
+ * "Venchie Youth Sessions — Day 46". Strip the suffix unless the session
+ * can span days; the stored title is left alone.
+ */
+export const displayTitle = s => {
+  const title = String(s?.title || '')
+  return canSpanDays(s || {}) ? title : title.replace(/ — Day \d+$/, '')
+}
 export const isOvernight = form => !!form.start_time && !!form.end_time && hhmm(form.end_time) < hhmm(form.start_time)
 
 /**

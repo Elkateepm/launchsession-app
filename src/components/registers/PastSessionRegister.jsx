@@ -13,6 +13,7 @@ import { allergyLabel } from '../../lib/allergyLabel'
 import { medicalFlag } from '../../lib/medicalFlag'
 import { useScrollFade } from '../../hooks/useScrollFade'
 import { formatDuration, teamMinutes } from '../../lib/volunteerHours'
+import { displayTitle } from '../../lib/sessionForm'
 
 function fmtTime(d) {
   if (!d) return ''
@@ -153,7 +154,7 @@ export default function PastSessionRegister({
       <style>{`@media print { .no-print { display: none !important; } }`}</style>
 
       {/* HEADER */}
-      <RegisterHero org={org} mobile={isMobile} backLabel={backLabel} onBack={onClose} title={session.title}
+      <RegisterHero org={org} mobile={isMobile} backLabel={backLabel} onBack={onClose} title={displayTitle(session)}
         status={<BandPill><Icon name="🔒" /> Attendance closed</BandPill>}
         meta={<span>
           {new Date(session.session_date).toLocaleDateString('en-GB', isMobile
@@ -468,7 +469,7 @@ function SessionSummaryDrawer({ session, org, grouped, rows, staffRows, peoplePr
           <button onClick={onClose} style={{ background: 'none', border: 'none', fontSize: 18, cursor: 'pointer' }}>×</button>
         </div>
 
-        <SummaryRow label="Session" value={`${session.title} · ${session.location || 'No location'}`} />
+        <SummaryRow label="Session" value={`${displayTitle(session)} · ${session.location || 'No location'}`} />
         <SummaryRow label="Date" value={new Date(session.session_date).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })} />
         <SummaryRow label="Time" value={`${session.start_time}–${session.end_time}`} />
         <SummaryRow label="Attendance rate" value={`${attendanceRate}%`} />
