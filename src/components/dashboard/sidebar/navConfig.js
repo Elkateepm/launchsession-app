@@ -107,7 +107,10 @@ export const CREATE_ACTIONS = [
   { id: 'session', label: 'New Session', icon: 'sessions', tab: 'planner', moduleKey: 'planner', intent: 'create' },
   { id: 'project', label: 'New Project', icon: 'projects', tab: 'projects_list', intent: 'create', accessKey: 'planner' },
   { id: 'child', label: null, termKey: 'Person', labelPrefix: 'Add ', icon: 'children', tab: 'children', intent: 'create', accessKey: 'people' },
-  { id: 'register', label: 'New Register', icon: 'registers', tab: 'registers', moduleKey: 'registers', intent: 'create' },
+  // Registers are never made on their own: every session has one. This used
+  // to be "New Register" and opened Add young person, the same job as the row
+  // above it. It now goes to the register to take (see registerTarget).
+  { id: 'register', label: 'Take a register', icon: 'registers', tab: 'registers', moduleKey: 'registers', intent: 'create' },
   { id: 'concern', label: 'Safeguarding Concern', icon: 'safeguarding', tab: 'safeguarding', moduleKey: 'safeguarding', intent: 'create' },
   { id: 'risk', label: 'Risk Assessment', icon: 'risk', tab: 'risk_assessments', moduleKey: 'risk_assessments', intent: 'create' },
   { id: 'form', label: 'New Form', icon: 'forms', tab: 'forms', moduleKey: 'forms', intent: 'create' },

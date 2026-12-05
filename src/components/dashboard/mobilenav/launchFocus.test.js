@@ -1,4 +1,4 @@
-import { launchFocus, focusRows, focusWords } from './launchFocus'
+import { launchFocus, focusRows, focusWords, registerTarget } from './launchFocus'
 
 // December: London is on UTC, so these are London wall-clock times.
 const at = hm => new Date(`2026-12-04T${hm}:00Z`)
@@ -46,4 +46,18 @@ test('several on at once: each row is named for its session, and none is dropped
   expect(focusWords({ kind: 'finish', session: list[3] }, {}, { many: true }).label).toBe('Cooking')
   // One on its own keeps the plain wording.
   expect(focusRows([list[0]], at('17:30'))).toMatchObject({ many: false, hidden: 0, total: 1 })
+})
+
+test('Take a register goes to the register on now, or says what else to do', () => {
+  const club = s('Youth club', '17:00', '19:00')
+  // One on now: straight into it.
+  expect(registerTarget([club], at('17:30'))).toEqual({ kind: 'open', sessionId: 'Youth club' })
+  // Several on: Registers, to pick one.
+  expect(registerTarget([club, s('Football', '17:00', '18:00')], at('17:30'))).toEqual({ kind: 'pick' })
+  // Today's is later, or already closed: Registers shows it.
+  expect(registerTarget([club], at('09:00'))).toEqual({ kind: 'today' })
+  expect(registerTarget([{ ...club, closed_at: '2026-12-04T19:05:00Z' }], at('20:00'))).toEqual({ kind: 'today' })
+  // Nothing today (a cancelled one does not count): plan one for today.
+  expect(registerTarget([], at('10:00'))).toEqual({ kind: 'plan', date: '2026-12-04' })
+  expect(registerTarget([{ ...club, cancelled_at: '2026-12-01T10:00:00Z' }], at('10:00'))).toEqual({ kind: 'plan', date: '2026-12-04' })
 })

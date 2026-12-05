@@ -44,7 +44,7 @@ import Payments from '../payments/Payments'
 import ResourceCentre from '../resources/ResourceCentre'
 import MobileBottomNav from './mobilenav/MobileBottomNav'
 import { ClipboardIcon } from './mobilenav/icons'
-import { focusRows, focusWords } from './mobilenav/launchFocus'
+import { focusRows, focusWords, registerTarget } from './mobilenav/launchFocus'
 import {
   dockDestinations, moreSections, itemLabel, badgeCount, totalBadges,
 } from './mobilenav/mobileNav'
@@ -491,7 +491,6 @@ function FloatingHeader({ org, orgName, primary, tab, ALL_MODULES, userName, use
 // each entry is the payload the destination already understands.
 const CREATE_PAYLOADS = {
   session: { autoOpenWizard: true },
-  register: { autoOpenAdd: true },
 }
 
 // Tabs reached through the Organisation entry point. Their routes are
@@ -610,7 +609,7 @@ export default function Dashboard({ session, org }) {
   const [showQRSheet, setShowQRSheet] = React.useState(false);
   const [showReportIncident, setShowReportIncident] = React.useState(false);
   const [navBadges, setNavBadges] = React.useState({ registers: 0, mentoring: 0, volunteers: 0 })
-  const [todaySessions, setTodaySessions] = React.useState([])
+  const [todaySessions, setTodaySessions] = React.useState(null) // null until first read
   const isMobileBottomNav = useMobileBottomNav()
   const { isTablet } = useBreakpoint()
   const [tabletNavOpen, setTabletNavOpen] = React.useState(false)
@@ -964,7 +963,7 @@ export default function Dashboard({ session, org }) {
   // With several on at once, each row is named for its session; past three,
   // a last row opens Registers, where any of today's can be picked.
   const canOpenRegisters = hasModule('registers') && moduleLevel('registers') !== 'none' && !hiddenItems.includes('registers')
-  const focus = canOpenRegisters ? focusRows(todaySessions) : { items: [], many: false, hidden: 0, total: 0 }
+  const focus = canOpenRegisters ? focusRows(todaySessions || []) : { items: [], many: false, hidden: 0, total: 0 }
   const launchFocusActions = [
     ...focus.items.map(f => ({
       key: `focus:${f.session.id}`, emphasis: 'focus', kind: f.kind, ...focusWords(f, terms, { many: focus.many }),
@@ -977,6 +976,16 @@ export default function Dashboard({ session, org }) {
       onSelect: () => handleSetTab('registers'),
     }] : []),
   ]
+
+  // Create → Take a register: straight into the register on now; Registers
+  // when there are several, or today's is later; a session for today when
+  // there is nothing (a register always belongs to a session).
+  const takeRegister = () => {
+    const target = todaySessions ? registerTarget(todaySessions) : { kind: 'today' }
+    if (target.kind === 'open') return handleSetTab('registers', { sessionId: target.sessionId })
+    if (target.kind === 'plan' && moduleLevel('planner') === 'edit' && !planEnded) return handleSetTab('planner', { autoOpenWizard: true, planDate: target.date })
+    return handleSetTab('registers')
+  }
 
   const mobileBadges = React.useMemo(
     () => ({ ...navBadges, forms: unreadSubs.length }),
@@ -1062,7 +1071,7 @@ export default function Dashboard({ session, org }) {
           actions={createActions}
           primary={primary}
           collapsed={sidebarCollapsed}
-          onSelect={a => handleSetTab(a.tab, CREATE_PAYLOADS[a.id] || undefined)}
+          onSelect={a => (a.id === 'register' ? takeRegister() : handleSetTab(a.tab, CREATE_PAYLOADS[a.id] || undefined))}
         />
 
         {/* NAV */}
