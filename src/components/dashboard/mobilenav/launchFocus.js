@@ -46,6 +46,23 @@ export function launchFocus(sessions = [], now = new Date(), { soonMinutes = 60,
 }
 
 /**
+ * Where "Take a register" goes, given today's sessions:
+ * - 'open'  the one register on now (live, ended but open, or about to start)
+ * - 'pick'  several are on: Registers, to choose
+ * - 'today' something is on today, just not now: Registers shows it
+ * - 'plan'  nothing today: a new session for today, since every register
+ *           belongs to a session
+ */
+export function registerTarget(sessions = [], now = new Date()) {
+  const on = launchFocus(sessions, now, { limit: Infinity })
+  if (on.length === 1) return { kind: 'open', sessionId: on[0].session.id }
+  if (on.length > 1) return { kind: 'pick' }
+  const today = londonNow(now).slice(0, 10)
+  const any = sessions.some(s => s && s.session_date === today && s.status !== 'draft' && s.status !== 'cancelled' && !s.cancelled_at)
+  return any ? { kind: 'today' } : { kind: 'plan', date: today }
+}
+
+/**
  * The rows Launch shows: the `show` most urgent, whether several are on at
  * once, and how many did not fit. Several clubs running side by side is
  * normal on a Saturday, so the menu has to tell them apart and must not
