@@ -86,6 +86,15 @@ textarea.sf-input { min-height: 80px; resize: vertical; line-height: 1.5; }
 .sf-fold-head[aria-expanded="true"] .sf-chev { transform: rotate(180deg); }
 .sf-fold-body { padding: 6px 18px 20px; }
 
+/* Repeat every week: the tick lines up with the fields above it. */
+.sf-repeat { margin-top: 8px; }
+.sf-repeat > .sf-check { margin: 0 -10px; }
+.sf-repeat > .sf-row, .sf-repeat > .sf-repeat-days { margin-top: 8px; }
+/* Seven days on one row at 390px, each at least 44px square. */
+.sf-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; max-width: 440px; }
+.sf-days .sf-chip { justify-content: center; min-width: 0; padding: 8px 0; }
+.sf-repeat strong { color: var(--text2); }
+
 .sf-list { max-height: 280px; overflow-y: auto; border: 1px solid var(--border); border-radius: 12px; padding: 4px; }
 .sf-check { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 5px 10px; border-radius: 8px; font-size: 14px; cursor: pointer; }
 .sf-check:hover { background: var(--surface-hover); }
@@ -109,6 +118,8 @@ textarea.sf-input { min-height: 80px; resize: vertical; line-height: 1.5; }
 .sf--full .sf-foot { padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px)); }
 .sf-foot-row { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
 .sf-foot-row > p { flex: 1; min-width: 0; margin: 0; font-size: 13px; line-height: 1.35; color: var(--text3); }
+/* What "Create 18 sessions" will make, said where the button is. */
+.sf-foot-note { margin: 0 0 8px; font-size: 13px; font-weight: 600; line-height: 1.4; color: var(--text2); }
 .sf-foot [role="alert"] { margin: 0 0 10px; font-size: 13px; font-weight: 600; line-height: 1.45; color: var(--danger-text); }
 .sf--full .sf-btn--grow { flex: 1; }
 

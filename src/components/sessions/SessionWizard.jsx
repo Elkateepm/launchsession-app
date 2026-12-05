@@ -8,10 +8,10 @@ import FormBuilder from '../forms/FormBuilder'
 import Icon from '../../lib/icons'
 import { londonDate } from '../../lib/sessionPhase'
 import { riskStateLabel } from '../../lib/riskMatch'
-import { loadSessionParts, partsToCopy, saveSessionChanges, volunteerSlots } from '../../lib/sessionSave'
+import { createSessions, loadSessionParts, newSeriesId, partsToCopy, saveSessionChanges } from '../../lib/sessionSave'
 import {
   REQUIREMENTS, TYPE_PRESETS, changeLabels, earlierPlans, emptyForm, expectedIds, hhmm, missingToSave,
-  nextDateFor, restoreDraft, sessionColumns, sessionToForm, stillToDo, templateToForm, whenLine, withDate, worthKeeping,
+  nextDateFor, plannedDates, repeatPhrase, restoreDraft, sessionToForm, stillToDo, templateToForm, whenLine, withDate, worthKeeping,
 } from '../../lib/sessionForm'
 import { Fold } from './form/parts'
 import Essentials from './form/Essentials'
@@ -26,6 +26,8 @@ const SECTION_FOR_STEP = { people: 'team', risk: 'safety', requirements: 'safety
 const HISTORY = 'id, title, session_date, end_date, start_time, end_time, status, cancelled_at, session_type, location, venue_id, description, max_capacity, age_range, internal_notes, meeting_point, colour, bubbles, allow_walk_ins, lead_staff_id, min_staff, staff_ratio, ' + REQUIREMENTS.flatMap(g => g.items.map(i => i.key)).join(', ')
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
+const shortDate = d => format(parseISO(d), 'EEE d MMM')
+const listed = dates => (dates.length > 5 ? [...dates.slice(0, 4), `${dates.length - 4} more`] : dates).join(', ').replace(/, ([^,]*)$/, ' and $1')
 // The database's own message for this starts with a code.
 const plain = message => String(message || 'That could not be saved. Please try again.').replace(/^COMPLIANCE_EXPIRED:\s*/, '')
 
@@ -73,6 +75,7 @@ export default function SessionWizard({ org, session, bubbleDefs, onCancel, onPu
   const [makingForm, setMakingForm] = useState(false), [leaving, setLeaving] = useState(false)
   const [tried, setTried] = useState(null) // 'draft' | 'live' once a save was refused
   const [saving, setSaving] = useState(null), [error, setError] = useState(''), [done, setDone] = useState(null)
+  const [progress, setProgress] = useState(null) // { done, total } while a weekly repeat is saved
   const heading = useRef(null), peopleReady = useRef(null), staffReady = useRef(null), copying = useRef(0), alive = useRef(true)
   useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
   useEffect(() => { heading.current?.focus({ preventScroll: true }) }, [done])
@@ -245,25 +248,42 @@ export default function SessionWizard({ org, session, bubbleDefs, onCancel, onPu
     onCancel()
   }
 
+  // A weekly repeat is one call per date, and the dates share a series id so
+  // the team is told about the series once (create_session_in_series).
+  const saveDates = async (status, dates, series) => {
+    setProgress(dates.length > 1 ? { done: 0, total: dates.length } : null)
+    const result = await createSessions(form, status, dates, series, n => { if (alive.current) setProgress({ done: n, total: dates.length }) })
+    setProgress(null)
+    return result
+  }
+
   const create = async status => {
     const blocked = missingToSave(form, { draft: status === 'draft' })
     if (blocked.length) return refuse(status, blocked)
+    const dates = plannedDates(form)
+    if (!dates.length) { setError('None of the days picked come before the end date. Pick a later one.'); goTo('essentials', 'sf-repeat_until'); return }
     setSaving(status); setError('')
-    const columns = Object.fromEntries(Object.entries(sessionColumns(form)).map(([k, v]) => [`p_${k}`, v]))
-    const any = list => (list.length ? list : null)
-    const { data, error: failed } = await supabase.rpc('create_session_with_dependencies', {
-      ...columns, p_status: status, p_rotation_slots: null,
-      p_child_ids: any(form.child_ids), p_supporting_staff_ids: any(form.supporting_staff_ids.filter(id => id !== form.lead_staff_id)),
-      p_volunteer_slots: any(volunteerSlots(form)), p_form_ids: any(form.form_ids), p_outcome_areas: any(form.outcome_areas),
-      p_pending_risk_assessment_id: form.pending_risk_assessment_id || null,
-    })
-    if (failed || !data?.session) { setSaving(null); setError(plain(failed?.message)); return }
+    const series = dates.length > 1 ? newSeriesId() : null
+    const { made, missed } = await saveDates(status, dates, series)
+    if (!made.length) { setSaving(null); setError(plain(missed[0]?.message)); return }
     clearDraft()
     const used = templates.find(t => t.id === templateId)
     if (used) supabase.from('session_templates').update({ use_count: (used.use_count || 0) + 1, last_used_at: new Date().toISOString() }).eq('id', templateId).then(() => {})
-    setSaving(null); setDone({ session: data.session, status })
-    setHistory(h => [data.session, ...h])
-    if (onPublished) onPublished(data.session)
+    setSaving(null); setDone({ sessions: made, dates, missed, series, status })
+    setHistory(h => [...made, ...h])
+    if (onPublished) onPublished(made[0])
+  }
+
+  // Only the dates that were missed, into the same series.
+  const retryMissed = async () => {
+    if (saving || !done?.missed.length) return
+    setSaving(done.status)
+    const { made, missed } = await saveDates(done.status, done.missed.map(m => m.date), done.series)
+    if (!alive.current) return
+    setSaving(null)
+    setDone(d => ({ ...d, sessions: [...d.sessions, ...made].sort((a, b) => String(a.session_date).localeCompare(String(b.session_date))), missed }))
+    setHistory(h => [...made, ...h])
+    if (made.length && onPublished) onPublished(made[0])
   }
 
   const run = async (save, status) => {
@@ -283,19 +303,29 @@ export default function SessionWizard({ org, session, bubbleDefs, onCancel, onPu
 
   // ─── Planned ──────────────────────────────────────────────────
   if (done) {
-    const s = done.session, isToday = s.session_date === today, isDraft = done.status === 'draft'
+    const s = done.sessions[0], isToday = s.session_date === today, isDraft = done.status === 'draft'
+    const weekly = done.dates.length > 1
     const assessment = assessments.find(r => r.id === form.pending_risk_assessment_id)
     const again = nextDateFor(s, history)
     const planAgain = () => { setForm(f => withDate({ ...f, form_ids: [] }, again)); setDone(null); setTried(null); setNotice(null); setOpen([]) }
+    const times = form.start_time ? `${hhmm(form.start_time)}${form.end_time ? `–${hhmm(form.end_time)}` : ''}${form.location ? ` at ${form.location}` : ''}.` : form.location ? `At ${form.location}.` : ''
+    const series = weekly && `${done.missed.length ? `Created ${done.sessions.length} of ${done.dates.length} ${terms.sessions}` : `${done.sessions.length} ${terms.sessions} planned`}${repeatPhrase(done.dates)}.`
+    const missedReason = done.missed[0]?.message
     return screen(
       <div className={`${shell} sf-done`}><div>
         <div className="sf-tick"><Icon name="✓" /></div>
         <h1 ref={heading} tabIndex={-1}>{s.title}</h1>
-        <p>{isDraft ? 'Saved in Drafts for when you’re ready to finish it.' : `${whenLine(form)}${form.location ? ` at ${form.location}` : ''}. The register is ready.`}</p>
+        <p>{weekly
+          ? `${series} ${isDraft ? 'They’re in Drafts for when you’re ready to finish them.' : times}`.trim()
+          : isDraft ? 'Saved in Drafts for when you’re ready to finish it.' : `${whenLine(form)}${form.location ? ` at ${form.location}` : ''}. The register is ready.`}</p>
+        {done.missed.length > 0 && <div className="sf-note sf-note--warn" role="alert" style={{ marginBottom: 22, textAlign: 'left' }}>
+          <span>{listed(done.missed.map(m => shortDate(m.date)))} {done.missed.length === 1 ? 'was' : 'were'} not saved{missedReason ? `: ${plain(missedReason)}` : '.'}</span>
+          <button type="button" className="sf-link" style={{ minHeight: 44, color: 'inherit', textDecoration: 'underline' }} disabled={!!saving} onClick={retryMissed}>{saving ? 'Trying again…' : 'Try again'}</button>
+        </div>}
         <nav>
           {isToday && !isDraft && onNavigate && <button className="sf-btn sf-btn--main" onClick={() => onNavigate('registers', { sessionId: s.id, returnTo: 'planner' })}>Open register</button>}
           <button className={`sf-btn ${isToday && !isDraft ? '' : 'sf-btn--main'}`} onClick={onCancel}>Back to {terms.sessions}</button>
-          {!isDraft && <button className="sf-btn" onClick={planAgain}>Plan the next one for {format(parseISO(again), 'EEE d MMM')}</button>}
+          {!isDraft && !weekly && <button className="sf-btn" onClick={planAgain}>Plan the next one for {format(parseISO(again), 'EEE d MMM')}</button>}
           {!isDraft && onNavigate && assessment && riskStateLabel(assessment).state !== 'ready' && <button className="sf-btn" onClick={() => onNavigate('risk_assessments', { openAssessmentId: assessment.id })}>Finish the risk assessment</button>}
         </nav>
       </div></div>)
@@ -339,6 +369,9 @@ export default function SessionWizard({ org, session, bubbleDefs, onCancel, onPu
     <ul>{todo.map(t => <li key={t.label}><button type="button" onClick={() => goTo(t.section, t.focus)}><i data-urgent={t.urgent || undefined} />{t.label}</button></li>)}</ul>
   </div>
   const lead = staff.find(s => s.id === form.lead_staff_id)?.full_name
+  const dates = isEditing ? [] : plannedDates(form)
+  const many = dates.length > 1
+  const savingLabel = progress ? `Saving ${Math.min(progress.done + 1, progress.total)} of ${progress.total}…` : 'Saving…'
   const fold = (id, icon, title, children, needsParts = true) => (
     <Fold id={id} icon={icon} title={title} open={open.includes(id)} onToggle={() => setOpen(o => (o.includes(id) ? o.filter(x => x !== id) : [...o, id]))}
       summary={parts === 'loading' ? 'Loading…' : summaries[id]} badge={badge(id)}>
@@ -370,7 +403,7 @@ export default function SessionWizard({ org, session, bubbleDefs, onCancel, onPu
         {!compact && <aside className="sf-side sf-card">
           <ul className="sf-facts" style={todoList ? undefined : { margin: 0, padding: 0, border: 0 }}>
             <li><strong>{form.title || `New ${terms.session}`}</strong></li>
-            <li><Icon name="📅" /><span>{whenLine(form)}</span></li>
+            <li><Icon name="📅" /><span>{whenLine(form)}{many && <><br />{dates.length} in all{repeatPhrase(dates)}</>}</span></li>
             <li><Icon name="📍" /><span>{form.location || 'No place yet'}</span></li>
             <li><Icon name="👤" /><span>{lead ? `Led by ${lead}` : 'No lead yet'}</span></li>
             {parts === 'ready' && <li><Icon name="👥" /><span>{ids.length ? `${ids.length} expected${limit > 0 ? ` of ${limit}` : ''}` : form.allow_walk_ins ? 'Open to walk-ins' : 'Nobody expected yet'}</span></li>}
@@ -381,6 +414,7 @@ export default function SessionWizard({ org, session, bubbleDefs, onCancel, onPu
 
       <footer className="sf-foot">
         {error && <div role="alert">{error}</div>}
+        {many && !leaving && <p className="sf-foot-note">{dates.length} {terms.sessions}{repeatPhrase(dates)}</p>}
         {leaving ? <div className="sf-foot-row">
           <p>Leave without saving your changes?</p>
           <button className="sf-btn" onClick={onCancel}>Leave</button>
@@ -391,8 +425,8 @@ export default function SessionWizard({ org, session, bubbleDefs, onCancel, onPu
             <button className="sf-btn sf-btn--main" disabled={!changes.length || !!saving} onClick={() => run(saveEdit)}>{saving ? 'Saving…' : 'Save changes'}</button>
           </> : <>
             {!compact && <p>{touched && 'Kept on this device as you go'}</p>}
-            <button className="sf-btn" disabled={!!saving || copyingPeople} onClick={() => run(isEditing ? saveEdit : create, 'draft')}>{saving === 'draft' ? 'Saving…' : 'Save draft'}</button>
-            <button className="sf-btn sf-btn--main sf-btn--grow" disabled={!!saving || copyingPeople} onClick={() => run(isEditing ? saveEdit : create, live)}>{saving && saving !== 'draft' ? 'Saving…' : `${isEditing ? 'Publish' : 'Create'} ${terms.session}`}</button>
+            <button className="sf-btn" disabled={!!saving || copyingPeople} onClick={() => run(isEditing ? saveEdit : create, 'draft')}>{saving === 'draft' ? savingLabel : many ? `Save ${dates.length} drafts` : 'Save draft'}</button>
+            <button className="sf-btn sf-btn--main sf-btn--grow" disabled={!!saving || copyingPeople} onClick={() => run(isEditing ? saveEdit : create, live)}>{saving && saving !== 'draft' ? savingLabel : many ? `Create ${dates.length} ${terms.sessions}` : `${isEditing ? 'Publish' : 'Create'} ${terms.session}`}</button>
           </>}
         </div>}
       </footer>

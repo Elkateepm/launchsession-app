@@ -1,9 +1,13 @@
 import React, { useState } from 'react'
+import { addDays, format, parseISO } from 'date-fns'
 import Icon from '../../../lib/icons'
 import { useTerms } from '../../../context/OrgContext'
 import { GroupsQuickSetupModal } from '../../registers/Registers'
 import { Check, Chip, Field, toggled } from './parts'
-import { REQUIREMENTS, SESSION_TYPES, TYPE_PRESETS, canSpanDays, durationLabel, endDateFor, isOvernight, withDate, withStart, withType } from '../../../lib/sessionForm'
+import {
+  REQUIREMENTS, SESSION_TYPES, TYPE_PRESETS, WEEK, canRepeat, canSpanDays, defaultUntil, durationLabel, endDateFor, isOvernight, lastRepeat,
+  plannedDates, repeatCut, repeatDays, repeatPhrase, withDate, withStart, withType,
+} from '../../../lib/sessionForm'
 
 const COMMON = ['activity', 'sports', 'workshop', 'trip']
 
@@ -26,6 +30,42 @@ function Kind({ form, setForm, isEditing }) {
         {!all && <button type="button" className="sf-chip sf-chip--add" onClick={() => setAll(true)}>More types</button>}
       </div>
       {picked && added.length > 0 && <p className="sf-hint" role="status">Switched on what this usually needs: {added.map(i => i.short.toLowerCase()).join(', ')}.</p>}
+    </div>
+  )
+}
+
+/** A weekly club planned in one go: the same session on the days picked, every week until a date. */
+function Repeat({ form, setForm }) {
+  const terms = useTerms()
+  if (!canRepeat(form)) return null
+  const dates = plannedDates(form)
+  const days = repeatDays(form)
+  const toggle = () => setForm(f => ({ ...f, repeat_weekly: !f.repeat_weekly, repeat_until: f.repeat_until > f.session_date ? f.repeat_until : defaultUntil(f.session_date) }))
+  // One day always stays on: a repeat with no days would make nothing.
+  const pick = n => setForm(f => { const next = toggled(repeatDays(f), n); return next.length ? { ...f, repeat_days: next } : f })
+  const on = d => format(parseISO(d), 'EEE d\u00a0MMM')
+  return (
+    <div className="sf-repeat">
+      <Check checked={form.repeat_weekly} onChange={toggle}><span>Repeat every week</span></Check>
+      {form.repeat_weekly && <>
+        <div className="sf-repeat-days" role="group" aria-labelledby="sf-repeat-days">
+          <span id="sf-repeat-days" className="sf-label">Days</span>
+          <div className="sf-days">
+            {WEEK.map(w => <Chip key={w.n} on={days.includes(w.n)} aria-label={w.long} onClick={() => pick(w.n)}>{w.short}</Chip>)}
+          </div>
+        </div>
+        <div className="sf-row sf-row--pair">
+          <Field id="sf-repeat_until" type="date" label="Until" min={format(addDays(parseISO(form.session_date), 1), 'yyyy-MM-dd')} max={lastRepeat(form.session_date)}
+            value={form.repeat_until} aria-describedby="sf-repeat-count" onChange={e => setForm(f => ({ ...f, repeat_until: e.target.value }))} />
+        </div>
+        <p id="sf-repeat-count" className="sf-hint" role="status">
+          {dates.length > 1 ? <>
+            <strong>{dates.length} {terms.sessions}</strong>{repeatPhrase(dates)}.
+            {dates[0] !== form.session_date && ` The first is on ${on(dates[0])}.`}
+            {repeatCut(dates, form.repeat_until, days) && ' That’s the most in one go.'}
+          </> : dates.length ? `Only one ${terms.session} fits. Pick a later end date.` : 'None of those days come before the end date. Pick a later one.'}
+        </p>
+      </>}
     </div>
   )
 }
@@ -133,6 +173,7 @@ export default function Essentials({ form, setForm, errors, startFrom, isEditing
         {isOvernight(form) && !(canSpanDays(form) && form.end_date > form.session_date)
           ? <p className="sf-hint" role="status" style={{ color: 'var(--warn-text)' }}>Finishes the next day, after {length}. Check the times if that’s not right.</p>
           : form.start_time && form.start_time === form.end_time && endDateFor(form) === form.session_date && <p className="sf-hint" style={{ color: 'var(--warn-text)' }}>It starts and ends at the same time.</p>}
+        {!isEditing && <Repeat form={form} setForm={setForm} />}
       </div>
       <div className="sf-row">
         <Place form={form} setForm={setForm} venues={venues} places={places} />
