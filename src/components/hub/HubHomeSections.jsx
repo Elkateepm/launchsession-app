@@ -3,6 +3,7 @@ import { dayLanes } from './dayLanes'
 import { sessionIcon } from '../../lib/sessionIcon'
 import Icon from '../../lib/icons'
 import { withAlpha } from '../../lib/withAlpha'
+import { useInViewOnce } from './MobileHomeNav'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Home page building blocks.
@@ -358,26 +359,40 @@ export function AllClear({ label }) {
 // ─── Animated stats ──────────────────────────────────────────────────────────
 // A number that counts up reads as alive; the sparkline answers "is that good?",
 // which a bare figure never does.
-export function useCountUp(target, duration = 1000) {
+export function useCountUp(target, duration = 1000, start = true) {
   const [val, setVal] = React.useState(0)
   React.useEffect(() => {
     if (typeof target !== 'number' || !Number.isFinite(target)) {
       setVal(target); return
     }
+    // Held at zero until the tile is on screen (mobile Home passes start
+    // from a visibility check); desktop callers leave it true and count
+    // on mount exactly as before.
+    if (!start) { setVal(0); return }
     if (typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       setVal(target); return
     }
-    let raf, start
+    let raf, startTs
     const tick = (ts) => {
-      if (!start) start = ts
-      const p = Math.min((ts - start) / duration, 1)
+      if (!startTs) startTs = ts
+      const p = Math.min((ts - startTs) / duration, 1)
       setVal(Math.round(target * (1 - Math.pow(1 - p, 3))))
       if (p < 1) raf = requestAnimationFrame(tick)
     }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
-  }, [target, duration])
+  }, [target, duration, start])
   return val
+}
+
+// A number that counts up when it first scrolls into view. With animate
+// off it is the plain value, so desktop figures render exactly as they
+// did before count-ups existed there.
+export function CountUp({ value, animate = true, duration = 700 }) {
+  const ref = React.useRef(null)
+  const inView = useInViewOnce(ref)
+  const n = useCountUp(value, duration, animate && inView)
+  return <span ref={ref}>{animate ? n : value}</span>
 }
 
 function Sparkline({ points, colour }) {
@@ -395,15 +410,21 @@ function Sparkline({ points, colour }) {
 export function GlanceStats({ stats, isMobile }) {
   return (
     <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'repeat(2, minmax(0,1fr))' : 'repeat(auto-fit, minmax(140px, 1fr))', gap: 11 }}>
-      {stats.map(({ key, ...stat }) => <GlanceStatTile key={key} {...stat} />)}
+      {stats.map(({ key, ...stat }) => <GlanceStatTile key={key} isMobile={isMobile} {...stat} />)}
     </div>
   )
 }
 
-function GlanceStatTile({ value, suffix, label, bg, colour, trend, onClick }) {
-  const n = useCountUp(value)
+function GlanceStatTile({ value, suffix, label, bg, colour, trend, onClick, isMobile }) {
+  // On a phone the Impact snapshot sits far down a long scroll, so its
+  // numbers wait until the tile is actually seen; on desktop they count
+  // on mount as they always have.
+  const tileRef = React.useRef(null)
+  const inView = useInViewOnce(tileRef)
+  const n = useCountUp(value, isMobile ? 700 : 1000, !isMobile || inView)
   return (
     <div
+      ref={tileRef}
       className="ls-stat"
       role="button"
       tabIndex={0}
