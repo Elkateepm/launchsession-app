@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import Icon from '../../lib/icons'
 import { withAlpha } from '../../lib/withAlpha'
-import { filterReviewItems } from './postSessionReview'
+import { filterReviewItems, reviewAgeDays, reviewAgeTone, reviewAgeLabel, reviewAgeHeader, reviewAgeShort } from './postSessionReview'
 import { displayTitle } from '../../lib/sessionForm'
 import { getQuickReviewLink } from '../forms/QuickReview'
 import { KINDS, sessionTypeMeta, timeRange } from '../../lib/calendarItems'
@@ -323,7 +323,7 @@ async function copyText(text) {
 // Progress ring: the arc fills as reflections are written. On mobile the
 // arc sweeps in when the card first reaches the screen and sweeps again
 // when a reflection lands; desktop and reduced-motion render it settled.
-function ReviewRing({ done, total, size = 56, animate = false }) {
+function ReviewRing({ done, total, size = 40, animate = false, stroke }) {
   const r = (size - 8) / 2
   const c = 2 * Math.PI * r
   const frac = total ? done / total : 1
@@ -333,30 +333,67 @@ function ReviewRing({ done, total, size = 56, animate = false }) {
   const sweeping = animate && !reduced
   const [shown, setShown] = useState(sweeping ? 0 : frac)
   useEffect(() => { if (!sweeping || inView) setShown(frac) }, [frac, inView, sweeping])
+  const width = size < 48 ? 5 : 6
   return (
     <svg ref={ringRef} width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label={`${done} of ${total} reflections done`} style={{ flexShrink: 0 }}>
-      <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--border)" strokeWidth={6} />
-      <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--org-solid, var(--org-primary))" strokeWidth={6} strokeLinecap="round"
+      <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--border)" strokeWidth={width} />
+      <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={stroke || 'var(--org-solid, var(--org-primary))'} strokeWidth={width} strokeLinecap="round"
         strokeDasharray={c} strokeDashoffset={c * (1 - shown)} transform={`rotate(-90 ${size / 2} ${size / 2})`}
         style={sweeping ? { transition: 'stroke-dashoffset .9s cubic-bezier(0.22,0.8,0.3,1)' } : undefined} />
-      <text x="50%" y="50%" dominantBaseline="central" textAnchor="middle" style={{ fontSize: 13, fontWeight: 900, fill: 'var(--text)' }}>{done}/{total}</text>
+      <text x="50%" y="50%" dominantBaseline="central" textAnchor="middle" style={{ fontSize: Math.max(9, Math.round(size * 0.27)), fontWeight: 900, fill: 'var(--text)' }}>{done}/{total}</text>
     </svg>
+  )
+}
+
+// The slim bar under the header: the same fraction as the ring, readable at
+// a glance across the card's width. It animates when a reflection lands;
+// reduced-motion jumps straight there.
+function ReviewProgressBar({ done, total }) {
+  const reduced = usePrefersReducedMotion()
+  const frac = total ? done / total : 1
+  const [shown, setShown] = useState(reduced ? frac : 0)
+  useEffect(() => { setShown(frac) }, [frac])
+  return (
+    <div role="progressbar" aria-label="Reflections progress" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} aria-valuetext={`${done} of ${total} reflections done`}
+      style={{ height: 6, borderRadius: 99, background: 'var(--border)', marginTop: 12, overflow: 'hidden' }}>
+      <div style={{ height: '100%', width: `${shown * 100}%`, borderRadius: 99, background: 'var(--ok-text, #17724C)', transition: reduced ? undefined : 'width .65s ease' }} />
+    </div>
   )
 }
 
 const FILTER_LABELS = { all: 'All', reflection: 'Needs reflection', reflected: 'Reflected', questionnaire: 'Questionnaire pending' }
 
+// Age chips share one colour scale everywhere on the card: red once a
+// reflection is over a week late, amber from three days, quiet before that,
+// and green for a session from today.
+const AGE_TONES = {
+  overdue: { background: 'var(--danger-bg)', color: 'var(--danger-text)' },
+  drifting: { background: 'var(--warn-bg)', color: 'var(--warn-text)' },
+  fresh: { background: 'var(--surface2, var(--surface))', color: 'var(--text3)' },
+  today: { background: 'var(--ok-bg)', color: 'var(--ok-text)' },
+}
+const ageChip = (days, text) => (
+  <span style={{ fontSize: 11, fontWeight: 850, padding: '3px 8px', borderRadius: 99, whiteSpace: 'nowrap', flexShrink: 0, ...AGE_TONES[reviewAgeTone(days)] }}>{text}</span>
+)
+const stateChip = (ok, text) => (
+  <span style={{ fontSize: 11, fontWeight: 850, padding: '3px 8px', borderRadius: 99, whiteSpace: 'nowrap', flexShrink: 0, background: ok ? 'var(--ok-bg)' : 'var(--surface2, var(--surface))', color: ok ? 'var(--ok-text)' : 'var(--text3)' }}>{text}</span>
+)
+
 export function PostSessionReviewCard({ items, terms, audiences, org, userId, onAsk, onReflect, onReport, onQuick, onAll, onQuestionnaireSent, animateRing = false }) {
   const [filter, setFilter] = useState('all')
   const [query, setQuery] = useState('')
+  const [searchOpen, setSearchOpen] = useState(false)
   const [menuFor, setMenuFor] = useState(null)
+  const [askMenuFor, setAskMenuFor] = useState(null)
   const [askFor, setAskFor] = useState(null)
   const [showAll, setShowAll] = useState(false)
+  const [showReviewed, setShowReviewed] = useState(false)
   const [copyNote, setCopyNote] = useState(null)
   const copyTimer = useRef(null)
   useEffect(() => () => { if (copyTimer.current) clearTimeout(copyTimer.current) }, [])
-  // A new filter or search starts the list collapsed again.
-  useEffect(() => { setShowAll(false) }, [filter, query])
+  // A new filter or search starts the list collapsed again, with no menu
+  // left open on a session that may no longer be shown.
+  useEffect(() => { setShowAll(false); setMenuFor(null); setAskMenuFor(null); setAskFor(null) }, [filter, query])
   if (!items.length) return null
   // The Quick review QR only helps while people are still about: offered for
   // what ran today.
@@ -364,23 +401,30 @@ export function PostSessionReviewCard({ items, terms, audiences, org, userId, on
   const reflected = items.filter(i => i.hasReflection).length
   const due = items.filter(i => i.reflectionDue).length
   const toAsk = items.filter(i => !i.sent).length
+  const waiting = items.filter(i => i.todo > 0).length
   const oldestWaiting = items.find(i => i.todo > 0)
+  const oldestDays = oldestWaiting ? reviewAgeDays(oldestWaiting.session.session_date, today) : 0
   const counts = { all: items.length, reflection: due, reflected, questionnaire: toAsk }
   const filters = ['all', 'reflection', 'reflected', ...(audiences.length > 0 ? ['questionnaire'] : [])]
   const shown = filterReviewItems(items, { filter, query })
-  // Keep the card short: three sessions, the rest behind one tap.
-  const visible = showAll ? shown : shown.slice(0, 3)
-  const hiddenCount = shown.length - visible.length
-  const startHere = shown.find(i => i.todo > 0)
-  const parts = []
-  if (due) parts.push(`${due} ${due === 1 ? 'reflection' : 'reflections'} still to write`)
-  if (toAsk) parts.push(`${toAsk} questionnaire${toAsk === 1 ? '' : 's'} to send`)
-  if (oldestWaiting) parts.push(`oldest waiting ${reviewDay(oldestWaiting.session.session_date)}`)
-  const subtitle = parts.length ? parts.join(' · ') : `Recent ${terms.sessions} all reviewed`
-  const chip = (ok, text) => <span style={{ fontSize: 11.5, fontWeight: 800, padding: '3px 8px', borderRadius: 99, background: ok ? 'var(--ok-bg)' : 'var(--warn-bg)', color: ok ? 'var(--ok-text)' : 'var(--warn-text)', whiteSpace: 'nowrap' }}>{text}</span>
-  const pill = { minHeight: 44, padding: '0 14px', borderRadius: 12, border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', fontSize: 13, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit', display: 'inline-flex', alignItems: 'center', gap: 6 }
+  // The hero is the next reflection to write: the first session still owed
+  // one. Basing it on the reflection alone (not the questionnaire too)
+  // means reflecting the hero promotes the next session at once, even when
+  // its questionnaire is still to send from the row menu.
+  const hero = shown.find(i => i.reflectionDue) || null
+  const rest = shown.filter(i => i !== hero)
+  // Keep the card short: the hero plus two rows, the rest behind one tap.
+  const visibleRows = showAll ? rest : rest.slice(0, hero ? 2 : 3)
+  const hiddenCount = rest.length - visibleRows.length
+  const caughtUp = due === 0 && toAsk === 0 && filter === 'all' && !query
+  const hasMenu = audiences.length > 0 || !!onReport
+
+  const pill = { minHeight: 44, padding: '0 12px', borderRadius: 11, border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text2)', fontSize: 13, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit', display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }
   const primaryPill = { ...pill, border: 'none', background: 'var(--org-solid, var(--org-primary))', color: 'var(--org-on-solid, #fff)' }
-  const menuItem = { minHeight: 44, padding: '0 12px', borderRadius: 11, border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', fontSize: 13.5, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left', width: '100%' }
+  const menuItem = { minHeight: 44, padding: '0 12px', borderRadius: 11, border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', fontSize: 13.5, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left', width: '100%', display: 'flex', alignItems: 'center', gap: 8 }
+  const subMenuItem = { ...menuItem, marginLeft: 14, width: 'calc(100% - 14px)' }
+  const roundBtn = { width: 44, height: 44, minHeight: 44, borderRadius: '50%', border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text2)', cursor: 'pointer', fontFamily: 'inherit', display: 'grid', placeItems: 'center', flexShrink: 0 }
+  const showMoreBtn = { width: '100%', minHeight: 46, marginTop: 12, borderRadius: 12, border: '1.5px dashed var(--border)', background: 'var(--surface)', color: 'var(--org-ink)', fontSize: 13, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit' }
 
   const copyLink = async (s) => {
     setCopyNote(null)
@@ -389,6 +433,7 @@ export function PostSessionReviewCard({ items, terms, audiences, org, userId, on
       await copyText(url)
       setCopyNote({ id: s.id, kind: 'copied', text: 'Link copied — share it with anyone who came.' })
       setMenuFor(null)
+      setAskMenuFor(null)
       if (copyTimer.current) clearTimeout(copyTimer.current)
       copyTimer.current = setTimeout(() => setCopyNote(null), 4000)
       if (onQuestionnaireSent) onQuestionnaireSent()
@@ -397,38 +442,188 @@ export function PostSessionReviewCard({ items, terms, audiences, org, userId, on
     }
   }
 
-  return (
-    <section aria-label="Post-session review" style={card}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-        <WidgetBadge icon="✅" from="var(--org-primary, #1B9AAA)" to="#BE185D" />
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <h2 style={heading}>Post-session review</h2>
-          <div style={{ fontSize: 12.5, color: 'var(--text3)', marginTop: 2 }}>{subtitle}</div>
-        </div>
-        <ReviewRing done={reflected} total={items.length} animate={animateRing} />
-      </div>
+  const closeMenus = () => { setMenuFor(null); setAskMenuFor(null); setAskFor(null) }
 
-      {due === 0 && toAsk === 0 && filter === 'all' && !query && (
-        <div role="status" style={{ marginTop: 12, padding: '10px 12px', borderRadius: 12, background: 'var(--ok-bg)', color: 'var(--ok-text)', fontSize: 13, fontWeight: 800 }}>
-          ✓ All caught up — every session reviewed.
+  // The overflow menu and everything it opens, shared by the hero and the
+  // rows so both offer exactly the same actions. It expands inline rather
+  // than floating: the card clips its overflow, and a floating menu would
+  // be cut off at the card's edge.
+  const rowExtras = (s) => (
+    <>
+      {menuFor === s.id && (
+        <div role="menu" aria-label={`More actions for ${displayTitle(s)}`} style={{ display: 'grid', gap: 6, marginTop: 8 }}>
+          {audiences.length > 0 && (
+            <>
+              <button type="button" role="menuitem" aria-haspopup="menu" aria-expanded={askMenuFor === s.id}
+                onClick={() => setAskMenuFor(askMenuFor === s.id ? null : s.id)} style={menuItem}>
+                Send questionnaire {askMenuFor === s.id ? '▴' : '▾'}
+              </button>
+              {askMenuFor === s.id && (
+                <>
+                  <button type="button" role="menuitem" onClick={() => { closeMenus(); setAskFor(s.id) }} style={subMenuItem}>Email to attendees</button>
+                  {org?.id && <button type="button" role="menuitem" onClick={() => copyLink(s)} style={subMenuItem}>Copy feedback link</button>}
+                  {onQuick && s.session_date === today && <button type="button" role="menuitem" onClick={() => { closeMenus(); onQuick(s) }} style={subMenuItem}><Icon name="📱" /> Show QR code</button>}
+                </>
+              )}
+            </>
+          )}
+          {onReport && <button type="button" role="menuitem" onClick={() => { closeMenus(); onReport(s) }} style={menuItem}>Report</button>}
         </div>
       )}
+      {copyNote?.id === s.id && copyNote.kind === 'error' && (
+        <div role="alert" style={{ marginTop: 8, padding: '9px 12px', borderRadius: 11, background: 'var(--danger-bg)', color: 'var(--danger-text)', fontSize: 12.5, fontWeight: 700 }}>{copyNote.text}</div>
+      )}
+      {askFor === s.id && <div role="group" aria-label={`Who to send the questionnaire to for ${displayTitle(s)}`} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 8, marginTop: 8 }}>
+        {audiences.map(a => (
+          <button key={a.key} type="button" onClick={() => onAsk(s, a.key)}
+            style={{ minHeight: 52, padding: '8px 10px', borderRadius: 11, border: `1.5px solid ${withAlpha(a.color, '55')}`, background: withAlpha(a.color, '12'), color: 'var(--text)', textAlign: 'left', cursor: 'pointer', fontFamily: 'inherit' }}>
+            <span style={{ display: 'block', fontSize: 13, fontWeight: 850 }}><Icon name={a.icon} /> {a.label(terms)}</span>
+            <span style={{ display: 'block', fontSize: 11.5, color: 'var(--text3)', marginTop: 2 }}>{a.hint}</span>
+          </button>
+        ))}
+      </div>}
+    </>
+  )
 
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginTop: 14 }}>
-        <div role="group" aria-label="Filter sessions" style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-          {filters.map(key => {
-            const on = filter === key
-            return (
-              <button key={key} type="button" aria-pressed={on} onClick={() => setFilter(key)}
-                style={{ minHeight: 40, padding: '0 12px', borderRadius: 99, border: on ? 'none' : '1px solid var(--border)', background: on ? 'var(--org-solid, var(--org-primary))' : 'var(--surface)', color: on ? 'var(--org-on-solid, #fff)' : 'var(--text2)', fontSize: 12.5, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit' }}>
-                {FILTER_LABELS[key]} · {counts[key]}
-              </button>
-            )
-          })}
+  const overflowBtn = (s) => hasMenu && (
+    <button type="button" aria-haspopup="menu" aria-expanded={menuFor === s.id} aria-label={`More actions for ${displayTitle(s)}`}
+      onClick={() => { setMenuFor(menuFor === s.id ? null : s.id); setAskMenuFor(null); setAskFor(null); setCopyNote(null) }}
+      style={{ width: 44, height: 44, minHeight: 44, borderRadius: 11, border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text2)', fontSize: 16, fontWeight: 900, letterSpacing: 1, cursor: 'pointer', fontFamily: 'inherit', flexShrink: 0 }}>⋯</button>
+  )
+
+  const reflectBtn = (s, hasReflection, heroSized = false) => onReflect && (
+    <button type="button" onClick={() => onReflect(s)}
+      style={heroSized
+        ? { ...primaryPill, flex: 1, width: '100%', minWidth: 86, padding: '10px 14px', fontSize: 14, fontWeight: 850, justifyContent: 'center' }
+        : hasReflection ? pill : primaryPill}>
+      {hasReflection ? 'Update' : 'Reflect'}
+    </button>
+  )
+
+  const questionnaireLine = (sent, replies) => audiences.length > 0
+    ? (sent > 0 ? `Questionnaire sent · ${replies} ${replies === 1 ? 'reply' : 'replies'}` : 'No questionnaire sent yet')
+    : null
+
+  const renderHero = ({ session: s, hasReflection, reflectionDue, sent, replies }) => {
+    const days = reviewAgeDays(s.session_date, today)
+    const quest = questionnaireLine(sent, replies)
+    return (
+      <div key={s.id} className="ls-rise" style={{ marginTop: 12, borderRadius: 14, padding: '12px 8px 12px 13px', background: 'var(--org-a05, var(--surface2))', border: '1px solid var(--org-a20, var(--border))' }}>
+        <div style={{ display: 'flex', gap: 10, alignItems: 'stretch' }}>
+          <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 3 }}>
+            <span style={{ fontSize: 10.5, fontWeight: 850, letterSpacing: 1.2, textTransform: 'uppercase', color: 'var(--org-ink)' }}>Start here</span>
+            <div style={{ fontSize: 15, fontWeight: 900, color: 'var(--text)', lineHeight: 1.25 }}>{displayTitle(s)}</div>
+            <div style={{ fontSize: 12, color: 'var(--text3)' }}>{reviewDay(s.session_date)}{s.location ? ` · ${s.location}` : ''}</div>
+            {quest && <div style={{ fontSize: 12, color: 'var(--text3)' }}>{quest}</div>}
+            <span style={{ marginTop: 4 }}>
+              {reflectionDue ? ageChip(days, reviewAgeLabel(days)) : hasReflection ? stateChip(true, 'Reflected') : stateChip(false, 'No reflection needed')}
+            </span>
+            {copyNote?.id === s.id && copyNote.kind === 'copied' && <span role="status" style={{ fontSize: 12.5, fontWeight: 800, color: 'var(--ok-text)' }}>✓ Link copied</span>}
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'flex-end', flexShrink: 0 }}>
+            {reflectBtn(s, hasReflection, true)}
+            {overflowBtn(s)}
+          </div>
         </div>
-        <input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder={`Search ${terms.sessions} or places`} aria-label={`Search ${terms.sessions} or places`}
-          style={{ flex: '1 1 180px', minWidth: 0, minHeight: 44, borderRadius: 12, border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', fontSize: 14, padding: '0 12px', fontFamily: 'inherit' }} />
-        {onAll && <button type="button" onClick={onAll} style={linkBtn}>All reviews</button>}
+        {rowExtras(s)}
+      </div>
+    )
+  }
+
+  const renderRow = ({ session: s, hasReflection, reflectionDue, sent, replies }, i) => {
+    const days = reviewAgeDays(s.session_date, today)
+    const quest = questionnaireLine(sent, replies)
+    const meta = [s.location, quest].filter(Boolean).join(' · ') || reviewDay(s.session_date)
+    return (
+      <div key={s.id} className="ls-rise" style={{ animationDelay: `${i * 45}ms`, borderTop: i ? '1px solid var(--border)' : 'none', padding: '8px 0' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 60 }}>
+          <span aria-hidden="true" style={{ flexShrink: 0, fontSize: 11, fontWeight: 850, padding: '4px 7px', borderRadius: 8, background: 'var(--org-a10, var(--surface2))', color: 'var(--org-ink)', whiteSpace: 'nowrap' }}>{fmt(s.session_date, { day: 'numeric', month: 'short' })}</span>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13.5, fontWeight: 800, color: 'var(--text)' }}>
+              {hasReflection && <span aria-hidden="true" style={{ color: 'var(--ok-text)', fontWeight: 900, flexShrink: 0 }}>✓</span>}
+              <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{displayTitle(s)}</span>
+            </div>
+            <div style={{ fontSize: 11.5, color: 'var(--text3)', marginTop: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{meta}</div>
+            {copyNote?.id === s.id && copyNote.kind === 'copied' && <div role="status" style={{ fontSize: 11.5, fontWeight: 800, color: 'var(--ok-text)', marginTop: 2 }}>✓ Link copied</div>}
+          </div>
+          {hasReflection ? stateChip(true, 'Reflected') : reflectionDue ? ageChip(days, reviewAgeShort(days)) : stateChip(false, 'No reflection needed')}
+          {reflectBtn(s, hasReflection)}
+          {overflowBtn(s)}
+        </div>
+        {rowExtras(s)}
+      </div>
+    )
+  }
+
+  // All caught up: the card shrinks to a green strip, with the reviewed
+  // sessions one tap away so reflections can still be updated and
+  // questionnaires chased without reopening the whole list.
+  if (caughtUp) {
+    return (
+      <section aria-label="Post-session review" style={{ ...card, padding: 10 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, background: 'var(--ok-bg)', border: '1px solid var(--ok-text)', borderRadius: 16, padding: '12px 14px' }}>
+          <ReviewRing done={reflected} total={items.length} animate={animateRing} stroke="var(--ok-text, #17724C)" />
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <h2 style={{ margin: 0, fontSize: 14.5, fontWeight: 850, color: 'var(--ok-text)', lineHeight: 1.35 }}>All caught up — every session reviewed ✓</h2>
+            <div style={{ fontSize: 12, color: 'var(--text3)', marginTop: 1 }}>{items.length} {items.length === 1 ? terms.session : terms.sessions} reviewed</div>
+          </div>
+          {onAll && <button type="button" onClick={onAll} style={{ ...linkBtn, flexShrink: 0 }}>All reviews</button>}
+        </div>
+        <button type="button" aria-expanded={showReviewed} onClick={() => setShowReviewed(!showReviewed)} style={showMoreBtn}>
+          {showReviewed ? 'Hide reviewed sessions' : `Show ${items.length} reviewed ${terms.sessions}`}
+        </button>
+        {showReviewed && (
+          <div style={{ marginTop: 6, padding: '0 4px' }}>
+            {items.map((item, i) => renderRow(item, i))}
+          </div>
+        )}
+      </section>
+    )
+  }
+
+  return (
+    <section aria-label="Post-session review" style={card}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 11 }}>
+        <ReviewRing done={reflected} total={items.length} animate={animateRing} />
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <h2 style={{ ...heading, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>Post-session review</h2>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontSize: 12.5, color: 'var(--text3)', marginTop: 2 }}>
+            {waiting > 0
+              ? <>{waiting} waiting · oldest {ageChip(oldestDays, reviewAgeHeader(oldestDays))}</>
+              : `Recent ${terms.sessions} all reviewed`}
+          </div>
+        </div>
+        {onAll && <button type="button" onClick={onAll} style={{ ...linkBtn, flexShrink: 0 }}>All reviews</button>}
+      </div>
+
+      <ReviewProgressBar done={reflected} total={items.length} />
+
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 12 }}>
+        {searchOpen || query ? (
+          <>
+            <span style={{ position: 'relative', flex: 1, minWidth: 0, display: 'flex' }}>
+              <span aria-hidden="true" style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--text3)', display: 'grid', placeItems: 'center' }}><Icon name="search" size={17} /></span>
+              <input autoFocus type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder={`Search ${terms.sessions} or places`} aria-label={`Search ${terms.sessions} or places`}
+                style={{ flex: 1, minWidth: 0, minHeight: 44, borderRadius: 12, border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', fontSize: 14, padding: '0 12px 0 38px', fontFamily: 'inherit' }} />
+            </span>
+            <button type="button" aria-label="Close search" onClick={() => { setQuery(''); setSearchOpen(false) }} style={roundBtn}><Icon name="close" size={17} /></button>
+          </>
+        ) : (
+          <>
+            <div role="group" aria-label="Filter sessions" style={{ display: 'flex', gap: 6, overflowX: 'auto', flex: 1, minWidth: 0, paddingBottom: 2 }}>
+              {filters.map(key => {
+                const on = filter === key
+                return (
+                  <button key={key} type="button" aria-pressed={on} onClick={() => setFilter(key)}
+                    style={{ minHeight: 44, padding: '0 12px', borderRadius: 99, border: on ? 'none' : '1px solid var(--border)', background: on ? 'var(--org-solid, var(--org-primary))' : 'var(--surface)', color: on ? 'var(--org-on-solid, #fff)' : 'var(--text2)', fontSize: 12.5, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit', whiteSpace: 'nowrap', flexShrink: 0 }}>
+                    {FILTER_LABELS[key]} · {counts[key]}
+                  </button>
+                )
+              })}
+            </div>
+            <button type="button" aria-label={`Search ${terms.sessions}`} aria-expanded={searchOpen} onClick={() => setSearchOpen(true)} style={roundBtn}><Icon name="search" size={17} /></button>
+          </>
+        )}
       </div>
 
       {shown.length === 0 ? (
@@ -437,70 +632,15 @@ export function PostSessionReviewCard({ items, terms, audiences, org, userId, on
         </div>
       ) : (
         <>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 12 }}>
-          {visible.map(({ session: s, hasReflection, reflectionDue, sent, replies }) => {
-            const isStartHere = startHere?.session.id === s.id
-            return (
-              <div key={s.id} style={{ border: '1px solid var(--border)', borderRadius: 14, padding: 12, background: 'var(--surface2, var(--surface))' }}>
-                <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
-                  <div aria-hidden="true" style={{ width: 46, flexShrink: 0, textAlign: 'center', padding: '6px 0', borderRadius: 12, background: 'var(--surface)', border: '1px solid var(--border)' }}>
-                    <div style={{ fontSize: 10, fontWeight: 850, letterSpacing: .8, textTransform: 'uppercase', color: 'var(--text3)' }}>{fmt(s.session_date, { weekday: 'short' })}</div>
-                    <div style={{ fontSize: 19, fontWeight: 900, lineHeight: 1.15, color: 'var(--text)' }}>{fmt(s.session_date, { day: 'numeric' })}</div>
-                    <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--text3)' }}>{fmt(s.session_date, { month: 'short' })}</div>
-                  </div>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 14, fontWeight: 850, color: 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{displayTitle(s)}</div>
-                    <div style={{ fontSize: 12, color: 'var(--text3)', marginTop: 2 }}>{reviewDay(s.session_date)}{s.location ? ` · ${s.location}` : ''}</div>
-                    {audiences.length > 0 && (
-                      <div style={{ fontSize: 12, color: 'var(--text3)', marginTop: 2 }}>
-                        {sent > 0 ? `Questionnaire sent · ${replies} ${replies === 1 ? 'reply' : 'replies'}` : 'No questionnaire sent yet'}
-                      </div>
-                    )}
-                  </div>
-                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6, flexShrink: 0 }}>
-                    {isStartHere && <span style={{ fontSize: 11, fontWeight: 850, padding: '3px 8px', borderRadius: 99, background: 'var(--org-solid, var(--org-primary))', color: 'var(--org-on-solid, #fff)', whiteSpace: 'nowrap' }}>Start here</span>}
-                    {chip(hasReflection || !reflectionDue, hasReflection ? 'Reflected' : reflectionDue ? 'Reflection due' : 'No reflection needed')}
-                  </div>
-                </div>
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginTop: 10 }}>
-                  {onReflect && <button type="button" onClick={() => onReflect(s)} style={primaryPill}>{hasReflection ? 'Update reflection' : 'Reflect'}</button>}
-                  {audiences.length > 0 && (
-                    <button type="button" aria-expanded={menuFor === s.id} aria-haspopup="menu" onClick={() => { setMenuFor(menuFor === s.id ? null : s.id); setAskFor(null); setCopyNote(null) }} style={pill}>
-                      Send questionnaire {menuFor === s.id ? '▴' : '▾'}
-                    </button>
-                  )}
-                  {onReport && <button type="button" onClick={() => onReport(s)} style={{ ...linkBtn, minHeight: 44, padding: '0 10px' }}>Report</button>}
-                  {copyNote?.id === s.id && copyNote.kind === 'copied' && <span role="status" style={{ fontSize: 12.5, fontWeight: 800, color: 'var(--ok-text)' }}>✓ Link copied</span>}
-                </div>
-                {menuFor === s.id && (
-                  <div role="menu" aria-label={`Questionnaire options for ${displayTitle(s)}`} style={{ display: 'grid', gap: 6, marginTop: 10 }}>
-                    <button type="button" role="menuitem" onClick={() => { setMenuFor(null); setAskFor(s.id) }} style={menuItem}>Email to attendees</button>
-                    {org?.id && <button type="button" role="menuitem" onClick={() => copyLink(s)} style={menuItem}>Copy feedback link</button>}
-                    {onQuick && s.session_date === today && <button type="button" role="menuitem" onClick={() => { setMenuFor(null); onQuick(s) }} style={menuItem}><Icon name="📱" /> Show QR code</button>}
-                  </div>
-                )}
-                {copyNote?.id === s.id && copyNote.kind === 'error' && (
-                  <div role="alert" style={{ marginTop: 10, padding: '9px 12px', borderRadius: 11, background: 'var(--danger-bg)', color: 'var(--danger-text)', fontSize: 12.5, fontWeight: 700 }}>{copyNote.text}</div>
-                )}
-                {askFor === s.id && <div role="group" aria-label={`Who to send the questionnaire to for ${displayTitle(s)}`} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 8, marginTop: 10 }}>
-                  {audiences.map(a => (
-                    <button key={a.key} type="button" onClick={() => onAsk(s, a.key)}
-                      style={{ minHeight: 52, padding: '8px 10px', borderRadius: 11, border: `1.5px solid ${withAlpha(a.color, '55')}`, background: withAlpha(a.color, '12'), color: 'var(--text)', textAlign: 'left', cursor: 'pointer', fontFamily: 'inherit' }}>
-                      <span style={{ display: 'block', fontSize: 13, fontWeight: 850 }}><Icon name={a.icon} /> {a.label(terms)}</span>
-                      <span style={{ display: 'block', fontSize: 11.5, color: 'var(--text3)', marginTop: 2 }}>{a.hint}</span>
-                    </button>
-                  ))}
-                </div>}
-              </div>
-            )
-          })}
-        </div>
-        {shown.length > 3 && (
-          <button type="button" onClick={() => setShowAll(!showAll)} aria-expanded={showAll}
-            style={{ ...linkBtn, width: '100%', marginTop: 10, textAlign: 'center' }}>
-            {showAll ? 'Show less' : `Show ${hiddenCount} more ${terms.sessions}`}
-          </button>
-        )}
+          {hero && renderHero(hero)}
+          <div style={{ marginTop: hero ? 6 : 12 }}>
+            {visibleRows.map((item, i) => renderRow(item, i))}
+          </div>
+          {(hiddenCount > 0 || showAll) && rest.length > (hero ? 2 : 3) && (
+            <button type="button" onClick={() => setShowAll(!showAll)} aria-expanded={showAll} style={showMoreBtn}>
+              {showAll ? 'Show less' : `Show ${hiddenCount} more ${terms.sessions}`}
+            </button>
+          )}
         </>
       )}
     </section>

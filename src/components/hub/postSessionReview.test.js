@@ -1,4 +1,4 @@
-import { postSessionReviewItems, countBySession, filterReviewItems } from './postSessionReview'
+import { postSessionReviewItems, countBySession, filterReviewItems, reviewAgeDays, reviewAgeTone, reviewAgeLabel, reviewAgeHeader, reviewAgeShort } from './postSessionReview'
 
 const now = new Date('2026-12-03T15:00:00Z')
 const today = '2026-12-03'
@@ -68,4 +68,39 @@ test('filterReviewItems: search matches the displayed title and the venue', () =
   expect(filterReviewItems(items, { query: 'HAYS' }).map(i => i.session.id)).toEqual(['venchie'])
   // The search sees the title as shown, without the Day number.
   expect(filterReviewItems(items, { query: 'day 46' })).toEqual([])
+})
+
+test('reviewAgeDays counts whole calendar days, with no timezone drift', () => {
+  expect(reviewAgeDays('2026-12-03', '2026-12-03')).toBe(0)
+  expect(reviewAgeDays('2026-12-02', '2026-12-03')).toBe(1)
+  expect(reviewAgeDays('2026-11-21', '2026-12-06')).toBe(15)
+  // Across a month end and a leap February.
+  expect(reviewAgeDays('2026-11-30', '2026-12-01')).toBe(1)
+  expect(reviewAgeDays('2028-02-28', '2028-03-01')).toBe(2)
+  // A session cannot have been waiting before it ran; bad input reads as 0.
+  expect(reviewAgeDays('2026-12-04', '2026-12-03')).toBe(0)
+  expect(reviewAgeDays('', '2026-12-03')).toBe(0)
+  expect(reviewAgeDays('2026-12-03', null)).toBe(0)
+})
+
+test('reviewAgeTone: today, fresh under three days, drifting to a week, overdue beyond', () => {
+  expect(reviewAgeTone(0)).toBe('today')
+  expect(reviewAgeTone(1)).toBe('fresh')
+  expect(reviewAgeTone(2)).toBe('fresh')
+  expect(reviewAgeTone(3)).toBe('drifting')
+  expect(reviewAgeTone(7)).toBe('drifting')
+  expect(reviewAgeTone(8)).toBe('overdue')
+  expect(reviewAgeTone(15)).toBe('overdue')
+})
+
+test('age labels: full for the hero, header beside "oldest", short for rows', () => {
+  expect(reviewAgeLabel(0)).toBe('Today')
+  expect(reviewAgeLabel(1)).toBe('1 day waiting')
+  expect(reviewAgeLabel(15)).toBe('15 days waiting')
+  expect(reviewAgeHeader(0)).toBe('today')
+  expect(reviewAgeHeader(1)).toBe('1 day')
+  expect(reviewAgeHeader(15)).toBe('15 days')
+  expect(reviewAgeShort(0)).toBe('today')
+  expect(reviewAgeShort(1)).toBe('1d')
+  expect(reviewAgeShort(15)).toBe('15d')
 })
