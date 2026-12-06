@@ -1,5 +1,5 @@
 import React from 'react'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { render, screen, fireEvent, act } from '@testing-library/react'
 import { WeekStrip, NextUpCard, ComingUpCard, BirthdaysCard, ArrivalsCard, PostSessionReviewCard } from './HomeWidgets'
 import { weekStrip, comingUp } from './homeWidgetData'
 import { getQuickReviewLink } from '../forms/QuickReview'
@@ -196,4 +196,53 @@ test('post-session review: Report opens the session report', () => {
   render(<PostSessionReviewCard {...reviewProps(items, { onReport })} />)
   fireEvent.click(screen.getByRole('button', { name: 'Report' }))
   expect(onReport).toHaveBeenCalledWith(items[0].session)
+})
+
+// ── Review ring sweep (mobile) ──────────────────────────────────────────
+
+class MockIO {
+  constructor(cb) { this.cb = cb; this.observed = []; MockIO.instances.push(this) }
+  observe(el) { this.observed.push(el) }
+  unobserve() {}
+  disconnect() {}
+  fire() { this.cb(this.observed.map(el => ({ isIntersecting: true, target: el }))) }
+}
+MockIO.instances = []
+
+const ringArc = () => screen.getByRole('img', { name: /reflections done/ }).querySelectorAll('circle')[1]
+const CIRC = 2 * Math.PI * 24 // ring radius at the default 56px size
+
+describe('review ring sweep', () => {
+  beforeEach(() => {
+    MockIO.instances = []
+    global.IntersectionObserver = MockIO
+    window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} })
+  })
+  afterEach(() => { delete global.IntersectionObserver })
+
+  const halfDone = () => [
+    reviewItem('done', '2026-12-01', { session: { title: 'Done Session' }, hasReflection: true, reflectionDue: false, sent: 1, todo: 0 }),
+    reviewItem('due', '2026-12-02', { session: { title: 'Due Session' } }),
+  ]
+
+  test('with animateRing the arc starts empty and sweeps to the real fraction when seen', () => {
+    render(<PostSessionReviewCard {...reviewProps(halfDone(), { animateRing: true })} />)
+    expect(Number(ringArc().getAttribute('stroke-dashoffset'))).toBeCloseTo(CIRC)
+    act(() => { MockIO.instances.forEach(io => io.fire()) })
+    expect(Number(ringArc().getAttribute('stroke-dashoffset'))).toBeCloseTo(CIRC * 0.5)
+    expect(ringArc().style.transition).toContain('stroke-dashoffset')
+  })
+
+  test('without animateRing the arc renders settled, with no sweep', () => {
+    render(<PostSessionReviewCard {...reviewProps(halfDone())} />)
+    expect(Number(ringArc().getAttribute('stroke-dashoffset'))).toBeCloseTo(CIRC * 0.5)
+    expect(ringArc().style.transition).toBe('')
+  })
+
+  test('reduced motion settles the arc immediately even when animateRing is on', () => {
+    window.matchMedia = (query) => ({ matches: query.includes('prefers-reduced-motion'), addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} })
+    render(<PostSessionReviewCard {...reviewProps(halfDone(), { animateRing: true })} />)
+    expect(Number(ringArc().getAttribute('stroke-dashoffset'))).toBeCloseTo(CIRC * 0.5)
+    expect(ringArc().style.transition).toBe('')
+  })
 })

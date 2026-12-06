@@ -1,5 +1,5 @@
 import React from 'react'
-import { render, screen, fireEvent, within } from '@testing-library/react'
+import { render, screen, fireEvent, within, act } from '@testing-library/react'
 import Hub, { SessionQuickActions } from './Hub'
 import { supabase } from '../../lib/supabase'
 import { useModuleAccess } from '../../context/ModuleAccessContext'
@@ -227,4 +227,84 @@ test('a volunteer gets the concern action but no register or injury actions', as
   expect(screen.getByRole('button', { name: /Raise a concern/ })).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: /Close today\u2019s registers/ })).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: /Log an injury/ })).not.toBeInTheDocument()
+})
+
+// ── Mobile shortcuts bar ────────────────────────────────────────────────────
+
+class MockIO {
+  constructor(cb) { this.cb = cb; this.observed = []; MockIO.instances.push(this) }
+  observe(el) { this.observed.push(el) }
+  unobserve() {}
+  disconnect() {}
+}
+MockIO.instances = []
+
+function setWidth(w) {
+  Object.defineProperty(window, 'innerWidth', { value: w, configurable: true })
+}
+
+describe('mobile Home shortcuts', () => {
+  beforeEach(() => {
+    MockIO.instances = []
+    global.IntersectionObserver = MockIO
+    Element.prototype.scrollIntoView = jest.fn()
+    setWidth(390)
+  })
+  afterEach(() => {
+    delete global.IntersectionObserver
+    delete Element.prototype.scrollIntoView
+    setWidth(1024)
+  })
+
+  test('on a phone the bar offers the sections that exist, and a tap jumps to one', async () => {
+    render(<Hub org={org} userProfile={{ role: 'admin' }} onNavigate={jest.fn()} />)
+    const bar = await screen.findByRole('navigation', { name: 'Jump to a section' })
+    // Nothing on today and nothing to review: those chips stay away rather
+    // than pointing at sections that are not on the page.
+    expect(within(bar).getByRole('button', { name: /Attention/ })).toBeInTheDocument()
+    expect(within(bar).getByRole('button', { name: /Coming up/ })).toBeInTheDocument()
+    expect(within(bar).getByRole('button', { name: /Explore/ })).toBeInTheDocument()
+    expect(within(bar).queryByRole('button', { name: /^Today/ })).not.toBeInTheDocument()
+    expect(within(bar).queryByRole('button', { name: /Review/ })).not.toBeInTheDocument()
+    fireEvent.click(within(bar).getByRole('button', { name: /Coming up/ }))
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'start' })
+    expect(within(bar).getByRole('button', { name: /Coming up/ })).toHaveAttribute('aria-current', 'true')
+  })
+
+  test('on desktop there is no shortcuts bar', async () => {
+    setWidth(1280)
+    render(<Hub org={org} userProfile={{ role: 'admin' }} onNavigate={jest.fn()} />)
+    await screen.findByRole('region', { name: 'Daily command centre' })
+    expect(screen.queryByRole('navigation', { name: 'Jump to a section' })).not.toBeInTheDocument()
+  })
+
+  test('scroll-spy lights the chip for the section in view', async () => {
+    render(<Hub org={org} userProfile={{ role: 'admin' }} onNavigate={jest.fn()} />)
+    const bar = await screen.findByRole('navigation', { name: 'Jump to a section' })
+    const explore = document.getElementById('home-explore')
+    expect(explore).not.toBeNull()
+    const spy = MockIO.instances.find(io => io.observed.includes(explore))
+    expect(spy).toBeDefined()
+    act(() => spy.cb([{ isIntersecting: true, target: explore }]))
+    expect(within(bar).getByRole('button', { name: /Explore/ })).toHaveAttribute('aria-current', 'true')
+    expect(within(bar).getByRole('button', { name: /Coming up/ })).not.toHaveAttribute('aria-current')
+  })
+
+  test('the Review chip badges the reflections still waiting', async () => {
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date())
+    const earlier = `${today.slice(0, 7)}-01` < today ? `${today.slice(0, 7)}-01` : today
+    const delivered = { id: 'd1', org_id: org.id, title: 'Football', session_date: earlier, start_time: '10:00:00', end_time: '11:00:00', closed_at: `${earlier}T11:00:00Z`, status: 'completed' }
+    supabase.from.mockImplementation(table => {
+      const query = { then: resolve => Promise.resolve({ data: table === 'sessions' ? [delivered] : [], error: null }).then(resolve) }
+      for (const method of ['select', 'eq', 'order', 'is', 'in', 'not', 'limit', 'gte', 'lte', 'single']) query[method] = () => query
+      return query
+    })
+    render(<Hub org={org} userProfile={{ role: 'admin' }} onNavigate={jest.fn()} />)
+    const bar = await screen.findByRole('navigation', { name: 'Jump to a section' })
+    const reviewChip = await within(bar).findByRole('button', { name: /Review/ })
+    expect(within(reviewChip).getByText('1')).toBeInTheDocument()
+    // The same waiting reflection is an attention item, so that chip
+    // badges too — both counts come from the one list.
+    expect(within(bar).getByRole('button', { name: /Attention/ })).toHaveTextContent('1')
+  })
 })

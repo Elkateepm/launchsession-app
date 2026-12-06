@@ -12,6 +12,7 @@ import { useCountUp } from './HubHomeSections'
 import { nextSession, countdownParts } from './homeWidgetData'
 import BirthdayEmailSheet, { useBirthdaySends } from './BirthdayEmailSheet'
 import { hasParentEmail } from '../../lib/birthdayEmail'
+import { useInViewOnce, usePrefersReducedMotion } from './MobileHomeNav'
 
 // Home's widgets: the week at a glance, the next session counting down, the
 // birthdays coming up, what is worth planning for, and how many people came.
@@ -319,16 +320,25 @@ async function copyText(text) {
   if (!ok) throw new Error('Could not copy the link.')
 }
 
-// Progress ring: the arc fills as reflections are written.
-function ReviewRing({ done, total, size = 56 }) {
+// Progress ring: the arc fills as reflections are written. On mobile the
+// arc sweeps in when the card first reaches the screen and sweeps again
+// when a reflection lands; desktop and reduced-motion render it settled.
+function ReviewRing({ done, total, size = 56, animate = false }) {
   const r = (size - 8) / 2
   const c = 2 * Math.PI * r
   const frac = total ? done / total : 1
+  const reduced = usePrefersReducedMotion()
+  const ringRef = useRef(null)
+  const inView = useInViewOnce(ringRef)
+  const sweeping = animate && !reduced
+  const [shown, setShown] = useState(sweeping ? 0 : frac)
+  useEffect(() => { if (!sweeping || inView) setShown(frac) }, [frac, inView, sweeping])
   return (
-    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label={`${done} of ${total} reflections done`} style={{ flexShrink: 0 }}>
+    <svg ref={ringRef} width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label={`${done} of ${total} reflections done`} style={{ flexShrink: 0 }}>
       <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--border)" strokeWidth={6} />
       <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--org-solid, var(--org-primary))" strokeWidth={6} strokeLinecap="round"
-        strokeDasharray={c} strokeDashoffset={c * (1 - frac)} transform={`rotate(-90 ${size / 2} ${size / 2})`} />
+        strokeDasharray={c} strokeDashoffset={c * (1 - shown)} transform={`rotate(-90 ${size / 2} ${size / 2})`}
+        style={sweeping ? { transition: 'stroke-dashoffset .9s cubic-bezier(0.22,0.8,0.3,1)' } : undefined} />
       <text x="50%" y="50%" dominantBaseline="central" textAnchor="middle" style={{ fontSize: 13, fontWeight: 900, fill: 'var(--text)' }}>{done}/{total}</text>
     </svg>
   )
@@ -336,7 +346,7 @@ function ReviewRing({ done, total, size = 56 }) {
 
 const FILTER_LABELS = { all: 'All', reflection: 'Needs reflection', reflected: 'Reflected', questionnaire: 'Questionnaire pending' }
 
-export function PostSessionReviewCard({ items, terms, audiences, org, userId, onAsk, onReflect, onReport, onQuick, onAll, onQuestionnaireSent }) {
+export function PostSessionReviewCard({ items, terms, audiences, org, userId, onAsk, onReflect, onReport, onQuick, onAll, onQuestionnaireSent, animateRing = false }) {
   const [filter, setFilter] = useState('all')
   const [query, setQuery] = useState('')
   const [menuFor, setMenuFor] = useState(null)
@@ -395,7 +405,7 @@ export function PostSessionReviewCard({ items, terms, audiences, org, userId, on
           <h2 style={heading}>Post-session review</h2>
           <div style={{ fontSize: 12.5, color: 'var(--text3)', marginTop: 2 }}>{subtitle}</div>
         </div>
-        <ReviewRing done={reflected} total={items.length} />
+        <ReviewRing done={reflected} total={items.length} animate={animateRing} />
       </div>
 
       {due === 0 && toAsk === 0 && filter === 'all' && !query && (

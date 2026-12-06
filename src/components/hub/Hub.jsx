@@ -31,7 +31,7 @@ import { useTrialClock } from '../../hooks/useTrialClock'
 import { useModuleAccess } from '../../context/ModuleAccessContext'
 import { todayOverview, monthReflectionCount } from './homeOverview'
 import GettingStarted from './GettingStarted'
-import { DaySpine, GlanceStats, QuickJump, LearningBrief, WeatherStrip, hubHomeKeyframes } from './HubHomeSections'
+import { DaySpine, GlanceStats, QuickJump, LearningBrief, WeatherStrip, hubHomeKeyframes, CountUp } from './HubHomeSections'
 import { RiskRow, useSessionRisk, SessionRiskChip } from '../riskassessments/SessionRiskRow'
 import { WeekStrip, NextUpCard, BirthdaysCard, ComingUpCard, ArrivalsCard, PostSessionReviewCard } from './HomeWidgets'
 import { postSessionReviewItems, countBySession } from './postSessionReview'
@@ -40,6 +40,7 @@ import QuickReviewSheet from '../forms/QuickReview'
 import ReflectionModal from '../sessions/ReflectionModal'
 import SessionReport from '../reports/SessionReport'
 import AttentionList from './AttentionList'
+import { MobileShortcutsBar, BackToTopPill, Reveal, usePrefersReducedMotion } from './MobileHomeNav'
 import ActivityShuffle from './ActivityShuffle'
 import RegisterNameSearch from './RegisterNameSearch'
 import WalkInComposer from './WalkInComposer'
@@ -3524,7 +3525,83 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
     canEdit('people')
   );
 
-  if (loading) return <div style={styles.page}><div style={styles.loading}>Loading...</div></div>;
+  // The attention items are worked out here rather than inside the JSX so
+  // the mobile shortcuts bar can badge its Attention chip from the same
+  // list the section renders: one source, so the two cannot disagree.
+  const attentionItems = (() => {
+      // Plain words, how urgent it is, and the one next step for each.
+      const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
+      const items = []
+      if (hasModule('safeguarding') && concerns.length > 0) {
+        items.push({
+          key: 'safeguarding', icon: '🛡️', urgency: 'urgent', snoozable: false,
+          title: `${plural(concerns.length, 'safeguarding concern', 'safeguarding concerns')} to review`,
+          detail: 'Open and waiting for next steps. These need someone today.',
+          action: 'Review now', onAction: () => go('safeguarding'),
+        })
+      }
+      if (canEdit('people') && ['owner', 'admin'].includes(userProfile?.role) && pendingRegistrations > 0) {
+        items.push({
+          key: 'registrations', icon: '🧒', urgency: 'soon',
+          title: `${plural(pendingRegistrations, 'new registration', 'new registrations')} to approve`,
+          detail: 'Sent in by parents, who are waiting to hear back.',
+          action: 'Review', onAction: () => go('children', { openRegistrationRequests: true }),
+        })
+      }
+      if (canEdit('planner') && completedWithoutReflection.length > 0) {
+        const n = completedWithoutReflection.length
+        const newest = completedWithoutReflection[0]
+        const oldest = completedWithoutReflection[n - 1]
+        const days = oldest ? Math.floor((Date.now() - new Date(oldest.session_date).getTime()) / 86400000) : 0
+        items.push({
+          key: 'reflections', icon: 'edit', urgency: days > 14 ? 'soon' : 'later',
+          title: `${plural(n, 'reflection', 'reflections')} to write`,
+          // The most recent first: it is the one people still remember.
+          detail: n === 1
+            ? `For "${newest.title || terms.Session}" on ${formatDate(newest.session_date)}. A few lines while it's fresh.`
+            : `Start with the latest, "${newest.title || terms.Session}" on ${formatDate(newest.session_date)}, while it's fresh.${days > 0 ? ` The oldest is ${days} day${days === 1 ? '' : 's'} old.` : ''}`,
+          action: 'Write this one', onAction: () => go('planner', { reflectSessionId: newest.id }),
+          secondary: n > 1 ? { label: 'See all', onClick: () => setShowReflectionsModal(true) } : null,
+        })
+      }
+      // Asked from the volunteer app; they wait until someone says yes or no.
+      const asking = canEdit('volunteers') ? openRequests(helpRequests, Object.fromEntries(sessions.map(s => [s.id, s])), today) : []
+      if (asking.length > 0) {
+        items.push({
+          key: 'volunteer_requests', icon: '🙋', urgency: requestUrgency(asking, today),
+          title: requestHeadline(asking, volunteerNames),
+          detail: requestDetail(asking),
+          action: 'Review', onAction: () => go('volunteers'),
+        })
+      }
+      if (hasModule('medical_alerts') && medicalAlertsNeedingReview > 0) {
+        items.push({
+          key: 'medical', icon: '💊', urgency: 'soon',
+          title: `${plural(medicalAlertsNeedingReview, 'medical record', 'medical records')} to check`,
+          detail: 'Not confirmed in the last six months. A quick check keeps the register safe.',
+          action: 'Check them', onAction: () => go('medical_alerts'),
+        })
+      }
+      if (hasModule('resource_booking') && checkedOutCount > 0) {
+        items.push({
+          key: 'resources', icon: '📦', urgency: 'later',
+          title: `${plural(checkedOutCount, 'item', 'items')} still signed out`,
+          detail: 'Kit or equipment that has not been marked as returned.',
+          action: "See what's out", onAction: () => go('resource_booking'),
+        })
+      }
+      if (hrAttention.show) {
+        items.push({
+          key: 'hr', icon: 'hr', urgency: hrAttention.urgent > 0 ? 'soon' : 'later',
+          title: plural(hrAttention.count, 'HR task', 'HR tasks'),
+          detail: hrAttention.urgent > 0
+            ? `${hrAttention.urgent} overdue. Compliance checks, supervisions or case actions.`
+            : 'Compliance checks, supervisions and case actions.',
+          action: 'Open HR', onAction: () => go('hr'),
+        })
+      }
+    return items
+  })()
 
   const dayOverview = todayOverview(sessions, attendance, sessionStaffList, today);
   // Today's numbers for the side rail: the same four counts the hero used
@@ -3535,9 +3612,77 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
     hasModule('registers') && { key: 'arrived', icon: 'check', value: dayOverview.arrived, label: 'Arrived', onClick: () => go('registers') },
     { key: 'staff', icon: 'team', value: dayOverview.staff, label: 'Team on', onClick: () => go('planner') },
   ].filter(Boolean).filter(n => n.value);
+
+  // Mobile Home navigation. The chip list is derived from the same
+  // conditions that gate each section's rendering below, so a chip never
+  // points at a section that is not on the page. Hooks sit above the
+  // loading return with the rest.
+  const homeScrollRef = useRef(null)
+  const shortcutsBarRef = useRef(null)
+  const scrollRafRef = useRef(0)
+  const [activeSection, setActiveSection] = useState(null)
+  const [barPinned, setBarPinned] = useState(false)
+  const [showTopPill, setShowTopPill] = useState(false)
+  const reducedMotion = usePrefersReducedMotion()
+  const showReviewSection = reviewItems.length > 0 && (hasModule('forms') || hasModule('planner'))
+  const showRail = railNumbers.length > 0 || railQuickActions
+  const homeSections = [
+    { id: 'home-attention', label: 'Attention', badge: attentionItems.length },
+    todaySessions.length > 0 && { id: 'home-today', label: 'Today' },
+    showReviewSection && { id: 'home-review', label: 'Review', badge: reflectionsDue },
+    showRail && { id: 'home-quick', label: 'Quick actions' },
+    { id: 'home-coming', label: 'Coming up' },
+    { id: 'home-explore', label: 'Explore' },
+  ].filter(Boolean)
+  const homeSectionIds = homeSections.map(s => s.id).join(',')
+  // Scroll-spy: the section crossing the band just below the stuck bar
+  // owns the lit chip. The band sits in the upper-middle of the scroll
+  // region so a section counts as current once its heading is properly
+  // on screen, not the moment its top edge peeks in.
+  useEffect(() => {
+    if (!isMobile || loading || typeof IntersectionObserver === 'undefined') return
+    const io = new IntersectionObserver((entries) => {
+      entries.forEach(e => { if (e.isIntersecting) setActiveSection(e.target.id) })
+    }, { root: homeScrollRef.current || null, rootMargin: '-30% 0px -55% 0px', threshold: 0 })
+    homeSectionIds.split(',').forEach(id => {
+      const el = document.getElementById(id)
+      if (el) io.observe(el)
+    })
+    return () => io.disconnect()
+  }, [isMobile, loading, homeSectionIds])
+  useEffect(() => () => { if (scrollRafRef.current) cancelAnimationFrame(scrollRafRef.current) }, [])
+  const handleHomeScroll = () => {
+    if (scrollRafRef.current) return
+    scrollRafRef.current = requestAnimationFrame(() => {
+      scrollRafRef.current = 0
+      const scroller = homeScrollRef.current
+      if (!scroller) return
+      setShowTopPill(scroller.scrollTop > 600)
+      const bar = shortcutsBarRef.current
+      if (bar) setBarPinned(bar.getBoundingClientRect().top <= scroller.getBoundingClientRect().top + 1)
+    })
+  }
+  const jumpToSection = (id) => {
+    const el = document.getElementById(id)
+    if (el && typeof el.scrollIntoView === 'function') {
+      el.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' })
+    }
+    setActiveSection(id)
+  }
+  const scrollHomeToTop = () => {
+    const scroller = homeScrollRef.current
+    if (scroller && typeof scroller.scrollTo === 'function') {
+      scroller.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' })
+    }
+  }
+
+  if (loading) return <div style={styles.page}><div style={styles.loading}>Loading...</div></div>;
+
   const pad = isMobile ? 16 : 22;
-  // Staggered entrance for Home's sections, top to bottom.
-  const rise = (n) => ({ className: 'ls-rise', style: { animationDelay: `${80 + n * 70}ms` } });
+  // Staggered entrance for Home's sections, top to bottom. On mobile the
+  // scroll-reveal wrappers own the entrance instead: a section far down
+  // the page should arrive when it is reached, not play unseen on load.
+  const rise = (n) => isMobile ? {} : ({ className: 'ls-rise', style: { animationDelay: `${80 + n * 70}ms` } });
   // Small-caps label for the reorganised Home sections (Today's sessions,
   // Coming up, Explore).
   const sectionLabel = { fontSize: 11, fontWeight: 850, letterSpacing: 1.2, textTransform: 'uppercase', color: 'var(--text3)', margin: '2px 2px 12px' };
@@ -3550,7 +3695,7 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
           outside it as a fixed flex sibling, so it stayed pinned while the
           content moved under it. It now scrolls away with everything else,
           which gives the hero the full height on a laptop screen. */}
-      <div style={{ flex: 1, overflowY: 'auto', overflowX: 'hidden' }}>
+      <div ref={homeScrollRef} onScroll={isMobile ? handleHomeScroll : undefined} style={{ flex: 1, overflowY: 'auto', overflowX: 'hidden' }}>
 
       {/* ── HEADER ── */}
       <header style={{ background: `linear-gradient(120deg, var(--org-a10) 0%, ${withAlpha(secondary, '10')} 55%, var(--surface, #fff) 100%)`, borderBottom: `2px solid var(--org-a10)`, padding: `0 ${pad}px`, flexShrink: 0, position: 'relative', overflow: 'visible', boxShadow: `0 1px 0 rgba(255,255,255,0.7) inset, 0 12px 28px -20px var(--org-a35)` }}>
@@ -3883,11 +4028,18 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
         </div>
       </header>
 
+      {/* Mobile only: jump chips for the sections below, sticking to the
+          top of the scroll region once reached. Desktop keeps its side
+          rail in view and needs no bar. */}
+      {isMobile && <MobileShortcutsBar ref={shortcutsBarRef} sections={homeSections} activeId={activeSection} pinned={barPinned} onJump={jumpToSection} pad={pad} />}
+
       {/* This week sits directly under the intro: the week at a glance is the
           first thing after the day summary, before anything that needs doing. */}
+      <Reveal enabled={isMobile}>
       <div {...rise(1)} style={{ ...rise(1).style, padding: `${pad}px ${pad}px 0` }}>
         <WeekStrip days={widgetWeek} terms={terms} isMobile={isMobile} onPick={date => go('calendar', { date })} />
       </div>
+      </Reveal>
 
       {showPushPrompt && (
         <div style={{ padding: `${pad}px ${pad}px 0` }}>
@@ -3912,91 +4064,22 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
       )}
       <GettingStarted org={org} userRole={userProfile?.role} onNavigate={go} pad={pad} />
       {/* Sections rise in one after another (rise(n) staggers them), so the
-          page settles top-down instead of everything appearing at once.
+          page settles top-down instead of everything appearing at once. On
+          mobile each section instead reveals as it scrolls into view.
           Reduced-motion users get it all immediately; see hubHomeKeyframes.
           On a wide screen the rail (today's numbers and quick actions) sits
           beside the three sections that need the day's attention; below
           1024px everything stacks in the same order, rail after the review. */}
       <section aria-label="Daily command centre" style={{ display: 'grid', gridTemplateColumns: isDesktop ? 'minmax(0,1fr) 330px' : 'minmax(0,1fr)', alignItems: 'start', gap: 18, padding: pad, paddingBottom: 100 }}>
-        <div {...rise(0)} style={{ ...rise(0).style, minWidth: 0, ...(isDesktop ? { gridColumn: 1, gridRow: 1 } : null) }}>
-          {(() => {
-            // Plain words, how urgent it is, and the one next step for each.
-            const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
-            const items = []
-            if (hasModule('safeguarding') && concerns.length > 0) {
-              items.push({
-                key: 'safeguarding', icon: '🛡️', urgency: 'urgent', snoozable: false,
-                title: `${plural(concerns.length, 'safeguarding concern', 'safeguarding concerns')} to review`,
-                detail: 'Open and waiting for next steps. These need someone today.',
-                action: 'Review now', onAction: () => go('safeguarding'),
-              })
-            }
-            if (canEdit('people') && ['owner', 'admin'].includes(userProfile?.role) && pendingRegistrations > 0) {
-              items.push({
-                key: 'registrations', icon: '🧒', urgency: 'soon',
-                title: `${plural(pendingRegistrations, 'new registration', 'new registrations')} to approve`,
-                detail: 'Sent in by parents, who are waiting to hear back.',
-                action: 'Review', onAction: () => go('children', { openRegistrationRequests: true }),
-              })
-            }
-            if (canEdit('planner') && completedWithoutReflection.length > 0) {
-              const n = completedWithoutReflection.length
-              const newest = completedWithoutReflection[0]
-              const oldest = completedWithoutReflection[n - 1]
-              const days = oldest ? Math.floor((Date.now() - new Date(oldest.session_date).getTime()) / 86400000) : 0
-              items.push({
-                key: 'reflections', icon: 'edit', urgency: days > 14 ? 'soon' : 'later',
-                title: `${plural(n, 'reflection', 'reflections')} to write`,
-                // The most recent first: it is the one people still remember.
-                detail: n === 1
-                  ? `For "${newest.title || terms.Session}" on ${formatDate(newest.session_date)}. A few lines while it's fresh.`
-                  : `Start with the latest, "${newest.title || terms.Session}" on ${formatDate(newest.session_date)}, while it's fresh.${days > 0 ? ` The oldest is ${days} day${days === 1 ? '' : 's'} old.` : ''}`,
-                action: 'Write this one', onAction: () => go('planner', { reflectSessionId: newest.id }),
-                secondary: n > 1 ? { label: 'See all', onClick: () => setShowReflectionsModal(true) } : null,
-              })
-            }
-            // Asked from the volunteer app; they wait until someone says yes or no.
-            const asking = canEdit('volunteers') ? openRequests(helpRequests, Object.fromEntries(sessions.map(s => [s.id, s])), today) : []
-            if (asking.length > 0) {
-              items.push({
-                key: 'volunteer_requests', icon: '🙋', urgency: requestUrgency(asking, today),
-                title: requestHeadline(asking, volunteerNames),
-                detail: requestDetail(asking),
-                action: 'Review', onAction: () => go('volunteers'),
-              })
-            }
-            if (hasModule('medical_alerts') && medicalAlertsNeedingReview > 0) {
-              items.push({
-                key: 'medical', icon: '💊', urgency: 'soon',
-                title: `${plural(medicalAlertsNeedingReview, 'medical record', 'medical records')} to check`,
-                detail: 'Not confirmed in the last six months. A quick check keeps the register safe.',
-                action: 'Check them', onAction: () => go('medical_alerts'),
-              })
-            }
-            if (hasModule('resource_booking') && checkedOutCount > 0) {
-              items.push({
-                key: 'resources', icon: '📦', urgency: 'later',
-                title: `${plural(checkedOutCount, 'item', 'items')} still signed out`,
-                detail: 'Kit or equipment that has not been marked as returned.',
-                action: "See what's out", onAction: () => go('resource_booking'),
-              })
-            }
-            if (hrAttention.show) {
-              items.push({
-                key: 'hr', icon: 'hr', urgency: hrAttention.urgent > 0 ? 'soon' : 'later',
-                title: plural(hrAttention.count, 'HR task', 'HR tasks'),
-                detail: hrAttention.urgent > 0
-                  ? `${hrAttention.urgent} overdue. Compliance checks, supervisions or case actions.`
-                  : 'Compliance checks, supervisions and case actions.',
-                action: 'Open HR', onAction: () => go('hr'),
-              })
-            }
-            return <AttentionList items={items} today={today} isMobile={isMobile} storageKey={`ls_attention_hidden_${orgId}_${session?.user?.id || 'me'}`} />
-          })()}
+        <Reveal enabled={isMobile}>
+        <div id="home-attention" {...rise(0)} style={{ ...rise(0).style, minWidth: 0, ...(isMobile ? { scrollMarginTop: 80 } : null), ...(isDesktop ? { gridColumn: 1, gridRow: 1 } : null) }}>
+          <AttentionList items={attentionItems} today={today} isMobile={isMobile} storageKey={`ls_attention_hidden_${orgId}_${session?.user?.id || 'me'}`} />
         </div>
+        </Reveal>
         {/* Today's sessions, in time order: the live cards and any register
             still open from earlier in the day. */}
-        <div {...rise(1)} style={{ ...rise(1).style, minWidth: 0, ...(isDesktop ? { gridColumn: 1, gridRow: 2 } : null) }}>
+        <Reveal enabled={isMobile}>
+        <div id="home-today" {...rise(1)} style={{ ...rise(1).style, minWidth: 0, ...(isMobile ? { scrollMarginTop: 80 } : null), ...(isDesktop ? { gridColumn: 1, gridRow: 2 } : null) }}>
       {liveHeroSession ? (
         (() => {
           const getSessionMeta = (s) => {
@@ -4481,8 +4564,9 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
         })()
       ) : null}
         </div>
-        {reviewItems.length > 0 && (hasModule('forms') || hasModule('planner')) && <div {...rise(1)} style={{ ...rise(1).style, minWidth: 0, ...(isDesktop ? { gridColumn: 1, gridRow: 3 } : null) }}>
-          <PostSessionReviewCard items={reviewItems} terms={terms}
+        </Reveal>
+        {showReviewSection && <Reveal enabled={isMobile}><div id="home-review" {...rise(1)} style={{ ...rise(1).style, minWidth: 0, ...(isMobile ? { scrollMarginTop: 80 } : null), ...(isDesktop ? { gridColumn: 1, gridRow: 3 } : null) }}>
+          <PostSessionReviewCard items={reviewItems} terms={terms} animateRing={isMobile}
             audiences={hasModule('forms') ? REVIEW_AUDIENCES : []}
             org={org} userId={session?.user?.id}
             onAsk={(s, audience) => go('forms', { feedbackSessionId: s.id, feedbackAudience: audience })}
@@ -4491,16 +4575,17 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
             onQuick={hasModule('forms') ? s => setQuickReviewFor(s) : null}
             onAll={hasModule('forms') ? () => go('forms', { section: 'reviews' }) : null}
             onQuestionnaireSent={() => requestHubReload()} />
-        </div>}
-        {(railNumbers.length > 0 || railQuickActions) && (
-          <aside aria-label="Today in numbers and quick actions" style={{ minWidth: 0, ...(isDesktop ? { gridColumn: 2, gridRow: '1 / span 3' } : null) }}>
+        </div></Reveal>}
+        {showRail && (
+          <Reveal enabled={isMobile}>
+          <aside id="home-quick" aria-label="Today in numbers and quick actions" style={{ minWidth: 0, ...(isMobile ? { scrollMarginTop: 80 } : null), ...(isDesktop ? { gridColumn: 2, gridRow: '1 / span 3' } : null) }}>
             {railNumbers.length > 0 && (
               <Panel title="Today in numbers">
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
                   {railNumbers.map(n => (
                     <button key={n.key} type="button" onClick={n.onClick} style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 44, padding: '8px 4px', border: 'none', background: 'none', cursor: 'pointer', textAlign: 'left', fontFamily: 'inherit', borderBottom: '1px solid var(--border)' }}>
                       <span aria-hidden="true" style={{ fontSize: 16, width: 24, textAlign: 'center' }}><Icon name={n.icon} /></span>
-                      <span style={{ fontSize: 22, fontWeight: 900, color: 'var(--text)', minWidth: 44 }}>{n.value}</span>
+                      <span style={{ fontSize: 22, fontWeight: 900, color: 'var(--text)', minWidth: 44 }}><CountUp value={n.value} animate={isMobile} /></span>
                       <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text2)' }}>{n.label}</span>
                     </button>
                   ))}
@@ -4527,14 +4612,16 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
               </div>
             )}
           </aside>
+          </Reveal>
         )}
         {/* Widgets: the next session counting down, what is worth planning
             for, birthdays and arrivals. Each one opens the page that
             deals with it. */}
-        <div {...rise(2)} style={{ ...rise(2).style, minWidth: 0, ...(isDesktop ? { gridColumn: '1 / -1', gridRow: 4 } : null) }}>
+        <Reveal enabled={isMobile}>
+        <div id="home-coming" {...rise(2)} style={{ ...rise(2).style, minWidth: 0, ...(isMobile ? { scrollMarginTop: 80 } : null), ...(isDesktop ? { gridColumn: '1 / -1', gridRow: 4 } : null) }}>
           <h2 style={sectionLabel}>Coming up</h2>
           <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'minmax(0,1fr)' : 'repeat(2,minmax(0,1fr))', alignItems: 'start', gap: 16 }}>
-        <div {...rise(2)} style={{ ...rise(2).style, minWidth: 0 }}>
+        <Reveal enabled={isMobile} delay={0}><div {...rise(2)} style={{ ...rise(2).style, minWidth: 0 }}>
           <NextUpCard org={org} sessions={sessions} attendance={attendance} terms={terms}
             after={strictlyTodaySessions.length ? today : undefined}
             canPlan={canEdit('planner')} hasRegisters={hasModule('registers')}
@@ -4542,36 +4629,38 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
             onOpenRegister={s => openRegisterForSession(s.id)}
             onPlan={() => go('planner', { autoOpenWizard: true })}
             onAttachRisk={canEdit('planner') ? s => go('planner', { editSessionId: s.id }) : null} />
-        </div>
-        <div {...rise(3)} style={{ ...rise(3).style, minWidth: 0 }}>
+        </div></Reveal>
+        <Reveal enabled={isMobile} delay={60}><div {...rise(3)} style={{ ...rise(3).style, minWidth: 0 }}>
           <ComingUpCard data={widgetComingUp} terms={terms} today={today} canPlan={canEdit('planner')} onPlan={date => go('planner', { autoOpenWizard: true, planDate: date })} />
-        </div>
-        {widgetBirthdays.length > 0 && <div {...rise(4)} style={{ ...rise(4).style, minWidth: 0 }}>
+        </div></Reveal>
+        {widgetBirthdays.length > 0 && <Reveal enabled={isMobile} delay={120}><div {...rise(4)} style={{ ...rise(4).style, minWidth: 0 }}>
           <BirthdaysCard items={widgetBirthdays} terms={terms} onOpen={() => go('children')} org={org}
             canEmail={['owner', 'admin', 'manager', 'staff'].includes(userProfile?.role)} senderName={userProfile?.full_name} />
-        </div>}
-        {widgetArrivals.some(w => w.count) && <div {...rise(4)} style={{ ...rise(4).style, minWidth: 0 }}>
+        </div></Reveal>}
+        {widgetArrivals.some(w => w.count) && <Reveal enabled={isMobile} delay={180}><div {...rise(4)} style={{ ...rise(4).style, minWidth: 0 }}>
           <ArrivalsCard weeks={widgetArrivals} terms={terms} onOpen={hasModule('reports') ? () => go('reports') : null} />
-        </div>}
-        <div {...rise(2)} style={{ ...rise(2).style, minWidth: 0 }}>
+        </div></Reveal>}
+        <Reveal enabled={isMobile} delay={240}><div {...rise(2)} style={{ ...rise(2).style, minWidth: 0 }}>
           <WeekAheadCard sessions={upcomingSessions.filter(s => s.session_date > today)} today={today} primary={primary} terms={terms}
             onOpenSession={setInfoModalSession} onPlan={canEdit('planner') ? () => go('planner', { autoOpenWizard: true }) : null}
             onCalendar={() => go('calendar')} onRegisters={hasModule('registers') ? () => go('registers') : null} />
-        </div>
+        </div></Reveal>
           </div>
         </div>
+        </Reveal>
         {/* Explore: useful, but never urgent, so it lives at the bottom. */}
-        <div {...rise(3)} style={{ ...rise(3).style, minWidth: 0, ...(isDesktop ? { gridColumn: '1 / -1', gridRow: 5 } : null) }}>
+        <Reveal enabled={isMobile}>
+        <div id="home-explore" {...rise(3)} style={{ ...rise(3).style, minWidth: 0, ...(isMobile ? { scrollMarginTop: 80 } : null), ...(isDesktop ? { gridColumn: '1 / -1', gridRow: 5 } : null) }}>
           <h2 style={sectionLabel}>Explore</h2>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16, minWidth: 0 }}>
-        <div {...rise(1)} style={{ ...rise(1).style, gridColumn: '1 / -1', minWidth: 0 }}>
+        <Reveal enabled={isMobile} delay={0}><div {...rise(1)} style={{ ...rise(1).style, gridColumn: '1 / -1', minWidth: 0 }}>
           <ActivityShuffle key={JSON.stringify([orgId, session?.user?.id])} orgId={orgId} userId={session?.user?.id}
             today={today} canPlan={canEdit('planner')} />
-        </div>
-        {quickJumpActions.length > 0 && <div {...rise(1)} style={{ ...rise(1).style, minWidth: 0 }}>
+        </div></Reveal>
+        {quickJumpActions.length > 0 && <Reveal enabled={isMobile} delay={60}><div {...rise(1)} style={{ ...rise(1).style, minWidth: 0 }}>
           <Panel title="Shortcuts"><QuickJump isMobile={isMobile} primary={primary} actions={quickJumpActions} wide /></Panel>
-        </div>}
-        {activeProject && <div {...rise(3)} style={{ ...rise(3).style, gridColumn: '1 / -1', minWidth: 0 }}>
+        </div></Reveal>}
+        {activeProject && <Reveal enabled={isMobile} delay={120}><div {...rise(3)} style={{ ...rise(3).style, gridColumn: '1 / -1', minWidth: 0 }}>
           {activeProject && (
             <div style={{
               background: 'linear-gradient(135deg, var(--org-a10), var(--org-secondary-soft))',
@@ -4605,15 +4694,15 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
           )}
 
 
-        </div>}
+        </div></Reveal>}
         {/* Learning and impact wait until there is something to learn from:
             on day one they were two panels of zeros explaining themselves. */}
-        {hasModule('reports') && sessionsRunThisMonth > 0 && <div {...rise(4)} style={{ ...rise(4).style, minWidth: 0 }}><LearningBrief reflections={reflections} sessions={sessions} today={today} primary={primary} terms={terms} onOpen={() => go('reports')} /></div>}
-        {(weather || (weatherError && ['owner', 'admin'].includes(userProfile?.role))) && <div {...rise(5)} style={{ ...rise(5).style, minWidth: 0 }}>
+        {hasModule('reports') && sessionsRunThisMonth > 0 && <Reveal enabled={isMobile} delay={180}><div {...rise(4)} style={{ ...rise(4).style, minWidth: 0 }}><LearningBrief reflections={reflections} sessions={sessions} today={today} primary={primary} terms={terms} onOpen={() => go('reports')} /></div></Reveal>}
+        {(weather || (weatherError && ['owner', 'admin'].includes(userProfile?.role))) && <Reveal enabled={isMobile} delay={240}><div {...rise(5)} style={{ ...rise(5).style, minWidth: 0 }}>
           <WeatherStrip weather={weather} weatherError={weatherError} icon={weather ? weatherFromCode(weather.code).icon : '🌡️'} label={weather ? weatherFromCode(weather.code).label : ''} primary={primary}
             onSetup={['owner', 'admin'].includes(userProfile?.role) ? () => go('settings') : null} />
-        </div>}
-        {hasModule('reports') && (sessionsRunThisMonth > 0 || reachedThisMonth > 0) && <div {...rise(6)} style={{ ...rise(6).style, gridColumn: '1 / -1', minWidth: 0 }}>
+        </div></Reveal>}
+        {hasModule('reports') && (sessionsRunThisMonth > 0 || reachedThisMonth > 0) && <Reveal enabled={isMobile} delay={300}><div {...rise(6)} style={{ ...rise(6).style, gridColumn: '1 / -1', minWidth: 0 }}>
           <Panel title="Impact snapshot · this month" right={<button onClick={() => go('reports')} style={sectionLinkBtn('var(--org-ink)')}>Explore reports →</button>}>
             <GlanceStats isMobile={isMobile} stats={[
               { key: 'children', value: reachedThisMonth, label: `${terms.People} reached`, bg: 'var(--org-a10)', colour: 'var(--org-ink)', onClick: () => go('reports') },
@@ -4625,11 +4714,13 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
               {monthAttendance.marked ? `${monthAttendance.present} of ${monthAttendance.marked} marked places attended this month. Unmarked places are excluded.` : 'Attendance insights appear once registers are marked. Unmarked places are not counted as absences.'}
             </p>
           </Panel>
-        </div>}
-        {hasModule('messaging') && ['admin', 'owner', 'manager', 'staff'].includes(userProfile?.role) && <div {...rise(7)} style={{ ...rise(7).style, gridColumn: '1 / -1' }}><AnnouncementsPanel orgId={orgId} primary={primary} userId={session?.user?.id} /></div>}
+        </div></Reveal>}
+        {hasModule('messaging') && ['admin', 'owner', 'manager', 'staff'].includes(userProfile?.role) && <Reveal enabled={isMobile} delay={360}><div {...rise(7)} style={{ ...rise(7).style, gridColumn: '1 / -1' }}><AnnouncementsPanel orgId={orgId} primary={primary} userId={session?.user?.id} /></div></Reveal>}
           </div>
         </div>
+        </Reveal>
         {showTrialDays && (
+          <Reveal enabled={isMobile}>
           <div style={{ minWidth: 0, ...(isDesktop ? { gridColumn: '1 / -1', gridRow: 6 } : null) }}>
             <div style={{ border: '1.5px dashed var(--border)', borderRadius: 12, padding: '10px 14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
               <span style={{ fontSize: 13, color: trialDaysLeft <= 3 ? '#DC2626' : 'var(--text2)', fontWeight: 600 }}>
@@ -4642,8 +4733,11 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
               )}
             </div>
           </div>
+          </Reveal>
         )}
       </section>
+
+      {isMobile && <BackToTopPill visible={showTopPill} onClick={scrollHomeToTop} />}
 
         {quickReviewFor && (
           <QuickReviewSheet org={org} session={quickReviewFor} userId={session?.user?.id} onClose={() => setQuickReviewFor(null)}
