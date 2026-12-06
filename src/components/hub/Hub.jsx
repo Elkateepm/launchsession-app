@@ -9,6 +9,8 @@ import { useCoalescedReload } from "../../lib/coalescedReload";
 import { useOrgSettings } from "../../hooks/useOrgSettings";
 import CauseForConcernForm from "../safeguarding/CauseForConcernForm";
 import ReportChips from "../incidents/ReportChips";
+import ReportShareSheet from "../incidents/ReportShareSheet";
+import QuickActionsPanel from './QuickActionsPanel';
 import LiveRegister from "../registers/LiveRegister";
 import EndSessionFlow from "../registers/EndSessionFlow";
 import OverrunRow from './OverrunRow'
@@ -3437,6 +3439,8 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
   };
 
   const [closingSession, setClosingSession] = useState(null)
+  const [shareOpen, setShareOpen] = useState(false)
+  const [loggedRefresh, setLoggedRefresh] = useState(0)
   const [todaySessionsView, setTodaySessionsView] = useState('active')
   const [attendanceBreakdownSession, setAttendanceBreakdownSession] = useState(null)
   const [timeBreakdownSession, setTimeBreakdownSession] = useState(null)
@@ -3487,6 +3491,39 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
   }, [orgId, reviewIds]); // eslint-disable-line react-hooks/exhaustive-deps
   const reviewItems = useMemo(() => postSessionReviewItems(sessions, { reflections, today, ...reviewCounts }), [sessions, reflections, today, reviewCounts]);
   const widgetArrivals = useMemo(() => hasModule('registers') ? weeklyArrivals(attendance, sessions, today) : [], [attendance, sessions, today]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Quick actions follow the day: registers that ended but were never
+  // closed, sessions with nobody on them, the oldest reflection still due.
+  // An ended session counts as still open until its register is closed
+  // (closed_at set), the same rule the Today's sessions list uses.
+  const openRegisters = useMemo(() => todaySessions.filter(s => {
+    if (s.closed_at || s.cancelled_at) return false
+    const end = sessionEndsAt(s)
+    return !!end && end <= cardNow
+  }), [todaySessions, cardNow])
+  const signedInBySession = useMemo(() => {
+    const map = {}
+    openRegisters.forEach(s => { map[s.id] = getLiveSessionStats(s).signedIn })
+    return map
+  }, [openRegisters, attendance]) // eslint-disable-line react-hooks/exhaustive-deps
+  const signedInStill = useMemo(() => Object.values(signedInBySession).reduce((n, v) => n + v, 0), [signedInBySession])
+  const oldestReflection = (reviewItems.find(i => i.reflectionDue) || {}).session || null
+  const reflectionsDue = reviewItems.filter(i => i.reflectionDue).length
+  // A concern or injury defaults to the session that needs attention first:
+  // an open register, else the first of today's sessions, else unattached.
+  const defaultReportSession = openRegisters[0] || todaySessions[0] || null
+  const canCloseRegisters = canEdit('registers') && ['admin', 'owner', 'staff'].includes(userProfile?.role)
+  // After assigning staff from the quick actions, reload the staff lists so
+  // the Team-on count and the session cards update without a full reload.
+  const reloadSessionStaff = () => loadSessionStaff(todaySessionIdsKey ? todaySessionIdsKey.split(',') : [])
+  const railQuickActions = (
+    (canCloseRegisters && todaySessions.some(s => !s.closed_at)) ||
+    (canEdit('planner') && todaySessions.some(s => !s.closed_at)) ||
+    (canEdit('planner') && reviewItems.length > 0) ||
+    canRaiseConcern ||
+    ['owner', 'admin', 'manager', 'staff'].includes(userProfile?.role) ||
+    canEdit('people')
+  );
+
   if (loading) return <div style={styles.page}><div style={styles.loading}>Loading...</div></div>;
 
   const dayOverview = todayOverview(sessions, attendance, sessionStaffList, today);
@@ -3498,11 +3535,6 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
     hasModule('registers') && { key: 'arrived', icon: 'check', value: dayOverview.arrived, label: 'Arrived', onClick: () => go('registers') },
     { key: 'staff', icon: 'team', value: dayOverview.staff, label: 'Team on', onClick: () => go('planner') },
   ].filter(Boolean).filter(n => n.value);
-  // The rail's quick actions are the same chips the hero used to carry, so
-  // they only show when ReportChips would render something: a concern can be
-  // raised, or the role can log an injury (owner/admin/manager/staff). Without
-  // this the panel would render as an empty titled card for a volunteer.
-  const railQuickActions = !todayHasLiveSession && (canRaiseConcern || ['owner', 'admin', 'manager', 'staff'].includes(userProfile?.role));
   const pad = isMobile ? 16 : 22;
   // Staggered entrance for Home's sections, top to bottom.
   const rise = (n) => ({ className: 'ls-rise', style: { animationDelay: `${80 + n * 70}ms` } });
@@ -4477,9 +4509,21 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
             )}
             {railQuickActions && (
               <div style={{ marginTop: 16 }}>
-                <Panel title="Quick actions">
-                  <ReportChips org={org} userProfile={userProfile} people={children} linkedSession={null} canRaiseConcern={canRaiseConcern} onRaiseConcern={raiseConcern} isMobile={isMobile} onOpenAccidentBook={hasModule('safeguarding') ? openAccidentBook : null} variant="light" />
-                </Panel>
+                <QuickActionsPanel
+                  org={org} userProfile={userProfile} people={children} terms={terms} today={today} isMobile={isMobile}
+                  todaySessions={todaySessions} sessionStaffList={sessionStaffList}
+                  openRegisters={openRegisters} signedInBySession={signedInBySession} signedInStill={signedInStill}
+                  oldestReflection={oldestReflection} reflectionsDue={reflectionsDue} reviewCount={reviewItems.length}
+                  canCloseRegisters={canCloseRegisters} canAssignStaff={canEdit('planner')} canReflect={canEdit('planner')}
+                  canRaiseConcern={canRaiseConcern} canLogInjury={['owner', 'admin', 'manager', 'staff'].includes(userProfile?.role)}
+                  canShare={['owner', 'admin', 'manager', 'staff'].includes(userProfile?.role)}
+                  canPlanSession={canEdit('planner') && todaySessions.length > 0} canAddPerson={canEdit('people')}
+                  defaultSession={defaultReportSession}
+                  onCloseRegister={setClosingSession} onReflect={openReflect} onStaffAssigned={reloadSessionStaff}
+                  onRaiseConcern={raiseConcern} onShare={() => setShareOpen(true)}
+                  onNewSession={() => go('planner', { autoOpenWizard: true })} onAddPerson={() => setAddPersonWay('choose')}
+                  onOpenAccidentBook={hasModule('safeguarding') ? openAccidentBook : null}
+                  loggedRefresh={loggedRefresh} />
               </div>
             )}
           </aside>
@@ -4632,11 +4676,13 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
               session={session}
               initialSession={concernSession}
               onClose={() => { setShowConcernForm(false); setConcernSession(null) }}
-              onSubmitted={() => {}}
+              onSubmitted={() => setLoggedRefresh(r => r + 1)}
             />
           </div>
         </>
       )}
+
+      {shareOpen && <ReportShareSheet org={org} userProfile={userProfile} onClose={() => setShareOpen(false)} />}
 
       {addPersonWay === 'choose' && <AddPersonChooser terms={terms} onPick={setAddPersonWay} onClose={() => setAddPersonWay(null)} />}
       {addPersonWay === 'form' && <AddChildQuickModal org={org} onClose={() => setAddPersonWay(null)} onAdded={() => setAddPersonWay(null)} />}
