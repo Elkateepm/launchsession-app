@@ -184,3 +184,47 @@ test('on a trial, Home ends with a small footer strip that opens billing', async
   fireEvent.click(screen.getByRole('button', { name: 'Choose a plan →' }))
   expect(onNavigate).toHaveBeenCalledWith('settings', { section: 'billing' })
 })
+
+test('quick actions follow the day: open registers, missing staff, oldest reflection', async () => {
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date())
+  const ended = { id: 's1', org_id: org.id, title: 'Running Group', session_date: today, start_time: '00:00', end_time: '00:00', location: 'Hall' }
+  const attendanceRows = [
+    { id: 'a1', session_id: 's1', child_id: 'c1', status: 'signed_in' },
+    { id: 'a2', session_id: 's1', child_id: 'c2', status: 'signed_in' },
+  ]
+  supabase.from.mockImplementation(table => {
+    const data = table === 'sessions' ? [ended] : table === 'attendance' ? attendanceRows : []
+    const query = { then: resolve => Promise.resolve({ data, error: null }).then(resolve) }
+    for (const method of ['select', 'eq', 'order', 'is', 'in', 'not', 'limit', 'gte', 'lte', 'single']) query[method] = () => query
+    return query
+  })
+  const fullOrg = { ...org, modules: ['reports', 'registers', 'safeguarding', 'forms'] }
+  render(<Hub org={fullOrg} userProfile={{ role: 'admin' }} onNavigate={jest.fn()} />)
+  await screen.findByRole('region', { name: 'Daily command centre' })
+  expect(screen.getByText('Quick actions')).toBeInTheDocument()
+  expect(screen.getByText('3 need you now')).toBeInTheDocument()
+  expect(screen.getByText(/1 still open · 2 young people still signed in/)).toBeInTheDocument()
+  expect(screen.getByText(/Team on is 0 for all 1 session/)).toBeInTheDocument()
+  expect(screen.getByText(/Running Group · waiting since/)).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: /Close today\u2019s registers/ }))
+  const dialog = await screen.findByRole('dialog', { name: "Close today's registers" })
+  expect(within(dialog).getByText('Running Group')).toBeInTheDocument()
+  expect(within(dialog).getByText(/2 still signed in/)).toBeInTheDocument()
+})
+
+test('a volunteer gets the concern action but no register or injury actions', async () => {
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date())
+  const ended = { id: 's1', org_id: org.id, title: 'Running Group', session_date: today, start_time: '00:00', end_time: '00:00', location: 'Hall' }
+  supabase.from.mockImplementation(table => {
+    const data = table === 'sessions' ? [ended] : []
+    const query = { then: resolve => Promise.resolve({ data, error: null }).then(resolve) }
+    for (const method of ['select', 'eq', 'order', 'is', 'in', 'not', 'limit', 'gte', 'lte', 'single']) query[method] = () => query
+    return query
+  })
+  const fullOrg = { ...org, modules: ['reports', 'registers', 'safeguarding', 'forms'] }
+  render(<Hub org={fullOrg} userProfile={{ role: 'volunteer' }} onNavigate={jest.fn()} />)
+  await screen.findByRole('region', { name: 'Daily command centre' })
+  expect(screen.getByRole('button', { name: /Raise a concern/ })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /Close today\u2019s registers/ })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /Log an injury/ })).not.toBeInTheDocument()
+})
