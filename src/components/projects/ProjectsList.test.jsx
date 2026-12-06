@@ -57,6 +57,9 @@ test('spotlights the live project and groups the rest', async () => {
   expect(screen.getByText('In progress')).toBeInTheDocument()
   expect(screen.queryByText('Happening now')).toBeNull()
   expect(screen.queryByText('Live')).toBeNull()
+  // The strip at the top says what is on now: nothing today, next up Friday.
+  expect(screen.getByText('Nothing on today')).toBeInTheDocument()
+  expect(screen.getByText(/Next up: Autumn scheme · Fri 27 Nov/)).toBeInTheDocument()
   expect(screen.getByRole('heading', { name: /Coming up/ })).toBeInTheDocument()
   expect(screen.getByRole('heading', { name: /Finished/ })).toBeInTheDocument()
   expect(screen.getByText('Together so far')).toBeInTheDocument()
@@ -87,6 +90,7 @@ test('only a session actually running is live; the rest say on today or name the
   // The residential is the spotlight and is live now.
   expect(await screen.findByRole('heading', { name: 'Residential week' })).toBeInTheDocument()
   expect(screen.getByText('Live now')).toBeInTheDocument()
+  expect(screen.getByText(/Live now — Residential week/)).toBeInTheDocument()
   expect(screen.getByRole('heading', { name: /In progress/ })).toBeInTheDocument()
   expect(screen.getByText('On today')).toBeInTheDocument()
   expect(screen.getByText('In progress', { selector: 'span' })).toBeInTheDocument()

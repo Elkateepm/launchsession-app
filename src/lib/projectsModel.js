@@ -79,6 +79,33 @@ export function nextSession(st, today) {
   return st.sessions.find(s => s.status !== 'draft' && s.session_date > today) || null
 }
 
+/**
+ * What is on right now, across every project inside its dates: anything
+ * running this minute, anything on today, or the next thing coming up.
+ * Answers "what's on now?" in one line at the top of the page.
+ */
+export function currentSummary(projects, stats, today, now = new Date()) {
+  const running = projects.filter(p => projectPhase(p, today) === 'live')
+  if (!running.length) return { kind: 'none', items: [] }
+  const withState = running.map(p => {
+    const st = statsFor(stats, p.id)
+    const state = projectTodayState(st, today, now)
+    const todays = st.sessions.filter(s => s.status !== 'draft' && spansDay(s, today))
+    const session = state === 'live-now'
+      ? todays.find(s => sessionPhase(s, now) === 'live')
+      : todays[0] || nextSession(st, today)
+    return { project: p, state, session }
+  })
+  const byStart = (a, b) => `${a.session?.session_date || ''}T${a.session?.start_time || ''}`.localeCompare(`${b.session?.session_date || ''}T${b.session?.start_time || ''}`)
+  const live = withState.filter(x => x.state === 'live-now').sort(byStart)
+  if (live.length) return { kind: 'live-now', items: live }
+  const onToday = withState.filter(x => x.state === 'on-today').sort(byStart)
+  if (onToday.length) return { kind: 'on-today', items: onToday }
+  const next = withState.filter(x => x.session).sort(byStart)
+  if (next.length) return { kind: 'next', items: [next[0]] }
+  return { kind: 'none', items: [] }
+}
+
 /** Day N of M, counting today. */
 export function progressOf(st, today) {
   const done = st.dates.filter(d => d < today).length
@@ -110,9 +137,11 @@ export function arrangeProjects(projects, today, stats, now = new Date()) {
       const ra = rank[projectTodayState(statsFor(stats, a.id), today, now)]
       const rb = rank[projectTodayState(statsFor(stats, b.id), today, now)]
       if (ra !== rb) return ra - rb
-      const na = nextSession(statsFor(stats, a.id), today)?.session_date || '9999'
-      const nb = nextSession(statsFor(stats, b.id), today)?.session_date || '9999'
-      if (na !== nb) return na.localeCompare(nb)
+      const na = nextSession(statsFor(stats, a.id), today)
+      const nb = nextSession(statsFor(stats, b.id), today)
+      const ka = na ? `${na.session_date}T${na.start_time || ''}` : '9999'
+      const kb = nb ? `${nb.session_date}T${nb.start_time || ''}` : '9999'
+      if (ka !== kb) return ka.localeCompare(kb)
     }
     return a.start_date.localeCompare(b.start_date)
   })

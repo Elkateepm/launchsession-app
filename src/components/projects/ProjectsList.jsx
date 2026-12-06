@@ -9,7 +9,7 @@ import { orgBrand, OrgLogo } from '../shared/OrgPageHero'
 import { holidaySuggestions } from '../../lib/projectSuggestions'
 import {
   projectPhase, buildProjectStats, statsFor, progressOf, relativeDays, daysBetween,
-  arrangeProjects, togetherSoFar, unplannedHoliday, projectTodayState, nextSession,
+  arrangeProjects, togetherSoFar, unplannedHoliday, projectTodayState, nextSession, currentSummary,
 } from '../../lib/projectsModel'
 import ProjectWizard, { PROJECT_TYPES } from './ProjectWizard'
 
@@ -181,8 +181,49 @@ function Together({ totals, terms, isMobile }) {
   )
 }
 
-function SectionHead({ id, title, count, note }) {
+// ── What is on right now ────────────────────────────────────────────────
+// One strip at the top answering "what's on now?" before any scrolling:
+// something running this minute, something on today, or the next thing up.
+function CurrentStrip({ summary, anyRunning, onOpen }) {
+  if (summary.kind === 'none' && !anyRunning) return null
+  const live = summary.kind === 'live-now'
+  const dot = (glow) => <span aria-hidden="true" style={{ width: 9, height: 9, borderRadius: 99, flexShrink: 0, background: glow ? 'var(--ok-text)' : 'var(--text-faint)', boxShadow: glow ? '0 0 0 4px var(--ok-bg)' : 'none' }} />
+  const row = (key, main, sub, projectId, glow) => (
+    <button key={key} type="button" onClick={() => onOpen(projectId)} style={{
+      display: 'flex', alignItems: 'center', gap: 10, width: '100%', minHeight: 44, padding: '8px 14px',
+      background: 'none', border: 'none', cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left', boxSizing: 'border-box',
+    }}>
+      {dot(glow)}
+      <span style={{ flex: 1, minWidth: 0, fontSize: 13.5, color: 'var(--text)' }}>
+        <strong style={{ fontWeight: 900 }}>{main}</strong>
+        {sub && <span style={{ color: 'var(--text3)', fontWeight: 600 }}> · {sub}</span>}
+      </span>
+      <span aria-hidden="true" style={{ color: 'var(--text-faint)', fontSize: 18, lineHeight: 1 }}>›</span>
+    </button>
+  )
   return (
+    <section aria-label="What is on now" style={{
+      ...cardStyle, marginBottom: 16, padding: '4px 0', overflow: 'hidden',
+      background: live ? 'var(--ok-bg)' : 'var(--surface)',
+      borderColor: live ? 'transparent' : undefined,
+    }}>
+      {summary.kind === 'live-now' && summary.items.slice(0, 3).map(({ project, session }) =>
+        row(project.id, `Live now — ${project.name}`, session?.end_time ? `until ${session.end_time.slice(0, 5)}` : null, project.id, true))}
+      {summary.kind === 'on-today' && summary.items.slice(0, 3).map(({ project, session }) =>
+        row(project.id, `On today — ${project.name}`, session?.start_time ? session.start_time.slice(0, 5) : null, project.id, true))}
+      {summary.kind === 'next' && summary.items.map(({ project, session }) =>
+        row(project.id, 'Nothing on today', `Next up: ${project.name} · ${withDay(session.session_date)}${session.start_time ? ` · ${session.start_time.slice(0, 5)}` : ''}`, project.id, false))}
+      {summary.kind === 'none' && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 44, padding: '8px 14px', boxSizing: 'border-box' }}>
+          {dot(false)}
+          <span style={{ fontSize: 13.5, color: 'var(--text)' }}><strong style={{ fontWeight: 900 }}>Nothing on today</strong></span>
+        </div>
+      )}
+    </section>
+  )
+}
+
+function SectionHead({ id, title, count, note }) {  return (
     <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10, margin: '0 2px 10px' }}>
       <h2 id={id} style={{ margin: 0, fontSize: 16, fontWeight: 900, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 8 }}>
         {title}
@@ -389,6 +430,8 @@ export default function ProjectsList({ org, session, onNavigate }) {
     return q ? projects.filter(p => `${p.name} ${p.description || ''}`.toLowerCase().includes(q)) : projects
   }, [projects, search])
   const { spotlight, sections } = useMemo(() => arrangeProjects(shown, today, stats, now), [shown, today, stats, now])
+  const summary = useMemo(() => currentSummary(projects, stats, today, now), [projects, stats, today, now])
+  const anyRunning = useMemo(() => projects.some(p => projectPhase(p, today) === 'live'), [projects, today])
   const totals = useMemo(() => togetherSoFar(projects, stats, today), [projects, stats, today])
   const open = id => onNavigate && onNavigate('projects', { projectId: id })
 
@@ -413,6 +456,7 @@ export default function ProjectsList({ org, session, onNavigate }) {
         <EmptyProjects holidays={holidays} terms={terms} onCreate={key => setWizard({ holiday: key })} />
       ) : (
         <>
+          {!search && <CurrentStrip summary={summary} anyRunning={anyRunning} onOpen={open} />}
           {spotlight && !search && (
             <Spotlight org={org} project={spotlight} st={statsFor(stats, spotlight.id)} today={today} now={now} isMobile={isMobile} terms={terms} onOpen={() => open(spotlight.id)} />
           )}

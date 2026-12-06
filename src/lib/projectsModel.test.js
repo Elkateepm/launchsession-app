@@ -1,4 +1,4 @@
-import { projectPhase, buildProjectStats, statsFor, progressOf, relativeDays, arrangeProjects, togetherSoFar, unplannedHoliday, projectTodayState, nextSession } from './projectsModel'
+import { projectPhase, buildProjectStats, statsFor, progressOf, relativeDays, arrangeProjects, togetherSoFar, unplannedHoliday, projectTodayState, nextSession, currentSummary } from './projectsModel'
 
 const today = '2026-11-26'
 const P = (id, start, end, extra = {}) => ({ id, name: id, start_date: start, end_date: end, ...extra })
@@ -107,4 +107,29 @@ test('in-progress ordering puts what is on today first, and the spotlight follow
   const r = arrangeProjects([weekly, tonight, running], today, stats, at10)
   expect(r.spotlight).toBe(running)
   expect(r.sections).toEqual([{ key: 'live', title: 'In progress', list: [tonight, weekly] }])
+})
+
+test('the current summary says what is on now, on today, or next up', () => {
+  const at10 = new Date('2026-11-26T10:00:00Z')
+  const weekly = P('weekly', '2026-03-08', '2027-02-17')
+  const tonight = P('tonight', '2026-11-20', '2026-11-30')
+  const running = P('running', '2026-11-25', '2026-11-27')
+  const stats = buildProjectStats([
+    { id: 'w1', project_id: 'weekly', session_date: '2026-12-08', start_time: '19:00:00' },
+    { id: 'w2', project_id: 'weekly', session_date: '2026-12-01', start_time: '16:00:00' },
+    { id: 't1', project_id: 'tonight', session_date: '2026-11-26', start_time: '18:00:00', end_time: '20:00:00' },
+    { id: 'r1', project_id: 'running', session_date: '2026-11-26', start_time: '09:00:00', end_time: '11:00:00' },
+  ], [])
+  const live = currentSummary([weekly, tonight, running], stats, today, at10)
+  expect(live.kind).toBe('live-now')
+  expect(live.items.map(x => x.project.id)).toEqual(['running'])
+  const onToday = currentSummary([weekly, tonight], stats, today, at10)
+  expect(onToday.kind).toBe('on-today')
+  expect(onToday.items[0].session.id).toBe('t1')
+  const next = currentSummary([weekly], stats, today, at10)
+  expect(next.kind).toBe('next')
+  expect(next.items[0].session.id).toBe('w2')
+  expect(currentSummary([P('soon', '2026-12-21', '2027-01-01')], stats, today, at10)).toEqual({ kind: 'none', items: [] })
+  const spent = buildProjectStats([{ id: 's1', project_id: 'weekly', session_date: '2026-11-24' }], [])
+  expect(currentSummary([weekly], spent, today, at10)).toEqual({ kind: 'none', items: [] })
 })
