@@ -2,6 +2,8 @@
 // sessions and their registers. Pure, so the spotlight, the cards and the
 // totals cannot disagree. Modelled on the Solidarity Sports hub's Projects page.
 
+import { sessionPhase } from './sessionPhase'
+
 const DAY = 86400000
 const day = iso => new Date(`${iso}T12:00:00`)
 export const daysBetween = (a, b) => Math.round((day(b) - day(a)) / DAY)
@@ -50,6 +52,33 @@ export function buildProjectStats(sessions = [], attendance = []) {
 const EMPTY = { sessions: [], dates: [], attended: new Set(), checkIns: 0, trips: 0, tripDates: [] }
 export const statsFor = (stats, id) => stats.get(id) || EMPTY
 
+// Does this session's span include the day? Multi-day trips and residentials
+// count for every day they cover, matching sessionPhase.
+function spansDay(s, today) {
+  if (!s.session_date || s.session_date > today) return false
+  const multiDay = ['trip', 'residential', 'holiday'].includes(s.session_type)
+  const end = multiDay && s.end_date > s.session_date ? s.end_date : s.session_date
+  return today <= end
+}
+
+/**
+ * For a project inside its dates: is a session actually running right now,
+ * is one on today, or is it simply between sessions? Being inside the
+ * project's date range is not "live" — a weekly programme is between
+ * sessions most of the week.
+ */
+export function projectTodayState(st, today, now = new Date()) {
+  const todays = st.sessions.filter(s => s.status !== 'draft' && spansDay(s, today))
+  if (todays.some(s => sessionPhase(s, now) === 'live')) return 'live-now'
+  if (todays.length) return 'on-today'
+  return 'in-progress'
+}
+
+/** The next session still to come, drafts left out. */
+export function nextSession(st, today) {
+  return st.sessions.find(s => s.status !== 'draft' && s.session_date > today) || null
+}
+
 /** Day N of M, counting today. */
 export function progressOf(st, today) {
   const done = st.dates.filter(d => d < today).length
@@ -69,12 +98,24 @@ export function relativeDays(n) {
 }
 
 /**
- * The project that matters today, then the rest in sections: what is on now,
- * what is coming (soonest first), what has finished (latest first).
+ * The project that matters today, then the rest in sections: what is in
+ * progress (anything actually on today first, then by next session), what
+ * is coming (soonest first), what has finished (latest first).
  */
-export function arrangeProjects(projects, today) {
+export function arrangeProjects(projects, today, stats, now = new Date()) {
   const by = phase => projects.filter(p => projectPhase(p, today) === phase)
-  const live = by('live').sort((a, b) => a.start_date.localeCompare(b.start_date))
+  const rank = { 'live-now': 0, 'on-today': 1, 'in-progress': 2 }
+  const live = by('live').sort((a, b) => {
+    if (stats) {
+      const ra = rank[projectTodayState(statsFor(stats, a.id), today, now)]
+      const rb = rank[projectTodayState(statsFor(stats, b.id), today, now)]
+      if (ra !== rb) return ra - rb
+      const na = nextSession(statsFor(stats, a.id), today)?.session_date || '9999'
+      const nb = nextSession(statsFor(stats, b.id), today)?.session_date || '9999'
+      if (na !== nb) return na.localeCompare(nb)
+    }
+    return a.start_date.localeCompare(b.start_date)
+  })
   const upcoming = by('upcoming').sort((a, b) => a.start_date.localeCompare(b.start_date))
   const finished = by('finished').sort((a, b) => b.end_date.localeCompare(a.end_date))
   const unscheduled = by('unscheduled')
@@ -84,7 +125,7 @@ export function arrangeProjects(projects, today) {
   return {
     spotlight,
     sections: [
-      { key: 'live', title: 'Happening now', list: rest(live) },
+      { key: 'live', title: 'In progress', list: rest(live) },
       { key: 'upcoming', title: 'Coming up', list: rest(upcoming) },
       { key: 'finished', title: 'Finished', list: rest(finished) },
       { key: 'unscheduled', title: 'No dates yet', list: rest(unscheduled) },

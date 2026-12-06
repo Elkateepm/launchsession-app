@@ -9,13 +9,13 @@ import { orgBrand, OrgLogo } from '../shared/OrgPageHero'
 import { holidaySuggestions } from '../../lib/projectSuggestions'
 import {
   projectPhase, buildProjectStats, statsFor, progressOf, relativeDays, daysBetween,
-  arrangeProjects, togetherSoFar, unplannedHoliday,
+  arrangeProjects, togetherSoFar, unplannedHoliday, projectTodayState, nextSession,
 } from '../../lib/projectsModel'
 import ProjectWizard, { PROJECT_TYPES } from './ProjectWizard'
 
 // Projects: the one that matters today in the organisation's colours, what
-// every project has added up to, then the rest by where they are -- happening
-// now, coming up, finished. Laid out after the Solidarity Sports hub's
+// every project has added up to, then the rest by where they are -- in
+// progress, coming up, finished. Laid out after the Solidarity Sports hub's
 // Projects page. It replaced a filtered list of name, date and day count,
 // which said nothing about whether a project was going well.
 
@@ -67,14 +67,17 @@ export function DayRibbon({ dates, today, onDark, max = 40 }) {
 }
 
 // ── Spotlight ───────────────────────────────────────────────────────────
-function Spotlight({ org, project, st, today, isMobile, terms, onOpen }) {
+function Spotlight({ org, project, st, today, now, isMobile, terms, onOpen }) {
   const brand = orgBrand(org)
   const phase = projectPhase(project, today)
   const prog = progressOf(st, today)
   const next = st.sessions.find(s => (s.end_date || s.session_date) >= today)
   let eyebrow, stats, caption
   if (phase === 'live') {
-    eyebrow = 'Happening now'
+    // Inside its dates is not the same as on now: only a session actually
+    // running earns "Live now".
+    const state = projectTodayState(st, today, now)
+    eyebrow = state === 'live-now' ? 'Live now' : state === 'on-today' ? 'On today' : 'In progress'
     stats = [
       [`${prog.dayNumber}/${prog.total}`, prog.isToday ? `day ${prog.dayNumber}, today` : 'days delivered'],
       [nf(st.attended.size), `${terms.people} so far`],
@@ -114,7 +117,7 @@ function Spotlight({ org, project, st, today, isMobile, terms, onOpen }) {
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 14 }}>
             <OrgLogo org={org} height={isMobile ? 34 : 40} maxWidth={140} />
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '6px 12px', borderRadius: 99, background: '#0000002e', border: '1px solid #ffffff2e', fontSize: 12, fontWeight: 800, letterSpacing: 0.2 }}>
-              <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: 99, background: phase === 'live' ? '#4ADE80' : brand.accent, boxShadow: phase === 'live' ? '0 0 0 4px #4ADE8040' : 'none' }} />
+              <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: 99, background: eyebrow === 'Live now' || eyebrow === 'On today' ? '#4ADE80' : brand.accent, boxShadow: eyebrow === 'Live now' ? '0 0 0 4px #4ADE8040' : 'none' }} />
               {eyebrow}
             </span>
           </div>
@@ -191,21 +194,42 @@ function SectionHead({ id, title, count, note }) {
 }
 
 const PILLS = {
-  live: { tone: 'ok', text: () => 'Live' },
   upcoming: { tone: 'info', text: (p, today) => `Starts ${relativeDays(daysBetween(today, p.start_date))}` },
   finished: { tone: 'surface', text: () => 'Finished' },
   unscheduled: { tone: 'warn', text: () => 'No dates' },
   cancelled: { tone: 'danger', text: p => (p.status === 'archived' ? 'Archived' : 'Cancelled') },
 }
 
+// A project inside its dates is only "Live now" while a session is actually
+// running; on a day with a session it is "On today", and between sessions
+// it is simply in progress, with the next session named.
+const TODAY_PILLS = {
+  'live-now': { tone: 'ok', text: 'Live now', dot: true },
+  'on-today': { tone: 'ok', text: 'On today', dot: true },
+  'in-progress': { tone: 'info', text: 'In progress', dot: false },
+}
+
 // ── Project card ────────────────────────────────────────────────────────
-function ProjectCard({ project, st, today, terms, onOpen }) {
+function ProjectCard({ project, st, today, now, terms, onOpen }) {
   const phase = projectPhase(project, today)
   const prog = progressOf(st, today)
-  const pill = PILLS[phase]
+  const todayState = phase === 'live' ? projectTodayState(st, today, now) : null
+  const pill = todayState ? TODAY_PILLS[todayState] : PILLS[phase]
+  const pillText = todayState ? pill.text : pill.text(project, today)
   const pillStyle = pill.tone === 'surface'
     ? { background: 'var(--surface2)', color: 'var(--text3)' }
     : { background: `var(--${pill.tone}-bg)`, color: `var(--${pill.tone}-text)` }
+  const todaysSession = todayState && todayState !== 'in-progress'
+    ? st.sessions.find(s => s.status !== 'draft' && s.session_date <= today && today <= (['trip', 'residential', 'holiday'].includes(s.session_type) && s.end_date > s.session_date ? s.end_date : s.session_date))
+    : null
+  const upcoming = phase === 'live' && todayState === 'in-progress' ? nextSession(st, today) : null
+  const nextLine = todayState === 'live-now'
+    ? (todaysSession?.end_time ? `On now · until ${todaysSession.end_time.slice(0, 5)}` : 'On now')
+    : todayState === 'on-today'
+      ? `Today${todaysSession?.start_time ? ` · ${todaysSession.start_time.slice(0, 5)}` : ''}`
+      : upcoming
+        ? `Next: ${withDay(upcoming.session_date)}${upcoming.start_time ? ` · ${upcoming.start_time.slice(0, 5)}` : ''}`
+        : phase === 'live' ? `Every ${terms.session} has run` : null
   const facts = phase === 'live'
     ? [[`${prog.dayNumber}/${prog.total}`, 'days'], [nf(st.attended.size), terms.people], [nf(st.checkIns), 'check-ins']]
     : phase === 'upcoming'
@@ -214,7 +238,7 @@ function ProjectCard({ project, st, today, terms, onOpen }) {
   const typeLabel = PROJECT_TYPES.find(t => t.key === project.project_type)?.label
 
   return (
-    <button type="button" onClick={onOpen} aria-label={`${project.name}, ${pill.text(project, today)}`} style={{
+    <button type="button" onClick={onOpen} aria-label={`${project.name}, ${pillText}`} style={{
       ...cardStyle, width: '100%', textAlign: 'left', cursor: 'pointer', fontFamily: 'inherit', padding: 16,
       display: 'flex', flexDirection: 'column', gap: 12, opacity: phase === 'cancelled' ? 0.75 : 1,
     }}>
@@ -232,13 +256,18 @@ function ProjectCard({ project, st, today, terms, onOpen }) {
       </div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
         <span style={{ ...pillStyle, fontSize: 11.5, fontWeight: 800, padding: '3px 10px', borderRadius: 99, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-          {phase === 'live' && <span aria-hidden="true" style={{ width: 7, height: 7, borderRadius: 99, background: 'currentColor' }} />}
-          {pill.text(project, today)}
+          {pill.dot && <span aria-hidden="true" style={{ width: 7, height: 7, borderRadius: 99, background: 'currentColor' }} />}
+          {pillText}
         </span>
         {phase !== 'finished' && phase !== 'cancelled' && st.sessions.length === 0 && (
           <span style={{ fontSize: 11.5, fontWeight: 800, padding: '3px 10px', borderRadius: 99, background: 'var(--warn-bg)', color: 'var(--warn-text)' }}>No days set up</span>
         )}
       </div>
+      {nextLine && (
+        <div style={{ fontSize: 12.5, color: 'var(--text3)', fontWeight: 600, marginTop: -4 }}>
+          <Icon name="📅" /> {nextLine}
+        </div>
+      )}
       {phase === 'live' && prog.total > 0 && (
         <div aria-label={`Day ${prog.dayNumber} of ${prog.total}`} style={{ height: 6, borderRadius: 99, background: 'var(--surface2)', overflow: 'hidden' }}>
           <span style={{ display: 'block', height: '100%', width: `${Math.round((prog.dayNumber / prog.total) * 100)}%`, background: 'var(--org-solid)', borderRadius: 99 }} />
@@ -325,6 +354,7 @@ export default function ProjectsList({ org, session, onNavigate }) {
   const isMobile = useIsMobile()
   const terms = useTerms()
   const today = todayInLondon()
+  const now = useMemo(() => new Date(), [])
   const [loading, setLoading] = useState(true)
   const [projects, setProjects] = useState([])
   const [stats, setStats] = useState(new Map())
@@ -340,7 +370,7 @@ export default function ProjectsList({ org, session, onNavigate }) {
     const ids = list.map(p => p.id)
     if (ids.length) {
       const { data } = await supabase.from('sessions')
-        .select('id, project_id, title, session_date, end_date, start_time, end_time, session_type, status, cancelled_at')
+        .select('id, project_id, title, session_date, end_date, start_time, end_time, session_type, status, cancelled_at, closed_at')
         .in('project_id', ids)
       sessions = data || []
       attendance = sessions.length ? await loadAttendance(sessions.map(s => s.id)) : []
@@ -358,7 +388,7 @@ export default function ProjectsList({ org, session, onNavigate }) {
     const q = search.trim().toLowerCase()
     return q ? projects.filter(p => `${p.name} ${p.description || ''}`.toLowerCase().includes(q)) : projects
   }, [projects, search])
-  const { spotlight, sections } = useMemo(() => arrangeProjects(shown, today), [shown, today])
+  const { spotlight, sections } = useMemo(() => arrangeProjects(shown, today, stats, now), [shown, today, stats, now])
   const totals = useMemo(() => togetherSoFar(projects, stats, today), [projects, stats, today])
   const open = id => onNavigate && onNavigate('projects', { projectId: id })
 
@@ -384,7 +414,7 @@ export default function ProjectsList({ org, session, onNavigate }) {
       ) : (
         <>
           {spotlight && !search && (
-            <Spotlight org={org} project={spotlight} st={statsFor(stats, spotlight.id)} today={today} isMobile={isMobile} terms={terms} onOpen={() => open(spotlight.id)} />
+            <Spotlight org={org} project={spotlight} st={statsFor(stats, spotlight.id)} today={today} now={now} isMobile={isMobile} terms={terms} onOpen={() => open(spotlight.id)} />
           )}
           {nudge && !search && <HolidayNudge holiday={nudge} isMobile={isMobile} onPlan={() => setWizard({ holiday: nudge.key })} />}
           {!search && <Together totals={totals} terms={terms} isMobile={isMobile} />}
@@ -397,7 +427,7 @@ export default function ProjectsList({ org, session, onNavigate }) {
           {search && spotlight && (
             <section style={{ marginBottom: 22 }}>
               <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(auto-fill, minmax(320px, 1fr))', gap: 12 }}>
-                <ProjectCard project={spotlight} st={statsFor(stats, spotlight.id)} today={today} terms={terms} onOpen={() => open(spotlight.id)} />
+                <ProjectCard project={spotlight} st={statsFor(stats, spotlight.id)} today={today} now={now} terms={terms} onOpen={() => open(spotlight.id)} />
               </div>
             </section>
           )}
@@ -405,7 +435,7 @@ export default function ProjectsList({ org, session, onNavigate }) {
             <section key={sec.key} aria-labelledby={`pj-${sec.key}`} style={{ marginBottom: 22 }}>
               <SectionHead id={`pj-${sec.key}`} title={sec.title} count={sec.list.length} />
               <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(auto-fill, minmax(320px, 1fr))', gap: 12 }}>
-                {sec.list.map(p => <ProjectCard key={p.id} project={p} st={statsFor(stats, p.id)} today={today} terms={terms} onOpen={() => open(p.id)} />)}
+                {sec.list.map(p => <ProjectCard key={p.id} project={p} st={statsFor(stats, p.id)} today={today} now={now} terms={terms} onOpen={() => open(p.id)} />)}
               </div>
             </section>
           ))}

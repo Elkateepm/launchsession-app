@@ -1,4 +1,4 @@
-import { projectPhase, buildProjectStats, statsFor, progressOf, relativeDays, arrangeProjects, togetherSoFar, unplannedHoliday } from './projectsModel'
+import { projectPhase, buildProjectStats, statsFor, progressOf, relativeDays, arrangeProjects, togetherSoFar, unplannedHoliday, projectTodayState, nextSession } from './projectsModel'
 
 const today = '2026-11-26'
 const P = (id, start, end, extra = {}) => ({ id, name: id, start_date: start, end_date: end, ...extra })
@@ -71,4 +71,40 @@ test('says when in words', () => {
   expect(relativeDays(5)).toBe('in 5 days')
   expect(relativeDays(25)).toBe('in 4 weeks')
   expect(relativeDays(-3)).toBe('3 days ago')
+})
+
+test('inside its dates is not live: live now, on today, or between sessions', () => {
+  const at10 = new Date('2026-11-26T10:00:00Z') // 10:00 in London (GMT)
+  const stats = buildProjectStats([
+    { id: 'r1', project_id: 'running', session_date: '2026-11-26', start_time: '09:00:00', end_time: '11:00:00' },
+    { id: 't1', project_id: 'tonight', session_date: '2026-11-26', start_time: '18:00:00', end_time: '20:00:00' },
+    { id: 'd1', project_id: 'done-today', session_date: '2026-11-26', start_time: '07:30:00', end_time: '08:30:00', closed_at: '2026-11-26T08:31:00Z' },
+    { id: 'w1', project_id: 'weekly', session_date: '2026-11-24', start_time: '18:00:00', end_time: '20:00:00' },
+    { id: 'w2', project_id: 'weekly', session_date: '2026-12-01', start_time: '18:00:00', end_time: '20:00:00' },
+    { id: 'x1', project_id: 'weekly', session_date: '2026-11-26', start_time: '09:00:00', end_time: '11:00:00', status: 'draft' },
+    { id: 'm1', project_id: 'residential', session_date: '2026-11-25', end_date: '2026-11-27', session_type: 'residential', start_time: '09:00:00', end_time: '17:00:00' },
+  ], [])
+  expect(projectTodayState(statsFor(stats, 'running'), today, at10)).toBe('live-now')
+  expect(projectTodayState(statsFor(stats, 'tonight'), today, at10)).toBe('on-today')
+  expect(projectTodayState(statsFor(stats, 'done-today'), today, at10)).toBe('on-today')
+  // A draft session today does not make the project on today.
+  expect(projectTodayState(statsFor(stats, 'weekly'), today, at10)).toBe('in-progress')
+  expect(projectTodayState(statsFor(stats, 'residential'), today, at10)).toBe('live-now')
+  expect(nextSession(statsFor(stats, 'weekly'), today).id).toBe('w2')
+  expect(nextSession(statsFor(stats, 'running'), today)).toBeNull()
+})
+
+test('in-progress ordering puts what is on today first, and the spotlight follows', () => {
+  const at10 = new Date('2026-11-26T10:00:00Z')
+  const weekly = P('weekly', '2026-03-08', '2027-02-17')
+  const tonight = P('tonight', '2026-11-20', '2026-11-30')
+  const running = P('running', '2026-11-25', '2026-11-27')
+  const stats = buildProjectStats([
+    { id: 'w1', project_id: 'weekly', session_date: '2026-12-09' },
+    { id: 't1', project_id: 'tonight', session_date: '2026-11-26', start_time: '18:00:00', end_time: '20:00:00' },
+    { id: 'r1', project_id: 'running', session_date: '2026-11-26', start_time: '09:00:00', end_time: '11:00:00' },
+  ], [])
+  const r = arrangeProjects([weekly, tonight, running], today, stats, at10)
+  expect(r.spotlight).toBe(running)
+  expect(r.sections).toEqual([{ key: 'live', title: 'In progress', list: [tonight, weekly] }])
 })
