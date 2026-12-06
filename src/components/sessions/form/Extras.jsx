@@ -99,7 +99,7 @@ export function Notes({ form, setForm, canPlan }) {
   return (
     <>
       <div className="sf-row sf-row--pair">
-        <Field id="sf-capacity" label="Limit on numbers" type="number" inputMode="numeric" min="1" value={form.max_capacity} placeholder="No limit" onChange={e => set('max_capacity', e.target.value)} />
+        <Field id="sf-capacity" label="Limit on numbers" note="optional" type="number" inputMode="numeric" min="1" value={form.max_capacity} placeholder="No limit" onChange={e => set('max_capacity', e.target.value)} />
         <Field label="Ages" value={form.age_range} placeholder="e.g. 8–12" onChange={e => set('age_range', e.target.value)} />
       </div>
       <Field label="Meeting point" value={form.meeting_point} placeholder="e.g. Main entrance" onChange={e => set('meeting_point', e.target.value)} />

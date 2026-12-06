@@ -75,6 +75,19 @@ test('a new session needs only a name: the button is never greyed out, and says 
   expect(created()).toMatchObject({ p_title: 'Football', p_status: 'ready', p_lead_staff_id: 'u1', p_max_capacity: null, p_sign_out_required: true })
 })
 
+test('the limit on numbers is optional, and leaving it blank still creates the session', async () => {
+  render(<SessionWizard org={org} session={session} onCancel={() => {}} />)
+  await screen.findByRole('option', { name: 'Sam Taylor' })
+  fireEvent.click(screen.getByRole('button', { name: /^Notes and limits/ }))
+  const limit = await screen.findByLabelText(/Limit on numbers/)
+  expect(limit.value).toBe('')
+  expect(screen.getByText('(optional)')).toBeInTheDocument()
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Open club' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Create session' }))
+  expect(await screen.findByRole('heading', { name: 'Open club' })).toBeInTheDocument()
+  expect(created()).toMatchObject({ p_title: 'Open club', p_max_capacity: null })
+})
+
 test('an earlier session fills in the rest, and can be undone', async () => {
   render(<SessionWizard org={org} session={session} onCancel={() => {}} />)
   fireEvent.click(within(await screen.findByRole('group', { name: /Same as before/ })).getByRole('button', { name: /Friday Youth Night/ }))

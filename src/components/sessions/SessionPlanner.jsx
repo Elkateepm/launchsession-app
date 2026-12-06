@@ -305,12 +305,12 @@ function SessionForm({ initial, onSave, onCancel, saving, bubbleDefs, org, sessi
             {/* Capacity */}
             <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) minmax(0,1fr)', gap: 12, marginBottom: 20 }}>
               <div>
-                <label style={lb}>Max young people</label>
+                <label style={lb}>Max young people <span style={{ fontWeight: 500, textTransform: 'none', letterSpacing: 0 }}>(optional)</span></label>
                 <input type="number" min="0" value={form.max_capacity} onChange={e => set('max_capacity', e.target.value)}
                   placeholder="e.g. 30" style={fi} />
               </div>
               <div>
-                <label style={lb}>Volunteers needed</label>
+                <label style={lb}>Volunteers needed <span style={{ fontWeight: 500, textTransform: 'none', letterSpacing: 0 }}>(optional)</span></label>
                 <input type="number" min="0" value={form.volunteer_limit} onChange={e => set('volunteer_limit', e.target.value)}
                   placeholder="e.g. 4" style={fi} />
               </div>
@@ -853,11 +853,11 @@ function TemplateFormModal({ initial, bubbleDefs, saving, onSave, onCancel, prim
           {/* Capacity */}
           <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) minmax(0,1fr)', gap: 8, marginBottom: 16 }}>
             <div>
-              <label style={lb}>Max capacity</label>
+              <label style={lb}>Max capacity <span style={{ fontWeight: 500, textTransform: 'none', letterSpacing: 0 }}>(optional)</span></label>
               <input type="number" min="0" value={form.max_capacity || ''} onChange={e => set('max_capacity', e.target.value)} style={fi} />
             </div>
             <div>
-              <label style={lb}>Volunteers needed</label>
+              <label style={lb}>Volunteers needed <span style={{ fontWeight: 500, textTransform: 'none', letterSpacing: 0 }}>(optional)</span></label>
               <input type="number" min="0" value={form.volunteer_limit || ''} onChange={e => set('volunteer_limit', e.target.value)} style={fi} />
             </div>
           </div>

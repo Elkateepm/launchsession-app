@@ -1,5 +1,5 @@
 import React from 'react'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { addDays, format, parseISO } from 'date-fns'
 import SessionPlanner from './SessionPlanner'
 import { supabase } from '../../lib/supabase'
@@ -103,4 +103,27 @@ test('an edit link opens that session once, not again each time the list reloads
   expect(await screen.findByText('Your plans, people and registers in one place.')).toBeInTheDocument()
   await new Promise(resolve => setTimeout(resolve, 50))
   expect(screen.queryByRole('heading', { name: 'Edit Football' })).toBeNull()
+})
+
+test('a template saves with no capacity, and the field says it is optional', async () => {
+  serve([])
+  const inserts = []
+  supabase.from.mockImplementation(table => {
+    const result = { data: [], error: null }
+    const query = { then: (resolve, reject) => Promise.resolve(result).then(resolve, reject) }
+    for (const method of ['select', 'eq', 'in', 'gte', 'lte', 'order', 'limit', 'not', 'is', 'single', 'maybeSingle']) query[method] = jest.fn(() => query)
+    query.insert = jest.fn(payload => { inserts.push([table, payload]); return query })
+    query.update = jest.fn(() => query)
+    return query
+  })
+  render(<SessionPlanner org={org} onNavigate={() => {}} />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Templates' }))
+  fireEvent.click((await screen.findAllByRole('button', { name: /New Template/ }))[0])
+  expect(await screen.findByText(/Max capacity/)).toBeInTheDocument()
+  expect(screen.getAllByText('(optional)').length).toBeGreaterThan(0)
+  fireEvent.change(screen.getByPlaceholderText('e.g. Friday Football'), { target: { value: 'Friday club' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Create template' }))
+  await waitFor(() => expect(inserts.length).toBe(1))
+  expect(inserts[0][0]).toBe('session_templates')
+  expect(inserts[0][1]).toMatchObject({ name: 'Friday club', max_capacity: null, volunteer_limit: null })
 })
