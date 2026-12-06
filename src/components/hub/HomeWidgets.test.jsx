@@ -70,21 +70,53 @@ const reviewProps = (items, extra = {}) => ({
   ...extra,
 })
 
-test('post-session review: progress, oldest first, Start here on the oldest unfinished session', () => {
+// Session dates relative to the real London today, so age chips read the
+// same whenever the suite runs.
+const daysAgo = n => {
+  const d = new Date(`${today}T12:00:00Z`)
+  d.setUTCDate(d.getUTCDate() - n)
+  return d.toISOString().slice(0, 10)
+}
+
+test('post-session review: progress, oldest first, hero on the oldest session owed a reflection', () => {
   const items = [
-    reviewItem('alpha', '2026-11-28', { session: { title: 'Alpha Session' } }),
-    reviewItem('beta', '2026-12-02', { session: { title: 'Beta Session' } }),
-    reviewItem('gamma', '2026-12-01', { session: { title: 'Gamma Session' }, hasReflection: true, reflectionDue: false, sent: 1, replies: 2, todo: 0 }),
+    reviewItem('alpha', daysAgo(9), { session: { title: 'Alpha Session' } }),
+    reviewItem('beta', daysAgo(2), { session: { title: 'Beta Session' } }),
+    reviewItem('gamma', daysAgo(1), { session: { title: 'Gamma Session' }, hasReflection: true, reflectionDue: false, sent: 1, replies: 2, todo: 0 }),
   ]
   const { container } = render(<PostSessionReviewCard {...reviewProps(items)} />)
   expect(screen.getByRole('img', { name: '1 of 3 reflections done' })).toBeInTheDocument()
-  expect(screen.getByText(/2 reflections still to write/)).toBeInTheDocument()
-  expect(screen.getByText(/2 questionnaires to send/)).toBeInTheDocument()
-  expect(screen.getByText(/oldest waiting Sat 28 Nov/)).toBeInTheDocument()
+  expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '1')
+  expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuetext', '1 of 3 reflections done')
+  expect(screen.getByText(/2 waiting · oldest/)).toBeInTheDocument()
+  expect(screen.getByText('9 days')).toBeInTheDocument() // header age chip
   expect(screen.getAllByText('Start here')).toHaveLength(1)
+  expect(screen.getByText('9 days waiting')).toBeInTheDocument() // hero age chip
   const html = container.innerHTML
   expect(html.indexOf('Alpha Session')).toBeLessThan(html.indexOf('Beta Session'))
   expect(html.indexOf('Beta Session')).toBeLessThan(html.indexOf('Gamma Session'))
+})
+
+test('post-session review: the hero promotes the next oldest once reflected', () => {
+  const onReflect = jest.fn()
+  const items = [
+    reviewItem('old', daysAgo(9), { session: { title: 'Old Session' } }),
+    reviewItem('new', daysAgo(2), { session: { title: 'New Session' } }),
+  ]
+  const { rerender } = render(<PostSessionReviewCard {...reviewProps(items, { onReflect })} />)
+  expect(screen.getByText('9 days waiting')).toBeInTheDocument()
+  // The hero's Reflect is the first of the two on the card.
+  fireEvent.click(screen.getAllByRole('button', { name: 'Reflect' })[0])
+  expect(onReflect).toHaveBeenCalledWith(items[0].session)
+  // Reflected, questionnaire still to send: the hero still moves on.
+  const updated = [{ ...items[0], hasReflection: true, reflectionDue: false, todo: 1 }, items[1]]
+  rerender(<PostSessionReviewCard {...reviewProps(updated, { onReflect })} />)
+  expect(screen.getByText('2 days waiting')).toBeInTheDocument()
+  expect(screen.getByText('Reflected')).toBeInTheDocument()
+  // Both sessions still wait on a questionnaire, so the header still
+  // counts two waiting, the oldest being the reflected one.
+  expect(screen.getByText(/2 waiting · oldest/)).toBeInTheDocument()
+  expect(screen.getByText('9 days')).toBeInTheDocument()
 })
 
 test('post-session review: titles show without the Day number on recurring sessions', () => {
@@ -98,58 +130,72 @@ test('post-session review: titles show without the Day number on recurring sessi
   expect(screen.getByText('PGL Summer Residential — Day 2')).toBeInTheDocument()
 })
 
-test('post-session review: one status pill per session, questionnaire as quiet text', () => {
+test('post-session review: age chips by waiting time, questionnaire as quiet text', () => {
   const items = [
-    reviewItem('due', '2026-12-01', { session: { title: 'Due Session' } }),
-    reviewItem('done', '2026-12-02', { session: { title: 'Done Session' }, hasReflection: true, reflectionDue: false, sent: 1, replies: 3, todo: 0 }),
+    reviewItem('old', daysAgo(10), { session: { title: 'Old Session' } }),
+    reviewItem('mid', daysAgo(5), { session: { title: 'Mid Session' } }),
+    reviewItem('done', daysAgo(2), { session: { title: 'Done Session' }, hasReflection: true, reflectionDue: false, sent: 1, replies: 3, todo: 0 }),
+    reviewItem('noref', daysAgo(1), { session: { title: 'No Reflection Session' }, reflectionDue: false, sent: 1, todo: 0 }),
   ]
   render(<PostSessionReviewCard {...reviewProps(items)} />)
-  expect(screen.getByText('Reflection due')).toBeInTheDocument()
+  expect(screen.getByText('10 days waiting')).toBeInTheDocument() // hero, overdue
+  expect(screen.getByText('5d')).toBeInTheDocument() // row, drifting
   expect(screen.getByText('Reflected')).toBeInTheDocument()
-  expect(screen.getByText('No questionnaire sent yet')).toBeInTheDocument()
-  expect(screen.getByText('Questionnaire sent · 3 replies')).toBeInTheDocument()
+  expect(screen.getAllByText(/No questionnaire sent yet/).length).toBeGreaterThan(0)
+  expect(screen.getByText(/Questionnaire sent · 3 replies/)).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Show 1 more sessions' }))
+  expect(screen.getByText('No reflection needed')).toBeInTheDocument()
 })
 
 test('post-session review: Reflect opens the reflection, reflected sessions offer an update', () => {
   const onReflect = jest.fn()
   const items = [
-    reviewItem('due', '2026-12-01', { session: { title: 'Due Session' } }),
-    reviewItem('done', '2026-12-02', { session: { title: 'Done Session' }, hasReflection: true, reflectionDue: false, sent: 1, todo: 0 }),
+    reviewItem('due', daysAgo(3), { session: { title: 'Due Session' } }),
+    reviewItem('done', daysAgo(1), { session: { title: 'Done Session' }, hasReflection: true, reflectionDue: false, sent: 1, todo: 0 }),
   ]
   render(<PostSessionReviewCard {...reviewProps(items, { onReflect })} />)
   fireEvent.click(screen.getByRole('button', { name: 'Reflect' }))
   expect(onReflect).toHaveBeenCalledWith(items[0].session)
-  fireEvent.click(screen.getByRole('button', { name: 'Update reflection' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Update' }))
   expect(onReflect).toHaveBeenCalledWith(items[1].session)
 })
 
 test('post-session review: filters and search narrow the list', () => {
   const items = [
-    reviewItem('alpha', '2026-11-28', { session: { title: 'Alpha Session' } }),
-    reviewItem('beta', '2026-12-02', { session: { title: 'Beta Session', location: 'Jack Kane Sports Centre' } }),
-    reviewItem('gamma', '2026-12-01', { session: { title: 'Gamma Session' }, hasReflection: true, reflectionDue: false, sent: 1, todo: 0 }),
+    reviewItem('alpha', daysAgo(9), { session: { title: 'Alpha Session' } }),
+    reviewItem('beta', daysAgo(2), { session: { title: 'Beta Session', location: 'Jack Kane Sports Centre' } }),
+    reviewItem('gamma', daysAgo(1), { session: { title: 'Gamma Session' }, hasReflection: true, reflectionDue: false, sent: 1, todo: 0 }),
   ]
   render(<PostSessionReviewCard {...reviewProps(items)} />)
   fireEvent.click(screen.getByRole('button', { name: /Needs reflection/ }))
   expect(screen.queryByText('Gamma Session')).not.toBeInTheDocument()
   expect(screen.getByText('Alpha Session')).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: /All · 3/ }))
+  // Search sits behind the magnifier until it is wanted.
+  expect(screen.queryByPlaceholderText(/Search sessions/)).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Search sessions' }))
   fireEvent.change(screen.getByPlaceholderText(/Search sessions/), { target: { value: 'jack kane' } })
   expect(screen.queryByText('Alpha Session')).not.toBeInTheDocument()
   expect(screen.getByText('Beta Session')).toBeInTheDocument()
+  // The input stays open while a query is present.
+  expect(screen.getByPlaceholderText(/Search sessions/)).toBeInTheDocument()
   fireEvent.change(screen.getByPlaceholderText(/Search sessions/), { target: { value: 'zzz' } })
   expect(screen.getByText(/Nothing matches/)).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Close search' }))
+  expect(screen.queryByPlaceholderText(/Search sessions/)).not.toBeInTheDocument()
+  expect(screen.getByText('Alpha Session')).toBeInTheDocument()
 })
 
-test('post-session review: only three sessions show until Show more is tapped', () => {
+test('post-session review: hero plus two rows show until Show more is tapped', () => {
   const items = [
-    reviewItem('one', '2026-11-28', { session: { title: 'One Session' } }),
-    reviewItem('two', '2026-11-29', { session: { title: 'Two Session' } }),
-    reviewItem('three', '2026-11-30', { session: { title: 'Three Session' } }),
-    reviewItem('four', '2026-12-01', { session: { title: 'Four Session' } }),
-    reviewItem('five', '2026-12-02', { session: { title: 'Five Session' } }),
+    reviewItem('one', daysAgo(9), { session: { title: 'One Session' } }),
+    reviewItem('two', daysAgo(8), { session: { title: 'Two Session' } }),
+    reviewItem('three', daysAgo(7), { session: { title: 'Three Session' } }),
+    reviewItem('four', daysAgo(6), { session: { title: 'Four Session' } }),
+    reviewItem('five', daysAgo(5), { session: { title: 'Five Session' } }),
   ]
   render(<PostSessionReviewCard {...reviewProps(items)} />)
+  expect(screen.getByText('Start here')).toBeInTheDocument()
   expect(screen.getByText('One Session')).toBeInTheDocument()
   expect(screen.getByText('Three Session')).toBeInTheDocument()
   expect(screen.queryByText('Four Session')).not.toBeInTheDocument()
@@ -162,7 +208,7 @@ test('post-session review: only three sessions show until Show more is tapped', 
   expect(screen.getByRole('button', { name: 'Show 2 more sessions' })).toBeInTheDocument()
 })
 
-test('post-session review: the questionnaire menu emails, copies the link and shows the QR code', async () => {
+test('post-session review: the overflow menu emails, copies the link and shows the QR code', async () => {
   const onAsk = jest.fn()
   const onQuick = jest.fn()
   const onQuestionnaireSent = jest.fn()
@@ -172,30 +218,72 @@ test('post-session review: the questionnaire menu emails, copies the link and sh
   getQuickReviewLink.mockResolvedValue('https://launchsession.co.uk/forms/riverside/f1?s=s1')
   const items = [reviewItem('s1', today, { session: { title: 'Today Session' } })]
   render(<PostSessionReviewCard {...reviewProps(items, { onAsk, onQuick, onQuestionnaireSent })} />)
-  fireEvent.click(screen.getByRole('button', { name: /Send questionnaire/ }))
+  const openMenu = () => {
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for Today Session' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /Send questionnaire/ }))
+  }
+  openMenu()
   expect(screen.getByRole('menuitem', { name: 'Email to attendees' })).toBeInTheDocument()
   expect(screen.getByRole('menuitem', { name: 'Copy feedback link' })).toBeInTheDocument()
   expect(screen.getByRole('menuitem', { name: /Show QR code/ })).toBeInTheDocument()
   fireEvent.click(screen.getByRole('menuitem', { name: 'Email to attendees' }))
   fireEvent.click(screen.getByRole('button', { name: /Young people/ }))
   expect(onAsk).toHaveBeenCalledWith(items[0].session, 'young')
-  fireEvent.click(screen.getByRole('button', { name: /Send questionnaire/ }))
+  openMenu()
   fireEvent.click(screen.getByRole('menuitem', { name: 'Copy feedback link' }))
   expect(await screen.findByText(/Link copied/)).toBeInTheDocument()
   expect(getQuickReviewLink).toHaveBeenCalledWith({ org, session: items[0].session, userId: 'u1' })
   expect(writeText).toHaveBeenCalledWith('https://launchsession.co.uk/forms/riverside/f1?s=s1')
   expect(onQuestionnaireSent).toHaveBeenCalled()
-  fireEvent.click(screen.getByRole('button', { name: /Send questionnaire/ }))
+  openMenu()
   fireEvent.click(screen.getByRole('menuitem', { name: /Show QR code/ }))
   expect(onQuick).toHaveBeenCalledWith(items[0].session)
 })
 
+test('post-session review: the QR code is only offered for a session from today', () => {
+  const items = [reviewItem('s1', daysAgo(3), { session: { title: 'Earlier Session' } })]
+  render(<PostSessionReviewCard {...reviewProps(items)} />)
+  fireEvent.click(screen.getByRole('button', { name: 'More actions for Earlier Session' }))
+  fireEvent.click(screen.getByRole('menuitem', { name: /Send questionnaire/ }))
+  expect(screen.queryByRole('menuitem', { name: /Show QR code/ })).not.toBeInTheDocument()
+})
+
+test('post-session review: menu contents follow what the org can do', () => {
+  const items = [reviewItem('s1', daysAgo(1), { session: { title: 'One Session' } })]
+  const { rerender } = render(<PostSessionReviewCard {...reviewProps(items, { audiences: [] })} />)
+  fireEvent.click(screen.getByRole('button', { name: 'More actions for One Session' }))
+  expect(screen.queryByRole('menuitem', { name: /Send questionnaire/ })).not.toBeInTheDocument()
+  expect(screen.getByRole('menuitem', { name: 'Report' })).toBeInTheDocument()
+  // With no questionnaire audiences and no report, there is no menu at all.
+  rerender(<PostSessionReviewCard {...reviewProps(items, { audiences: [], onReport: null })} />)
+  expect(screen.queryByRole('button', { name: /More actions/ })).not.toBeInTheDocument()
+})
+
 test('post-session review: Report opens the session report', () => {
   const onReport = jest.fn()
-  const items = [reviewItem('s1', '2026-12-01', { session: { title: 'One Session' } })]
+  const items = [reviewItem('s1', daysAgo(1), { session: { title: 'One Session' } })]
   render(<PostSessionReviewCard {...reviewProps(items, { onReport })} />)
-  fireEvent.click(screen.getByRole('button', { name: 'Report' }))
+  fireEvent.click(screen.getByRole('button', { name: 'More actions for One Session' }))
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Report' }))
   expect(onReport).toHaveBeenCalledWith(items[0].session)
+})
+
+test('post-session review: all caught up collapses to a strip, reviewed sessions one tap away', () => {
+  const onReflect = jest.fn()
+  const items = [
+    reviewItem('one', daysAgo(3), { session: { title: 'One Session' }, hasReflection: true, reflectionDue: false, sent: 1, todo: 0 }),
+    reviewItem('two', daysAgo(1), { session: { title: 'Two Session' }, hasReflection: true, reflectionDue: false, sent: 1, todo: 0 }),
+  ]
+  render(<PostSessionReviewCard {...reviewProps(items, { onReflect })} />)
+  expect(screen.getByText(/All caught up — every session reviewed/)).toBeInTheDocument()
+  expect(screen.queryByText('One Session')).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Show 2 reviewed sessions' }))
+  expect(screen.getByText('One Session')).toBeInTheDocument()
+  expect(screen.getByText('Two Session')).toBeInTheDocument()
+  fireEvent.click(screen.getAllByRole('button', { name: 'Update' })[0])
+  expect(onReflect).toHaveBeenCalledWith(items[0].session)
+  fireEvent.click(screen.getByRole('button', { name: 'Hide reviewed sessions' }))
+  expect(screen.queryByText('One Session')).not.toBeInTheDocument()
 })
 
 // ── Review ring sweep (mobile) ──────────────────────────────────────────
@@ -210,7 +298,7 @@ class MockIO {
 MockIO.instances = []
 
 const ringArc = () => screen.getByRole('img', { name: /reflections done/ }).querySelectorAll('circle')[1]
-const CIRC = 2 * Math.PI * 24 // ring radius at the default 56px size
+const CIRC = 2 * Math.PI * 16 // ring radius at the 40px size
 
 describe('review ring sweep', () => {
   beforeEach(() => {
