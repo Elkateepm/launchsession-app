@@ -682,7 +682,11 @@ function RegistrationRequestsTab({ registrations, org, authUserId, primary, onRe
     setBusy(true)
     const { data: child, error } = await supabase.from('children').insert({
       org_id: org.id, first_name: req.first_name, last_name: req.last_name,
-      date_of_birth: req.date_of_birth, group_name: req.group_name, school: req.school,
+      date_of_birth: req.date_of_birth, group_name: req.group_name, school: req.school, year_group: req.year_group,
+      address: req.address, postcode: req.postcode,
+      gender: req.gender, pronouns: req.pronouns, ethnicity: req.ethnicity, first_language: req.first_language, religion: req.religion,
+      disability: req.disability, free_school_meals: req.free_school_meals, young_carer: req.young_carer, looked_after: req.looked_after,
+      sen: req.sen, family_id: req.family_id,
       parent_name: req.parent_name, parent_phone: req.parent_phone, parent_email: req.parent_email,
       emergency_contact_name: req.emergency_contact_name, emergency_contact_phone: req.emergency_contact_phone,
       allergies: req.allergies, medical_notes: req.medical_notes, has_asthma: req.has_asthma,
@@ -768,11 +772,14 @@ function RegistrationRequestsTab({ registrations, org, authUserId, primary, onRe
 
           <Row label="Date of birth" value={open.date_of_birth} />
           <Row label="School" value={open.school} />
+          {open.family_id && <Row label="Family" value={(() => { const sibs = registrations.filter(r => r.family_id === open.family_id && r.id !== open.id).map(r => r.first_name); return sibs.length ? `Registered with ${sibs.join(', ')}` : null })()} />}
           <Row label="Parent / carer" value={open.parent_name} />
           <Row label="Phone" value={open.parent_phone} />
           <Row label="Email" value={open.parent_email} />
           <Row label="Emergency contact" value={[open.emergency_contact_name, open.emergency_contact_phone].filter(Boolean).join(' · ')} />
+          {aboutLines(open).map(([k, v]) => <Row key={k} label={k} value={v} />)}
           <Row label="Allergies" value={open.allergies} />
+          <Row label="SEN" value={open.sen} />
           <Row label="Medical notes" value={open.medical_notes} />
           <Row label="Medical flags" value={[open.has_asthma && 'Asthma', open.has_diabetes && 'Diabetes', open.takes_medication && 'Medication', open.has_epipen && 'EpiPen'].filter(Boolean).join(', ') || null} />
           <Row label="Support plan" value={open.has_behaviour_plan ? (open.behaviour_plan_notes || 'Yes') : null} />

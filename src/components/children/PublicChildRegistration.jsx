@@ -1,6 +1,9 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useMemo } from 'react'
 import { supabase } from '../../lib/supabase'
 import Icon from '../../lib/icons'
+import {
+  GENDERS, ETHNICITY_GROUPS, RELIGIONS, LANGUAGES, YEAR_GROUPS, ANSWERS, CIRCUMSTANCES, yearGroupFor, tidyPostcode,
+} from '../../lib/youngPersonFields'
 
 const ORG_SLUG = window.location.pathname.split('/register-child/')[1]?.split('/').filter(Boolean)[0]
 
@@ -17,9 +20,38 @@ function Field({ children }) {
 
 const uid = () => Math.random().toString(36).slice(2, 9)
 
+const londonToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date())
+
+function Select({ value, onChange, children, label: aria }) {
+  return <select aria-label={aria} value={value} onChange={e => onChange(e.target.value)} style={{ ...inp, appearance: 'auto' }}>{children}</select>
+}
+
+// Yes / No / Not sure, tap again to clear. Same answers as the staff form.
+function Answer({ label: text, value, onChange, primary }) {
+  return (
+    <div role="radiogroup" aria-label={text} style={{ marginBottom: 12 }}>
+      <div style={{ fontSize: 13.5, color: 'var(--text2)', fontWeight: 600, marginBottom: 6 }}>{text}</div>
+      <div style={{ display: 'flex', border: '1.5px solid var(--border)', borderRadius: 10, overflow: 'hidden' }}>
+        {ANSWERS.map(([k, l], i) => {
+          const on = value === k
+          return (
+            <button key={k} type="button" role="radio" aria-checked={on} onClick={() => onChange(on ? '' : k)}
+              style={{ flex: 1, minHeight: 42, padding: '0 8px', border: 'none', borderLeft: i ? '1px solid var(--border)' : 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: 12.5, fontWeight: 700,
+                background: on ? primary : 'var(--surface)', color: on ? '#fff' : 'var(--text2)' }}>
+              {k === 'not_sure' ? 'Not sure' : l}
+            </button>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
 const blankChild = () => ({
   key: uid(),
-  first_name: '', last_name: '', date_of_birth: '', school: '',
+  first_name: '', last_name: '', date_of_birth: '', school: '', year_group: '',
+  gender: '', pronouns: '', ethnicity: '', first_language: '', religion: '',
+  disability: '', free_school_meals: '', young_carer: '', looked_after: '', sen: '',
   allergies: '', medical_notes: '', has_asthma: false, has_diabetes: false,
   takes_medication: false, medication_details: '', has_epipen: false,
   has_behaviour_plan: false, behaviour_plan_notes: '',
@@ -48,8 +80,15 @@ const MEDICAL_FLAGS = [
 // parent can reasonably allow photographs of one child and not another, and
 // consent has to be given per person rather than inherited from a sibling.
 // Nothing here is ever pre-ticked from a previous child for the same reason.
-function ChildCard({ child, index, total, primary, open, onToggle, onChange, onRemove }) {
+function ChildCard({ child, index, total, primary, open, today, onToggle, onChange, onRemove }) {
   const set = (k, v) => onChange({ ...child, [k]: v })
+  const suggestedYear = yearGroupFor(child.date_of_birth, today)
+  const setDob = v => {
+    const next = { ...child, date_of_birth: v }
+    // Fill the school year from the date of birth unless the parent chose one.
+    if (!child.year_group || child.year_group === yearGroupFor(child.date_of_birth, today)) next.year_group = yearGroupFor(v, today) || ''
+    onChange(next)
+  }
   const name = child.first_name.trim() || `Young person ${index + 1}`
   const incomplete = !child.first_name.trim()
 
@@ -80,8 +119,48 @@ function ChildCard({ child, index, total, primary, open, onToggle, onChange, onR
           <div style={{ ...sectionTitle, marginTop: 14, fontSize: 13 }}>About them</div>
           <Field><label style={label}>First name *</label><input style={inp} value={child.first_name} onChange={e => set('first_name', e.target.value)} /></Field>
           <Field><label style={label}>Last name</label><input style={inp} value={child.last_name} onChange={e => set('last_name', e.target.value)} /></Field>
-          <Field><label style={label}>Date of birth</label><input type="date" style={inp} value={child.date_of_birth} onChange={e => set('date_of_birth', e.target.value)} /></Field>
-          <Field><label style={label}>School</label><input style={inp} value={child.school} onChange={e => set('school', e.target.value)} /></Field>
+          <Field><label style={label}>Date of birth</label><input type="date" max={today} style={inp} value={child.date_of_birth} onChange={e => setDob(e.target.value)} /></Field>
+          <Field><label style={label}>School or college</label><input style={inp} value={child.school} onChange={e => set('school', e.target.value)} /></Field>
+          <Field>
+            <label style={label}>School year</label>
+            <Select label="School year" value={child.year_group} onChange={v => set('year_group', v)}>
+              <option value="">Choose…</option>
+              {YEAR_GROUPS.map(y => <option key={y} value={y}>{y}</option>)}
+            </Select>
+            {suggestedYear && child.year_group === suggestedYear && <div style={{ fontSize: 11.5, color: 'var(--text3)', marginTop: 4 }}>Worked out from their date of birth. Change it if it's wrong.</div>}
+          </Field>
+
+          <div style={{ ...sectionTitle, marginTop: 20, fontSize: 13, marginBottom: 4 }}>A bit more about them</div>
+          <div style={{ fontSize: 12, color: 'var(--text3)', marginBottom: 12, lineHeight: 1.5 }}>
+            All optional, and every list has “Prefer not to say”. Funders ask us for these, and they only ever appear as totals in reports.
+          </div>
+          <Field>
+            <label style={label}>Gender</label>
+            <Select label="Gender" value={child.gender} onChange={v => set('gender', v)}>
+              <option value="">Choose…</option>
+              {GENDERS.map(g => <option key={g} value={g}>{g}</option>)}
+            </Select>
+          </Field>
+          <Field><label style={label}>Pronouns</label><input style={inp} value={child.pronouns} onChange={e => set('pronouns', e.target.value)} placeholder="e.g. she/her" /></Field>
+          <Field>
+            <label style={label}>Ethnicity</label>
+            <Select label="Ethnicity" value={child.ethnicity} onChange={v => set('ethnicity', v)}>
+              <option value="">Choose…</option>
+              {ETHNICITY_GROUPS.map(([group, list]) => (
+                <optgroup key={group} label={group}>{list.map(e => <option key={e} value={e}>{e}</option>)}</optgroup>
+              ))}
+              <option value="Prefer not to say">Prefer not to say</option>
+            </Select>
+          </Field>
+          <Field><label style={label}>First language</label><input style={inp} list="reg-languages" value={child.first_language} onChange={e => set('first_language', e.target.value)} placeholder="Choose or type" /></Field>
+          <Field>
+            <label style={label}>Religion or belief</label>
+            <Select label="Religion or belief" value={child.religion} onChange={v => set('religion', v)}>
+              <option value="">Choose…</option>
+              {RELIGIONS.map(r => <option key={r} value={r}>{r}</option>)}
+            </Select>
+          </Field>
+          {CIRCUMSTANCES.map(([k, l]) => <Answer key={k} label={l} value={child[k]} onChange={v => set(k, v)} primary={primary} />)}
 
           <div style={{ ...sectionTitle, marginTop: 20, fontSize: 13 }}>Medical &amp; support needs</div>
           <Field><label style={label}>Allergies</label><input style={inp} value={child.allergies} onChange={e => set('allergies', e.target.value)} placeholder="e.g. Peanuts, tree nuts — leave blank if none" /></Field>
@@ -93,6 +172,7 @@ function ChildCard({ child, index, total, primary, open, onToggle, onChange, onR
           ))}
           {child.takes_medication && <Field><label style={label}>Medication details</label><textarea style={{ ...inp, minHeight: 50, resize: 'vertical' }} value={child.medication_details} onChange={e => set('medication_details', e.target.value)} /></Field>}
           {child.has_behaviour_plan && <Field><label style={label}>Support plan notes</label><textarea style={{ ...inp, minHeight: 50, resize: 'vertical' }} value={child.behaviour_plan_notes} onChange={e => set('behaviour_plan_notes', e.target.value)} /></Field>}
+          <Field><label style={label}>Special educational needs (SEN)</label><input style={inp} value={child.sen} onChange={e => set('sen', e.target.value)} placeholder="e.g. EHCP for autism. Leave blank if none" /></Field>
 
           <div style={{ ...sectionTitle, marginTop: 20, fontSize: 13 }}>Permissions &amp; consents</div>
           <div style={{ fontSize: 12, color: 'var(--text3)', marginBottom: 12, lineHeight: 1.5 }}>
@@ -121,10 +201,11 @@ export default function PublicChildRegistration({ slug: slugProp, onRegisterAnot
   const [submitting, setSubmitting] = useState(false)
   const [done, setDone] = useState(false)
   const [error, setError] = useState('')
+  const today = useMemo(londonToday, [])
 
   // Shared across every child on this form.
   const [family, setFamily] = useState({
-    parent_name: '', parent_phone: '', parent_email: '',
+    parent_name: '', parent_phone: '', parent_email: '', address: '', postcode: '',
     emergency_contact_name: '', emergency_contact_phone: '',
   })
   const setF = (k, v) => setFamily(f => ({ ...f, [k]: v }))
@@ -172,7 +253,13 @@ export default function PublicChildRegistration({ slug: slugProp, onRegisterAnot
       p_emergency_contact_name: family.emergency_contact_name || null,
       p_emergency_contact_phone: family.emergency_contact_phone || null,
       // `key` is a React list key and has no business being sent.
-      p_children: children.map(({ key, ...rest }) => rest),
+      // The home address is asked once and saved on every child, like the
+      // parent's contact details.
+      p_children: children.map(({ key, ...rest }) => ({
+        ...rest,
+        address: family.address.trim(),
+        postcode: family.postcode ? tidyPostcode(family.postcode) || '' : '',
+      })),
     })
     setSubmitting(false)
     if (err) {
@@ -248,6 +335,8 @@ export default function PublicChildRegistration({ slug: slugProp, onRegisterAnot
             <Field><label style={label}>Parent / carer name *</label><input style={inp} value={family.parent_name} onChange={e => setF('parent_name', e.target.value)} /></Field>
             <Field><label style={label}>Phone</label><input type="tel" style={inp} value={family.parent_phone} onChange={e => setF('parent_phone', e.target.value)} /></Field>
             <Field><label style={label}>Email</label><input type="email" style={inp} value={family.parent_email} onChange={e => setF('parent_email', e.target.value)} /></Field>
+            <Field><label style={label}>Home address</label><input style={inp} autoComplete="street-address" value={family.address} onChange={e => setF('address', e.target.value)} placeholder="House number and street" /></Field>
+            <Field><label style={label}>Postcode</label><input style={{ ...inp, textTransform: 'uppercase' }} autoComplete="postal-code" value={family.postcode} onChange={e => setF('postcode', e.target.value)} /></Field>
             <div style={{ fontSize: 12.5, color: 'var(--text3)', margin: '6px 0 10px', lineHeight: 1.5 }}>
               <strong style={{ color: 'var(--text2)' }}>Emergency contact:</strong> if something happens at a session and we can't reach you, this is who we'll call next. Please choose someone other than you.
             </div>
@@ -273,11 +362,14 @@ export default function PublicChildRegistration({ slug: slugProp, onRegisterAnot
                   total={children.length}
                   primary={primary}
                   open={openKey === c.key}
+                  today={today}
                   onToggle={() => setOpenKey(k => (k === c.key ? null : c.key))}
                   onChange={next => updateChild(i, next)}
                   onRemove={() => removeChild(i)}
                 />
               ))}
+
+              <datalist id="reg-languages">{LANGUAGES.map(l => <option key={l} value={l} />)}</datalist>
 
               {children.length < MAX_CHILDREN ? (
                 <button type="button" onClick={addChild} style={{
@@ -303,6 +395,7 @@ export default function PublicChildRegistration({ slug: slugProp, onRegisterAnot
             {[
               ['Parent / carer', family.parent_name],
               ['Contact', [family.parent_phone, family.parent_email].filter(Boolean).join(' · ')],
+              ['Address', [family.address.trim(), family.postcode ? tidyPostcode(family.postcode) : ''].filter(Boolean).join(', ')],
               ['Emergency contact', [family.emergency_contact_name, family.emergency_contact_phone].filter(Boolean).join(' · ')],
             ].map(([k, v]) => v ? (
               <div key={k} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '7px 0', borderBottom: '1px solid var(--border-soft)', fontSize: 13 }}>
@@ -319,7 +412,11 @@ export default function PublicChildRegistration({ slug: slugProp, onRegisterAnot
                   ['Name', `${c.first_name} ${c.last_name}`.trim()],
                   ['Date of birth', c.date_of_birth],
                   ['School', c.school],
+                  ['School year', c.year_group],
+                  ['About them', [c.gender, c.pronouns, c.ethnicity, c.first_language, c.religion].filter(Boolean).join(' · ')],
+                  ...CIRCUMSTANCES.map(([k, l]) => [l, (ANSWERS.find(([a]) => a === c[k]) || [])[1]]),
                   ['Allergies', c.allergies || 'None recorded'],
+                  ['SEN', c.sen],
                   ['Consents given', CONSENTS.filter(([k]) => c[k]).map(([, l]) => l.split(' ').slice(0, 3).join(' ')).length
                     ? CONSENTS.filter(([k]) => c[k]).map(([k]) => ({
                         consent_photo: 'Photo', consent_trip: 'Trips', consent_medical: 'Medical',
