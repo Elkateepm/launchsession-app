@@ -162,5 +162,6 @@ select t.ok(not exists (
     and c.relname not in ('notifications', 'notification_preferences', 'push_subscriptions', 'push_delivery_logs',
       'attendance_audit_log', 'case_audit_log', 'hr_audit_log', 'module_access_audit', 'risk_assessment_audit',
       'safeguarding_audit_log', 'deleted_register_audit', 'ai_insights_cache', 'org_stats', 'webauthn_credentials',
-      'support_access_grants', 'support_access_log', 'birthday_emails', 'trial_reminders_sent', 'payment_checkouts')),
+      'support_access_grants', 'support_access_log', 'birthday_emails', 'trial_reminders_sent', 'payment_checkouts',
+      'org_legal_acceptances')),
   'every table with org_id has the lock, or is on the documented exempt list');

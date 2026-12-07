@@ -9,6 +9,7 @@ import { makeHasModule, trialDaysRemaining, isPlanEnded, ACCESS_MODULES } from '
 import { getThemeChoice, setThemeChoice, resolveTheme } from '../../lib/theme'
 import OrgSettingsPanel from './OrgSettingsPanel'
 import AccessSection from './AccessSection'
+import LegalRecordCard from '../legal/LegalRecordCard'
 import SupportSection from '../support/SupportSection'
 import {
   isPushSupported, getNotificationPermission, subscribeToPush, unsubscribeFromPush,
@@ -2346,7 +2347,7 @@ export default function Settings({ org, session, userProfile, initialSection, on
       case 'support':        return isAdmin ? <SupportSection /> : null
       case 'notifications':  return <NotificationsSection org={org} session={session} />
       case 'integrations':   return <IntegrationsSection isAdmin={isAdmin} />
-      case 'billing':        return <BillingSection org={org} session={session} isAdmin={isAdmin} refreshOrg={refreshOrg} />
+      case 'billing':        return <><BillingSection org={org} session={session} isAdmin={isAdmin} refreshOrg={refreshOrg} />{isAdmin && <LegalRecordCard />}</>
       case 'registers':      return <GroupsSection org={org} refreshOrg={refreshOrg} />
       case 'sessions':       return <VenuesSection org={org} isAdmin={isAdmin} />
       case 'safeguarding':   return <SafeguardingSection org={org} onOpenPolicies={onOpenPolicies} />

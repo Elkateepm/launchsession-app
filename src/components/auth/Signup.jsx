@@ -12,6 +12,7 @@ import { Icon } from './onboarding/icons'
 import LSIcon from '../../lib/icons'
 import { withAlpha } from '../../lib/withAlpha'
 import { CHARITY_DISCOUNT_PERCENT } from '../../lib/charityDiscount'
+import { LEGAL_VERSIONS } from '../../lib/legalVersions'
 
 const DRAFT_KEY = 'ls_signup_draft_v2'
 
@@ -182,7 +183,7 @@ export default function Signup() {
     org: 'Enter your organisation\'s name to continue.',
     type: 'Select an organisation type to continue.',
     you: 'Add your name and a valid email to continue.',
-    review: 'Agree to the Terms of Service and Privacy Policy to continue.',
+    review: 'Agree to the Terms of Service and Data Processing Agreement to continue.',
   }[currentKey]
 
   // Locks nav briefly around a step change so rapid double-clicks can't
@@ -200,7 +201,7 @@ export default function Signup() {
 
   const handleSubmit = async () => {
     if (!agreedToTerms) {
-      setError('Please agree to the Terms of Service and Privacy Policy to continue.')
+      setError('Please agree to the Terms of Service and Data Processing Agreement to continue.')
       return
     }
     setLoading(true)
@@ -220,12 +221,18 @@ export default function Signup() {
       p_email: email.trim().toLowerCase(),
       p_org_type: resolvedOrgType,
       p_terms_agreed: agreedToTerms,
+      // The versions the box was ticked against. The RPC records them as the
+      // organisation's acceptance, and refuses if they are no longer current.
+      p_terms_version: LEGAL_VERSIONS.terms,
+      p_dpa_version: LEGAL_VERSIONS.dpa,
     })
 
     if (signupError) {
       const raw = signupError.message || ''
       if (raw.includes('ORG_NAME_TAKEN')) {
         setError(`An organisation called "${organisationName.trim()}" is already active on LaunchSession. If this is you, check your email for the original login link, or use a different name.`)
+      } else if (raw.includes('LEGAL_VERSION_STALE')) {
+        setError(raw.split('LEGAL_VERSION_STALE:').pop().trim())
       } else if (raw.includes('SIGNUP_RATE_LIMIT')) {
         // The RPC's rate-limit messages are already written for the person
         // reading them, and say the one thing the generic copy below gets
@@ -554,10 +561,12 @@ export default function Signup() {
               style={{ width: 20, height: 20, flexShrink: 0, accentColor: '#3B82F6', cursor: 'pointer' }}
             />
             <span style={{ fontSize: 12.5, color: 'rgba(255,255,255,0.7)', lineHeight: 1.5 }}>
-              I agree to LaunchSession's{' '}
-              <a href="/terms.html" onClick={e => { e.preventDefault(); setLegalModal('terms') }} style={{ color: '#60A5FA', fontWeight: 700, textDecoration: 'underline' }}>Terms of Service</a>
+              On behalf of my organisation, and with its authority, I agree to LaunchSession's{' '}
+              <a href="/terms.html" onClick={e => { e.preventDefault(); setLegalModal('terms') }} style={legalLink}>Terms of Service</a>
               {' '}and{' '}
-              <a href="/privacy.html" onClick={e => { e.preventDefault(); setLegalModal('privacy') }} style={{ color: '#60A5FA', fontWeight: 700, textDecoration: 'underline' }}>Privacy Policy</a>.
+              <a href="/data-processing-agreement.html" onClick={e => { e.preventDefault(); setLegalModal('dpa') }} style={legalLink}>Data Processing Agreement</a>
+              , and I have read the{' '}
+              <a href="/privacy.html" onClick={e => { e.preventDefault(); setLegalModal('privacy') }} style={legalLink}>Privacy Policy</a>.
             </span>
           </label>
         )}
@@ -584,8 +593,10 @@ export default function Signup() {
 
 const LEGAL_DOCS = {
   terms:   { title: 'Terms of Service', src: '/terms.html?embed=1' },
+  dpa:     { title: 'Data Processing Agreement', src: '/data-processing-agreement.html?embed=1' },
   privacy: { title: 'Privacy Policy',   src: '/privacy.html?embed=1' },
 }
+const legalLink = { color: '#60A5FA', fontWeight: 700, textDecoration: 'underline' }
 
 function LegalModal({ doc, onClose, onAgree }) {
   const { title, src } = LEGAL_DOCS[doc]
@@ -611,7 +622,8 @@ function LegalModal({ doc, onClose, onAgree }) {
         <iframe title={title} src={src} style={{ flex: 1, width: '100%', border: 'none', background: '#06091A' }} />
         <div style={{ display: 'flex', gap: 10, padding: '14px 20px', borderTop: '1px solid rgba(255,255,255,0.08)', flexShrink: 0 }}>
           <button type="button" onClick={onClose} style={{ ...ghostBtn, flex: 1, padding: '12px' }}>Close</button>
-          <button type="button" onClick={onAgree} className="ls-primary-btn" style={{ ...primaryBtn, flex: 1, padding: '12px' }}>I agree <LSIcon name="→" /></button>
+          {/* The Privacy Policy is read, not agreed to: it is notice, not contract. */}
+          {doc !== 'privacy' && <button type="button" onClick={onAgree} className="ls-primary-btn" style={{ ...primaryBtn, flex: 1, padding: '12px' }}>I agree <LSIcon name="→" /></button>}
         </div>
       </div>
     </div>
