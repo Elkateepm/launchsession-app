@@ -4,6 +4,7 @@ import { refuseIfReadOnly } from '../src/server/orgLock.js'
 import { birthdayEmail, canWishNow, cleanNote, hasParentEmail, londonToday, nextBirthday } from '../src/lib/birthdayEmail.js'
 import { handleWhatsapp } from '../src/lib/whatsappCloud.js'
 import { DEFAULT_SUPPORT_INBOX, cleanSupportMessage, supportEmail } from '../src/lib/supportMessage.js'
+import { sendPublicEnquiry } from '../src/server/publicEnquiry.js'
 
 
 // Server-generated notification copy — the frontend only ever sends an
@@ -145,6 +146,14 @@ async function deliverSweepPush(adminClient, { org_id, event_type, category, tit
 export default async function handler(req, res) {
   try {
     if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
+
+    // The marketing form can only contact our inbox. Keep all member actions
+    // behind their existing authentication checks.
+    if (req.body?.type === 'public_enquiry') {
+      const { REACT_APP_SUPABASE_URL: url, REACT_APP_SUPABASE_SERVICE_KEY: key } = process.env
+      if (!url || !key) return res.status(503).json({ error: 'Contact form unavailable' })
+      return await sendPublicEnquiry(req, res, createClient(url, key), process.env.SUPPORT_INBOX || DEFAULT_SUPPORT_INBOX)
+    }
 
     // ── Signup invite — called by create_trial_signup via pg_net once the
     // signup transaction commits, never by the browser. The whole point is
