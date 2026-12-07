@@ -1,5 +1,6 @@
 import Stripe from 'stripe'
 import { createClient } from '@supabase/supabase-js'
+import { handleDonationWebhook } from '../src/server/donationPayments.js'
 
 // Raw body is required to verify the Stripe signature — don't let Vercel parse it as JSON.
 export const config = {
@@ -123,7 +124,16 @@ export default async function handler(req, res) {
   try {
     const rawBody = await readRawBody(req)
     const sig = req.headers['stripe-signature']
-    event = stripe.webhooks.constructEvent(rawBody, sig, STRIPE_WEBHOOK_SECRET)
+    try {
+      event = stripe.webhooks.constructEvent(rawBody, sig, STRIPE_WEBHOOK_SECRET)
+    } catch (platformErr) {
+      // Connect events (donations on organisations' own accounts) arrive from
+      // a separate Stripe endpoint with its own secret. Until that endpoint
+      // is configured, donation recording relies on the polling fallback.
+      const connectSecret = process.env.STRIPE_CONNECT_WEBHOOK_SECRET
+      if (!connectSecret) throw platformErr
+      event = stripe.webhooks.constructEvent(rawBody, sig, connectSecret)
+    }
   } catch (err) {
     console.error('stripe-webhook: signature verification failed', err.message)
     return res.status(400).json({ error: `Webhook signature verification failed: ${err.message}` })
@@ -140,6 +150,14 @@ export default async function handler(req, res) {
   }
 
   try {
+    // Donation events (Connect) are handled separately and idempotently;
+    // everything else falls through to subscription handling below.
+    if (event.account || event.data?.object?.metadata?.launchsession_donation === '1'
+      || ['charge.refunded', 'payout.paid'].includes(event.type) || event.type.startsWith('charge.dispute.')) {
+      const result = await handleDonationWebhook(event, { admin: adminClient, stripe })
+      if (result.handled) return res.status(200).json({ received: true })
+    }
+
     switch (event.type) {
       case 'checkout.session.completed': {
         const session = event.data.object

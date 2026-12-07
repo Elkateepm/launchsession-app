@@ -85,6 +85,19 @@ export default function DonationsLedger({ org, session, campaigns = [], donation
       body: 'Campaign totals update automatically. The change and your reason are written to the audit log.',
       confirmLabel: 'Confirm',
       action: async () => {
+        if (donation.source === 'online' && action === 'refund') {
+          const res = await fetch('/api/create-checkout-session', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token}` },
+            body: JSON.stringify({ action: 'donation_refund', org_id: org.id, donation_id: donation.id, amount: Number(amount), reason: reason.trim() }),
+          })
+          const data = await res.json().catch(() => ({}))
+          if (!res.ok) throw new Error(data.error || 'The refund could not be issued.')
+          setCorrecting(null)
+          setNotice('Refund issued through Stripe.')
+          if (onChanged) await onChanged()
+          return
+        }
         const { error: err } = await supabase.rpc('fundraising_correct_donation', {
           p_donation_id: donation.id, p_action: action, p_reason: reason.trim(),
           p_amount: action === 'void' ? null : Number(amount), p_campaign_id: action === 'move_campaign' ? campaignId : null,

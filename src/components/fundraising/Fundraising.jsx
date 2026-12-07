@@ -11,7 +11,7 @@ import ApplicationTracker from './ApplicationTracker'
 import DonationsLedger from './donations/DonationsLedger'
 import SupportersPanel from './donations/SupportersPanel'
 import GiftAidPanel from './donations/GiftAidPanel'
-import PaymentsPanel from './donations/PaymentsPanel'
+import OnlineGivingPanel from './donations/OnlineGivingPanel'
 import RecordDonationDrawer from './donations/RecordDonationDrawer'
 import OrbitIcon from '../orbit/OrbitIcon'
 
@@ -32,6 +32,26 @@ const pill = (bg, color) => ({ display: 'inline-block', padding: '2px 9px', bord
 
 const TAB_LABELS = { overview: 'Overview', campaigns: 'Donations & Campaigns', supporters: 'Supporters', gift_aid: 'Gift Aid', grants: 'Grants Pipeline' }
 
+export function campaignSlug(orgName, campaignName) {
+  const base = `${orgName || ''} ${campaignName || ''}`.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'donate'
+  const suffix = Math.random().toString(36).slice(2, 6)
+  return `${base}-${suffix}`
+}
+
+// Publishing a campaign creates its public share link (the slug the /pay
+// page resolves). Existing links are kept so shared URLs never break.
+export async function ensurePaymentLink(org, campaign) {
+  const { data: existing } = await supabase.from('fundraising_payment_links')
+    .select('id').eq('campaign_id', campaign.id).eq('org_id', org.id).maybeSingle()
+  if (existing) return existing
+  const { data, error } = await supabase.from('fundraising_payment_links').insert({
+    org_id: org.id, campaign_id: campaign.id, slug: campaignSlug(org.name, campaign.name),
+    status: 'active', suggested_amounts: [10, 25, 50, 100], allow_custom_amount: true,
+  }).select('id').single()
+  if (error) throw error
+  return data
+}
+
 export default function Fundraising({ org, session, isAdmin }) {
   const isMobile = useIsMobile()
   const [caps, setCaps] = useState(null)
@@ -44,6 +64,7 @@ export default function Fundraising({ org, session, isAdmin }) {
   const [supporters, setSupporters] = useState([])
   const [declarations, setDeclarations] = useState([])
   const [batches, setBatches] = useState([])
+  const [paymentLinks, setPaymentLinks] = useState([])
   const [grants, setGrants] = useState([])
   const [applications, setApplications] = useState([])
   const [savedGrantIds, setSavedGrantIds] = useState([])
@@ -65,6 +86,7 @@ export default function Fundraising({ org, session, isAdmin }) {
 
     const queries = [
       supabase.from('fundraising_campaigns').select('*').eq('org_id', org.id).order('created_at', { ascending: false }),
+      supabase.from('fundraising_payment_links').select('*').eq('org_id', org.id),
       supabase.from('projects').select('id, name').eq('org_id', org.id).order('name'),
     ]
     if (capabilities.aggregates) queries.push(supabase.rpc('fundraising_aggregates'))
@@ -86,6 +108,7 @@ export default function Fundraising({ org, session, isAdmin }) {
     const results = await Promise.all(queries)
     let i = 0
     setCampaigns(results[i++]?.data || [])
+    setPaymentLinks(results[i++]?.data || [])
     setProjects(results[i++]?.data || [])
     if (capabilities.aggregates) setAggregates(results[i++]?.data || null)
     if (capabilities.donor_details) {
@@ -217,7 +240,7 @@ export default function Fundraising({ org, session, isAdmin }) {
               <ManagerTotals campaigns={campaigns} aggregates={aggregates} />
             )}
             <div style={{ marginTop: 18 }}>
-              <PaymentsPanel org={org} isAdmin={caps.payments_refunds} campaigns={campaigns} />
+              <OnlineGivingPanel org={org} session={session} campaigns={campaigns} paymentLinks={paymentLinks} caps={caps} onChanged={load} goSettings={goSettings} />
             </div>
           </>
         )
@@ -404,6 +427,9 @@ function CampaignDetail({ org, session, campaign, caps, projects, donations, sup
       thank_you_message: form.thank_you_message.trim() || null, status: form.status,
       updated_at: new Date().toISOString(),
     }).eq('id', campaign.id)
+    if (!err && form.public_status === 'public') {
+      try { await ensurePaymentLink(org, campaign) } catch (e) { setBusy(false); setError(`Campaign saved, but its share link could not be created: ${e.message}`); return }
+    }
     setBusy(false)
     if (err) { setError(err.message); return }
     setNotice('Campaign saved.')
@@ -475,16 +501,19 @@ function CreateCampaign({ org, projects, onClose, onCreated }) {
   const create = async () => {
     if (!form.name.trim()) { setError('Give the campaign a name.'); return }
     setBusy(true); setError('')
-    const { error: err } = await supabase.from('fundraising_campaigns').insert({
+    const { data: created, error: err } = await supabase.from('fundraising_campaigns').insert({
       org_id: org.id, name: form.name.trim(), description: form.description.trim() || null,
       campaign_type: 'general', target_amount: Number(form.target_amount) || 0,
       start_date: todayInLondon(), end_date: form.end_date || null,
       linked_project_id: form.linked_project_id || null,
       restricted_fund_label: form.restricted_fund_label.trim() || null,
       public_status: form.publish ? 'public' : 'private', allow_online_giving: true, status: 'active',
-    })
+    }).select().single()
     setBusy(false)
     if (err) { setError(err.message); return }
+    if (form.publish && created) {
+      try { await ensurePaymentLink(org, created) } catch (e) { setError(`Campaign created, but its share link could not be created: ${e.message}`); return }
+    }
     onCreated()
   }
   return (
