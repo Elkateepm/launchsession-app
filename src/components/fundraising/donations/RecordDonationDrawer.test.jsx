@@ -3,15 +3,19 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import RecordDonationDrawer from './RecordDonationDrawer'
 import { LS } from '../fundraisingShared'
 import { supabase } from '../../../lib/supabase'
+import { useIsMobile } from '../../../hooks/useIsMobile'
 
 jest.mock('../../../lib/supabase', () => ({ supabase: { rpc: jest.fn(), from: jest.fn() } }))
 jest.mock('../../../lib/fundraisingClient', () => ({ sendDonorEmail: jest.fn().mockResolvedValue({}) }))
+jest.mock('../../../hooks/useIsMobile', () => ({ useIsMobile: jest.fn() }))
 
 const org = { id: 'org-1', name: 'Riverside Youth Club' }
 const campaigns = [{ id: 'camp-1', name: 'Winter appeal' }]
 
 beforeEach(() => {
   jest.clearAllMocks()
+  // Desktop side drawer unless a test asks for the phone sheet.
+  useIsMobile.mockReturnValue(false)
   supabase.rpc.mockResolvedValue({ data: { donation_id: 'don-1', gift_aid_ready: true }, error: null })
 })
 
@@ -48,6 +52,41 @@ test('Gift Aid without tax confirmation is blocked with a plain message', async 
 test('staff mode shows no donor fields and records anonymous cash', async () => {
   render(<RecordDonationDrawer org={org} session={{}} campaigns={campaigns} staffMode onClose={() => {}} onSaved={() => {}} />)
   expect(screen.queryByPlaceholderText('Full name')).not.toBeInTheDocument()
+  fireEvent.change(screen.getByPlaceholderText('25.00'), { target: { value: '15' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Record donation' }))
+  await waitFor(() => expect(supabase.rpc).toHaveBeenCalled())
+  const payload = supabase.rpc.mock.calls[0][1].p
+  expect(payload.supporter_mode).toBe('anonymous')
+  expect(payload.payment_method).toBe('cash')
+})
+
+test('on a phone the drawer becomes a bottom sheet with a sticky footer', () => {
+  useIsMobile.mockReturnValue(true)
+  render(<RecordDonationDrawer org={org} session={{}} campaigns={campaigns} onClose={() => {}} onSaved={() => {}} />)
+  const dialog = screen.getByRole('dialog')
+  expect(dialog.style.width).toBe('100%')
+  expect(dialog.style.maxHeight).toBe('92dvh')
+  expect(dialog.style.borderTopLeftRadius).toBe('20px')
+  expect(dialog.style.borderTopRightRadius).toBe('20px')
+  expect(screen.getByTestId('drag-handle')).toBeInTheDocument()
+  const save = screen.getByRole('button', { name: 'Record donation' })
+  expect(save.parentElement.style.position).toBe('sticky')
+  expect(save.style.flexGrow).toBe('1')
+})
+
+test('on desktop the side drawer is unchanged: no handle, no sticky footer', () => {
+  render(<RecordDonationDrawer org={org} session={{}} campaigns={campaigns} onClose={() => {}} onSaved={() => {}} />)
+  const dialog = screen.getByRole('dialog')
+  expect(dialog.style.borderTopLeftRadius).toBe('')
+  expect(screen.queryByTestId('drag-handle')).not.toBeInTheDocument()
+  const save = screen.getByRole('button', { name: 'Record donation' })
+  expect(save.parentElement.style.position).toBe('')
+  expect(save.style.flexGrow).toBe('')
+})
+
+test('the phone sheet records staff cash exactly like the drawer does', async () => {
+  useIsMobile.mockReturnValue(true)
+  render(<RecordDonationDrawer org={org} session={{}} campaigns={campaigns} staffMode onClose={() => {}} onSaved={() => {}} />)
   fireEvent.change(screen.getByPlaceholderText('25.00'), { target: { value: '15' } })
   fireEvent.click(screen.getByRole('button', { name: 'Record donation' }))
   await waitFor(() => expect(supabase.rpc).toHaveBeenCalled())
