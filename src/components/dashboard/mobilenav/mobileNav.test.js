@@ -123,3 +123,19 @@ describe('badges', () => {
     expect(totalBadges(sections, { mentoring: 3 })).toBe(0)
   })
 })
+
+describe('Fundraising on mobile', () => {
+  it('appears in the More sheet under Money without expanding anything', () => {
+    const sections = moreSections(ctx(), { officeTabCount: 1 })
+    const money = sections.find(s => s.id === 'money')
+    expect(money.items.map(i => i.tab)).toEqual(['fundraising'])
+    expect(allTabs(sections)).toContain('fundraising')
+  })
+
+  it('stays hidden when the module or access is off', () => {
+    const noModule = moreSections(ctx({ hasModule: k => k !== 'fundraising' }), { officeTabCount: 1 })
+    expect(allTabs(noModule)).not.toContain('fundraising')
+    const noAccess = moreSections(ctx({ moduleLevel: k => (k === 'fundraising' ? 'none' : 'edit') }), { officeTabCount: 1 })
+    expect(allTabs(noAccess)).not.toContain('fundraising')
+  })
+})
