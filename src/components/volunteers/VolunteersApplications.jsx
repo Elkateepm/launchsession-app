@@ -2,6 +2,7 @@ import React, { useState } from 'react'
 import { motion } from 'framer-motion'
 import { supabase } from '../../lib/supabase'
 import { Card, SectionTitle, Avatar, PURPLE } from './vh_shared'
+import { useVetting } from '../../lib/jurisdiction'
 import Icon from '../../lib/icons'
 
 const STAGES = [
@@ -14,6 +15,7 @@ const STAGES = [
 ]
 
 export default function VolunteersApplications({ org, applicants, onDataChange, publicApplications = [], onApprovePublic, onRejectPublic }) {
+  const vet = useVetting()
   const primary = org?.primary_color || PURPLE
   const [dragId, setDragId] = useState(null)
 
@@ -49,7 +51,7 @@ export default function VolunteersApplications({ org, applicants, onDataChange, 
                     {(a.availability || []).length > 0 && (
                       <div style={{ fontSize: 10.5, color: 'var(--text-faint)', marginTop: 4 }}>Available: {a.availability.join(', ')}</div>
                     )}
-                    {a.dbs_number && <div style={{ fontSize: 10.5, color: 'var(--text-faint)', marginTop: 2 }}>DBS: {a.dbs_number}{a.dbs_expiry ? ` (expires ${new Date(a.dbs_expiry).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })})` : ''}</div>}
+                    {a.dbs_number && <div style={{ fontSize: 10.5, color: 'var(--text-faint)', marginTop: 2 }}>{vet.scheme}: {a.dbs_number}{a.dbs_expiry ? ` (expires ${new Date(a.dbs_expiry).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })})` : ''}</div>}
                     {a.notes && <div style={{ fontSize: 11.5, color: 'var(--text2)', marginTop: 6, fontStyle: 'italic' }}>"{a.notes}"</div>}
                     <div style={{ fontSize: 10, color: 'var(--text-faint)', marginTop: 6 }}>Applied {new Date(a.submitted_at || a.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</div>
                   </div>

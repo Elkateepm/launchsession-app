@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react'
 import { supabase } from '../../lib/supabase'
 import { ukDate } from '../../lib/hrAccess'
+import { useVetting, localiseVetting } from '../../lib/jurisdiction'
 
 // Compliance and training for one person.
 //
@@ -41,6 +42,7 @@ function Tone({ status }) {
 }
 
 export function ComplianceTab({ org, staff, primary, canEdit, isAdmin, onSummary }) {
+  const vet = useVetting()
   const [rows, setRows] = useState(null)
   const [summary, setSummary] = useState(null)
   const [error, setError] = useState('')
@@ -98,7 +100,7 @@ export function ComplianceTab({ org, staff, primary, canEdit, isAdmin, onSummary
         </div>
         <div style={{ fontSize: 13.5, color: 'var(--text3)', lineHeight: 1.55, marginBottom: 16 }}>
           {isAdmin
-            ? 'Start from a standard set for a UK youth organisation — DBS, Right to Work, references, safeguarding and first aid — then edit them to match how you actually work.'
+            ? `Start from a standard set for a UK youth organisation — ${vet.scheme}, Right to Work, references, safeguarding and first aid — then edit them to match how you actually work.`
             : 'An administrator needs to set these up before compliance can be tracked.'}
         </div>
         {isAdmin && (
@@ -141,7 +143,7 @@ export function ComplianceTab({ org, staff, primary, canEdit, isAdmin, onSummary
         <div key={r.requirement_id} style={card}>
           <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, marginBottom: 8 }}>
             <div style={{ minWidth: 0, flex: 1 }}>
-              <div style={{ fontSize: 14.5, fontWeight: 800, color: 'var(--text)' }}>{r.label}</div>
+              <div style={{ fontSize: 14.5, fontWeight: 800, color: 'var(--text)' }}>{localiseVetting(r.label, vet)}</div>
               <div style={{ fontSize: 12.5, color: 'var(--text3)', marginTop: 2 }}>
                 {r.expiry_date
                   ? `${r.status === 'overdue' ? 'Expired' : 'Expires'} ${ukDate(r.expiry_date)}`
@@ -344,6 +346,7 @@ export function TrainingTab({ org, staff, primary, canEdit }) {
 }
 
 function TrainingForm({ org, staff, reqs, primary, onCancel, onSaved }) {
+  const vet = useVetting()
   const [f, setF] = useState({
     course: '', provider: '', mandatory: false, status: 'completed',
     completed_date: '', expiry_date: '', requirement_id: '', notes: '',
@@ -405,7 +408,7 @@ function TrainingForm({ org, staff, reqs, primary, onCancel, onSaved }) {
         <label style={lbl}>Counts towards</label>
         <select value={f.requirement_id} onChange={e => set('requirement_id', e.target.value)} style={{ ...field, minHeight: 44 }}>
           <option value="">Nothing — training record only</option>
-          {reqs.map(r => <option key={r.id} value={r.id}>{r.label}</option>)}
+          {reqs.map(r => <option key={r.id} value={r.id}>{localiseVetting(r.label, vet)}</option>)}
         </select>
         <div style={{ fontSize: 12, color: 'var(--text-faint)', marginTop: 6, lineHeight: 1.45 }}>
           Linking it means completing this course satisfies that compliance requirement,

@@ -28,6 +28,7 @@ import InviteAccessChoice from './access/InviteAccessChoice'
 import { inviteAccessBody } from '../../lib/accessModel'
 import { orbitShown } from '../orbit/Orbit'
 import { ORBIT_ART } from '../orbit/orbitArt'
+import { NATIONS, jurisdictionFor } from '../../lib/jurisdiction'
 
 // Shown everywhere an org logo would go, whenever the org hasn't set one (or has removed one)
 const FALLBACK_LOGO_URL = '/launchsession-badge.png'
@@ -370,6 +371,65 @@ function OrgTypeCard({ org }) {
   )
 }
 
+// Where the organisation works decides the vetting scheme (DBS, PVG,
+// AccessNI) and the child protection guidance every screen names. Until an
+// admin chooses, it is worked out from the charity regulator and address.
+function NationCard({ org }) {
+  const { refreshOrg } = useOrg()
+  const inferred = jurisdictionFor({ ...org, nation: null }).country
+  const current = org?.nation || ''
+  const [selected, setSelected] = useState(current)
+  const [saving, setSaving] = useState(false)
+  const [msg, setMsg] = useState('')
+  useEffect(() => { setSelected(org?.nation || '') }, [org?.nation])
+
+  const shown = jurisdictionFor({ ...org, nation: selected || null })
+  const changed = selected !== current
+  const label = key => NATIONS.find(n => n.key === key)?.label || key
+
+  const handleSave = async () => {
+    setSaving(true); setMsg('')
+    const { error } = await supabase.from('organisations').update({ nation: selected || null }).eq('id', org?.id)
+    setSaving(false)
+    if (error) {
+      setMsg(/nation/.test(error.message) ? 'Could not save yet: this setting is still being switched on. Try again later.' : 'Could not save: ' + error.message)
+      return
+    }
+    setMsg('✅ Saved. Checks and guidance now follow ' + label(shown.country) + '.')
+    if (refreshOrg) refreshOrg()
+  }
+
+  return (
+    <SettingCard title="Where you work" description="Sets the criminal record check and child protection guidance named across your workspace.">
+      <Field label="Nation" hint={current ? undefined : `Not chosen yet, so we use ${label(inferred)} from your address and charity regulator.`}>
+        <select style={inp} value={selected} onChange={e => { setSelected(e.target.value); setMsg('') }}>
+          <option value="">Work it out from our address ({label(inferred)})</option>
+          {NATIONS.map(n => <option key={n.key} value={n.key}>{n.label}</option>)}
+        </select>
+      </Field>
+      <div style={{ background: 'var(--surface2)', border: '1px solid var(--border)', borderRadius: 10, padding: 14, marginTop: 4, display: 'grid', gap: 8 }}>
+        <div style={{ fontSize: 13, color: 'var(--text2)', lineHeight: 1.5 }}>
+          <span style={{ color: 'var(--text3)', fontWeight: 600 }}>Checks: </span>
+          <a href={shown.vetting.url} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--org-ink, var(--text))', fontWeight: 700 }}>{shown.vetting.scheme}</a>
+          {' '}from {shown.vetting.body}, for example {shown.vetting.enhanced}.
+        </div>
+        <div style={{ fontSize: 13, color: 'var(--text2)', lineHeight: 1.5 }}>
+          <span style={{ color: 'var(--text3)', fontWeight: 600 }}>Guidance: </span>
+          <a href={shown.framework.url} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--org-ink, var(--text))', fontWeight: 700 }}>{shown.framework.name}</a>.
+          {' '}Concerns go to {shown.framework.referTo}; allegations against staff or volunteers go to {shown.framework.allegations}.
+        </div>
+      </div>
+      <button onClick={handleSave} disabled={!changed || saving}
+        style={{ minWidth: 44, minHeight: 44, marginTop: 14, padding: '10px 20px', borderRadius: 8, border: 'none',
+          background: (!changed || saving) ? 'var(--border)' : 'var(--org-primary)',
+          color: '#fff', fontSize: 14, fontWeight: 700, cursor: (!changed || saving) ? 'default' : 'pointer' }}>
+        {saving ? 'Saving...' : changed ? 'Save nation' : 'Saved'}
+      </button>
+      {msg && <div style={{ fontSize: 13, marginTop: 12, fontWeight: 600, color: msg.startsWith('✅') ? '#16A34A' : '#DC2626' }}>{msg}</div>}
+    </SettingCard>
+  )
+}
+
 const profileFromOrg = org => ({
   ...Object.fromEntries(['name', 'charity_number', 'website', 'address', 'contact_email', 'contact_phone', 'description'].map(key => [key, org?.[key] || ''])),
   show_sign_in_profile: org?.show_sign_in_profile === true,
@@ -458,6 +518,7 @@ function OrgSection({ org, onDirtyChange }) {
         </SettingCard>
       </form>
       <OrgTypeCard org={org} />
+      <NationCard org={org} />
       <RegisterGroupsManager org={org} />
     </div>
   )
@@ -1707,7 +1768,7 @@ function SafeguardingSection({ org, onOpenPolicies }) {
           </select>
         </Field>
         <div style={{ fontSize: 12, color: 'var(--text3)', background: 'rgba(245,158,11,0.06)', border: '1px solid rgba(245,158,11,0.2)', borderRadius: 8, padding: '10px 12px' }}>
-          ⚠️ Ofsted and the NSPCC recommend reviewing safeguarding policies at least annually, or following any concern or legislative change.
+          ⚠️ Review your safeguarding policy at least annually, and after any concern or change in the law. Your guidance: <a href={jurisdictionFor(org).framework.url} target="_blank" rel="noopener noreferrer" style={{ color: 'inherit', fontWeight: 700 }}>{jurisdictionFor(org).framework.name}</a>.
         </div>
       </SettingCard>
 
@@ -1726,7 +1787,7 @@ function SafeguardingSection({ org, onOpenPolicies }) {
             ['NSPCC Helpline', '0808 800 5000'],
             ['Police (non-emergency)', '101'],
             ['Childline', '0800 1111'],
-            ['LADO referral', 'via your Local Authority'],
+            jurisdictionFor(org).framework.allegationsRow,
           ].map(([label, value]) => (
             <div key={label} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 0', borderBottom: '1px solid var(--border-soft)' }}>
               <span style={{ fontSize: 13, color: 'var(--text2)' }}>{label}</span>

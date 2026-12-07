@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { supabase } from '../../lib/supabase'
 import Icon from '../../lib/icons'
+import { useVetting, localiseVetting } from '../../lib/jurisdiction'
 import { todayInLondon } from '../../lib/today'
 
 // The volunteer's quick actions, from the + in the portal's header.
@@ -32,6 +33,7 @@ const ACTIONS = [
 ]
 
 export default function VPQuickActionMenu({ open, onClose, org, user, profile, todaySession, onGoRegister, onGoMessage, forceModal }) {
+  const vet = useVetting()
   const [modal, setModal] = useState(null)
 
   useEffect(() => {
@@ -68,7 +70,7 @@ export default function VPQuickActionMenu({ open, onClose, org, user, profile, t
                   <span aria-hidden="true" style={{ width: 40, height: 40, borderRadius: 12, background: a.tone === 'danger' ? 'var(--surface)' : 'var(--org-a10, #1B9AAA1a)', display: 'grid', placeItems: 'center', fontSize: 19, flexShrink: 0 }}><Icon name={a.icon} /></span>
                   <span style={{ flex: 1, minWidth: 0 }}>
                     <span style={{ display: 'block', fontSize: 15, fontWeight: 800, color: a.tone === 'danger' ? 'var(--danger-text)' : 'var(--text)' }}>{a.label}</span>
-                    <span style={{ display: 'block', fontSize: 12.5, color: 'var(--text3)', marginTop: 1 }}>{a.detail}</span>
+                    <span style={{ display: 'block', fontSize: 12.5, color: 'var(--text3)', marginTop: 1 }}>{localiseVetting(a.detail, vet)}</span>
                   </span>
                   <span aria-hidden="true" style={{ color: 'var(--text-faint)', fontSize: 18 }}>›</span>
                 </button>
@@ -252,6 +254,7 @@ function EmergencyModal({ org, onClose }) {
 }
 
 function UploadDocModal({ org, user, onClose }) {
+  const vet = useVetting()
   const [uploading, setUploading] = useState(false)
   const [done, setDone] = useState(false)
   const [error, setError] = useState('')
@@ -278,7 +281,7 @@ function UploadDocModal({ org, user, onClose }) {
             style={{ width: '100%', border: '2px dashed var(--border)', borderRadius: 16, padding: '28px 16px', textAlign: 'center', cursor: 'pointer', background: 'var(--surface)', fontFamily: 'inherit' }}>
             <div aria-hidden="true" style={{ fontSize: 28, marginBottom: 8 }}><Icon name="📎" /></div>
             <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--text)' }}>{uploading ? 'Uploading…' : 'Choose a file or take a photo'}</div>
-            <div style={{ fontSize: 13, color: 'var(--text3)', marginTop: 4 }}>DBS, first aid or safeguarding certificates</div>
+            <div style={{ fontSize: 13, color: 'var(--text3)', marginTop: 4 }}>{vet.scheme}, first aid or safeguarding certificates</div>
           </button>
           <input ref={fileRef} type="file" accept="image/*,application/pdf" style={{ display: 'none' }} onChange={e => upload(e.target.files?.[0])} />
         </>

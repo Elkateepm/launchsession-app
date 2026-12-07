@@ -9,6 +9,7 @@ import {
   timeAgo, daysUntil,
 } from './ra_shared'
 import { RA_TEMPLATES } from './ra_templates'
+import { useVetting, localiseDeep } from '../../lib/jurisdiction'
 import { printRiskAssessment } from './RALinkedSessions'
 import RAOverview from './RAOverview'
 import HazardDrawer from './HazardDrawer'
@@ -29,6 +30,7 @@ const RATING_ORDER = { low: 1, medium: 2, high: 3, critical: 4 }
 
 export default function RiskAssessments({ org, session: authSession, initialOpenAssessmentId, userProfile }) {
   const isMobile = useIsMobile()
+  const vet = useVetting()
   const dark = useIsDarkTheme()
   const brand = getAuthBranding(org)
   const palette = brandPalette(brand.primary, dark)
@@ -629,7 +631,7 @@ export default function RiskAssessments({ org, session: authSession, initialOpen
 
       {/* TEMPLATES MODAL */}
       <AnimatePresence>
-        {showTemplates && <TemplatesModal onClose={() => setShowTemplates(false)} onPick={(t) => createAssessment({ name: t.name, activity_type: t.activity_type, location: '', summary: t.summary, hazards: t.hazards.map(h => ({ ...h })) })} primary={primary} />}
+        {showTemplates && <TemplatesModal onClose={() => setShowTemplates(false)} onPick={(t) => createAssessment({ name: t.name, activity_type: t.activity_type, location: '', summary: t.summary, hazards: localiseDeep(t.hazards, vet).map(h => ({ ...h })) })} primary={primary} />}
       </AnimatePresence>
     </div>
   )

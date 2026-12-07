@@ -1,5 +1,6 @@
 import React from 'react'
 import { buildSpec } from '../../lib/reportDocs'
+import { jurisdictionFor } from '../../lib/jurisdiction'
 import {
   buildFacts, buildKpis, fmtCount, fmtHours, fmtRate, formatRange, previousPeriod, redactForViewer,
 } from '../../lib/insights'
@@ -155,7 +156,7 @@ export default function StudioDocument({ def, model: rawModel, docs = {}, mapVie
       if (loadingDocs.includes(s.doc)) return <Section key={key} title={title}><Placeholder>Loading…</Placeholder></Section>
       const m = docs[s.doc]
       if (!m) return null
-      const spec = withoutNamedSections(buildSpec(s.doc, m, terms), def.includeNames)
+      const spec = withoutNamedSections(buildSpec(s.doc, m, terms, jurisdictionFor(org).vetting), def.includeNames)
       if (!spec?.sections?.length) return null
       return (
         <div key={key} style={{ marginTop: 38 }}>

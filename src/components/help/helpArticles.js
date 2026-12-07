@@ -113,11 +113,11 @@ export const HELP_ARTICLES = [
     id: 'your-profile', topic: 'start',
     title: 'Update your profile',
     summary: 'Your photo, contact details and light or dark mode.',
-    keywords: 'picture photo phone emergency contact dbs dark mode theme appearance sign out',
+    keywords: 'picture photo phone emergency contact dbs pvg accessni dark mode theme appearance sign out',
     steps: [
       'Press your name or photo. On a computer it is at the bottom of the side menu: choose **My profile**.',
       'Tap your photo to change it.',
-      'Add your phone number, an emergency contact and your DBS details, and press **Save**.',
+      'Add your phone number, an emergency contact and your criminal record check details (DBS in England and Wales, PVG in Scotland, AccessNI in Northern Ireland), and press **Save**.',
       'Under **Appearance**, choose **Light**, **Dark** or **Match device**. It only changes the app for you.',
     ],
   },
