@@ -797,6 +797,15 @@ a, button, .faq-q, .step-card, .feature-card, .pricing-card {
 .orbit-signin-peek{position:absolute;left:0;right:0;bottom:100%;height:26px;display:none;justify-content:center;overflow:hidden;pointer-events:none}
 .orbit-signin-art{display:block;overflow:hidden;transform:rotate(8deg);transform-origin:50% 88%;transition:transform .24s ease}
 .orbit-signin-wrap:hover .orbit-signin-art,.orbit-signin-wrap:focus-within .orbit-signin-art{transform:translateY(1px) rotate(12deg)}
+@media(prefers-reduced-motion:no-preference){
+  .orbit-signin-eyes{transition:transform .22s ease-out}
+  .orbit-signin-wrap:is(:hover,:focus-within) .orbit-signin-eyes{transform:translate(-5px,11px)}
+  .orbit-signin-eyes > g{transform-box:fill-box;transform-origin:center;animation:orbit-signin-blink 7s ease-in-out infinite}
+}
+@keyframes orbit-signin-blink{
+  0%,22%,25%,76%,79%,81%,84%,100%{transform:scale(1)}
+  23.5%,77.5%,82.5%{transform:scale(1.18,.1)}
+}
 @media(min-width:1025px){.orbit-signin-peek{display:flex}}
 .orbit-final-cta{padding-left:190px}
 .orbit-final-art{position:absolute;width:145px;height:auto;left:22px;bottom:22px;filter:drop-shadow(0 10px 18px rgba(0,0,0,.4));pointer-events:none}
@@ -849,10 +858,14 @@ a, button, .faq-q, .step-card, .feature-card, .pricing-card {
             <use href="#orbit-marketing-character"/>
             <path d="M165 148 Q185 127 221 130 Q252 134 265 130 Q293 123 323 139 Q338 152 334 177 Q331 196 310 202 L194 222 Q165 220 159 199 Q152 172 165 148Z" fill="url(#orbit-nav-visor)"/>
             <g class="orbit-signin-eyes" fill="#c16bff">
-              <ellipse cx="206" cy="195" rx="13" ry="16" filter="url(#orbit-nav-eye-glow)"/>
-              <ellipse cx="298" cy="181" rx="13" ry="16" filter="url(#orbit-nav-eye-glow)"/>
-              <ellipse cx="206" cy="195" rx="8" ry="11" fill="#f7e8ff"/>
-              <ellipse cx="298" cy="181" rx="8" ry="11" fill="#f7e8ff"/>
+              <g>
+                <ellipse cx="206" cy="188" rx="15" ry="17" filter="url(#orbit-nav-eye-glow)"/>
+                <ellipse cx="206" cy="188" rx="10" ry="13" fill="#f7e8ff"/>
+              </g>
+              <g>
+                <ellipse cx="298" cy="174" rx="15" ry="17" filter="url(#orbit-nav-eye-glow)"/>
+                <ellipse cx="298" cy="174" rx="10" ry="13" fill="#f7e8ff"/>
+              </g>
             </g>
             <path d="M246 207q9 5 17-2" fill="none" stroke="#bb87ee" stroke-width="3.5" stroke-linecap="round"/>
           </svg>
