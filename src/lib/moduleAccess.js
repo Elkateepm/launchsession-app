@@ -16,9 +16,6 @@
 export const ALL_MODULE_KEYS = [
   'calendar', 'registers', 'planner', 'volunteers', 'messaging', 'gallery',
   'safeguarding', 'forms', 'risk_assessments', 'medical_alerts',
-  // 'fundraising' stays listed here although it is out of the nav: this is the
-  // set a trial grants, and dropping it would lock the route that existing deep
-  // links still use.
   'reports', 'impact_outcomes', 'fundraising',
   'hr', 'payments', 'resource_booking', 'events_trips',
   'parent_portal', 'mentoring',
@@ -173,6 +170,11 @@ export const ACCESS_MODULES = [
   { key: 'reports', label: 'Reports', icon: '📈' },
   { key: 'impact_outcomes', label: 'Impact & Outcomes', icon: '🌱' },
   { key: 'payments', label: 'Payments', icon: '💳' },
+  // Fundraising levels map to money capabilities in the database, not the
+  // generic read/write split: donor details, exports and refunds stay with
+  // admins at every level; a manager's View opens totals and the grants
+  // pipeline; a staff member's Full access means record event cash only.
+  { key: 'fundraising', label: 'Fundraising', icon: '💷', hint: 'Donations, Gift Aid and grants — donor details stay with admins; staff Full access records event cash only' },
   { key: 'resource_booking', label: 'Resource Booking', icon: '🗓' },
   { key: 'events_trips', label: 'Events & Trips', icon: '✈️' },
   { key: 'mentoring', label: 'Mentoring', icon: '🤝' },
