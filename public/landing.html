@@ -792,9 +792,11 @@ a, button, .faq-q, .step-card, .feature-card, .pricing-card {
 .orbit-how-note{margin:18px auto 0}
 .orbit-faq-note{margin-top:14px}
 .orbit-signin-wrap{position:relative;display:flex;align-items:center;flex-shrink:0}
-.orbit-signin-peek{position:absolute;z-index:2;left:50%;bottom:calc(100% - 7px);width:53px;height:35px;display:none;align-items:flex-end;justify-content:center;pointer-events:none;transform:translateX(-50%);overflow:visible}
-.orbit-signin-art{width:53px;height:40px;display:block;overflow:visible;transform:rotate(8deg) translateY(2px);transform-origin:50% 88%;filter:drop-shadow(0 2px 4px rgba(0,0,0,.5));transition:transform .24s ease}
-.orbit-signin-wrap:hover .orbit-signin-art,.orbit-signin-wrap:focus-within .orbit-signin-art{transform:rotate(12deg) translateY(4px)}
+.orbit-signin-wrap .btn-signin::after{content:'';position:absolute;inset:50% 0 auto;height:44px;transform:translateY(-50%)}
+/* Crop the shared full-body artwork at the button edge, even while Orbit tilts. */
+.orbit-signin-peek{position:absolute;left:0;right:0;bottom:100%;height:26px;display:none;justify-content:center;overflow:hidden;pointer-events:none}
+.orbit-signin-art{display:block;overflow:hidden;transform:rotate(8deg);transform-origin:50% 88%;transition:transform .24s ease}
+.orbit-signin-wrap:hover .orbit-signin-art,.orbit-signin-wrap:focus-within .orbit-signin-art{transform:translateY(1px) rotate(12deg)}
 @media(min-width:1025px){.orbit-signin-peek{display:flex}}
 .orbit-final-cta{padding-left:190px}
 .orbit-final-art{position:absolute;width:145px;height:auto;left:22px;bottom:22px;filter:drop-shadow(0 10px 18px rgba(0,0,0,.4));pointer-events:none}
@@ -839,7 +841,7 @@ a, button, .faq-q, .step-card, .feature-card, .pricing-card {
       <div class="orbit-signin-wrap">
         <button class="btn-signin" onclick="window.location.href='https://app.launchsession.co.uk/members'">Sign in</button>
         <span class="orbit-signin-peek" aria-hidden="true">
-          <svg class="orbit-signin-art" viewBox="20 0 365 274" width="53" height="40" focusable="false">
+          <svg class="orbit-signin-art" viewBox="20 0 365 274" width="38" height="29" focusable="false">
             <defs>
               <linearGradient id="orbit-nav-visor" x1="0" y1="0" x2="0.2" y2="1"><stop stop-color="#181123"/><stop offset=".55" stop-color="#100b19"/><stop offset="1" stop-color="#1e102b"/></linearGradient>
               <filter id="orbit-nav-eye-glow" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="5"/></filter>
