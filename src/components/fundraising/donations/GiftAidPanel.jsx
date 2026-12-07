@@ -5,6 +5,7 @@ import { reclaimFor, buildGiftAidScheduleCsv, downloadCsv, giftAidDeclarationTex
 import { sendDonorEmail } from '../../../lib/fundraisingClient'
 import { todayInLondon } from '../../../lib/today'
 import StepUpConfirm from '../StepUpConfirm'
+import OrbitIcon from '../../orbit/OrbitIcon'
 
 const money = (n) => `£${Number(n || 0).toFixed(2)}`
 const field = { width: '100%', boxSizing: 'border-box', minHeight: 44, padding: '10px 12px', borderRadius: 10, border: '1.5px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', fontSize: 15, fontFamily: 'inherit' }
@@ -139,7 +140,7 @@ export default function GiftAidPanel({ org, session, donations = [], supportersB
         </div>
         {hmrcBlocked && (
           <div role="status" style={{ marginTop: 14, background: 'var(--warn-bg)', color: 'var(--warn-text)', borderRadius: 10, padding: '12px 14px', fontSize: 13.5, lineHeight: 1.65 }}>
-            <strong>Claims cannot be submitted yet.</strong> {!org?.hmrc_recognised && 'HMRC recognition is not recorded for this organisation. '}{!org?.charity_number && 'No charity number is recorded. '}Gift Aid can only be claimed by an HMRC-recognised charity or CASC.
+            <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}><OrbitIcon name="warning" size={24} /><strong>Claims cannot be submitted yet.</strong></span> {!org?.hmrc_recognised && 'HMRC recognition is not recorded for this organisation. '}{!org?.charity_number && 'No charity number is recorded. '}Gift Aid can only be claimed by an HMRC-recognised charity or CASC.
             {goSettings && <> <button type="button" onClick={goSettings} style={{ background: 'none', border: 'none', color: 'inherit', fontWeight: 800, textDecoration: 'underline', cursor: 'pointer', fontSize: 13.5, padding: 0 }}>Fix it in Settings</button></>}
           </div>
         )}
@@ -213,7 +214,7 @@ export default function GiftAidPanel({ org, session, donations = [], supportersB
               </ul>
             )}
             {b.status === 'paid' && (
-              <div style={{ fontSize: 13.5, color: 'var(--ok-text)', marginTop: 8 }}>HMRC paid {money(b.hmrc_payment_amount)}{b.hmrc_payment_date ? ` on ${b.hmrc_payment_date}` : ''}.</div>
+              <div style={{ fontSize: 13.5, color: 'var(--ok-text)', marginTop: 8, display: 'flex', alignItems: 'center', gap: 8 }}><OrbitIcon name="celebrating" size={24} float />HMRC paid {money(b.hmrc_payment_amount)}{b.hmrc_payment_date ? ` on ${b.hmrc_payment_date}` : ''}.</div>
             )}
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
               {['draft', 'needs_attention'].includes(b.status) && <button type="button" style={ghost} disabled={busy === `validate-${b.id}`} onClick={() => validate(b)}>{busy === `validate-${b.id}` ? 'Validating…' : 'Validate'}</button>}

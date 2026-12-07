@@ -4,6 +4,7 @@ import { useIsMobile } from '../../hooks/useIsMobile'
 import { Avatar } from '../volunteers/vh_shared'
 import Icon from '../../lib/icons'
 import Orbit from '../orbit/Orbit'
+import OrbitIcon from '../orbit/OrbitIcon'
 import OrgPageHero, { orgBrand, heroButtons } from '../shared/OrgPageHero'
 import { useScrollFade } from '../../hooks/useScrollFade'
 
@@ -199,7 +200,7 @@ export function PeopleRoster({
       {loading ? <div role="status" style={{ padding: 36, textAlign: 'center', color: UI.muted }}>Loading your directory…</div> : records.length === 0 ? (
         <div style={{ padding: '48px 22px', textAlign: 'center' }}>
           {total
-            ? <div style={{ color: 'var(--org-ink)', fontSize: 28, marginBottom: 12 }}><Icon name="👥" /></div>
+            ? <div style={{ marginBottom: 12 }}><OrbitIcon name="searching" size={52} float fallback={<span style={{ color: 'var(--org-ink)', fontSize: 28 }}><Icon name="👥" /></span>} /></div>
             : <div style={{ marginBottom: 8 }}><Orbit mood="helpful" size={72} bob /></div>}
           <h3 style={{ margin: '0 0 8px', color: UI.text, fontSize: 18 }}>{total ? 'No matching records' : `Welcome to your ${terms.people} directory`}</h3>
           <p style={{ color: UI.muted, fontSize: 13, lineHeight: 1.6 }}>{total ? 'Try another name or clear your filters to see everyone.' : `Add your first ${terms.person} to keep their details together.`}</p>

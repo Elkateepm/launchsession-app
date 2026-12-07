@@ -4,6 +4,8 @@ import { LS } from '../fundraisingShared'
 import { buildLedgerCsv, downloadCsv } from '../../../lib/giftAid'
 import { sendDonorEmail } from '../../../lib/fundraisingClient'
 import StepUpConfirm from '../StepUpConfirm'
+import { todayInLondon } from '../../../lib/today'
+import OrbitIcon from '../../orbit/OrbitIcon'
 
 const money = (n) => `£${Number(n || 0).toFixed(2)}`
 const field = { width: '100%', boxSizing: 'border-box', minHeight: 44, padding: '10px 12px', borderRadius: 10, border: '1.5px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', fontSize: 15, fontFamily: 'inherit' }
@@ -69,7 +71,7 @@ export default function DonationsLedger({ org, session, campaigns = [], donation
     body: 'The export contains donor names and references. Keep it somewhere private.',
     confirmLabel: 'Export ledger',
     action: async () => {
-      downloadCsv(`donations-${new Date().toISOString().slice(0, 10)}.csv`, buildLedgerCsv(rows))
+      downloadCsv(`donations-${todayInLondon()}.csv`, buildLedgerCsv(rows))
       await supabase.rpc('log_fundraising_action', { p_action: 'ledger_exported', p_entity_type: 'organisation', p_entity_id: org.id, p_after: { rows: rows.length } })
       setNotice('Ledger exported.')
     },
@@ -112,7 +114,7 @@ export default function DonationsLedger({ org, session, campaigns = [], donation
       <div style={{ fontSize: 13.5, color: 'var(--text2)', marginBottom: 10 }}>{rows.length} gift{rows.length === 1 ? '' : 's'} · {money(filteredTotal)} net</div>
       {error && <div role="alert" style={{ background: 'var(--danger-bg)', color: 'var(--danger-text)', borderRadius: 10, padding: '10px 12px', fontSize: 13.5, marginBottom: 10 }}>{error}</div>}
       {notice && <div role="status" style={{ background: 'var(--ok-bg)', color: 'var(--ok-text)', borderRadius: 10, padding: '10px 12px', fontSize: 13.5, marginBottom: 10 }}>{notice}</div>}
-      {!rows.length && <div style={{ background: 'var(--surface)', border: '1px dashed var(--border)', borderRadius: 14, padding: 20, color: 'var(--text2)', fontSize: 14 }}>No gifts match. Record a donation and it will appear here straight away.</div>}
+      {!rows.length && <div style={{ background: 'var(--surface)', border: '1px dashed var(--border)', borderRadius: 14, padding: 20, color: 'var(--text2)', fontSize: 14 }}><OrbitIcon name="searching" size={34} float style={{ display: 'block', marginBottom: 8 }} />No gifts match. Record a donation and it will appear here straight away.</div>}
       {rows.map(d => {
         const supporter = supportersById[d.supporter_id]
         const declaration = declarationsById[d.gift_aid_declaration_id]

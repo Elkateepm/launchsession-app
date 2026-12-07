@@ -13,6 +13,7 @@ import SupportersPanel from './donations/SupportersPanel'
 import GiftAidPanel from './donations/GiftAidPanel'
 import PaymentsPanel from './donations/PaymentsPanel'
 import RecordDonationDrawer from './donations/RecordDonationDrawer'
+import OrbitIcon from '../orbit/OrbitIcon'
 
 // Fundraising v1: money in, supporters thanked, grants tracked. Capabilities
 // come from the database (fundraising_capabilities) and are enforced there by
@@ -203,6 +204,7 @@ export default function Fundraising({ org, session, isAdmin }) {
               {campaigns.map(c => <CampaignCard key={c.id} campaign={c} onOpen={() => setDetailId(c.id)} />)}
               {!campaigns.length && (
                 <div style={{ ...card, borderStyle: 'dashed', color: 'var(--text2)', fontSize: 14, lineHeight: 1.65 }}>
+                  <OrbitIcon name="searching" size={34} float style={{ display: 'block', marginBottom: 8 }} />
                   No campaigns yet. Create your first campaign, then record gifts against it — under 30 seconds each.
                   {caps.manage_campaigns && <div style={{ marginTop: 10 }}><button type="button" style={btn} onClick={() => setShowCreate(true)}>Create a campaign</button></div>}
                 </div>
@@ -274,7 +276,7 @@ function Overview({ org, caps, campaigns, aggregates, prompts, freshStart, saved
     <div>
       {freshStart ? (
         <div style={{ ...card, marginBottom: 16 }}>
-          <h3 style={{ margin: '0 0 6px', fontSize: 19, fontWeight: 900, color: 'var(--text)' }}>A fresh start, by design</h3>
+          <h3 style={{ margin: '0 0 6px', fontSize: 19, fontWeight: 900, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 10 }}><OrbitIcon name="checklist" size={30} float />A fresh start, by design</h3>
           <p style={{ fontSize: 14, lineHeight: 1.65, color: 'var(--text2)', margin: '0 0 14px' }}>
             Fundraising starts clean: no old campaigns or half-finished records to untangle. Four steps and money can start coming in.
           </p>
@@ -303,6 +305,7 @@ function Overview({ org, caps, campaigns, aggregates, prompts, freshStart, saved
             <h3 style={{ margin: '0 0 10px', fontSize: 16, fontWeight: 900, color: 'var(--text)' }}>Needs attention</h3>
             {prompts.length ? prompts.map((p, i) => (
               <div key={i} style={{ display: 'flex', gap: 10, alignItems: 'flex-start', borderTop: i ? '1px solid var(--border)' : 'none', padding: '10px 0' }}>
+                {p.severity === 'urgent' && <OrbitIcon name="warning" size={26} />}
                 <span style={pill(p.severity === 'urgent' ? 'var(--danger-bg)' : p.severity === 'ready' ? 'var(--ok-bg)' : 'var(--warn-bg)', p.severity === 'urgent' ? 'var(--danger-text)' : p.severity === 'ready' ? 'var(--ok-text)' : 'var(--warn-text)')}>
                   {p.severity === 'urgent' ? 'Urgent' : p.severity === 'ready' ? 'Ready' : 'Check'}
                 </span>
@@ -344,7 +347,7 @@ function CampaignCard({ campaign: c, onOpen }) {
         {c.public_status === 'public' && <span style={pill('var(--surface-hover)', 'var(--text2)')}>Public page on</span>}
         {c.restricted_fund_label && <span style={pill('var(--warn-bg)', 'var(--warn-text)')}>Restricted: {c.restricted_fund_label}</span>}
       </div>
-      <div style={{ fontSize: 16, fontWeight: 900, color: 'var(--text)' }}>{c.name}</div>
+      <div style={{ fontSize: 16, fontWeight: 900, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 8 }}>{target > 0 && raised >= target && <OrbitIcon name="trophy" size={26} float />}{c.name}</div>
       <div style={{ fontSize: 14, color: 'var(--text2)', marginTop: 4 }}>
         {money(raised)}{target ? ` of ${money(target)} · ${pct}%` : ''}{c.end_date ? ` · ends ${c.end_date}` : ''}
       </div>

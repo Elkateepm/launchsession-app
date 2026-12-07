@@ -5,6 +5,7 @@ import { withAlpha } from '../../lib/withAlpha'
 import { orgBrand } from '../shared/OrgPageHero'
 import { useNow } from '../../hooks/useNow'
 import { HOUR_MILESTONES, formatDuration, formatHours, milestoneProgress, summariseHours } from '../../lib/volunteerHours'
+import OrbitIcon from '../orbit/OrbitIcon'
 
 // A volunteer's hours, counted by the register (lib/volunteerHours.js): from
 // when their session lead signs them in to when they are signed out. Nothing
@@ -87,8 +88,10 @@ export default function VPHours({ org, profile, teamRows = [], sessionsById = {}
 
       {/* Milestones */}
       <section aria-labelledby="vp-milestone" style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 16, padding: 16 }}>
-        <h2 id="vp-milestone" style={{ margin: 0, fontSize: 15, fontWeight: 900, color: 'var(--text)' }}>
-          {milestone.next ? `${formatHours(milestone.toGo * 60)} hours to go until ${milestone.next} hours` : `Over ${milestone.reached} hours. Thank you!`}
+        <h2 id="vp-milestone" style={{ margin: 0, fontSize: 15, fontWeight: 900, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 8 }}>
+          <OrbitIcon name={milestone.next ? 'time' : 'trophy'} size={24} />
+          <span>{milestone.next ? `${formatHours(milestone.toGo * 60)} hours to go until ${milestone.next} hours` : `Over ${milestone.reached} hours. Thank you!`}</span>
+          {!milestone.next && <OrbitIcon name="love" size={20} />}
         </h2>
         <div role="progressbar" aria-label={milestone.next ? `Progress to ${milestone.next} hours` : 'All milestones reached'} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(milestone.progress * 100)}
           style={{ height: 10, borderRadius: 99, background: 'var(--org-a10, #1B9AAA1a)', overflow: 'hidden', marginTop: 10 }}>

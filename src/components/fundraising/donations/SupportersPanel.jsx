@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react'
 import { LS } from '../fundraisingShared'
 import { supporterName, summariseSupporters, updateSupporter, mergeSupporters } from './supporters'
 import { sendDonorEmail } from '../../../lib/fundraisingClient'
+import OrbitIcon from '../../orbit/OrbitIcon'
 
 const money = (n) => `£${Number(n || 0).toFixed(2)}`
 const field = { width: '100%', boxSizing: 'border-box', minHeight: 44, padding: '10px 12px', borderRadius: 10, border: '1.5px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', fontSize: 15, fontFamily: 'inherit' }
@@ -51,7 +52,7 @@ export default function SupportersPanel({ org, session, campaigns = [], supporte
 
       {unthanked.length > 0 && (
         <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, padding: 16, marginBottom: 14 }}>
-          <h4 style={{ margin: '0 0 6px', fontSize: 15, fontWeight: 900, color: 'var(--text)' }}>Waiting for a thank-you ({unthanked.length})</h4>
+          <h4 style={{ margin: '0 0 6px', fontSize: 15, fontWeight: 900, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 8 }}><OrbitIcon name="love" size={26} float />Waiting for a thank-you ({unthanked.length})</h4>
           <p style={{ fontSize: 13.5, color: 'var(--text2)', margin: '0 0 10px', lineHeight: 1.6 }}>One tap sends the thank-you. Quick thanks are what bring supporters back.</p>
           {unthanked.map(d => (
             <div key={d.id} style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', borderTop: '1px solid var(--border)', padding: '8px 0' }}>
@@ -63,7 +64,7 @@ export default function SupportersPanel({ org, session, campaigns = [], supporte
       )}
 
       <input style={{ ...field, marginBottom: 12 }} value={search} onChange={e => setSearch(e.target.value)} placeholder="Search supporters…" aria-label="Search supporters" />
-      {!filtered.length && <div style={{ background: 'var(--surface)', border: '1px dashed var(--border)', borderRadius: 14, padding: 20, color: 'var(--text2)', fontSize: 14 }}>No supporters yet. They appear here automatically when you record a named donation.</div>}
+      {!filtered.length && <div style={{ background: 'var(--surface)', border: '1px dashed var(--border)', borderRadius: 14, padding: 20, color: 'var(--text2)', fontSize: 14 }}><OrbitIcon name="searching" size={34} float style={{ display: 'block', marginBottom: 8 }} />No supporters yet. They appear here automatically when you record a named donation.</div>}
       {filtered.map(s => {
         const declaration = declarationsBySupporter[s.id]
         const gifts = donations.filter(d => d.supporter_id === s.id)
