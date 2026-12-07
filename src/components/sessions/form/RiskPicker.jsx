@@ -3,6 +3,7 @@ import { supabase } from '../../../lib/supabase'
 import Icon from '../../../lib/icons'
 import { useTerms } from '../../../context/OrgContext'
 import { rankAssessments, riskStateLabel, templateForSession } from '../../../lib/riskMatch'
+import { useVetting, localiseDeep } from '../../../lib/jurisdiction'
 import { riskRating, riskScore } from '../../riskassessments/ra_shared'
 import { Field } from './parts'
 
@@ -31,7 +32,8 @@ export default function RiskPicker({ form, setForm, org, assessments, onCreated,
   const choose = id => setForm(f => ({ ...f, pending_risk_assessment_id: id }))
   // An archived assessment is not in the library but can still be the one attached.
   const attached = form.pending_risk_assessment_id && (assessments.find(r => r.id === form.pending_risk_assessment_id) || { archived: true, name: 'An archived risk assessment' })
-  const template = templateForSession(form.session_type)
+  const vet = useVetting()
+  const template = localiseDeep(templateForSession(form.session_type), vet)
   const { list, best } = rankAssessments(assessments, form)
   const q = search.trim().toLowerCase()
   const found = q ? list.filter(r => `${r.name} ${about(r)}`.toLowerCase().includes(q)) : list

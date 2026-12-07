@@ -2,6 +2,7 @@ import React, { useMemo } from 'react'
 import { motion, useReducedMotion } from 'framer-motion'
 import Icon from '../../lib/icons'
 import { useNow } from '../../hooks/useNow'
+import { useVetting } from '../../lib/jurisdiction'
 import { formatDuration, formatHours, summariseHours } from '../../lib/volunteerHours'
 
 // The volunteer's home screen.
@@ -99,6 +100,7 @@ export default function VPToday({
   teamRows = [], sessionsById = {}, onOpenSession, onOpenRegister, onNavigate, onRaiseConcern,
 }) {
   const reduceMotion = useReducedMotion()
+  const vet = useVetting()
   const signedIn = teamRows.some(row => row.signed_in_at && !row.signed_out_at)
   const now = useNow(signedIn, 1000)
   const hours = useMemo(() => summariseHours(teamRows, sessionsById, now), [teamRows, sessionsById, now])
@@ -113,7 +115,7 @@ export default function VPToday({
   // the normal state and renders nothing rather than an empty card.
   const needsYou = []
   if (!profile?.dbs_number) {
-    needsYou.push({ key: 'dbs', icon: '🪪', title: 'Add your DBS details', detail: 'Needed before you can be put on a session', action: 'Add', onClick: () => onNavigate?.('profile') })
+    needsYou.push({ key: 'dbs', icon: '🪪', title: `Add your ${vet.scheme} details`, detail: 'Needed before you can be put on a session', action: 'Add', onClick: () => onNavigate?.('profile') })
   }
   const pinned = announcements.find(a => a.pinned)
   if (pinned) {

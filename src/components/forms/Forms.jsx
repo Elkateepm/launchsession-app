@@ -10,6 +10,7 @@ import { SESSION_TEMPLATES, askedBySession, sessionsThatRan } from './sessionFee
 import { londonDate } from '../../lib/sessionPhase'
 import { replyStats } from './formsRules'
 import { mergeTemplates } from './formTemplates'
+import { useVetting, localiseDeep } from '../../lib/jurisdiction'
 import NewFormBuilder, { CHILD_TAG } from './FormBuilder'
 import Icon from '../../lib/icons'
 import { withAlpha } from '../../lib/withAlpha'
@@ -608,6 +609,9 @@ function SectionTabs({ sections, current, onPick, isMobile }) {
 export default function Forms({ org, session, isAdmin, askAbout, onNavigate, initialSection }) {
   const isMobile = useIsMobile()
   const terms = useTerms()
+  const vet = useVetting()
+  // Ready-made questions say PVG/AccessNI, not DBS, outside England and Wales.
+  const templates = React.useMemo(() => localiseDeep(TEMPLATES, vet), [vet])
   const authUserId = session?.user?.id
   const [forms, setForms] = useState([])
   const [submissions, setSubmissions] = useState([])
@@ -743,7 +747,7 @@ export default function Forms({ org, session, isAdmin, askAbout, onNavigate, ini
     setShowImport(false)
   }
 
-  const filteredTemplates = TEMPLATES.filter(t => {
+  const filteredTemplates = templates.filter(t => {
     const matchCategory = templateCategory === 'all' || t.category === templateCategory
     const matchSearch = !templateSearch.trim() || `${t.name} ${t.desc}`.toLowerCase().includes(templateSearch.trim().toLowerCase())
     return matchCategory && matchSearch
@@ -787,7 +791,7 @@ export default function Forms({ org, session, isAdmin, askAbout, onNavigate, ini
     { key: 'reviews', label: 'Post-session reviews', icon: '⭐', color: '#7C3AED', hint: reviewHint },
     // Hidden from someone who may read no replies: it could only ever be empty.
     (isAdmin || forms.some(canViewSubmissions)) && { key: 'replies', label: 'Replies', icon: '📬', color: '#0369A1', hint: unreadCount ? `${unreadCount} new` : 'What people sent', badge: unreadCount },
-    isAdmin && { key: 'templates', label: 'Ready-made', icon: 'templates', color: '#0F766E', hint: `${TEMPLATES.length} to start from` },
+    isAdmin && { key: 'templates', label: 'Ready-made', icon: 'templates', color: '#0F766E', hint: `${templates.length} to start from` },
   ].filter(Boolean)
 
   return (

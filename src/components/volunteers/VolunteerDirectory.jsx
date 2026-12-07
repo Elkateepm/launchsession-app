@@ -4,6 +4,7 @@ import { supabase } from '../../lib/supabase'
 import { Card, SectionTitle, Badge, Avatar, statusStyle, daysUntil, inputStyle, btnBrand, btnGhost, PURPLE } from './vh_shared'
 import { teamMinutes } from '../../lib/volunteerHours'
 import Icon from '../../lib/icons'
+import { useVetting, localiseVetting } from '../../lib/jurisdiction'
 import { todayInLondon } from '../../lib/today'
 
 const FILTERS = [
@@ -34,6 +35,7 @@ function volunteerStats(v, sessionStaff, sessions) {
 }
 
 export default function VolunteerDirectory({ org, volunteers, sessionStaff, sessions, training, recognition, onMessageVolunteer, onDataChange }) {
+  const vet = useVetting()
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState('all')
   const [selected, setSelected] = useState(null)
@@ -62,7 +64,7 @@ export default function VolunteerDirectory({ org, volunteers, sessionStaff, sess
             padding: '7px 14px', borderRadius: 99, border: 'none', cursor: 'pointer', fontSize: 12.5, fontWeight: 700,
             background: filter === f.key ? 'var(--org-solid)' : 'var(--surface)', color: filter === f.key ? 'var(--org-on-solid)' : 'var(--text2)',
             boxShadow: filter === f.key ? 'none' : '0 1px 3px rgba(15,23,42,0.08)',
-          }}>{f.label}</button>
+          }}>{localiseVetting(f.label, vet)}</button>
         ))}
       </div>
 
@@ -145,6 +147,7 @@ function MiniStat({ label, value }) {
 }
 
 export function ProfileDrawer({ volunteer, org, stats, training, recognition, sessions, onClose, onMessage, onSaved }) {
+  const vet = useVetting()
   const primary = org?.primary_color || PURPLE
   const [notes, setNotes] = useState(volunteer.application_notes || '')
   const [saving, setSaving] = useState(false)
@@ -213,7 +216,7 @@ export function ProfileDrawer({ volunteer, org, stats, training, recognition, se
           </DrawerSection>
 
           <DrawerSection title="Training & Compliance">
-            <Row label="DBS" value={volunteer.dbs_expiry ? `Expires ${new Date(volunteer.dbs_expiry).toLocaleDateString('en-GB')}` : 'Not on file'} />
+            <Row label={vet.scheme} value={volunteer.dbs_expiry ? `Expires ${new Date(volunteer.dbs_expiry).toLocaleDateString('en-GB')}` : 'Not on file'} />
             {training.length ? training.map(t => (
               <Row key={t.id} label={t.training_type.replace('_', ' ')} value={t.status} />
             )) : <div style={{ fontSize: 12.5, color: 'var(--text-faint)' }}>No additional training records</div>}

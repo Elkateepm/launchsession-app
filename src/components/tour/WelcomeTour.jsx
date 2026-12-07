@@ -5,6 +5,7 @@ import { useIsMobile } from '../../hooks/useIsMobile'
 import { withAlpha } from '../../lib/withAlpha'
 import Icon from '../../lib/icons'
 import Orbit from '../orbit/Orbit'
+import { useVetting, localiseVetting } from '../../lib/jurisdiction'
 
 // A short welcome tour, one per role. Owners come first: whoever signs the
 // organisation up sees it the moment they finish setting it up. Admin and
@@ -351,6 +352,7 @@ export default function WelcomeTour({ role = 'owner', org, firstName, onClose, o
 // One stop's step-by-step guide: numbered steps, each naming the button as it
 // appears on screen, and a tip.
 function GuideSteps({ guide, icon, brand, isMobile }) {
+  const vet = useVetting()
   return (
     <div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
@@ -364,7 +366,7 @@ function GuideSteps({ guide, icon, brand, isMobile }) {
             <span aria-hidden="true" style={{ width: 26, height: 26, borderRadius: 99, flexShrink: 0, display: 'grid', placeItems: 'center', fontSize: 12.5, fontWeight: 800, color: '#fff', background: brand.ink, marginTop: 1 }}>{i + 1}</span>
             <div style={{ minWidth: 0 }}>
               <div style={{ fontSize: 14.5, fontWeight: 800, color: 'var(--text)' }}>{step.title}</div>
-              <div style={{ fontSize: 13.5, lineHeight: 1.55, color: 'var(--text2, var(--text))', marginTop: 2 }}>{step.body}</div>
+              <div style={{ fontSize: 13.5, lineHeight: 1.55, color: 'var(--text2, var(--text))', marginTop: 2 }}>{localiseVetting(step.body, vet)}</div>
             </div>
           </li>
         ))}

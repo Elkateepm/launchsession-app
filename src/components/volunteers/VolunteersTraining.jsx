@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import { motion } from 'framer-motion'
 import { supabase } from '../../lib/supabase'
+import { useVetting, localiseVetting } from '../../lib/jurisdiction'
 import { Card, SectionTitle, Badge, Avatar, statusStyle, daysUntil, PURPLE } from './vh_shared'
 
 const TRAINING_TYPES = [
@@ -22,6 +23,7 @@ function statusFromExpiry(expiry) {
 }
 
 export default function VolunteersTraining({ org, volunteers, training, onDataChange }) {
+  const vet = useVetting()
   const primary = org?.primary_color || PURPLE
   const [activeType, setActiveType] = useState('dbs')
   const [editingFor, setEditingFor] = useState(null)
@@ -72,7 +74,7 @@ export default function VolunteersTraining({ org, volunteers, training, onDataCh
             background: activeType === t.key ? primary : 'var(--surface)', color: activeType === t.key ? '#fff' : 'var(--text2)',
             boxShadow: activeType === t.key ? 'none' : '0 1px 3px rgba(15,23,42,0.08)',
           }}>
-            {t.icon} {t.label}
+            {t.icon} {localiseVetting(t.label, vet)}
             {counts[t.key] > 0 && <span style={{ background: activeType === t.key ? 'rgba(255,255,255,0.3)' : 'rgba(245,158,11,0.15)', color: activeType === t.key ? '#fff' : 'var(--warn-text)', borderRadius: 99, padding: '1px 6px', fontSize: 10 }}>{counts[t.key]}</span>}
           </button>
         ))}

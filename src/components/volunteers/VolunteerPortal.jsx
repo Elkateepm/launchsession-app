@@ -23,6 +23,7 @@ import { signOne } from '../../lib/storageUrl'
 import { uploadStaffPhoto } from '../../lib/staffPhoto'
 import Icon from '../../lib/icons'
 import { withAlpha } from '../../lib/withAlpha'
+import { useVetting, localiseVetting } from '../../lib/jurisdiction'
 import { SUSPENDED_MESSAGE, fetchAccessBlock, isSuspendedSignInError } from '../../lib/accessBlock'
 
 const SLUG = window.location.pathname.split('/volunteer/')[1]?.split('/')[0]
@@ -80,6 +81,7 @@ function ProgressBar({ step, total, color }) {
 
 // ─── ONBOARDING WIZARD ───────────────────────────────────────────────────────
 function OnboardingWizard({ user, org, onComplete }) {
+  const vet = useVetting()
   const [step, setStep] = useState(0)
   // The safeguarding policy they agree to can be opened right where they tick it.
   const { policy: sgPolicy } = useSafeguardingPolicy(org?.id)
@@ -263,7 +265,7 @@ function OnboardingWizard({ user, org, onComplete }) {
         {QUALIFICATIONS.map(q=>(
           <label key={q} style={{ display:'flex', alignItems:'center', gap:12, padding:'12px 14px', borderRadius:12, border:`1.5px solid ${f.qualifications.includes(q)?primary:'var(--border)'}`, background:f.qualifications.includes(q)?primary+'08':'var(--surface2)', cursor:'pointer' }}>
             <input type="checkbox" checked={f.qualifications.includes(q)} onChange={()=>tog('qualifications',q)} style={{ accentColor:primary, width:16, height:16 }} />
-            <span style={{ fontSize:14, fontWeight:600, color:'var(--text)' }}>{q}</span>
+            <span style={{ fontSize:14, fontWeight:600, color:'var(--text)' }}>{localiseVetting(q, vet)}</span>
           </label>
         ))}
       </div>

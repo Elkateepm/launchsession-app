@@ -1,4 +1,5 @@
 import { buildSpec } from './reportDocs'
+import { jurisdictionFor } from './jurisdiction'
 import { areasCsvBlocks, demographicSplits, describeMapSettings, recordingNotes, sanitizeMapSettings } from './peopleMap'
 import {
   HOME_KPIS, KPI_DEFS, buildFacts, buildKpis, fmtCount, fmtHours, fmtRate, formatRange,
@@ -69,7 +70,7 @@ export const SECTIONS = [
   { key: 'doc_learning', group: 'In depth', kind: 'doc', doc: 'learning',
     label: 'Session learning', desc: 'Reflections, observed outcomes, actions.' },
   { key: 'doc_team', group: 'In depth', kind: 'doc', doc: 'team',
-    label: 'Staff and volunteers', desc: 'Who delivered, rota coverage, DBS counts.' },
+    label: 'Staff and volunteers', desc: 'Who delivered, rota coverage, vetting check counts.' },
   { key: 'doc_project', group: 'In depth', kind: 'doc', doc: 'project',
     label: 'Projects in depth', desc: 'Every project that ran in the period.' },
   { key: 'doc_safeguarding', group: 'In depth', kind: 'doc', doc: 'safeguarding', restricted: true,
@@ -456,7 +457,7 @@ export function reportCsvBlocks(def, { model: rawModel, docs = {}, mapView = nul
       const notes = recordingNotes(mapView, terms)
       if (notes.length) blocks.push({ title: `${label(s.label, terms)}: notes`, rows: notes.map(n => [n]) })
     } else if (s.kind === 'doc' && docs[s.doc]) {
-      const spec = withoutNamedSections(buildSpec(s.doc, docs[s.doc], terms), def.includeNames)
+      const spec = withoutNamedSections(buildSpec(s.doc, docs[s.doc], terms, jurisdictionFor(org).vetting), def.includeNames)
       ;(spec?.sections || []).forEach(sec => {
         const title = `${label(s.label, terms)}: ${sec.title}`
         const figures = (sec.figures || []).filter(Boolean)
