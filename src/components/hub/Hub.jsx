@@ -42,6 +42,7 @@ import SessionReport from '../reports/SessionReport'
 import AttentionList from './AttentionList'
 import { MobileShortcutsBar, BackToTopPill, Reveal, usePrefersReducedMotion } from './MobileHomeNav'
 import ActivityShuffle from './ActivityShuffle'
+import WeatherSheet from './WeatherSheet'
 import RegisterNameSearch from './RegisterNameSearch'
 import WalkInComposer from './WalkInComposer'
 import { exactNameMatches, walkInRecord } from '../../lib/walkIn'
@@ -2942,6 +2943,7 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
   const [, setVolunteersCount] = useState(0);
   const [weather, setWeather] = useState(null);
   const [weatherError, setWeatherError] = useState(false);
+  const [weatherOpen, setWeatherOpen] = useState(false);
 
   useEffect(() => {
     const city = org?.city
@@ -3384,7 +3386,10 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
     if (hasModule('registers') && !heroHasRegister) list.push({ key: 'register', icon: 'registers', hue: '#0F766E', label: 'Registers', onClick: () => go('registers') })
     if (canEdit('planner') && !heroHasPlan) list.push({ key: 'session', icon: 'add', hue: '#2563EB', label: `New ${terms.session}`, onClick: () => go('planner', { autoOpenWizard: true }) })
     if (canEdit('people')) list.push({ key: 'child', icon: 'addChild', hue: '#7C3AED', label: `Add ${terms.person}`, onClick: () => setAddPersonWay('choose') })
-    if (canEdit('risk_assessments')) list.push({ key: 'risk', icon: '🛡️', hue: '#BE123C', label: 'Risk assessments', onClick: () => go('risk_assessments') })
+    // Weather took Risk assessments' place: risk has its own side-bar link,
+    // and the forecast is what people check before heading out.
+    // Hidden only when no town is set and this person can't set one.
+    if (!weatherError || ['owner', 'admin'].includes(userProfile?.role)) list.push({ key: 'weather', icon: 'weather', hue: '#0284C7', label: 'Weather', onClick: () => setWeatherOpen(true) })
     if (canEdit('messaging')) list.push({ key: 'message', icon: 'messaging', hue: '#0369A1', label: 'Send a message', onClick: () => go('messaging') })
     if (canEdit('forms')) list.push({ key: 'forms', icon: 'forms', hue: '#B45309', label: 'Send a form', onClick: () => go('forms') })
     if (hasModule('planner') || hasModule('calendar')) list.push({ key: 'calendar', icon: 'calendar', hue: '#4338CA', label: 'Calendar', onClick: () => go('calendar') })
@@ -4795,6 +4800,9 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
 
       {shareOpen && <ReportShareSheet org={org} userProfile={userProfile} onClose={() => setShareOpen(false)} />}
 
+      {weatherOpen && <WeatherSheet weather={weather} weatherError={weatherError} primary={primary}
+        onSetup={['owner', 'admin'].includes(userProfile?.role) ? () => go('settings') : null}
+        onClose={() => setWeatherOpen(false)} />}
       {addPersonWay === 'choose' && <AddPersonChooser terms={terms} onPick={setAddPersonWay} onClose={() => setAddPersonWay(null)} />}
       {addPersonWay === 'form' && <AddChildQuickModal org={org} onClose={() => setAddPersonWay(null)} onAdded={() => setAddPersonWay(null)} />}
       {addPersonWay === 'link' && <InviteParentModal org={org} onClose={() => setAddPersonWay(null)} />}
