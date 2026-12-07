@@ -276,6 +276,7 @@ test('post-session review: all caught up collapses to a strip, reviewed sessions
   ]
   render(<PostSessionReviewCard {...reviewProps(items, { onReflect })} />)
   expect(screen.getByText(/All caught up — every session reviewed/)).toBeInTheDocument()
+  expect(document.querySelector('[data-orbit="celebrating"]')).not.toBeNull()
   expect(screen.queryByText('One Session')).not.toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: 'Show 2 reviewed sessions' }))
   expect(screen.getByText('One Session')).toBeInTheDocument()

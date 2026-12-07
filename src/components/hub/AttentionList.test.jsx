@@ -45,4 +45,5 @@ test('items can be hidden until tomorrow, but never a safeguarding concern', () 
 test('nothing to do reads as all caught up', () => {
   render(<AttentionList items={[]} today="2026-11-20" storageKey="k" />)
   expect(screen.getByText('Nothing needs you right now.')).toBeInTheDocument()
+  expect(document.querySelector('[data-orbit="happy"]')).not.toBeNull()
 })

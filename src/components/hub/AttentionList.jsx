@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import Icon from '../../lib/icons'
+import Orbit from '../orbit/Orbit'
 
 // "Needs attention" on Home.
 //
@@ -72,7 +73,7 @@ export default function AttentionList({ items, today, storageKey, isMobile }) {
 
       {visible.length === 0 && (
         <div className="ls-rise" style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 12, padding: '12px 14px', borderRadius: 14, background: 'var(--ok-bg)', border: '1px solid var(--ok-border)', color: 'var(--ok-text)', fontSize: 13, fontWeight: 700 }}>
-          <span className="ls-pop" style={{ display: 'inline-flex' }}><Icon name="✅" size={16} /></span>
+          <Orbit mood="happy" size={40} />
           {hiddenCount ? 'Nothing else needs you today.' : 'Nothing needs you right now.'}
         </div>
       )}
