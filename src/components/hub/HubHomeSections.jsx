@@ -16,7 +16,7 @@ import { useInViewOnce } from './MobileHomeNav'
 //   • ActionRow     — only genuine outstanding work, colour-coded by urgency
 //   • GlanceStats   — real numbers with a trend, counted up on mount
 //   • QuickJump     — the six things people actually start from Home
-//   • WeatherStrip  — demoted to a delivery decision, not a hero tile
+//   • WeatherStrip  — interactive local forecast and outdoor planning tips
 //
 // Everything takes the org's `primary` so branding still flows through.
 // ─────────────────────────────────────────────────────────────────────────────
@@ -537,97 +537,4 @@ export function LearningBrief({ reflections, sessions, today, primary, terms, on
   </section>
 }
 
-// ─── Weather strip ───────────────────────────────────────────────────────────
-// Weather only matters as a delivery decision, so it gets a verdict attached
-// and a strip rather than the large tile it used to occupy.
-export function WeatherStrip({ weather, weatherError, icon, label, primary, onSetup }) {
-  // Plain card, same as every other panel on the page. This used to be a blue
-  // gradient tile, which read as a fourth brand colour on a page that already
-  // has the org's primary and secondary.
-  const shell = {
-    display: 'flex', alignItems: 'center', gap: 13, padding: '13px 17px',
-    background: 'var(--surface, #fff)', borderRadius: 18,
-    border: '1px solid var(--border, #E6EAF4)', flexWrap: 'wrap',
-    boxShadow: '0 1px 0 rgba(255,255,255,0.7) inset, 0 4px 16px -12px rgba(15,23,42,0.18)',
-  }
-  // No town set (or the lookup failed). Staff and volunteers cannot do
-  // anything about that, so they see nothing; an admin gets one quiet line
-  // that goes straight to the setting, not a card announcing a failure.
-  if (weatherError) {
-    if (!onSetup) return null
-    return (
-      <button type="button" onClick={onSetup} className="ls-row" style={{ ...shell, width: '100%', boxSizing: 'border-box', minHeight: 52, fontSize: 12.5, color: 'var(--text2, #334155)', fontWeight: 650, cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left', transition: 'transform .18s ease, border-color .18s ease' }}>
-        <span aria-hidden="true" style={{ fontSize: 18 }}>⛅</span>
-        <span style={{ flex: 1 }}>Add your town in Settings to see the weather for your sessions</span>
-        <span className="ls-row-go" aria-hidden="true" style={{ color: 'var(--org-ink)', opacity: .6, transform: 'translateX(-3px)', transition: 'opacity .18s ease, transform .18s ease' }}><Icon name="→" /></span>
-      </button>
-    )
-  }
-  // Loading: no placeholder card that pops in and then turns into something else.
-  if (!weather) return null
-
-  const wet = weather.rainChance != null && weather.rainChance >= 50
-  const windy = weather.wind >= 25
-  const cold = weather.temp <= 6
-  const verdict = wet ? 'Plan indoors' : windy ? 'Windy — secure kit' : cold ? 'Wrap up warm' : 'Good for outdoor'
-  const caution = wet || cold || windy
-  const tone = caution
-    ? { bg: '#FFF4DE', fg: '#7A4D00', bd: '#F5DCB0' }
-    : { bg: 'var(--org-a10)', fg: primary, bd: 'var(--org-a20)' }
-
-  const days = weather.days || []
-
-  return (
-    <div style={{ ...shell, flexDirection: 'column', alignItems: 'stretch', gap: 0 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 13, flexWrap: 'wrap' }}>
-        <span style={{ fontSize: 26 }}>{icon}</span>
-        <div>
-          <div style={{ fontSize: 24, fontWeight: 900, color: 'var(--text, #0F172A)', lineHeight: 1, fontFamily: 'var(--font-display, sans-serif)' }}>{weather.temp}°</div>
-          <div style={{ fontSize: 11.5, color: 'var(--text3, #64748B)', fontWeight: 600, marginTop: 3 }}>
-            {label} · {weather.city}{weather.high != null ? ` · ${weather.high}°/${weather.low}°` : ''}
-          </div>
-        </div>
-        <span style={{ marginLeft: 'auto', fontSize: 11.5, background: tone.bg, color: tone.fg, padding: '5px 11px', borderRadius: 99, fontWeight: 700, border: `1px solid ${tone.bd}`, whiteSpace: 'nowrap' }}>
-          {verdict}
-        </span>
-      </div>
-
-      {/* The week, for deciding whether Thursday's session can be outdoors --
-          which is the question this card gets asked and could not answer.
-          Rain chance is shown only where it is worth acting on: a row of "3%"
-          across five days is noise that makes the one 70% harder to see. */}
-      {days.length > 1 && (
-        <div style={{
-          display: 'grid', gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))`,
-          gap: 4, marginTop: 13, paddingTop: 12, borderTop: '1px solid var(--border, #E6EAF4)',
-        }}>
-          {days.map((d, i) => (
-            <div key={d.iso} title={`${d.description}${d.rain != null ? ` · ${d.rain}% chance of rain` : ''}`}
-              style={{
-                display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3,
-                padding: '6px 2px', borderRadius: 10, minWidth: 0,
-                background: i === 0 ? 'var(--org-a05)' : 'transparent',
-              }}>
-              <span style={{
-                fontSize: 10.5, fontWeight: 800, color: i === 0 ? 'var(--text, #0F172A)' : 'var(--text3, #64748B)',
-                textTransform: 'uppercase', letterSpacing: 0.3, whiteSpace: 'nowrap',
-                overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%',
-              }}>{d.label}</span>
-              <span style={{ fontSize: 17, lineHeight: 1.1 }} aria-hidden="true">{d.icon}</span>
-              <span style={{ fontSize: 11.5, fontWeight: 800, color: 'var(--text, #0F172A)', whiteSpace: 'nowrap' }}>
-                {d.high != null ? `${d.high}°` : '—'}
-                {d.low != null && <span style={{ color: 'var(--text3, #94A3B8)', fontWeight: 600 }}> {d.low}°</span>}
-              </span>
-              <span style={{
-                fontSize: 10, fontWeight: 700, whiteSpace: 'nowrap',
-                color: d.rain != null && d.rain >= 50 ? 'var(--warn-text)' : 'transparent',
-              }}>
-                {d.rain != null && d.rain >= 50 ? `${d.rain}%` : '·'}
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  )
-}
+export { WeatherStrip } from './WeatherStrip'

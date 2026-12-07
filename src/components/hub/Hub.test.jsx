@@ -69,6 +69,38 @@ test('on day one Home leaves out the panels that would only show zeros', async (
   expect(screen.getByRole('button', { name: /Add your town in Settings/ })).toBeInTheDocument()
 })
 
+test('Home uses local daylight and daily wind from the five-day forecast', async () => {
+  const originalFetch = global.fetch
+  global.fetch = jest.fn(async url => {
+    if (url.startsWith('https://geocoding-api.open-meteo.com/')) {
+      return { ok: true, json: async () => ({ results: [{ name: 'London', latitude: 51.5, longitude: -0.1 }] }) }
+    }
+    if (url.startsWith('https://api.open-meteo.com/')) {
+      const params = new URL(url).searchParams
+      return { ok: true, json: async () => ({
+        current: { temperature_2m: 10.2, weather_code: 3, wind_speed_10m: 8, is_day: params.get('current').includes('is_day') ? 0 : undefined },
+        daily: {
+          time: ['2026-12-06', '2026-12-07'], weather_code: [3, 2],
+          temperature_2m_max: [11, 14], temperature_2m_min: [7, 8], precipitation_probability_max: [0, 12],
+          wind_speed_10m_max: params.get('daily').includes('wind_speed_10m_max') ? [12, 32] : undefined,
+        },
+      }) }
+    }
+    return { ok: false, json: async () => ({}) }
+  })
+  try {
+    render(<Hub org={{ ...org, city: 'London' }} userProfile={{ role: 'admin' }} onNavigate={jest.fn()} />)
+    const forecast = within(await screen.findByRole('region', { name: /Weather in London/ }))
+    expect(forecast.getByText('After dark')).toBeInTheDocument()
+    expect(forecast.getByText('5 mph')).toBeInTheDocument()
+    fireEvent.click(forecast.getByRole('button', { name: /^Mon 7 Dec/ }))
+    expect(forecast.getByText('Up to 20 mph')).toBeInTheDocument()
+    expect(forecast.getByText('Hold on to your hats')).toBeInTheDocument()
+  } finally {
+    global.fetch = originalFetch
+  }
+})
+
 test('once sessions have run this month, impact and learning appear', async () => {
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date())
   const earlier = `${today.slice(0, 7)}-01` < today ? `${today.slice(0, 7)}-01` : today
