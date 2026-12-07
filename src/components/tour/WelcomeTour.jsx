@@ -4,6 +4,7 @@ import { orgBrand, OrgLogo } from '../shared/OrgPageHero'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { withAlpha } from '../../lib/withAlpha'
 import Icon from '../../lib/icons'
+import Orbit from '../orbit/Orbit'
 
 // A short welcome tour, one per role. Owners come first: whoever signs the
 // organisation up sees it the moment they finish setting it up. Admin and
@@ -278,6 +279,9 @@ export default function WelcomeTour({ role = 'owner', org, firstName, onClose, o
                 </motion.div>
               ) : (
               <motion.div key={slide.key} {...slideMotion}>
+                {(slide.key === 'welcome' || slide.key === 'go') && (
+                  <Orbit mood={slide.key === 'go' ? 'celebrating' : 'onboarding'} size={isMobile ? 64 : 80} bob style={{ marginBottom: 8 }} />
+                )}
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
                   <span aria-hidden="true" style={{ width: 38, height: 38, borderRadius: 12, display: 'grid', placeItems: 'center', fontSize: 19, background: withAlpha(brand.primary, '1A'), color: brand.ink }}><Icon name={slide.icon} /></span>
                   <span style={{ fontSize: 11.5, fontWeight: 800, letterSpacing: 1.1, textTransform: 'uppercase', color: brand.ink }}>{slide.eyebrow}</span>
