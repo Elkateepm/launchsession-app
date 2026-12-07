@@ -65,6 +65,7 @@ import { useTrialClock } from '../../hooks/useTrialClock'
 import { useMobileBottomNav } from '../../hooks/useMobileBottomNav'
 import { TrialBanner, ReadOnlyBanner, PlanEndedWall } from '../billing/TrialStatus'
 import SupportBanner from '../support/SupportBanner'
+import LegalAcceptancePrompt from '../legal/LegalAcceptancePrompt'
 import useSupportAccess from '../support/useSupportAccess'
 import { pageLabel } from '../../lib/supportAccess'
 import SignedImg from '../shared/SignedImg'
@@ -1051,6 +1052,12 @@ export default function Dashboard({ session, org }) {
           onChoosePlan={goToBilling}
           onDismiss={() => setWallDismissed(true)}
         />
+      )}
+
+      {/* Owners and admins only: they are the ones who can bind the
+          organisation. Never on top of the plan-ended wall. */}
+      {isAdmin && !(planEnded && !wallDismissed) && (
+        <LegalAcceptancePrompt userId={session?.user?.id} />
       )}
 
       {/* SIDEBAR */}
