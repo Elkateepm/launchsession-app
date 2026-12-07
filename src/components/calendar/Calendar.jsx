@@ -72,7 +72,8 @@ export default function Calendar({ org, onNavigate, access: accessProp, initialD
   const prefsKey = `ls_calendar_${org?.id}`
   const [prefs] = useState(() => readPrefs(prefsKey))
 
-  const [view, setView] = useState(prefs.view || 'month')
+  // List starts today and has no selected day, so a dated link can disappear.
+  const [view, setView] = useState(initialDate && prefs.view === 'agenda' ? 'month' : prefs.view || 'month')
   const [cursor, setCursor] = useState(initialDate || prefs.cursor || today)
   const [selected, setSelected] = useState(initialDate || prefs.selected || today)
   const [hidden, setHidden] = useState(prefs.hidden || [])

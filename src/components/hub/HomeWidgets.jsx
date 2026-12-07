@@ -10,6 +10,7 @@ import { orgBrand } from '../shared/OrgPageHero'
 import { RiskRow, useSessionRisk } from '../riskassessments/SessionRiskRow'
 import { useCountUp } from './HubHomeSections'
 import { nextSession, countdownParts } from './homeWidgetData'
+import WeekDayDialog from './WeekDayDialog'
 import BirthdayEmailSheet, { useBirthdaySends } from './BirthdayEmailSheet'
 import { hasParentEmail } from '../../lib/birthdayEmail'
 import { useInViewOnce, usePrefersReducedMotion } from './MobileHomeNav'
@@ -31,7 +32,9 @@ function WidgetBadge({ icon, from, to }) {
 }
 
 // ── This week ────────────────────────────────────────────────────────────────
-export function WeekStrip({ days, terms, onPick, isMobile }) {
+export function WeekStrip({ days, terms, onPick, isMobile, orgId, booked, onViewPlan, onPlan }) {
+  const [selected, setSelected] = useState(null)
+  const index = days.findIndex(day => day.iso === selected)
   const total = days.reduce((n, d) => n + d.count, 0)
   return (
     // Tighter on a phone so seven days still get 44px-wide tap targets.
@@ -40,12 +43,13 @@ export function WeekStrip({ days, terms, onPick, isMobile }) {
         <WidgetBadge icon="calendar" from="var(--org-primary, #1B9AAA)" to="#4F46E5" />
         <div style={{ flex: 1, minWidth: 0 }}>
           <h2 style={heading}>This week</h2>
-          <div style={{ fontSize: 12.5, color: 'var(--text3)', marginTop: 2 }}>{total ? `${total} ${total === 1 ? terms.session : terms.sessions} · tap a day to open it` : `Nothing planned yet · tap a day to plan`}</div>
+          <div style={{ fontSize: 12.5, color: 'var(--text3)', marginTop: 2 }}>{total ? `${total} ${total === 1 ? terms.session : terms.sessions} · tap a day for details` : `Tap a day for details`}</div>
         </div>
       </div>
-      <div role="list" style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: isMobile ? 2 : 10, margin: isMobile ? '0 -4px' : 0 }}>
+      <div role="group" aria-label="Daily schedules" style={{ display: 'grid', gridTemplateColumns: isMobile ? 'repeat(7, minmax(44px, 1fr))' : 'repeat(7, minmax(0, 1fr))', gap: isMobile ? 2 : 10, margin: isMobile ? '-4px -10px' : 0, padding: isMobile ? 4 : 0, overflowX: isMobile ? 'auto' : undefined }}>
         {days.map((d, i) => (
-          <button key={d.iso} role="listitem" type="button" onClick={() => onPick(d.iso)}
+          <button key={d.iso} type="button" aria-haspopup="dialog" aria-expanded={selected === d.iso}
+            aria-current={d.isToday ? 'date' : undefined} onClick={event => { event.currentTarget.focus({ preventScroll: true }); setSelected(d.iso) }}
             className={`ls-rise ls-day${d.isToday ? ' ls-today-pulse' : ''}`}
             aria-label={`${fmt(d.iso, { weekday: 'long', day: 'numeric', month: 'long' })}: ${d.count ? `${d.count} ${d.count === 1 ? terms.session : terms.sessions}` : 'nothing planned'}${d.holiday ? `, ${d.holiday}` : ''}`}
             style={{
@@ -67,6 +71,8 @@ export function WeekStrip({ days, terms, onPick, isMobile }) {
           </button>
         ))}
       </div>
+      {index >= 0 && <WeekDayDialog days={days} index={index} terms={terms} mobile={isMobile} orgId={orgId} booked={booked}
+        onChange={setSelected} onClose={() => setSelected(null)} onCalendar={onPick} onViewPlan={onViewPlan} onPlan={onPlan} />}
     </section>
   )
 }
