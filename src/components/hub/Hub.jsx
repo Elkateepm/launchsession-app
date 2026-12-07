@@ -4041,6 +4041,15 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
       </div>
       </Reveal>
 
+      {/* Shortcuts sit right under the week: the everyday ways in, before
+          anything that needs doing. On a wide screen the tiles use the same
+          seven columns as the days above, so the two cards line up. */}
+      {quickJumpActions.length > 0 && <Reveal enabled={isMobile}>
+      <div {...rise(1)} style={{ ...rise(1).style, padding: `${isMobile ? 12 : 16}px ${pad}px 0` }}>
+        <Panel title="Shortcuts"><QuickJump isMobile={isMobile} primary={primary} actions={quickJumpActions} columns={isMobile ? null : 7} row={isMobile} /></Panel>
+      </div>
+      </Reveal>}
+
       {showPushPrompt && (
         <div style={{ padding: `${pad}px ${pad}px 0` }}>
           <div style={{
@@ -4657,9 +4666,6 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
           <ActivityShuffle key={JSON.stringify([orgId, session?.user?.id])} orgId={orgId} userId={session?.user?.id}
             today={today} canPlan={canEdit('planner')} />
         </div></Reveal>
-        {quickJumpActions.length > 0 && <Reveal enabled={isMobile} delay={60}><div {...rise(1)} style={{ ...rise(1).style, minWidth: 0 }}>
-          <Panel title="Shortcuts"><QuickJump isMobile={isMobile} primary={primary} actions={quickJumpActions} wide /></Panel>
-        </div></Reveal>}
         {activeProject && <Reveal enabled={isMobile} delay={120}><div {...rise(3)} style={{ ...rise(3).style, gridColumn: '1 / -1', minWidth: 0 }}>
           {activeProject && (
             <div style={{

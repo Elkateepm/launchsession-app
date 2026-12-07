@@ -445,10 +445,19 @@ function GlanceStatTile({ value, suffix, label, bg, colour, trend, onClick, isMo
 // Small square tiles, three across on a phone: the old two-across cards made
 // eight shortcuts a full screen of scrolling. Each icon sits in a brand-tinted
 // well so the grid reads as one set rather than eight unrelated glyphs.
-export function QuickJump({ actions, isMobile, primary, wide = false }) {
+export function QuickJump({ actions, isMobile, primary, wide = false, columns = null, row = false }) {
   if (!actions || actions.length === 0) return null
+  // `columns` pins a fixed grid, so the tiles can line up with another card
+  // (Home's week strip). `row` keeps them on one swipeable line, so a phone
+  // isn't left with three rows and one tile on its own; tiles are sized so
+  // the next one peeks in and shows there is more. Otherwise phones get
+  // three across and desktops fill.
+  const layout = row
+    ? { gridAutoFlow: 'column', gridAutoColumns: 86, overflowX: 'auto', scrollSnapType: 'x proximity', scrollbarWidth: 'none', paddingBottom: 2, WebkitOverflowScrolling: 'touch' }
+    : { gridTemplateColumns: columns ? `repeat(${columns}, minmax(0,1fr))`
+      : isMobile ? 'repeat(3, minmax(0,1fr))' : wide ? 'repeat(auto-fill, minmax(112px,1fr))' : 'repeat(3, minmax(0,1fr))' }
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'repeat(3, minmax(0,1fr))' : wide ? 'repeat(auto-fill, minmax(112px,1fr))' : 'repeat(3, minmax(0,1fr))', gap: isMobile ? 8 : 10 }}>
+    <div style={{ display: 'grid', ...layout, gap: isMobile ? 8 : 10 }}>
       {actions.map((a, i) => (
         <button
           key={a.key}
@@ -461,7 +470,7 @@ export function QuickJump({ actions, isMobile, primary, wide = false }) {
             animationDelay: `${120 + i * 45}ms`,
             display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 8,
             minHeight: isMobile ? 92 : 98, padding: '12px 6px', border: '1px solid var(--border, #E6EAF4)', borderRadius: 16,
-            textAlign: 'center', cursor: 'pointer', fontFamily: 'inherit', background: 'var(--surface, #fff)', minWidth: 0,
+            textAlign: 'center', cursor: 'pointer', fontFamily: 'inherit', background: 'var(--surface, #fff)', minWidth: 0, scrollSnapAlign: 'start',
             transition: 'transform .2s ease, border-color .2s ease, background .2s ease',
           }}
         >
