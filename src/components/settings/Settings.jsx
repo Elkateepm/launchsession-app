@@ -28,6 +28,8 @@ import InviteAccessChoice from './access/InviteAccessChoice'
 import { inviteAccessBody } from '../../lib/accessModel'
 import { orbitShown } from '../orbit/Orbit'
 import { ORBIT_ART } from '../orbit/orbitArt'
+import { orbitIconSrc } from '../orbit/orbitIcons'
+import OrbitIcon from '../orbit/OrbitIcon'
 import { NATIONS, jurisdictionFor } from '../../lib/jurisdiction'
 
 // Shown everywhere an org logo would go, whenever the org hasn't set one (or has removed one)
@@ -270,7 +272,7 @@ function OrbitCard({ org }) {
           <OrbitArt />
         </span>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text)' }}>Show Orbit</div>
+          <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 7 }}><OrbitIcon name="maintenance" size={18} />Show Orbit</div>
           <div style={{ fontSize: 12.5, color: 'var(--text3)', marginTop: 2, lineHeight: 1.5 }}>
             {on ? 'Shown to everyone in your organisation.' : 'Hidden for everyone in your organisation.'} He never appears on safeguarding or medical screens.
           </div>
@@ -289,7 +291,7 @@ function OrbitArt() {
   return (
     <>
       <style>{`@keyframes lsOrbitSettingsFloat{0%,100%{transform:translateY(0) rotate(-1.4deg)}50%{transform:translateY(-3px) rotate(1.4deg)}}.ls-orbit-settings-art{animation:lsOrbitSettingsFloat 3.4s ease-in-out infinite}@media (prefers-reduced-motion:reduce){.ls-orbit-settings-art{animation:none!important}}`}</style>
-      <img className="ls-orbit-settings-art" src={ORBIT_ART.happy} alt="" width={48} height={48} style={{ display: 'block', width: 48, height: 48, objectFit: 'contain' }} />
+      <img className="ls-orbit-settings-art" src={orbitIconSrc('waving') || ORBIT_ART.happy} alt="" width={48} height={48} style={{ display: 'block', width: 48, height: 48, objectFit: 'contain' }} />
     </>
   )
 }

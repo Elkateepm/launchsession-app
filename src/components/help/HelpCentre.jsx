@@ -7,6 +7,7 @@ import { SUPPORT_KINDS } from '../../lib/supportMessage'
 import { BTN, BTN_BRAND, CARD } from '../forms/FormsLibrary'
 import ContactSheet from './ContactSheet'
 import Orbit from '../orbit/Orbit'
+import OrbitIcon from '../orbit/OrbitIcon'
 import { helpFor, richText, searchHelp } from './helpModel'
 
 // The one help centre. The "?" in the header, Settings, the profile and the
@@ -155,19 +156,20 @@ export default function HelpCentre({ access, email, fromPage, onNavigate, onStar
 
               {results ? (
                 <section aria-label="Search results" style={{ maxWidth: 760, marginBottom: 40 }}>
+                  {results.length === 0 && <div style={{ marginBottom: 10 }}><OrbitIcon name="confused" size={48} float /></div>}
                   <p role="status" style={{ margin: '0 0 12px', fontSize: 14, color: 'var(--text3)' }}>{results.length ? `${results.length} ${results.length === 1 ? 'article' : 'articles'}` : 'Nothing matches that. Try another word, or ask us.'}</p>
                   {results.length > 0 && <ArticleList articles={results} onOpen={setArticleId} />}
                 </section>
               ) : (
                 <>
                   <section aria-labelledby="help-popular" style={{ marginBottom: 36 }}>
-                    <h2 id="help-popular" style={h2}>Most useful</h2>
+                    <h2 id="help-popular" style={{ ...h2, display: 'flex', alignItems: 'center', gap: 8 }}><OrbitIcon name="idea" size={24} />Most useful</h2>
                     <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'minmax(0,1fr)' : 'repeat(2, minmax(0,1fr))', gap: 16, alignItems: 'start' }}>
                       {(isMobile ? [popular] : [popular.filter((_, i) => i % 2 === 0), popular.filter((_, i) => i % 2)]).filter(c => c.length).map((col, i) => <ArticleList key={i} articles={col} onOpen={setArticleId} />)}
                     </div>
                   </section>
                   <section aria-labelledby="help-topics" style={{ marginBottom: 36 }}>
-                    <h2 id="help-topics" style={h2}>All topics</h2>
+                    <h2 id="help-topics" style={{ ...h2, display: 'flex', alignItems: 'center', gap: 8 }}><OrbitIcon name="learning" size={24} />All topics</h2>
                     <div style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(${isMobile ? 'min(100%, 260px)' : '300px'}, 1fr))`, gap: 10 }}>
                       {topics.map(t => (
                         <button key={t.id} type="button" className="help-tile" onClick={() => setTopicId(t.id)} style={{ ...CARD, ...plainButton, border: '1px solid var(--border)', background: 'var(--surface)', display: 'flex', alignItems: 'center', gap: 14, padding: 14 }}>
@@ -184,7 +186,7 @@ export default function HelpCentre({ access, email, fromPage, onNavigate, onStar
               )}
 
               <section aria-labelledby="help-contact">
-                <h2 id="help-contact" style={h2}>Talk to LaunchSession</h2>
+                <h2 id="help-contact" style={{ ...h2, display: 'flex', alignItems: 'center', gap: 8 }}><OrbitIcon name="support" size={24} />Talk to LaunchSession</h2>
                 <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'minmax(0,1fr)' : 'repeat(3, minmax(0,1fr))', gap: 10 }}>
                   {CONTACT.map(c => (
                     <button key={c.kind} type="button" className="help-tile" onClick={() => setContact(c.kind)} style={{ ...CARD, ...plainButton, border: '1px solid var(--border)', background: 'var(--surface)', display: 'flex', alignItems: 'center', gap: 13, padding: '13px 16px' }}>
@@ -193,7 +195,7 @@ export default function HelpCentre({ access, email, fromPage, onNavigate, onStar
                     </button>
                   ))}
                 </div>
-                {onStartTour && <p style={{ margin: '18px 0 0', fontSize: 14.5, color: 'var(--text3)' }}>New here? <button type="button" onClick={onStartTour} style={{ ...plainButton, width: 'auto', color: 'var(--org-ink)', fontWeight: 700, textDecoration: 'underline', textUnderlineOffset: 3 }}>Take the one-minute tour</button></p>}
+                {onStartTour && <p style={{ margin: '18px 0 0', fontSize: 14.5, color: 'var(--text3)' }}><OrbitIcon name="wink" size={20} style={{ verticalAlign: 'middle', marginRight: 6 }} />New here? <button type="button" onClick={onStartTour} style={{ ...plainButton, width: 'auto', color: 'var(--org-ink)', fontWeight: 700, textDecoration: 'underline', textUnderlineOffset: 3 }}>Take the one-minute tour</button></p>}
               </section>
             </>
           )}

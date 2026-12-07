@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import Icon from '../../lib/icons'
 import Orbit from '../orbit/Orbit'
+import OrbitIcon from '../orbit/OrbitIcon'
 
 // "Needs attention" on Home.
 //
@@ -64,7 +65,7 @@ export default function AttentionList({ items, today, storageKey, isMobile }) {
   return (
     <section aria-label="Needs attention" style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 20, padding: isMobile ? 14 : 18, boxShadow: '0 1px 2px rgba(20,26,46,.04), 0 8px 24px -14px rgba(20,26,46,.2)' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: visible.length ? 12 : 0 }}>
-        <span aria-hidden="true" style={{ width: 36, height: 36, borderRadius: 11, display: 'grid', placeItems: 'center', fontSize: 17, color: '#fff', background: sorted.some(i => i.urgency === 'urgent' && !isHidden(i)) ? 'linear-gradient(135deg, #F43F5E, #E11D48)' : 'linear-gradient(135deg, #F59E0B, #F97316)', flexShrink: 0 }}><Icon name="bell" /></span>
+        <span aria-hidden="true" style={{ width: 36, height: 36, borderRadius: 11, display: 'grid', placeItems: 'center', fontSize: 17, color: '#fff', background: sorted.some(i => i.urgency === 'urgent' && !isHidden(i)) ? 'linear-gradient(135deg, #F43F5E, #E11D48)' : 'linear-gradient(135deg, #F59E0B, #F97316)', flexShrink: 0 }}>{sorted.some(i => i.urgency === 'urgent' && !isHidden(i)) ? <OrbitIcon name="warning" size={28} fallback={<Icon name="bell" />} /> : <Icon name="bell" />}</span>
         <div style={{ flex: 1, minWidth: 0 }}>
           <h2 style={{ margin: 0, fontSize: 17, fontWeight: 850, color: 'var(--text)', fontFamily: 'var(--font-display, inherit)' }}>Needs attention</h2>
           <div style={{ fontSize: 13, color: 'var(--text2)', marginTop: 2 }}>{summary || "You're all caught up."}</div>

@@ -12,6 +12,7 @@ import {
   arrangeProjects, togetherSoFar, unplannedHoliday, projectTodayState, nextSession, currentSummary,
 } from '../../lib/projectsModel'
 import ProjectWizard, { PROJECT_TYPES } from './ProjectWizard'
+import OrbitIcon from '../orbit/OrbitIcon'
 
 // Projects: the one that matters today in the organisation's colours, what
 // every project has added up to, then the rest by where they are -- in
@@ -188,15 +189,15 @@ function CurrentStrip({ summary, anyRunning, onOpen }) {
   if (summary.kind === 'none' && !anyRunning) return null
   const live = summary.kind === 'live-now'
   const dot = (glow) => <span aria-hidden="true" style={{ width: 9, height: 9, borderRadius: 99, flexShrink: 0, background: glow ? 'var(--ok-text)' : 'var(--text-faint)', boxShadow: glow ? '0 0 0 4px var(--ok-bg)' : 'none' }} />
-  const row = (key, main, sub, projectId, glow) => (
+  const row = (key, main, sub, projectId, glow, icon) => (
     <button key={key} type="button" onClick={() => onOpen(projectId)} style={{
       display: 'flex', alignItems: 'center', gap: 10, width: '100%', minHeight: 44, padding: '8px 14px',
       background: 'none', border: 'none', cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left', boxSizing: 'border-box',
     }}>
-      {dot(glow)}
+      {icon ? <OrbitIcon name={icon} size={26} fallback={dot(glow)} /> : dot(glow)}
       <span style={{ flex: 1, minWidth: 0, fontSize: 13.5, color: 'var(--text)' }}>
         <strong style={{ fontWeight: 900 }}>{main}</strong>
-        {sub && <span style={{ color: 'var(--text3)', fontWeight: 600 }}> · {sub}</span>}
+        {sub && <span style={{ color: 'var(--text3)', fontWeight: 600 }}> · {icon === 'sleepy' && <OrbitIcon name="time" size={15} style={{ verticalAlign: '-3px', marginRight: 3 }} />}{sub}</span>}
       </span>
       <span aria-hidden="true" style={{ color: 'var(--text-faint)', fontSize: 18, lineHeight: 1 }}>›</span>
     </button>
@@ -212,10 +213,10 @@ function CurrentStrip({ summary, anyRunning, onOpen }) {
       {summary.kind === 'on-today' && summary.items.slice(0, 3).map(({ project, session }) =>
         row(project.id, `On today — ${project.name}`, session?.start_time ? session.start_time.slice(0, 5) : null, project.id, true))}
       {summary.kind === 'next' && summary.items.map(({ project, session }) =>
-        row(project.id, 'Nothing on today', `Next up: ${project.name} · ${withDay(session.session_date)}${session.start_time ? ` · ${session.start_time.slice(0, 5)}` : ''}`, project.id, false))}
+        row(project.id, 'Nothing on today', `Next up: ${project.name} · ${withDay(session.session_date)}${session.start_time ? ` · ${session.start_time.slice(0, 5)}` : ''}`, project.id, false, 'sleepy'))}
       {summary.kind === 'none' && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 44, padding: '8px 14px', boxSizing: 'border-box' }}>
-          {dot(false)}
+          <OrbitIcon name="sleepy" size={26} fallback={dot(false)} />
           <span style={{ fontSize: 13.5, color: 'var(--text)' }}><strong style={{ fontWeight: 900 }}>Nothing on today</strong></span>
         </div>
       )}
@@ -223,9 +224,10 @@ function CurrentStrip({ summary, anyRunning, onOpen }) {
   )
 }
 
-function SectionHead({ id, title, count, note }) {  return (
+function SectionHead({ id, title, count, note, icon }) {  return (
     <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10, margin: '0 2px 10px' }}>
       <h2 id={id} style={{ margin: 0, fontSize: 16, fontWeight: 900, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 8 }}>
+        {icon && <OrbitIcon name={icon} size={22} />}
         {title}
         {count != null && <span style={{ fontSize: 12, fontWeight: 800, color: 'var(--text3)', background: 'var(--surface2)', border: '1px solid var(--border-soft, var(--border))', borderRadius: 99, padding: '1px 9px' }}>{count}</span>}
       </h2>
@@ -477,7 +479,7 @@ export default function ProjectsList({ org, session, onNavigate }) {
           )}
           {sections.map(sec => (
             <section key={sec.key} aria-labelledby={`pj-${sec.key}`} style={{ marginBottom: 22 }}>
-              <SectionHead id={`pj-${sec.key}`} title={sec.title} count={sec.list.length} />
+              <SectionHead id={`pj-${sec.key}`} title={sec.title} count={sec.list.length} icon={{ live: 'working', upcoming: 'time', finished: 'trophy' }[sec.key]} />
               <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(auto-fill, minmax(320px, 1fr))', gap: 12 }}>
                 {sec.list.map(p => <ProjectCard key={p.id} project={p} st={statsFor(stats, p.id)} today={today} now={now} terms={terms} onOpen={() => open(p.id)} />)}
               </div>
