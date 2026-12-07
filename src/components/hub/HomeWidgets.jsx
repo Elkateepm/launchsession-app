@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import Icon from '../../lib/icons'
+import Orbit from '../orbit/Orbit'
 import { withAlpha } from '../../lib/withAlpha'
 import { filterReviewItems, reviewAgeDays, reviewAgeTone, reviewAgeLabel, reviewAgeHeader, reviewAgeShort } from './postSessionReview'
 import { displayTitle } from '../../lib/sessionForm'
@@ -567,6 +568,7 @@ export function PostSessionReviewCard({ items, terms, audiences, org, userId, on
             <h2 style={{ margin: 0, fontSize: 14.5, fontWeight: 850, color: 'var(--ok-text)', lineHeight: 1.35 }}>All caught up — every session reviewed ✓</h2>
             <div style={{ fontSize: 12, color: 'var(--text3)', marginTop: 1 }}>{items.length} {items.length === 1 ? terms.session : terms.sessions} reviewed</div>
           </div>
+          <Orbit mood="celebrating" size={48} bob />
           {onAll && <button type="button" onClick={onAll} style={{ ...linkBtn, flexShrink: 0 }}>All reviews</button>}
         </div>
         <button type="button" aria-expanded={showReviewed} onClick={() => setShowReviewed(!showReviewed)} style={showMoreBtn}>

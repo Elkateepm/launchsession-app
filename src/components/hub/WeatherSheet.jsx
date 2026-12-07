@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import Icon from '../../lib/icons'
+import Orbit from '../orbit/Orbit'
 import OverlayPortal from '../shared/OverlayPortal'
 import { WeatherStrip } from './WeatherStrip'
 import { useIsMobile } from '../../hooks/useIsMobile'
@@ -62,7 +63,7 @@ export default function WeatherSheet({ weather, weatherError, primary, onSetup, 
           style={{ transform: mobile ? `translateY(${leaving ? '100%' : `${pull}px`})` : undefined, transition: dragging || still ? 'none' : 'transform .22s ease', overscrollBehavior: 'contain', width: '100%', maxWidth: 820, maxHeight: mobile ? '92dvh' : '90vh', overflowY: 'auto', background: 'var(--bg, var(--surface))', borderRadius: mobile ? '22px 22px 0 0' : 22, padding: mobile ? '14px 14px calc(16px + env(safe-area-inset-bottom, 0px))' : 20, boxShadow: '0 24px 60px rgba(15,23,42,0.25)', boxSizing: 'border-box' }}>
           {mobile && <div aria-hidden="true" title="Slide down to close" style={{ width: 44, height: 5, borderRadius: 99, background: 'var(--text-faint, var(--border))', opacity: 0.5, margin: '0 auto 12px' }} />}
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 14 }}>
-            <span aria-hidden="true" style={{ width: 36, height: 36, borderRadius: 11, display: 'grid', placeItems: 'center', background: 'var(--info-bg, #E0F2FE)', color: 'var(--info-text, #0369A1)', flexShrink: 0 }}><Icon name="weather" /></span>
+            <Orbit mood="weather" size={52} bob />
             <div style={{ flex: 1, minWidth: 0 }}>
               <h2 id="weather-sheet-title" style={{ margin: 0, fontSize: 17, fontWeight: 900, color: 'var(--text)' }}>Weather</h2>
               {weather && <div style={{ fontSize: 12.5, color: 'var(--text3)', marginTop: 1 }}>{weather.city} · tap a day to see its forecast</div>}

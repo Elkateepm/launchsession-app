@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import Icon from '../../lib/icons'
+import Orbit from '../orbit/Orbit'
 
 // Next steps for a new organisation, on Home, for the people who set it up.
 // After the welcome tour closed, day-one Home showed four tiles reading 0 and
@@ -48,7 +49,9 @@ export default function GettingStarted({ org, userRole, onNavigate, pad = 16 }) 
     <div style={{ padding: `${pad}px ${pad}px 0` }}>
       <section aria-labelledby="ls-getting-started" className="ls-rise" style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 20, padding: 18, boxShadow: '0 10px 30px -24px rgba(15,23,42,0.45)' }}>
         <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, marginBottom: 12 }}>
-          <div>
+          {/* Orbit guides set-up, and gets excited when one step is left. */}
+          <Orbit mood={steps.length - done === 1 ? 'excited' : 'onboarding'} size={64} bob />
+          <div style={{ flex: 1, minWidth: 0 }}>
             <h2 id="ls-getting-started" style={{ margin: 0, fontSize: 18, fontWeight: 800, color: 'var(--text)', fontFamily: 'var(--font-display, inherit)' }}>Getting started</h2>
             <p style={{ margin: '3px 0 0', fontSize: 13, color: 'var(--text3)' }}>{done} of {steps.length} done. Each step ticks itself off.</p>
           </div>
