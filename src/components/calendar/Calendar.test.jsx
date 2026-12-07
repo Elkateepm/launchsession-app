@@ -50,6 +50,15 @@ test('a residential appears on every day it runs', async () => {
   expect(await screen.findAllByRole('button', { name: /Lake District.*day \d of 3/ })).toHaveLength(3)
 })
 
+test('a date opened from Home stays visible even when List was the last view', async () => {
+  const date = addDaysIso(today, -2)
+  sessionStorage.setItem('ls_calendar_o1', JSON.stringify({ view: 'agenda', selected: today }))
+  serve({ sessions: [{ ...football, session_date: date }] })
+  render(<Calendar org={org} initialDate={date} onNavigate={jest.fn()} />)
+  const panel = await screen.findByRole('region', { name: /in detail/ })
+  expect(await within(panel).findByText('Football')).toBeInTheDocument()
+})
+
 test('planning on a day sends the date to the planner', async () => {
   serve({ sessions: [] })
   const onNavigate = jest.fn()

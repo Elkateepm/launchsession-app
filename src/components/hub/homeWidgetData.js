@@ -2,7 +2,7 @@
 // (every session, every attendance row, the active register) so the widgets
 // cost no extra requests. Dates are London calendar days as YYYY-MM-DD.
 
-import { addDaysIso, startOfWeekIso, sessionEntries, schoolHolidayOn, SCHOOL_HOLIDAYS, IDEA_DAYS } from '../../lib/calendarItems'
+import { addDaysIso, startOfWeekIso, sessionEntries, byDay, schoolHolidayOn, SCHOOL_HOLIDAYS, IDEA_DAYS } from '../../lib/calendarItems'
 
 const DOW = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 
@@ -12,13 +12,14 @@ const goingAhead = (s) => !s.cancelled_at && s.status !== 'cancelled' && s.statu
 export function weekStrip(sessions, today) {
   const start = startOfWeekIso(today)
   const end = addDaysIso(start, 6)
-  const entries = sessionEntries((sessions || []).filter(goingAhead), { from: start, to: end })
+  const entries = byDay(sessionEntries((sessions || []).filter(goingAhead), { from: start, to: end }))
   return DOW.map((dow, i) => {
     const iso = addDaysIso(start, i)
-    const onDay = entries.filter(e => e.date === iso)
+    const onDay = entries[iso] || []
     return {
       iso, dow, day: Number(iso.slice(8)),
       isToday: iso === today, isPast: iso < today,
+      entries: onDay,
       count: onDay.length,
       kinds: onDay.map(e => e.kind),
       holiday: schoolHolidayOn(iso)?.label || null,

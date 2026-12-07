@@ -1,8 +1,9 @@
 import React from 'react'
-import { render, screen, fireEvent, act } from '@testing-library/react'
+import { render, screen, fireEvent, act, within } from '@testing-library/react'
 import { WeekStrip, NextUpCard, ComingUpCard, BirthdaysCard, ArrivalsCard, PostSessionReviewCard } from './HomeWidgets'
 import { weekStrip, comingUp } from './homeWidgetData'
 import { getQuickReviewLink } from '../forms/QuickReview'
+import { supabase } from '../../lib/supabase'
 
 jest.mock('../riskassessments/SessionRiskRow', () => ({ RiskRow: () => null, useSessionRisk: () => [null] }))
 jest.mock('../forms/QuickReview', () => ({ getQuickReviewLink: jest.fn() }))
@@ -20,11 +21,95 @@ const reviewItem = (id, date, extra = {}) => {
   }
 }
 
-test('this week: each day opens the calendar on that date', () => {
+// jsdom does not implement modal dialogs. Browser tests cover native focus trapping.
+beforeAll(() => {
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute('open') }
+})
+
+const week = weekStrip([
+  { id: 'football', title: 'Football', session_date: '2026-11-18', start_time: '16:00:00', end_time: '17:30:00', location: 'Fulham Hub', max_capacity: 24, session_type: 'sports' },
+  { id: 'trip', title: 'Coast trip', session_type: 'residential', session_date: '2026-11-17', end_date: '2026-11-19' },
+  { id: 'draft', title: 'Not confirmed', session_date: '2026-11-18', status: 'draft' },
+], '2026-11-18')
+
+test('This week previews the selected day in time order and opens its calendar only on request', () => {
   const onPick = jest.fn()
-  render(<WeekStrip days={weekStrip([{ id: 'a', session_date: '2026-11-18', start_time: '16:00:00', status: 'scheduled' }], '2026-11-20')} terms={terms} onPick={onPick} />)
-  fireEvent.click(screen.getByRole('listitem', { name: /Wednesday 18 November: 1 session/ }))
-  expect(onPick).toHaveBeenCalledWith('2026-11-18')
+  render(<WeekStrip days={week} terms={terms} booked={{ football: 12 }} onPick={onPick} onViewPlan={jest.fn()} />)
+  fireEvent.click(screen.getByRole('button', { name: /Wednesday 18 November: 2 sessions/ }))
+  expect(onPick).not.toHaveBeenCalled()
+  const dialog = within(screen.getByRole('dialog', { name: /Wednesday,? 18 November 2026/ }))
+  expect(dialog.getByText(/Day 2 of 3/)).toBeInTheDocument()
+  expect(dialog.getByText('16:00–17:30')).toBeInTheDocument()
+  expect(dialog.getByText('Fulham Hub')).toBeInTheDocument()
+  expect(dialog.getByText('12 of 24 booked')).toBeInTheDocument()
+  expect(dialog.queryByText('Not confirmed')).toBeNull()
+  expect(dialog.getAllByRole('button', { name: /booked/ })[0]).toHaveTextContent('Coast trip')
+  fireEvent.click(dialog.getByRole('button', { name: 'Next day' }))
+  expect(screen.getByRole('dialog', { name: /Thursday,? 19 November/ })).toBeInTheDocument()
+  expect(dialog.queryByText('Football')).toBeNull()
+  fireEvent.click(dialog.getByRole('button', { name: 'Open in Calendar' }))
+  expect(onPick).toHaveBeenCalledWith('2026-11-19')
+  expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+test('a plan opens directly, while closing a day restores focus to the original tile', () => {
+  const onViewPlan = jest.fn()
+  render(<WeekStrip days={week} terms={terms} onViewPlan={onViewPlan} />)
+  const tile = screen.getByRole('button', { name: /Wednesday 18 November/ })
+  fireEvent.click(tile)
+  fireEvent.click(screen.getByRole('button', { name: 'Close day details' }))
+  expect(tile).toHaveFocus()
+  fireEvent.click(tile)
+  fireEvent.click(screen.getByRole('button', { name: /Football/ }))
+  expect(onViewPlan).toHaveBeenCalledWith('football')
+  expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+test('empty days support permitted planning, respect the week boundaries and dismiss on backdrop click', () => {
+  const onPlan = jest.fn()
+  render(<WeekStrip days={week} terms={terms} onPlan={onPlan} isMobile />)
+  fireEvent.click(screen.getByRole('button', { name: /Monday 16 November/ }))
+  expect(screen.getByRole('button', { name: 'Previous day' })).toBeDisabled()
+  expect(screen.queryByRole('button', { name: 'Plan a session' })).toBeNull()
+  fireEvent.click(screen.getByRole('dialog'))
+  fireEvent.click(screen.getByRole('button', { name: /Sunday 22 November/ }))
+  expect(screen.getByRole('button', { name: 'Next day' })).toBeDisabled()
+  expect(screen.getByText(/No sessions scheduled/)).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Plan a session' }))
+  expect(onPlan).toHaveBeenCalledWith('2026-11-22')
+})
+
+test('read-only details have no unavailable actions and reflect refreshed bookings', () => {
+  const { rerender } = render(<WeekStrip days={week} terms={terms} booked={{ football: 2 }} />)
+  fireEvent.click(screen.getByRole('button', { name: /Wednesday 18 November/ }))
+  expect(screen.getByText('2 of 24 booked')).toBeInTheDocument()
+  rerender(<WeekStrip days={week} terms={terms} booked={{ football: 3 }} />)
+  expect(screen.getByText('3 of 24 booked')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /Football|Open in Calendar/ })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Next day' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Next day' }))
+  expect(screen.queryByRole('button', { name: 'Plan a session' })).toBeNull()
+})
+
+test('a partial roster requests only the count for this organisation and plan', async () => {
+  const query = {
+    select: jest.fn(() => query), eq: jest.fn(() => query),
+    then: resolve => Promise.resolve({ count: 19 }).then(resolve),
+  }
+  const from = jest.spyOn(supabase, 'from').mockReturnValue(query)
+  try {
+    render(<WeekStrip days={week} terms={terms} orgId="org-a" booked={null} />)
+    expect(from).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: /Tuesday 17 November/ }))
+    expect(await screen.findByText('19 booked')).toBeInTheDocument()
+    expect(from).toHaveBeenCalledWith('attendance')
+    expect(query.select).toHaveBeenCalledWith('session_id', { count: 'exact', head: true })
+    expect(query.eq).toHaveBeenCalledWith('org_id', 'org-a')
+    expect(query.eq).toHaveBeenCalledWith('session_id', 'trip')
+  } finally {
+    from.mockRestore()
+  }
 })
 
 test('next up counts down and opens the plan; with nothing booked it offers to plan one', () => {

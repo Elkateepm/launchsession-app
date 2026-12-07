@@ -2938,6 +2938,7 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
   const [sessions, setSessions] = useState([]);
   const [projects, setProjects] = useState([]);
   const [attendance, setAttendance] = useState([]);
+  const [weekCountsComplete, setWeekCountsComplete] = useState(false);
   const [concerns, setConcerns] = useState([]);
   const [children, setChildren] = useState([]);
   const [, setVolunteersCount] = useState(0);
@@ -3138,6 +3139,7 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
     // Large organisations can hit the API row cap before today's registers.
     // Complete just the visible rosters so a paper sheet never starts from
     // an arbitrary slice of older attendance.
+    setWeekCountsComplete(Array.isArray(attendanceData) && attendanceData.length < 1000)
     let homeAttendance = attendanceData || []
     if (homeAttendance.length >= 1000) {
       const day = todayInLondon()
@@ -3464,6 +3466,7 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
   // Home's widgets, worked out from what is already loaded above. Hooks, so
   // they stay above the early return below.
   const widgetWeek = useMemo(() => weekStrip(sessions, today), [sessions, today]);
+  const weekBookings = useMemo(() => weekCountsComplete ? countBySession(attendance) : null, [attendance, weekCountsComplete]);
   const widgetBirthdays = useMemo(() => hasModule('people') ? birthdaysSoon(children, today) : [], [children, today]); // eslint-disable-line react-hooks/exhaustive-deps
   const widgetComingUp = useMemo(() => comingUp(today), [today]);
   // Post session review: recent finished sessions, and how many questionnaires
@@ -4053,7 +4056,10 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
           first thing after the day summary, before anything that needs doing. */}
       <Reveal enabled={isMobile}>
       <div {...rise(1)} style={{ ...rise(1).style, padding: `${pad}px ${pad}px 0` }}>
-        <WeekStrip days={widgetWeek} terms={terms} isMobile={isMobile} onPick={date => go('calendar', { date })} />
+        <WeekStrip key={orgId} days={widgetWeek} terms={terms} isMobile={isMobile} orgId={orgId} booked={weekBookings}
+          onPick={hasModule('calendar') ? date => go('calendar', { date }) : undefined}
+          onViewPlan={hasModule('planner') ? id => go('planner', { viewSessionId: id }) : undefined}
+          onPlan={canEdit('planner') ? date => go('planner', { autoOpenWizard: true, planDate: date }) : undefined} />
       </div>
       </Reveal>
 
