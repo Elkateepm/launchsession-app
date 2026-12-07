@@ -1,6 +1,6 @@
-import React, { useMemo, useState } from 'react'
+import React, { useMemo, useRef, useState } from 'react'
 import { supabase } from '../../../lib/supabase'
-import { LS } from '../fundraisingShared'
+import { LS, useRowAtEnd, rowFade } from '../fundraisingShared'
 import { buildLedgerCsv, downloadCsv } from '../../../lib/giftAid'
 import { sendDonorEmail } from '../../../lib/fundraisingClient'
 import StepUpConfirm from '../StepUpConfirm'
@@ -27,6 +27,8 @@ const CLAIM_LABEL = {
 export default function DonationsLedger({ org, session, campaigns = [], donations = [], supportersById = {}, declarationsById = {}, campaignFilter, onChanged }) {
   const isMobile = useIsMobile()
   const [filter, setFilter] = useState('all')
+  const filterRowRef = useRef(null)
+  const filterAtEnd = useRowAtEnd(filterRowRef, isMobile)
   const [search, setSearch] = useState('')
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
@@ -118,11 +120,10 @@ export default function DonationsLedger({ org, session, campaigns = [], donation
           still swipes sideways, it just does not show a track. */}
       <style>{'.ls-ledger-row::-webkit-scrollbar{display:none}'}</style>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 10 }}>
-        <div className={isMobile ? 'ls-ledger-row' : undefined} style={isMobile ? {
+        <div style={isMobile ? { position: 'relative', flex: '1 1 100%', minWidth: 0, margin: '0 -12px' } : { display: 'contents' }}>
+        <div ref={filterRowRef} className={isMobile ? 'ls-ledger-row' : undefined} style={isMobile ? {
           display: 'flex', gap: 6, flexWrap: 'nowrap', overflowX: 'auto', scrollbarWidth: 'none',
-          flex: '1 1 100%', minWidth: 0, margin: '0 -12px', padding: '2px 12px 6px',
-          maskImage: 'linear-gradient(to right, black calc(100% - 28px), transparent)',
-          WebkitMaskImage: 'linear-gradient(to right, black calc(100% - 28px), transparent)',
+          padding: '2px 12px 6px', minWidth: 0,
         } : { display: 'flex', gap: 6, flexWrap: 'wrap', flex: 1 }}>
           {FILTERS.map(([k, text]) => (
             <button key={k} type="button" onClick={() => setFilter(k)} aria-pressed={filter === k}
@@ -130,6 +131,8 @@ export default function DonationsLedger({ org, session, campaigns = [], donation
               {text}
             </button>
           ))}
+        </div>
+        {isMobile && <div aria-hidden="true" style={rowFade(filterAtEnd)} />}
         </div>
         <button type="button" style={ghost} onClick={exportCsv}>Export CSV</button>
       </div>

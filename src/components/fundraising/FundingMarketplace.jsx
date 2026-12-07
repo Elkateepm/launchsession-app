@@ -7,7 +7,7 @@ import { withAlpha } from '../../lib/withAlpha'
 import { AMOUNT_BANDS, DEADLINE_FILTERS, NATIONS, eligibilityFacts, filterGrants, sortGrants } from '../../lib/grantFilters'
 import OrbitIcon from '../orbit/OrbitIcon'
 import { useIsMobile } from '../../hooks/useIsMobile'
-import { LS, formatGrantAmount } from './fundraisingShared'
+import { LS, formatGrantAmount, useRowAtEnd, rowFade } from './fundraisingShared'
 
 const DAY_MS = 1000 * 60 * 60 * 24
 const RECENT_KEY = 'ls_grant_recent_searches'
@@ -137,6 +137,8 @@ export default function FundingMarketplace({ org, primary = LS.primary, onTrack 
   const [nation, setNation] = useState('any')
   const [band, setBand] = useState('any')
   const [deadline, setDeadline] = useState('any')
+  const filterRowRef = useRef(null)
+  const filterAtEnd = useRowAtEnd(filterRowRef, isMobile)
   const [busyId, setBusyId] = useState(null)
   const [trackedFeedback, setTrackedFeedback] = useState(null)
   const [shareFeedback, setShareFeedback] = useState(null)
@@ -301,13 +303,12 @@ export default function FundingMarketplace({ org, primary = LS.primary, onTrack 
         {/* Inline styles cannot hide a scrollbar in WebKit; the mobile row
             still swipes sideways, it just does not show a track. */}
         <style>{'.ls-grant-filter-row::-webkit-scrollbar{display:none}'}</style>
-        <div className={isMobile ? 'ls-grant-filter-row' : undefined} style={isMobile ? {
+        <div style={isMobile ? { position: 'relative', margin: '0 -12px', minWidth: 0 } : {}}>
+        <div ref={filterRowRef} className={isMobile ? 'ls-grant-filter-row' : undefined} style={isMobile ? {
           display: 'flex', gap: 8, flexWrap: 'nowrap', overflowX: 'auto', scrollbarWidth: 'none', alignItems: 'center',
-          // Negative margins cancel the page padding so chips swipe to the
-          // screen edge; the fade hints that more filters follow.
-          margin: '0 -12px', padding: '2px 12px 6px',
-          maskImage: 'linear-gradient(to right, black calc(100% - 28px), transparent)',
-          WebkitMaskImage: 'linear-gradient(to right, black calc(100% - 28px), transparent)',
+          // Negative margins on the wrapper cancel the page padding so
+          // chips swipe to the screen edge.
+          padding: '2px 12px 6px', minWidth: 0,
         } : { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
           {CATEGORIES.map(c => (
             <button key={c.key} onClick={() => setCategory(c.key)}
@@ -334,6 +335,8 @@ export default function FundingMarketplace({ org, primary = LS.primary, onTrack 
             style={{ padding: '6px 14px', borderRadius: 20, border: savedOnly ? '1.5px solid #BA7517' : '1.5px solid #E5E3DC', background: savedOnly ? '#FDF6E8' : 'var(--surface)', color: savedOnly ? '#92640C' : 'var(--text3)', fontSize: 12.5, fontWeight: 600, cursor: 'pointer', marginLeft: 'auto', ...(isMobile ? { minHeight: 44, flexShrink: 0, whiteSpace: 'nowrap', padding: '8px 14px' } : null) }}>
             {savedOnly ? '★ Saved only' : '☆ Saved only'}
           </button>
+        </div>
+        {isMobile && <div aria-hidden="true" style={rowFade(filterAtEnd)} />}
         </div>
       </div>
 

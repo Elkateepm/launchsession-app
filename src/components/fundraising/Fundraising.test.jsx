@@ -57,6 +57,14 @@ test('mobile: tab bar is sticky and swipeable, switching tabs scrolls the active
   expect(tablist.style.overflowX).toBe('auto')
   expect(tablist.style.flexWrap).toBe('nowrap')
   expect(tablist.parentElement.style.position).toBe('sticky')
+  // The page root must not size to its min-content (the nowrap rows'
+  // full width) or WebKit pushes the page wider than the phone.
+  const root = screen.getByRole('heading', { name: 'Fundraising' }).closest('div').parentElement.parentElement
+  expect(root.style.width).toBe('100%')
+  expect(root.style.minWidth).toBe('0')
+  // The edge fade is an overlay, never a mask on the scroller.
+  expect(tablist.getAttribute('style')).not.toMatch(/mask/i)
+  expect(tablist.style.minWidth).toBe('0')
 
   Element.prototype.scrollTo.mockClear()
   fireEvent.click(screen.getByRole('tab', { name: 'Grants Pipeline' }))
