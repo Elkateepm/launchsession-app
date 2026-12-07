@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import { useIsMobile } from '../../hooks/useIsMobile'
-import { LS } from './fundraisingShared'
+import { LS, useRowAtEnd, rowFade } from './fundraisingShared'
 import { fundraisingTabs, buildFundraisingPrompts, capabilitiesFrom } from '../../lib/fundraisingAccess'
 import { todayInLondon } from '../../lib/today'
 import FundingMarketplace from './FundingMarketplace'
@@ -95,6 +95,8 @@ export default function Fundraising({ org, session, isAdmin }) {
   const tabBarRef = useRef(null)
   const tabRowRef = useRef(null)
   const grantsRowRef = useRef(null)
+  const tabAtEnd = useRowAtEnd(tabRowRef, isMobile)
+  const grantsAtEnd = useRowAtEnd(grantsRowRef, isMobile, tab)
   const [tabBarPinned, setTabBarPinned] = useState(false)
 
   const load = useCallback(async () => {
@@ -236,8 +238,11 @@ export default function Fundraising({ org, session, isAdmin }) {
   const freshStart = !campaigns.length && !(aggregates?.donation_count > 0)
   const goSettings = () => { window.location.href = '/?tab=settings' }
 
+  // width/minWidth matter on the root below: it is a flex item, and
+  // without them WebKit sizes it to its min-content — the nowrap chip
+  // rows' full width — pushing the whole page wider than the phone.
   return (
-    <div style={{ padding: isMobile ? '14px 12px 90px' : '20px 22px 40px', maxWidth: 1180, margin: '0 auto' }}>
+    <div style={{ padding: isMobile ? '14px 12px 90px' : '20px 22px 40px', maxWidth: 1180, margin: '0 auto', width: '100%', minWidth: 0 }}>
       <div style={isMobile ? { marginBottom: 14 } : { display: 'flex', gap: 12, alignItems: 'flex-start', flexWrap: 'wrap', marginBottom: 14 }}>
         <div style={{ flex: 1, minWidth: 240 }}>
           <h2 style={{ margin: 0, fontSize: 24, fontWeight: 900, color: 'var(--text)' }}>Fundraising</h2>
@@ -260,19 +265,16 @@ export default function Fundraising({ org, session, isAdmin }) {
       <div ref={tabBarRef} style={isMobile ? {
         // Negative margins cancel the page padding so the stuck bar's
         // background runs edge to edge, like the Home shortcuts bar.
-        position: 'sticky', top: 0, zIndex: 40, margin: '0 -12px 16px', padding: '8px 12px',
+        position: 'sticky', top: 0, zIndex: 40, margin: '0 -12px 16px', padding: '8px 12px', minWidth: 0,
+        // Solid background when pinned, no backdrop blur: blur over a
+        // sticky bar is a known iOS scroll-jank trigger.
         background: tabBarPinned ? 'var(--bg)' : 'transparent',
-        backdropFilter: tabBarPinned ? 'blur(10px) saturate(1.4)' : 'none',
-        WebkitBackdropFilter: tabBarPinned ? 'blur(10px) saturate(1.4)' : 'none',
         boxShadow: tabBarPinned ? '0 10px 18px -12px rgba(15,23,42,0.35)' : 'none',
         borderBottom: `1px solid ${tabBarPinned ? 'var(--border)' : 'transparent'}`,
         transition: reducedMotion ? 'none' : 'background .25s ease, box-shadow .25s ease, border-color .25s ease',
       } : { marginBottom: 16 }}>
         <div ref={tabRowRef} className={isMobile ? 'ls-fundraising-row' : undefined} role="tablist" aria-label="Fundraising sections" style={isMobile ? {
-          display: 'flex', gap: 6, flexWrap: 'nowrap', overflowX: 'auto', scrollbarWidth: 'none', padding: '2px 2px 4px',
-          // The fade at the right edge is the hint that more tabs swipe in.
-          maskImage: 'linear-gradient(to right, black calc(100% - 28px), transparent)',
-          WebkitMaskImage: 'linear-gradient(to right, black calc(100% - 28px), transparent)',
+          display: 'flex', gap: 6, flexWrap: 'nowrap', overflowX: 'auto', scrollbarWidth: 'none', padding: '2px 2px 4px', minWidth: 0,
         } : { display: 'flex', gap: 6, flexWrap: 'wrap' }}>
           {tabs.map(t => (
             <button key={t} type="button" role="tab" data-tab={t} aria-selected={activeTab === t} onClick={() => { setTab(t); setDetailId(null) }}
@@ -281,6 +283,7 @@ export default function Fundraising({ org, session, isAdmin }) {
             </button>
           ))}
         </div>
+        {isMobile && <div aria-hidden="true" style={rowFade(tabAtEnd)} />}
       </div>
 
       {activeTab === 'overview' && (
@@ -337,11 +340,10 @@ export default function Fundraising({ org, session, isAdmin }) {
 
       {activeTab === 'grants' && (
         <>
+          <div style={isMobile ? { position: 'relative', margin: '0 -12px 14px', minWidth: 0 } : {}}>
           <div ref={grantsRowRef} className={isMobile ? 'ls-fundraising-row' : undefined} style={isMobile ? {
             display: 'flex', gap: 6, flexWrap: 'nowrap', overflowX: 'auto', scrollbarWidth: 'none',
-            margin: '0 -12px 14px', padding: '2px 12px 6px',
-            maskImage: 'linear-gradient(to right, black calc(100% - 28px), transparent)',
-            WebkitMaskImage: 'linear-gradient(to right, black calc(100% - 28px), transparent)',
+            padding: '2px 12px 6px', minWidth: 0,
           } : { display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 14 }}>
             {[['discover', 'Discover funding'], ['applications', 'Applications'], ['documents', 'Documents'], ['deadlines', 'Deadlines']].map(([k, text]) => (
               <button key={k} type="button" data-grants-sub={k} onClick={() => setGrantsSub(k)} aria-pressed={grantsSub === k}
@@ -349,6 +351,8 @@ export default function Fundraising({ org, session, isAdmin }) {
                 {text}
               </button>
             ))}
+          </div>
+          {isMobile && <div aria-hidden="true" style={rowFade(grantsAtEnd)} />}
           </div>
           {grantsSub === 'discover' && <FundingMarketplace org={org} primary={LS.primary} onTrack={() => { setTrackerRefresh(k => k + 1); load() }} />}
           {grantsSub === 'applications' && <ApplicationTracker org={org} refreshKey={trackerRefresh} />}
