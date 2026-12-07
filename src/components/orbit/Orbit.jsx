@@ -29,16 +29,59 @@ export const ORBIT_MOODS = [
 // LaunchSession's, so he looks the same in every organisation, light or dark.
 const C = { shell: '#F7F4FD', rim: '#E3DAF5', ink: '#29134E', visor: '#1E1036', purple: '#8035D5', deep: '#5B21A6', glow: '#C7A2FF', pink: '#FF398D', gold: '#FFB52D' }
 
+// Every appearance is alive: an entrance pop, then a gentle idle motion
+// tuned to the mood, so Orbit never freezes mid-screen after arriving.
+// Motion is transform-only, starts once the entrance has settled, and the
+// bob prop still adds its two stronger floats on top for hero moments.
 const keyframes = `
-@keyframes lsOrbitIn{from{opacity:0;transform:translateY(6px) scale(.92)}to{opacity:1;transform:none}}
+@keyframes lsOrbitIn{0%{opacity:0;transform:translateY(8px) scale(.9)}60%{opacity:1;transform:translateY(-2px) scale(1.04)}100%{opacity:1;transform:none}}
 @keyframes lsOrbitBob{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}
-.ls-orbit{animation:lsOrbitIn .45s cubic-bezier(.22,1,.36,1) both}
+@keyframes lsOrbitFloat{0%,100%{transform:translateY(0) rotate(-1.4deg)}50%{transform:translateY(-4px) rotate(1.4deg)}}
+@keyframes lsOrbitBounce{0%,100%{transform:translateY(0) scale(1,1)}30%{transform:translateY(-7px) scale(.98,1.03)}55%{transform:translateY(0) scale(1.04,.94)}75%{transform:translateY(-3px) scale(1,1.01)}}
+@keyframes lsOrbitSway{0%,100%{transform:rotate(-3deg) translateY(0)}50%{transform:rotate(3deg) translateY(-2px)}}
+@keyframes lsOrbitDrift{0%,100%{transform:translateY(0) rotate(-1.6deg) scale(1)}50%{transform:translateY(-2.5px) rotate(1.6deg) scale(1.015)}}
+@keyframes lsOrbitPulse{0%,100%{transform:scale(1)}18%{transform:scale(1.07)}32%{transform:scale(1)}46%{transform:scale(1.04)}60%{transform:scale(1)}}
+@keyframes lsOrbitSteady{0%,100%{transform:translateY(0)}50%{transform:translateY(-2px)}}
+@keyframes lsOrbitBlink{0%,91%,100%{transform:scaleY(1)}94%{transform:scaleY(.12)}97%{transform:scaleY(1)}}
+@keyframes lsOrbitQ{0%,100%{transform:translateY(0) rotate(-6deg)}50%{transform:translateY(-2px) rotate(8deg)}}
+@keyframes lsOrbitZz{0%,100%{transform:translateY(0);opacity:.55}50%{transform:translateY(-4px);opacity:1}}
+@keyframes lsOrbitConfetti{0%,100%{transform:scale(.8) rotate(-10deg)}50%{transform:scale(1.15) rotate(14deg)}}
+@keyframes lsOrbitStar{0%,100%{transform:rotate(-16deg)}50%{transform:rotate(16deg)}}
+@keyframes lsOrbitDrop{0%{transform:translateY(0);opacity:1}80%{transform:translateY(7px);opacity:0}100%{transform:translateY(0);opacity:0}}
+@keyframes lsOrbitHeart{0%,100%{transform:scale(1)}20%{transform:scale(1.18)}40%{transform:scale(1)}55%{transform:scale(1.1)}70%{transform:scale(1)}}
+.ls-orbit{animation:lsOrbitIn .5s cubic-bezier(.22,1,.36,1) both}
+.ls-orbit-idle{transform-origin:50% 88%}
+.ls-orbit-float{animation:lsOrbitFloat 3.4s ease-in-out infinite .55s}
+.ls-orbit-bounce{animation:lsOrbitBounce 1.7s ease-in-out infinite .55s}
+.ls-orbit-sway{animation:lsOrbitSway 4.4s ease-in-out infinite .55s}
+.ls-orbit-drift{animation:lsOrbitDrift 6s ease-in-out infinite .55s}
+.ls-orbit-pulse{animation:lsOrbitPulse 2.6s ease-in-out infinite .55s}
+.ls-orbit-steady{animation:lsOrbitSteady 3s ease-in-out infinite .55s}
 .ls-orbit-bob{animation:lsOrbitBob 2.6s ease-in-out 2 .5s}
-@media (prefers-reduced-motion:reduce){.ls-orbit,.ls-orbit-bob{animation:none}}
+.ls-orbit-eye{transform-box:fill-box;transform-origin:center;animation:lsOrbitBlink 5.2s ease-in-out infinite}
+.ls-orbit-q{transform-box:fill-box;transform-origin:center;animation:lsOrbitQ 2.8s ease-in-out infinite}
+.ls-orbit-zz{transform-box:fill-box;transform-origin:center;animation:lsOrbitZz 3.6s ease-in-out infinite}
+.ls-orbit-confetti{transform-box:fill-box;transform-origin:center;animation:lsOrbitConfetti 2.2s ease-in-out infinite}
+.ls-orbit-star{transform-box:fill-box;transform-origin:center;animation:lsOrbitStar 3s ease-in-out infinite}
+.ls-orbit-drop{transform-box:fill-box;transform-origin:center;animation:lsOrbitDrop 1.9s ease-in infinite}
+.ls-orbit-heart{transform-box:fill-box;transform-origin:center;animation:lsOrbitHeart 2.6s ease-in-out infinite}
+@media (prefers-reduced-motion:reduce){.ls-orbit,.ls-orbit-bob,.ls-orbit-idle,.ls-orbit-eye,.ls-orbit-q,.ls-orbit-zz,.ls-orbit-confetti,.ls-orbit-star,.ls-orbit-drop,.ls-orbit-heart{animation:none!important}}
 `
 
+// Which idle motion each mood gets. Calm moods barely move; the cheerful
+// ones bounce. An unknown mood floats, matching the happy placeholder.
+const IDLE = {
+  happy: 'ls-orbit-float', helpful: 'ls-orbit-float', learning: 'ls-orbit-float',
+  onboarding: 'ls-orbit-float', hero: 'ls-orbit-float', wink: 'ls-orbit-float',
+  excited: 'ls-orbit-bounce', celebrating: 'ls-orbit-bounce', 'celebrating-face': 'ls-orbit-bounce',
+  thinking: 'ls-orbit-sway', surprised: 'ls-orbit-sway', weather: 'ls-orbit-sway',
+  sleepy: 'ls-orbit-drift',
+  love: 'ls-orbit-pulse',
+  focused: 'ls-orbit-steady', working: 'ls-orbit-steady',
+}
+
 const eye = (d, key) => (
-  <g key={key}>
+  <g key={key} className="ls-orbit-eye">
     <path d={d} fill="none" stroke={C.glow} strokeOpacity=".35" strokeWidth="7" strokeLinecap="round" />
     <path d={d} fill="none" stroke={C.glow} strokeWidth="3.6" strokeLinecap="round" />
   </g>
@@ -71,28 +114,28 @@ function Face({ mood }) {
 // Props around the head: what Orbit is doing.
 function Extra({ mood }) {
   switch (mood) {
-    case 'thinking': return <text x="104" y="22" fontSize="30" fontWeight="900" fill={C.gold} fontFamily="system-ui, sans-serif">?</text>
-    case 'sleepy': return <text x="96" y="22" fontSize="17" fontWeight="900" fill={C.purple} fontFamily="system-ui, sans-serif">z<tspan fontSize="12" dy="-8">z</tspan></text>
+    case 'thinking': return <text className="ls-orbit-q" x="104" y="22" fontSize="30" fontWeight="900" fill={C.gold} fontFamily="system-ui, sans-serif">?</text>
+    case 'sleepy': return <text className="ls-orbit-zz" x="96" y="22" fontSize="17" fontWeight="900" fill={C.purple} fontFamily="system-ui, sans-serif">z<tspan fontSize="12" dy="-8">z</tspan></text>
     case 'helpful': return <path d="M21 74 Q24 92 46 92" fill="none" stroke={C.ink} strokeWidth="3" strokeLinecap="round" />
     case 'celebrating': return <>
-      <rect x="4" y="10" width="7" height="7" rx="1.5" fill={C.pink} transform="rotate(20 7 13)" />
-      <rect x="104" y="6" width="7" height="7" rx="1.5" fill={C.gold} transform="rotate(-15 107 9)" />
-      <circle cx="114" cy="30" r="3.5" fill={C.purple} />
-      <circle cx="0" cy="34" r="3" fill={C.gold} />
-      <path d="M96 0 l3 7 l7 1 l-5 5 l1 7 l-6 -3 l-6 3 l1 -7 l-5 -5 l7 -1 z" fill={C.gold} />
+      <rect className="ls-orbit-confetti" x="4" y="10" width="7" height="7" rx="1.5" fill={C.pink} />
+      <rect className="ls-orbit-confetti" style={{ animationDelay: '.5s' }} x="104" y="6" width="7" height="7" rx="1.5" fill={C.gold} />
+      <circle className="ls-orbit-confetti" style={{ animationDelay: '1s' }} cx="114" cy="30" r="3.5" fill={C.purple} />
+      <circle className="ls-orbit-confetti" style={{ animationDelay: '1.5s' }} cx="0" cy="34" r="3" fill={C.gold} />
+      <path className="ls-orbit-star" d="M96 0 l3 7 l7 1 l-5 5 l1 7 l-6 -3 l-6 3 l1 -7 l-5 -5 l7 -1 z" fill={C.gold} />
     </>
     case 'weather': return <>
       <path d="M22 18 Q60 -14 98 18 Z" fill={C.purple} />
       <path d="M22 18 Q32 11 41 18 Q51 11 60 18 Q69 11 79 18 Q88 11 98 18" fill={C.deep} />
       <path d="M60 2 V24" stroke={C.ink} strokeWidth="2.4" strokeLinecap="round" />
-      <path d="M108 30 l-3 6 a3.4 3.4 0 1 0 6 0 z" fill="#38BDF8" />
+      <path className="ls-orbit-drop" d="M108 30 l-3 6 a3.4 3.4 0 1 0 6 0 z" fill="#38BDF8" />
     </>
     case 'working': return <>
       <rect x="88" y="74" width="26" height="32" rx="4" fill="#fff" stroke={C.purple} strokeWidth="3" />
       <rect x="95" y="70" width="12" height="7" rx="2" fill={C.purple} />
       <path d="M94 86 l3 3 l5 -6 M94 97 l3 3 l5 -6" fill="none" stroke="#16A34A" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
     </>
-    case 'love': return <path d="M106 20 l-5 -5 a3 3 0 0 1 5 -3.4 a3 3 0 0 1 5 3.4 z" fill={C.pink} />
+    case 'love': return <path className="ls-orbit-heart" d="M106 20 l-5 -5 a3 3 0 0 1 5 -3.4 a3 3 0 0 1 5 3.4 z" fill={C.pink} />
     default: return null
   }
 }
@@ -125,7 +168,7 @@ export const orbitShown = (org) => org?.show_orbit !== false
  * @param mood   one of ORBIT_MOODS
  * @param size   px, square
  * @param label  read out to screen readers; leave empty when Orbit is decoration
- * @param bob    a gentle float twice after he appears
+ * @param bob    two stronger floats after he appears, on top of the idle motion
  */
 export default function Orbit({ mood = 'happy', size = 72, label = '', bob = false, style }) {
   const [failed, setFailed] = useState(false)
@@ -136,10 +179,14 @@ export default function Orbit({ mood = 'happy', size = 72, label = '', bob = fal
   return (
     <span {...a11y} className="ls-orbit" data-orbit={mood} style={{ display: 'inline-block', width: size, height: size, flexShrink: 0, ...style }}>
       <style>{keyframes}</style>
-      <span className={bob ? 'ls-orbit-bob' : undefined} style={{ display: 'block', width: '100%', height: '100%' }}>
-        {art
-          ? <img src={art} alt="" width={size} height={size} decoding="async" onError={() => setFailed(true)} style={{ display: 'block', width: '100%', height: '100%', objectFit: 'contain' }} />
-          : <Placeholder mood={ORBIT_MOODS.includes(mood) ? mood : 'happy'} />}
+      {/* Nested so the transforms compose: entrance outside, the mood's
+          idle motion in the middle, the optional bob nearest the art. */}
+      <span className={`ls-orbit-idle ${IDLE[mood] || 'ls-orbit-float'}`} style={{ display: 'block', width: '100%', height: '100%' }}>
+        <span className={bob ? 'ls-orbit-bob' : undefined} style={{ display: 'block', width: '100%', height: '100%' }}>
+          {art
+            ? <img src={art} alt="" width={size} height={size} decoding="async" onError={() => setFailed(true)} style={{ display: 'block', width: '100%', height: '100%', objectFit: 'contain' }} />
+            : <Placeholder mood={ORBIT_MOODS.includes(mood) ? mood : 'happy'} />}
+        </span>
       </span>
     </span>
   )
