@@ -2945,50 +2945,61 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
 
   useEffect(() => {
     const city = org?.city
-    if (!city) { setWeatherError(true); return }
-    let alive = true
-    fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1&language=en&format=json`)
-      .then(r => r.json())
-      .then(geo => {
-        const loc = geo?.results?.[0]
-        if (!loc || !alive) { if (alive) setWeatherError(true); return }
-        // Five days rather than one. The daily arrays were already being
-        // requested and only the first entry read, so the forecast costs the
-        // same single call it always did -- no key, no second service.
-        return fetch(`https://api.open-meteo.com/v1/forecast?latitude=${loc.latitude}&longitude=${loc.longitude}&current=temperature_2m,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=5`)
-          .then(r => r.json())
-          .then(data => {
-            if (!alive || !data?.current) { if (alive) setWeatherError(true); return }
-            setWeather({
-              city: loc.name,
-              temp: Math.round(data.current.temperature_2m),
-              code: data.current.weather_code,
-              wind: Math.round(data.current.wind_speed_10m),
-              high: data.daily?.temperature_2m_max?.[0] != null ? Math.round(data.daily.temperature_2m_max[0]) : null,
-              low: data.daily?.temperature_2m_min?.[0] != null ? Math.round(data.daily.temperature_2m_min[0]) : null,
-              rainChance: data.daily?.precipitation_probability_max?.[0] ?? null,
-              // Resolved here rather than in the strip so the strip stays
-              // presentational, which is how it already takes today's icon.
-              days: (data.daily?.time || []).map((iso, i) => {
-                const code = data.daily.weather_code?.[i]
-                const meta = weatherFromCode(code)
-                return {
-                  iso,
-                  // Europe/London, like every other date in this app: the
-                  // database runs UTC and the organisations are in the UK.
-                  label: i === 0 ? 'Today' : new Date(`${iso}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'Europe/London' }),
-                  icon: meta.icon,
-                  description: meta.label,
-                  high: data.daily.temperature_2m_max?.[i] != null ? Math.round(data.daily.temperature_2m_max[i]) : null,
-                  low: data.daily.temperature_2m_min?.[i] != null ? Math.round(data.daily.temperature_2m_min[i]) : null,
-                  rain: data.daily.precipitation_probability_max?.[i] ?? null,
-                }
-              }),
-            })
-          })
+    setWeather(null)
+    setWeatherError(!city)
+    if (!city) return
+    const controller = new AbortController()
+    const options = { signal: controller.signal }
+    const round = value => Number.isFinite(value) ? Math.round(value) : null
+    const interval = 30 * 60 * 1000
+    let loc, lastFetch = 0, pending = false
+    async function loadWeather() {
+      if (!loc) {
+        const search = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1&language=en&format=json`, options)
+        if (!search.ok) return
+        loc = (await search.json())?.results?.[0]
+        if (controller.signal.aborted) return
+        if (!loc) { setWeatherError(true); return }
+      }
+      const params = new URLSearchParams({
+        latitude: loc.latitude, longitude: loc.longitude, timezone: 'auto', forecast_days: 5,
+        current: 'temperature_2m,weather_code,wind_speed_10m,is_day',
+        daily: 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max',
+        wind_speed_unit: 'kmh',
       })
-      .catch(() => { if (alive) setWeatherError(true) })
-    return () => { alive = false }
+      const response = await fetch(`https://api.open-meteo.com/v1/forecast?${params}`, options)
+      const { current, daily } = await response.json()
+      if (controller.signal.aborted) return
+      if (!response.ok || !current) { setWeather(null); return }
+      setWeatherError(false)
+      setWeather({
+        city: loc.name, temp: round(current.temperature_2m), code: current.weather_code,
+        night: current.is_day === 0, wind: current.wind_speed_10m,
+        days: (daily?.time || []).map((iso, i) => ({
+          iso, code: daily.weather_code?.[i],
+          high: round(daily.temperature_2m_max?.[i]), low: round(daily.temperature_2m_min?.[i]),
+          rain: daily.precipitation_probability_max?.[i], wind: daily.wind_speed_10m_max?.[i],
+        })),
+      })
+    }
+    const refresh = () => {
+      if (document.hidden || pending || Date.now() - lastFetch < interval) return
+      pending = true
+      lastFetch = Date.now()
+      // A network failure does not mean the town needs setting up again.
+      loadWeather().catch(() => {
+        if (!controller.signal.aborted) setWeather(null)
+      }).finally(() => { pending = false })
+    }
+    refresh()
+    // A dashboard left open through sunset or midnight needs a new sky and dates.
+    const timer = setInterval(refresh, 60 * 1000)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      controller.abort()
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', refresh)
+    }
   }, [org?.city]);
   const [reflections, setReflections] = useState([]);
   const [checkedOutCount, setCheckedOutCount] = useState(0);
@@ -4705,7 +4716,7 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
             on day one they were two panels of zeros explaining themselves. */}
         {hasModule('reports') && sessionsRunThisMonth > 0 && <Reveal enabled={isMobile} delay={180}><div {...rise(4)} style={{ ...rise(4).style, minWidth: 0 }}><LearningBrief reflections={reflections} sessions={sessions} today={today} primary={primary} terms={terms} onOpen={() => go('reports')} /></div></Reveal>}
         {(weather || (weatherError && ['owner', 'admin'].includes(userProfile?.role))) && <Reveal enabled={isMobile} delay={240}><div {...rise(5)} style={{ ...rise(5).style, minWidth: 0 }}>
-          <WeatherStrip weather={weather} weatherError={weatherError} icon={weather ? weatherFromCode(weather.code).icon : '🌡️'} label={weather ? weatherFromCode(weather.code).label : ''} primary={primary}
+          <WeatherStrip weather={weather} weatherError={weatherError} primary={primary}
             onSetup={['owner', 'admin'].includes(userProfile?.role) ? () => go('settings') : null} />
         </div></Reveal>}
         {hasModule('reports') && (sessionsRunThisMonth > 0 || reachedThisMonth > 0) && <Reveal enabled={isMobile} delay={300}><div {...rise(6)} style={{ ...rise(6).style, gridColumn: '1 / -1', minWidth: 0 }}>
@@ -4948,22 +4959,6 @@ function Panel({ title, right, children }) {
 
 
 
-
-function weatherFromCode(code) {
-  const map = {
-    0: { icon: '☀️', label: 'Clear sky' },
-    1: { icon: '🌤️', label: 'Mostly clear' },
-    2: { icon: '⛅', label: 'Partly cloudy' },
-    3: { icon: '☁️', label: 'Overcast' },
-    45: { icon: '🌫️', label: 'Fog' }, 48: { icon: '🌫️', label: 'Fog' },
-    51: { icon: '🌦️', label: 'Light drizzle' }, 53: { icon: '🌦️', label: 'Drizzle' }, 55: { icon: '🌦️', label: 'Heavy drizzle' },
-    61: { icon: '🌧️', label: 'Light rain' }, 63: { icon: '🌧️', label: 'Rain' }, 65: { icon: '🌧️', label: 'Heavy rain' },
-    71: { icon: '🌨️', label: 'Light snow' }, 73: { icon: '🌨️', label: 'Snow' }, 75: { icon: '❄️', label: 'Heavy snow' },
-    80: { icon: '🌦️', label: 'Rain showers' }, 81: { icon: '🌧️', label: 'Rain showers' }, 82: { icon: '⛈️', label: 'Violent showers' },
-    95: { icon: '⛈️', label: 'Thunderstorm' }, 96: { icon: '⛈️', label: 'Thunderstorm' }, 99: { icon: '⛈️', label: 'Severe storm' },
-  }
-  return map[code] || { icon: '🌡️', label: 'Weather' }
-}
 
 function formatDate(date) {
   if (!date) return "No date";
