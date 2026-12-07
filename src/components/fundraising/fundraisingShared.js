@@ -11,7 +11,12 @@ export const LS = {
   purple: '#7C5CFC',
   purpleDark: '#5B3DF0',
   purpleDeep: '#4B2FC4',
-  gradient: 'linear-gradient(135deg, #8B6CFF 0%, #6647F0 100%)',
+  // Primary action fill. Every fundraising primary button/tab reads this
+  // token; it must stay dark enough for white text to meet WCAG AA (4.5:1)
+  // at button text sizes, or enabled actions read as disabled.
+  primary: '#5B3DF0',
+  onPrimary: '#FFFFFF',
+  gradient: 'linear-gradient(135deg, #6647F0 0%, #4B2FC4 100%)',
   softGradient: 'linear-gradient(135deg, #F1EDFF 0%, #FBFAFF 100%)',
   lavender: 'var(--violet-bg)',
   lavenderBorder: '#E4DCFB',
@@ -91,6 +96,16 @@ export function PurpleProgress({ raised, target, height = 8 }) {
       <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: `${pct}%`, background: LS.gradient, borderRadius: height, transition: 'width 0.7s cubic-bezier(0.22,1,0.36,1)' }} />
     </div>
   )
+}
+
+// Grant amount label. A fixed grant (min == max) reads as one figure, not a
+// range; open-ended and unknown amounts keep their existing wording.
+export function formatGrantAmount(min, max) {
+  const fmt = n => `£${Number(n).toLocaleString('en-GB')}`
+  if (min && max) return Number(min) === Number(max) ? fmt(min) : `${fmt(min)} – ${fmt(max)}`
+  if (max) return `Up to ${fmt(max)}`
+  if (min) return `From ${fmt(min)}`
+  return 'Amount varies'
 }
 
 export function matchScoreBand(score) {
