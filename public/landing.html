@@ -776,9 +776,49 @@ a, button, .faq-q, .step-card, .feature-card, .pricing-card {
 @media(max-width:720px){#meet-orbit{padding-top:12px;padding-bottom:30px}.orbit-panel{grid-template-columns:1fr;gap:18px;padding:22px;border-radius:22px}.orbit-stage{min-height:0;max-width:300px;width:100%;margin:0 auto}.orbit-stage-art{width:185px}.orbit-stage-label{bottom:1%;right:0}.orbit-panel .btn-hero-cta{width:100%}}
 @media(prefers-reduced-motion:reduce){.orbit-stage-art{animation:none!important}}
 
+
+/* Public Orbit placements: the same official logo artwork in every full-body appearance. */
+.orbit-art-library{position:absolute;left:0;top:0;width:0;height:0;overflow:hidden;pointer-events:none}
+.orbit-mini-note{display:inline-flex;align-items:center;gap:10px;max-width:100%;width:max-content;padding:7px 12px 7px 8px;border:1px solid rgba(167,139,250,.25);border-radius:16px;background:linear-gradient(110deg,rgba(139,92,246,.14),rgba(59,130,246,.06));color:#ede9fe;text-align:left;transition:border-color .2s,background .2s,transform .2s}
+.orbit-mini-note:hover{background:rgba(139,92,246,.18);border-color:rgba(196,181,253,.55);transform:translateY(-2px)}
+.orbit-mini-note:focus-visible,.orbit-nav-peek:focus-visible{outline:2px solid #c4b5fd;outline-offset:4px}
+.orbit-mini-art{display:block;width:52px;height:43px;flex:0 0 52px;filter:drop-shadow(0 3px 5px rgba(0,0,0,.35))}
+.orbit-mini-note strong,.orbit-mini-note small{display:block;line-height:1.4}
+.orbit-mini-note strong{font-size:13px;font-weight:800;color:#f1f5f9}
+.orbit-mini-note small{font-size:11.5px;color:#c0b9d8;margin-top:3px}
+.orbit-note-arrow{font-weight:800;font-size:17px;color:#c4b5fd;margin-left:5px;flex-shrink:0}
+.orbit-hero-note{margin-top:13px}
+.orbit-report-note{display:flex;margin-top:16px}
+.orbit-how-note{margin:18px auto 0}
+.orbit-faq-note{margin-top:14px}
+.orbit-nav-peek{position:absolute;right:22px;top:-15px;width:50px;height:35px;z-index:2;display:none;align-items:center;justify-content:center;transition:transform .2s}
+.orbit-nav-peek:hover{transform:translateY(-3px)}
+.orbit-nav-art{width:44px;height:34px;display:block;filter:drop-shadow(0 2px 4px rgba(0,0,0,.4))}
+.orbit-nav-peek span{position:absolute;left:0;top:3px;color:#fbbf24;font-size:11px;line-height:1}
+@media(min-width:1025px){.orbit-nav-peek{display:flex}}
+.orbit-final-cta{padding-left:190px}
+.orbit-final-art{position:absolute;width:145px;height:auto;left:22px;bottom:22px;filter:drop-shadow(0 10px 18px rgba(0,0,0,.4));pointer-events:none}
+.orbit-final-cta .cta-tag,.orbit-final-cta .cta-title,.orbit-final-cta .cta-sub,.orbit-final-cta .cta-btns{position:relative}
+@media(max-width:800px){.orbit-final-cta{padding-left:24px;padding-right:24px}.orbit-final-art{position:relative;display:block;width:100px;left:auto;bottom:auto;margin:0 auto 12px}}
+@media(max-width:720px){.orbit-mini-note{max-width:100%;gap:8px}.orbit-mini-note small{font-size:11px}.orbit-mini-art{width:44px;flex-basis:44px;height:36px}.orbit-hero-note{margin-left:auto;margin-right:auto}.orbit-report-note{width:max-content}.orbit-note-arrow{margin-left:0}.orbit-final-cta{padding:28px 18px}}
+
 </style>
 </head>
 <body>
+<svg class="orbit-art-library" width="0" height="0" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <clipPath id="orbit-marketing-cutout"><path d="M0 0 H193 Q259 13 305 57 Q351 99 356 151 Q374 173 366 217 Q363 242 347 256 L376 266 Q378 248 381 224 Q384 201 397 199 Q416 195 419 228 L420 237 Q435 236 437 256 Q446 267 436 286 Q444 300 427 319 L415 327 Q413 351 393 364 L374 372 Q374 402 359 423 Q354 448 340 466 L333 492 Q343 507 350 526 Q357 540 355 556 Q379 559 396 580 Q411 595 413 609 L412 623 Q389 633 335 634 L0 641 Z"/></clipPath>
+    <linearGradient id="orbit-hoodie-clean" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#d3c9df"/><stop offset=".45" stop-color="#e6deed"/><stop offset="1" stop-color="#ded3e7"/></linearGradient>
+    <filter id="orbit-hoodie-edge" x="-15%" y="-25%" width="130%" height="150%"><feGaussianBlur stdDeviation="2.1"/></filter>
+    <g id="orbit-marketing-character" clip-path="url(#orbit-marketing-cutout)">
+      <image href="/orbit/hero.webp" width="444" height="641"/>
+      <!-- Remove the draft artwork's chest mark, then use the exact public-site logo. -->
+      <path d="M264 320 Q288 314 312 320 L318 351 L316 381 Q292 386 263 380 Z M229 386 Q288 382 351 383 L352 412 Q294 417 228 413 Z" fill="url(#orbit-hoodie-clean)" filter="url(#orbit-hoodie-edge)"/>
+      <image href="/logo.png" x="266" y="322" width="54" height="54" preserveAspectRatio="xMidYMid meet"/>
+      <text x="290" y="402" text-anchor="middle" font-family="Arial,sans-serif" font-weight="800" font-size="18" textLength="116" lengthAdjust="spacingAndGlyphs"><tspan fill="#101a33">Launch</tspan><tspan fill="#1464b9">Session</tspan></text>
+    </g>
+  </defs>
+</svg>
 
 
 <!-- NAV -->
@@ -796,6 +836,7 @@ a, button, .faq-q, .step-card, .feature-card, .pricing-card {
       <a href="#pricing">Pricing</a>
     </div>
     <div class="nav-right">
+      <a class="orbit-nav-peek" href="#meet-orbit" aria-label="Meet Orbit"><svg class="orbit-nav-art" viewBox="24 0 350 270" width="70" height="54" aria-hidden="true" focusable="false"><use href="#orbit-marketing-character"/></svg><span aria-hidden="true">✦</span></a>
       <button class="btn-signin" onclick="window.location.href='https://app.launchsession.co.uk/members'">Sign in</button>
       <button class="btn-start" onclick="window.location.href='/signup'">Start free trial →</button>
       <button class="hamburger" id="hamBtn" onclick="toggleMenu()" aria-label="Menu" aria-expanded="false">
@@ -906,7 +947,7 @@ a, button, .faq-q, .step-card, .feature-card, .pricing-card {
         <div class="trust-item"><div class="trust-dot"></div>20% off for registered charities</div>
       </div>
       <p class="hero-proof">Already in use by youth organisations from Watford to Edinburgh.</p>
-      <a class="orbit-hero-link" href="#meet-orbit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="6"/><path d="M8 12q2-3 4 0m2 0q2-3 4 0M12 5V2"/></svg>Meet Orbit, your LaunchSession companion <span aria-hidden="true">↓</span></a>
+      <a class="orbit-mini-note orbit-hero-note" href="#meet-orbit"><svg class="orbit-mini-art" viewBox="24 0 350 270" width="70" height="54" aria-hidden="true" focusable="false"><use href="#orbit-marketing-character"/></svg><span><strong>Meet Orbit</strong><small>Your friendly LaunchSession companion</small></span><span class="orbit-note-arrow" aria-hidden="true">→</span></a>
       <p class="hero-member">Already a member? <a href="https://app.launchsession.co.uk/members">Sign in to your organisation →</a></p>
     </div>
     <div class="hero-visual">
@@ -1387,6 +1428,7 @@ a, button, .faq-q, .step-card, .feature-card, .pricing-card {
           <div class="rp-fact"><span class="rp-fact-ico"><svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></span><span>Counts, not names: <span data-term="people">young people</span> stay out of a report unless you choose to include them</span></div>
         </div>
         <button class="rp-cta" onclick="window.location.href='/signup'">Try it free for 14 days →</button>
+        <a class="orbit-mini-note orbit-report-note" href="#meet-orbit"><svg class="orbit-mini-art" viewBox="24 0 350 270" width="70" height="54" aria-hidden="true" focusable="false"><use href="#orbit-marketing-character"/></svg><span><strong>Celebrate your impact</strong><small>Every session contributes to the bigger picture.</small></span><span class="orbit-note-arrow" aria-hidden="true">→</span></a>
       </div>
 
       <div class="rp-panel">
@@ -1610,8 +1652,7 @@ a, button, .faq-q, .step-card, .feature-card, .pricing-card {
       <div class="orbit-stage" aria-hidden="true">
         <span class="orbit-stage-star">✦</span><span class="orbit-stage-star two">✧</span>
         <svg class="orbit-stage-art" viewBox="0 0 444 641" width="444" height="641" focusable="false" aria-hidden="true">
-          <defs><clipPath id="orbit-marketing-cutout"><path d="M0 0 H193 Q259 13 305 57 Q351 99 356 151 Q374 173 366 217 Q363 242 347 256 L376 266 Q378 248 381 224 Q384 201 397 199 Q416 195 419 228 L420 237 Q435 236 437 256 Q446 267 436 286 Q444 300 427 319 L415 327 Q413 351 393 364 L374 372 Q374 402 359 423 Q354 448 340 466 L333 492 Q343 507 350 526 Q357 540 355 556 Q379 559 396 580 Q411 595 413 609 L412 623 Q389 633 335 634 L0 641 Z"/></clipPath></defs>
-          <image href="/orbit/hero.webp" width="444" height="641" clip-path="url(#orbit-marketing-cutout)"/>
+          <use href="#orbit-marketing-character"/>
         </svg>
         <span class="orbit-stage-label">✦ Your LaunchSession companion</span>
       </div>
@@ -1639,6 +1680,7 @@ a, button, .faq-q, .step-card, .feature-card, .pricing-card {
       <div class="jn-pill">Get started</div>
       <h2 class="jn-title">Your journey to<br><span>smarter sessions</span></h2>
       <p class="jn-sub">Three simple steps to get your organisation up and running.</p>
+      <a class="orbit-mini-note orbit-how-note" href="/signup"><svg class="orbit-mini-art" viewBox="24 0 350 270" width="70" height="54" aria-hidden="true" focusable="false"><use href="#orbit-marketing-character"/></svg><span><strong>Ready for launch?</strong><small>Orbit helps you find your feet.</small></span><span class="orbit-note-arrow" aria-hidden="true">→</span></a>
     </div>
 
     <div class="jn-steps">
@@ -1936,6 +1978,7 @@ a, button, .faq-q, .step-card, .feature-card, .pricing-card {
   <div class="container">
     <div class="section-tag">Questions</div>
     <h2 class="section-heading">Frequently asked questions</h2>
+    <a class="orbit-mini-note orbit-faq-note" href="mailto:hello@launchsession.co.uk"><svg class="orbit-mini-art" viewBox="24 0 350 270" width="70" height="54" aria-hidden="true" focusable="false"><use href="#orbit-marketing-character"/></svg><span><strong>Need a little help?</strong><small>Get in touch with the LaunchSession team.</small></span><span class="orbit-note-arrow" aria-hidden="true">→</span></a>
     <div class="faq-list">
       <div class="faq-item">
         <button class="faq-q" aria-expanded="false" aria-controls="faq-a-0" onclick="toggleFaq(this)">
@@ -2096,7 +2139,8 @@ function toggleFaq(btn) {
 
 <!-- CTA -->
 <section id="cta">
-  <div class="cta-box">
+  <div class="cta-box orbit-final-cta">
+    <svg class="orbit-final-art" viewBox="0 0 444 641" width="444" height="641" aria-hidden="true" focusable="false"><use href="#orbit-marketing-character"/></svg>
     <div class="cta-tag">🚀 Get started today</div>
     <h2 class="cta-title">Run your next <span data-term="session">session</span><br>on LaunchSession.</h2>
     <p class="cta-sub">Set it up tonight and take a live register at your next <span data-term="session">session</span>. Your first 14 days are free, with no card, and registered charities get 20% off.</p>
