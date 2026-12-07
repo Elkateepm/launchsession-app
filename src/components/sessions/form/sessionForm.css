@@ -1,3 +1,4 @@
+/*! v2026-12-07: a new file name for this chunk. Cloudflare had cached a 404 for the old one. */
 /* The page for planning and editing a session. Colours are the app's tokens,
    so light, dark and each organisation's brand all follow from them. */
 .sf { display: flex; flex-direction: column; overflow: hidden; background: var(--surface2); color: var(--text); height: 100%; min-height: 0; }
