@@ -43,6 +43,7 @@ import AttentionList from './AttentionList'
 import { MobileShortcutsBar, BackToTopPill, Reveal, usePrefersReducedMotion } from './MobileHomeNav'
 import ActivityShuffle from './ActivityShuffle'
 import WeatherSheet from './WeatherSheet'
+import Orbit from '../orbit/Orbit'
 import RegisterNameSearch from './RegisterNameSearch'
 import WalkInComposer from './WalkInComposer'
 import { exactNameMatches, walkInRecord } from '../../lib/walkIn'
@@ -3984,7 +3985,7 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
                 <span style={{ fontSize: isMobile ? 10.5 : 11.5, fontWeight: 800, letterSpacing: 1.5, textTransform: 'uppercase', color: 'rgba(255,255,255,0.88)', overflowWrap: 'anywhere' }}>{orgName}</span>
               </div>
               <h1 style={{ margin: 0, fontSize: isMobile ? 21 : 30, fontWeight: 900, lineHeight: 1.12, fontFamily: 'var(--font-display, sans-serif)', letterSpacing: '-0.4px', color: '#fff' }}>
-                {getGreeting()}, {hubUserName.split(' ')[0]} <span style={{ display: 'inline-block', animation: 'lsWave 2.6s ease-in-out infinite', transformOrigin: '70% 70%' }}><Icon name="👋" /></span>
+                {getGreeting()}, {hubUserName.split(' ')[0]} <Orbit mood="happy" size={isMobile ? 30 : 42} bob style={{ verticalAlign: 'middle', marginLeft: 4 }} />
               </h1>
               <p style={{ margin: '7px 0 0', fontSize: isMobile ? 12 : 13, color: 'rgba(255,255,255,0.9)', lineHeight: 1.6 }}>{heroSummary}</p>
               {/* The organisation's own welcome message, set in Branding. It

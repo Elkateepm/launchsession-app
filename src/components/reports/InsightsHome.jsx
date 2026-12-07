@@ -12,6 +12,7 @@ import {
   FactList, KpiTile, MultiSelectSheet, PeriodPicker, SectionLabel, btn, card, chipStyle,
 } from './insightsUi'
 import PeopleMap from './PeopleMap'
+import OrbitNote from '../orbit/OrbitNote'
 
 // The Reports & Insights home: how the work is going, against what, and where.
 //
@@ -85,6 +86,13 @@ function ViewSwitch({ view, onChange, isMobile }) {
       })}
     </div>
   )
+}
+
+export function impactNote(tiles) {
+  const tones = (tiles || []).map(t => t.tone)
+  if (tones.includes('bad')) return { mood: 'focused', title: "Here's how things are going.", text: 'Some figures are down on the period before. What stands out below shows where to look first.' }
+  if (tones.includes('good')) return { mood: 'celebrating', title: "Look how much impact you've made.", text: 'Every number below is a session run, a young person reached or an hour given.' }
+  return { mood: 'happy', title: "Here's what your work adds up to.", text: 'A little admin today, a bigger impact tomorrow.' }
 }
 
 const seriesTable = (points, format, label) => (
@@ -250,6 +258,9 @@ export default function InsightsHome({ org, role, terms, isMobile, attention, on
             </div>
           ) : (
             <>
+              {/* Orbit only celebrates when nothing is down. A cheering robot
+                  above a falling attendance rate would read as not listening. */}
+              <OrbitNote size={isMobile ? 52 : 60} compact={isMobile} style={{ margin: '4px 0 8px' }} {...impactNote(tiles)} />
               <SectionLabel id="ins-headline">At a glance</SectionLabel>
               <div ref={gridRef} style={{ display: 'grid', gridTemplateColumns: `repeat(${isMobile ? 2 : balancedColumns(tiles.length, Math.floor((gridWidth + 10) / 200))},minmax(0,1fr))`, gap: 10 }}>
                 {tiles.map((t, i) => (

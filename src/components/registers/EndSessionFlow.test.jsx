@@ -91,6 +91,7 @@ test('a failed close stays open and does not claim success', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent('could not be closed')
   expect(props.onClosed).not.toHaveBeenCalled()
   expect(screen.queryByText('Activity closed')).not.toBeInTheDocument()
+  expect(screen.queryByText('Great work! Everyone is accounted for.')).not.toBeInTheDocument()
 })
 
 test('successful close saves once, remains on confirmation, and carries the session into reflection', async () => {
@@ -100,6 +101,8 @@ test('successful close saves once, remains on confirmation, and carries the sess
   fireEvent.click(finish)
   fireEvent.click(finish)
   await screen.findByText('Activity closed')
+  expect(screen.getByText('Great work! Everyone is accounted for.')).toBeInTheDocument()
+  expect(document.querySelector('[data-orbit="celebrating"]')).not.toBeNull()
   expect(updates.filter(([table]) => table === 'sessions')).toHaveLength(1)
   expect(filters).toContainEqual(['sessions', 'org_id', 'org-1'])
   expect(filters).toContainEqual(['sessions', 'closed_at', null])

@@ -6,6 +6,7 @@ import Icon from '../../lib/icons'
 import { SUPPORT_KINDS } from '../../lib/supportMessage'
 import { BTN, BTN_BRAND, CARD } from '../forms/FormsLibrary'
 import ContactSheet from './ContactSheet'
+import Orbit from '../orbit/Orbit'
 import { helpFor, richText, searchHelp } from './helpModel'
 
 // The one help centre. The "?" in the header, Settings, the profile and the
@@ -142,7 +143,10 @@ export default function HelpCentre({ access, email, fromPage, onNavigate, onStar
             </>
           ) : (
             <>
-              <h1 ref={heading} tabIndex={-1} style={{ margin: 0, outline: 'none', fontSize: isMobile ? 29 : 38, lineHeight: 1.15, letterSpacing: -0.9, fontWeight: 800 }}>How can we help?</h1>
+              <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? 10 : 14 }}>
+                <Orbit mood="learning" size={isMobile ? 56 : 72} bob />
+                <h1 ref={heading} tabIndex={-1} style={{ margin: 0, outline: 'none', fontSize: isMobile ? 29 : 38, lineHeight: 1.15, letterSpacing: -0.9, fontWeight: 800 }}>How can we help?</h1>
+              </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 11, maxWidth: 640, margin: '18px 0 30px', padding: '0 6px 0 16px', minHeight: 54, borderRadius: 15, border: '1px solid var(--border)', background: 'var(--surface)' }}>
                 <span aria-hidden="true" style={{ color: 'var(--text3)' }}><Icon name="search" size={20} /></span>
                 <input type="search" aria-label="Search help" placeholder="Search help" value={query} onChange={e => setQuery(e.target.value)}
