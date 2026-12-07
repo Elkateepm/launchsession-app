@@ -26,7 +26,7 @@ export default function RouteLoading() {
       <img src="/orbit/focused.webp" alt="" width="72" height="72" className="ls-route-orbit" style={{ width: 72, height: 72, objectFit: 'contain' }} />
       <div style={{ width: 22, height: 22, border: '3px solid #8035D5', borderTop: '3px solid transparent', borderRadius: '50%', animation: 'ls-route-spin 0.8s linear infinite' }} />
       <style>{`@keyframes ls-route-spin { to { transform: rotate(360deg); } }
-@keyframes ls-route-bob { 0%,100% { transform: translateY(0) } 50% { transform: translateY(-5px) } }
+@keyframes ls-route-bob { 0%,100% { transform: translateY(0) rotate(-1.5deg) } 50% { transform: translateY(-5px) rotate(1.5deg) } }
 .ls-route-orbit { animation: ls-route-bob 1.8s ease-in-out infinite }
 @media (prefers-reduced-motion: reduce) { .ls-route-orbit { animation: none } }`}</style>
     </div>

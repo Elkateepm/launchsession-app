@@ -55,6 +55,39 @@ describe('Orbit', () => {
     }
   })
 
+  it('gives every mood its idle motion, with or without bob', () => {
+    const idle = { happy: '.ls-orbit-float', excited: '.ls-orbit-bounce', celebrating: '.ls-orbit-bounce', thinking: '.ls-orbit-sway', weather: '.ls-orbit-sway', sleepy: '.ls-orbit-drift', love: '.ls-orbit-pulse', focused: '.ls-orbit-steady', working: '.ls-orbit-steady' }
+    for (const [mood, selector] of Object.entries(idle)) {
+      const { container, unmount } = render(<Orbit mood={mood} />)
+      expect(container.querySelector(selector)).not.toBeNull()
+      expect(container.querySelector('.ls-orbit-bob')).toBeNull()
+      unmount()
+    }
+  })
+
+  it('nests the bob inside the idle motion so both compose', () => {
+    const { container } = render(<Orbit mood="happy" bob />)
+    expect(container.querySelector('.ls-orbit-idle .ls-orbit-bob')).not.toBeNull()
+  })
+
+  it('animates the placeholder extras for moods that have them', () => {
+    const cases = { thinking: '.ls-orbit-q', sleepy: '.ls-orbit-zz', celebrating: '.ls-orbit-confetti', weather: '.ls-orbit-drop', love: '.ls-orbit-heart' }
+    for (const [mood, selector] of Object.entries(cases)) {
+      const { container, unmount } = render(<Orbit mood={mood} />)
+      fireEvent.error(container.querySelector('img'))
+      expect(container.querySelector(selector)).not.toBeNull()
+      unmount()
+    }
+  })
+
+  it('ships reduced-motion rules covering the idle animations', () => {
+    const { container } = render(<Orbit mood="excited" />)
+    const css = container.querySelector('style').textContent
+    expect(css).toContain('lsOrbitBounce')
+    expect(css).toContain('prefers-reduced-motion')
+    expect(css).toContain('.ls-orbit-idle')
+  })
+
   it('only an explicit false hides him', () => {
     expect(orbitShown({ show_orbit: false })).toBe(false)
     expect(orbitShown({ show_orbit: true })).toBe(true)

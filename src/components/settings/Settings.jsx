@@ -283,9 +283,15 @@ function OrbitCard({ org }) {
 }
 
 // The card always shows what Orbit looks like, even while he is switched off,
-// so admins can see what they are turning back on.
+// so admins can see what they are turning back on. He floats here too, so the
+// preview matches the living Orbit admins are choosing to show.
 function OrbitArt() {
-  return <img src={ORBIT_ART.happy} alt="" width={48} height={48} style={{ display: 'block', width: 48, height: 48, objectFit: 'contain' }} />
+  return (
+    <>
+      <style>{`@keyframes lsOrbitSettingsFloat{0%,100%{transform:translateY(0) rotate(-1.4deg)}50%{transform:translateY(-3px) rotate(1.4deg)}}.ls-orbit-settings-art{animation:lsOrbitSettingsFloat 3.4s ease-in-out infinite}@media (prefers-reduced-motion:reduce){.ls-orbit-settings-art{animation:none!important}}`}</style>
+      <img className="ls-orbit-settings-art" src={ORBIT_ART.happy} alt="" width={48} height={48} style={{ display: 'block', width: 48, height: 48, objectFit: 'contain' }} />
+    </>
+  )
 }
 
 function OrgTypeCard({ org }) {
