@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { dayLanes } from './dayLanes'
-import { sessionIcon } from '../../lib/sessionIcon'
+import { sessionIcon, orbitIconForSession } from '../../lib/sessionIcon'
+import OrbitIcon from '../orbit/OrbitIcon'
 import Icon from '../../lib/icons'
 import { withAlpha } from '../../lib/withAlpha'
 import { useInViewOnce } from './MobileHomeNav'
@@ -77,9 +78,12 @@ const two = (n) => String(n).padStart(2, '0')
 // A session's picture (see lib/sessionIcon.js), with a red dot while it is on.
 // It used to be a football for every session, or a red circle once live.
 function SessionGlyph({ session, live, size }) {
+  // Journeys, celebrations and study sessions get their Orbit icon; the
+  // emoji stays as the fallback so Orbit-off organisations see no change.
+  const orbitIcon = orbitIconForSession(session)
   return (
-    <span aria-hidden="true" style={{ position: 'relative', flexShrink: 0, fontSize: size, lineHeight: 1 }}>
-      {sessionIcon(session)}
+    <span aria-hidden="true" style={{ position: 'relative', flexShrink: 0, fontSize: size, lineHeight: 1, display: 'inline-flex' }}>
+      {orbitIcon ? <OrbitIcon name={orbitIcon} size={size + 6} fallback={sessionIcon(session)} /> : sessionIcon(session)}
       {live && <span style={{ position: 'absolute', top: -3, right: -4, width: 8, height: 8, borderRadius: '50%', background: '#EF4444', border: '1.5px solid #fff', boxSizing: 'border-box' }} />}
     </span>
   )
@@ -473,7 +477,7 @@ export function QuickJump({ actions, isMobile, primary, wide = false, columns = 
             transition: 'transform .2s ease, border-color .2s ease, background .2s ease',
           }}
         >
-          <span className="ls-q-ico" aria-hidden="true" style={{ width: 40, height: 40, borderRadius: 12, display: 'grid', placeItems: 'center', fontSize: 19, background: a.tone === 'alert' ? 'var(--danger-bg, #FEE2E2)' : a.hue ? `linear-gradient(135deg, ${withAlpha(a.hue, '24')}, ${withAlpha(a.hue, '10')})` : 'var(--org-a10)', color: a.tone === 'alert' ? 'var(--danger-text, #B91C1C)' : a.hue || 'var(--org-ink)', transition: 'transform .2s ease' }}><Icon name={a.icon} /></span>
+          <span className="ls-q-ico" aria-hidden="true" style={{ width: 40, height: 40, borderRadius: 12, display: 'grid', placeItems: 'center', fontSize: 19, background: a.tone === 'alert' ? 'var(--danger-bg, #FEE2E2)' : a.hue ? `linear-gradient(135deg, ${withAlpha(a.hue, '24')}, ${withAlpha(a.hue, '10')})` : 'var(--org-a10)', color: a.tone === 'alert' ? 'var(--danger-text, #B91C1C)' : a.hue || 'var(--org-ink)', transition: 'transform .2s ease' }}>{a.orbitIcon ? <OrbitIcon name={a.orbitIcon} size={30} fallback={<Icon name={a.icon} />} /> : <Icon name={a.icon} />}</span>
           <span style={{ fontSize: 12, fontWeight: 750, lineHeight: 1.25, color: 'var(--text, #141A2E)' }}>{a.label}</span>
         </button>
   ))

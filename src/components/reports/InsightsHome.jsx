@@ -13,6 +13,7 @@ import {
 } from './insightsUi'
 import PeopleMap from './PeopleMap'
 import OrbitNote from '../orbit/OrbitNote'
+import OrbitIcon from '../orbit/OrbitIcon'
 
 // The Reports & Insights home: how the work is going, against what, and where.
 //
@@ -245,7 +246,7 @@ export default function InsightsHome({ org, role, terms, isMobile, attention, on
         <div style={{ opacity: loading ? 0.55 : 1, transition: 'opacity 160ms', pointerEvents: loading ? 'none' : 'auto' }}>
           {empty ? (
             <div style={card({ padding: isMobile ? 24 : 36, marginTop: 18, textAlign: 'center' })}>
-              <div style={{ width: 48, height: 48, borderRadius: 14, margin: '0 auto 12px', display: 'grid', placeItems: 'center', background: 'var(--org-a10, var(--surface2))', color: 'var(--org-ink)' }}><Icon name="insights" size={24} /></div>
+              <div style={{ width: 48, height: 48, borderRadius: 14, margin: '0 auto 12px', display: 'grid', placeItems: 'center', background: 'var(--org-a10, var(--surface2))', color: 'var(--org-ink)' }}><OrbitIcon name="idea" size={36} fallback={<Icon name="insights" size={24} />} /></div>
               <div style={{ fontSize: 16, fontWeight: 850, color: 'var(--text)' }}>Nothing to show for {range.label.toLowerCase()}</div>
               <div style={{ fontSize: 13, color: 'var(--text3)', marginTop: 6, lineHeight: 1.55, maxWidth: 440, marginInline: 'auto' }}>
                 {facts[0]?.text || `No ${terms.sessions} were delivered${hasFilters ? ' for the projects and groups chosen' : ''} in this period.`}
@@ -261,7 +262,7 @@ export default function InsightsHome({ org, role, terms, isMobile, attention, on
               {/* Orbit only celebrates when nothing is down. A cheering robot
                   above a falling attendance rate would read as not listening. */}
               <OrbitNote size={isMobile ? 52 : 60} compact={isMobile} style={{ margin: '4px 0 8px' }} {...impactNote(tiles)} />
-              <SectionLabel id="ins-headline">At a glance</SectionLabel>
+              <SectionLabel id="ins-headline"><span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>{tiles.some(t => t.tone === 'good') && !tiles.some(t => t.tone === 'bad') && <OrbitIcon name="trophy" size={20} />}At a glance</span></SectionLabel>
               <div ref={gridRef} style={{ display: 'grid', gridTemplateColumns: `repeat(${isMobile ? 2 : balancedColumns(tiles.length, Math.floor((gridWidth + 10) / 200))},minmax(0,1fr))`, gap: 10 }}>
                 {tiles.map((t, i) => (
                   <div key={t.key} style={{ display: 'grid', gridColumn: isMobile && tiles.length % 2 === 1 && i === tiles.length - 1 ? '1 / -1' : undefined }}>
@@ -271,7 +272,7 @@ export default function InsightsHome({ org, role, terms, isMobile, attention, on
               </div>
 
               {facts.length > 0 && <>
-                <SectionLabel>What stands out</SectionLabel>
+                <SectionLabel><span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}><OrbitIcon name="idea" size={20} />What stands out</span></SectionLabel>
                 <FactList facts={facts} isMobile={isMobile} />
               </>}
 
@@ -284,7 +285,7 @@ export default function InsightsHome({ org, role, terms, isMobile, attention, on
                         : { bd: 'var(--ok-border)', bg: 'var(--ok-bg)', fg: 'var(--ok-text)' }
                     return (
                       <div key={i.key} style={card({ padding: 14, borderColor: tone.bd, background: tone.bg })}>
-                        <div style={{ fontSize: 13.5, fontWeight: 800, color: tone.fg }}>{i.title}</div>
+                        <div style={{ fontSize: 13.5, fontWeight: 800, color: tone.fg, display: 'flex', alignItems: 'center', gap: 7 }}>{i.tone !== 'ok' && <OrbitIcon name="warning" size={18} />}{i.title}</div>
                         <div style={{ fontSize: 12.5, color: 'var(--text2)', marginTop: 4, lineHeight: 1.5 }}>{i.body}</div>
                         <button type="button" onClick={() => onAttention?.(i.target)} style={{ ...btn('quiet', isMobile), padding: 0, marginTop: 6, color: tone.fg, minHeight: 32 }}>{i.action} <Icon name="chevron" size={14} /></button>
                       </div>

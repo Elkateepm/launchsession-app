@@ -2,12 +2,17 @@ import React, { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import Icon from '../../lib/icons'
 import Orbit from '../orbit/Orbit'
+import OrbitIcon from '../orbit/OrbitIcon'
 
 // Next steps for a new organisation, on Home, for the people who set it up.
 // After the welcome tour closed, day-one Home showed four tiles reading 0 and
 // nothing about what to do first. Each step ticks itself off from real data,
 // and the card goes once every step is done (or someone hides it).
 const hiddenKey = orgId => `ls_getting_started_hidden_${orgId}`
+
+// Orbit icons for the steps they suit. The safeguarding-policy step keeps
+// its shield: Orbit never sits beside safeguarding work, even set-up work.
+const STEP_ORBIT_ICON = { brand: 'idea', session: 'calendar', people: 'checklist', team: 'waving' }
 
 export function gettingStartedSteps(org, counts) {
   return [
@@ -50,7 +55,7 @@ export default function GettingStarted({ org, userRole, onNavigate, pad = 16 }) 
       <section aria-labelledby="ls-getting-started" className="ls-rise" style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 20, padding: 18, boxShadow: '0 10px 30px -24px rgba(15,23,42,0.45)' }}>
         <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, marginBottom: 12 }}>
           {/* Orbit guides set-up, and gets excited when one step is left. */}
-          <Orbit mood={steps.length - done === 1 ? 'excited' : 'onboarding'} size={64} bob />
+          <OrbitIcon name="launching" size={60} float fallback={<Orbit mood={steps.length - done === 1 ? 'excited' : 'onboarding'} size={64} bob />} />
           <div style={{ flex: 1, minWidth: 0 }}>
             <h2 id="ls-getting-started" style={{ margin: 0, fontSize: 18, fontWeight: 800, color: 'var(--text)', fontFamily: 'var(--font-display, inherit)' }}>Getting started</h2>
             <p style={{ margin: '3px 0 0', fontSize: 13, color: 'var(--text3)' }}>{done} of {steps.length} done. Each step ticks itself off.</p>
@@ -63,7 +68,7 @@ export default function GettingStarted({ org, userRole, onNavigate, pad = 16 }) 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: 8 }}>
           {steps.map(step => step.done ? (
             <div key={step.key} style={{ display: 'flex', alignItems: 'center', gap: 12, minHeight: 58, padding: '8px 12px', borderRadius: 14, background: 'var(--ok-bg)', color: 'var(--ok-text)' }}>
-              <span aria-hidden="true" style={{ width: 32, height: 32, borderRadius: 10, display: 'grid', placeItems: 'center', background: 'var(--surface)', flexShrink: 0 }}><Icon name="✓" /></span>
+              <span aria-hidden="true" style={{ width: 32, height: 32, borderRadius: 10, display: 'grid', placeItems: 'center', background: 'var(--surface)', flexShrink: 0 }}><OrbitIcon name="thumbs-up" size={24} fallback={<Icon name="✓" />} /></span>
               <span style={{ fontSize: 14, fontWeight: 700 }}>{step.label} <span style={{ fontWeight: 500 }}>· done</span></span>
             </div>
           ) : (
@@ -71,7 +76,7 @@ export default function GettingStarted({ org, userRole, onNavigate, pad = 16 }) 
               display: 'flex', alignItems: 'center', gap: 12, minHeight: 58, padding: '8px 12px', textAlign: 'left',
               borderRadius: 14, border: '1.5px solid var(--border)', background: 'var(--surface2)', color: 'var(--text)', cursor: 'pointer', fontFamily: 'inherit',
             }}>
-              <span aria-hidden="true" style={{ width: 32, height: 32, borderRadius: 10, display: 'grid', placeItems: 'center', fontSize: 15, background: 'var(--org-a10)', color: 'var(--org-ink)', flexShrink: 0 }}><Icon name={step.icon} /></span>
+              <span aria-hidden="true" style={{ width: 32, height: 32, borderRadius: 10, display: 'grid', placeItems: 'center', fontSize: 15, background: 'var(--org-a10)', color: 'var(--org-ink)', flexShrink: 0 }}>{STEP_ORBIT_ICON[step.key] ? <OrbitIcon name={STEP_ORBIT_ICON[step.key]} size={26} fallback={<Icon name={step.icon} />} /> : <Icon name={step.icon} />}</span>
               <span style={{ flex: 1, minWidth: 0 }}>
                 <span style={{ display: 'block', fontSize: 14, fontWeight: 800 }}>{step.label}</span>
                 <span style={{ display: 'block', fontSize: 12, color: 'var(--text3)', marginTop: 1 }}>{step.hint}</span>
