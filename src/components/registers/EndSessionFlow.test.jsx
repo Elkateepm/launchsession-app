@@ -4,7 +4,7 @@ import EndSessionFlow from './EndSessionFlow'
 import { supabase } from '../../lib/supabase'
 
 jest.mock('../../lib/supabase', () => ({ supabase: { from: jest.fn() } }))
-jest.mock('../../context/OrgContext', () => ({ useTerms: () => ({ session: 'activity', Session: 'Activity', people: 'members' }) }))
+jest.mock('../../context/OrgContext', () => ({ useTerms: () => ({ session: 'activity', Session: 'Activity', people: 'members' }), useOrg: () => undefined }))
 
 const session = { id: 'session-1', title: 'After-school sport' }
 let attendance, attendanceError, closeError, filters, updates, readCount, freshAttendance

@@ -237,8 +237,9 @@ function SidebarDisplayCard({ org, isAdmin }) {
 // ── ORBIT ─────────────────────────────────────────────────────────────────
 // Orbit is LaunchSession's mascot. Organisations that brand the app as their
 // own may not want him, so an owner or admin can switch him off for everyone.
-// He only ever decorates (the Weather pop-up, Getting started, an empty Needs
-// attention, a caught-up review), so turning him off removes nothing else.
+// He only ever decorates (the Home greeting, the weather, getting started,
+// celebrations, empty pages, help and the in-app loading screen), so turning
+// him off removes nothing else.
 function OrbitCard({ org }) {
   const { refreshOrg } = useOrg()
   const [on, setOn] = useState(orbitShown(org))

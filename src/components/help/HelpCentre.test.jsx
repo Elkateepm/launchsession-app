@@ -4,7 +4,7 @@ import HelpCentre from './HelpCentre'
 import { getTerms } from '../../lib/terminology'
 
 const mockTerms = getTerms(null)
-jest.mock('../../context/OrgContext', () => ({ useTerms: () => mockTerms }))
+jest.mock('../../context/OrgContext', () => ({ useTerms: () => mockTerms, useOrg: () => undefined }))
 jest.mock('../../lib/supabase', () => ({ supabase: { auth: { getSession: () => Promise.resolve({ data: { session: { access_token: 't' } } }) } } }))
 
 const access = { hasModule: () => true, isAdmin: true, isManager: true, moduleLevel: () => 'edit', hiddenItems: [] }
