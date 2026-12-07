@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { dayLanes } from './dayLanes'
 import { sessionIcon } from '../../lib/sessionIcon'
 import Icon from '../../lib/icons'
@@ -29,6 +29,7 @@ export const hubHomeKeyframes = `
 .ls-act:hover{transform:translateY(-2px);box-shadow:0 12px 28px -14px rgba(20,26,46,.4)}
 .ls-act:hover .ls-act-go{transform:translateX(3px)}
 .ls-q:hover{transform:translateY(-2px)}
+.ls-slide-row::-webkit-scrollbar{display:none}
 .ls-q:hover .ls-q-ico{transform:scale(1.16) rotate(-6deg)}
 .ls-stat:hover{transform:translateY(-2px)}
 .ls-q:active,.ls-act:active,.ls-pill:active,.ls-row:active{transform:scale(.97)}
@@ -456,9 +457,7 @@ export function QuickJump({ actions, isMobile, primary, wide = false, columns = 
     ? { gridAutoFlow: 'column', gridAutoColumns: 86, overflowX: 'auto', scrollSnapType: 'x proximity', scrollbarWidth: 'none', paddingBottom: 2, WebkitOverflowScrolling: 'touch' }
     : { gridTemplateColumns: columns ? `repeat(${columns}, minmax(0,1fr))`
       : isMobile ? 'repeat(3, minmax(0,1fr))' : wide ? 'repeat(auto-fill, minmax(112px,1fr))' : 'repeat(3, minmax(0,1fr))' }
-  return (
-    <div style={{ display: 'grid', ...layout, gap: isMobile ? 8 : 10 }}>
-      {actions.map((a, i) => (
+  const tiles = actions.map((a, i) => (
         <button
           key={a.key}
           type="button"
@@ -477,7 +476,90 @@ export function QuickJump({ actions, isMobile, primary, wide = false, columns = 
           <span className="ls-q-ico" aria-hidden="true" style={{ width: 40, height: 40, borderRadius: 12, display: 'grid', placeItems: 'center', fontSize: 19, background: a.tone === 'alert' ? 'var(--danger-bg, #FEE2E2)' : a.hue ? `linear-gradient(135deg, ${withAlpha(a.hue, '24')}, ${withAlpha(a.hue, '10')})` : 'var(--org-a10)', color: a.tone === 'alert' ? 'var(--danger-text, #B91C1C)' : a.hue || 'var(--org-ink)', transition: 'transform .2s ease' }}><Icon name={a.icon} /></span>
           <span style={{ fontSize: 12, fontWeight: 750, lineHeight: 1.25, color: 'var(--text, #141A2E)' }}>{a.label}</span>
         </button>
-      ))}
+  ))
+  if (row) return <SlideRow style={{ display: 'grid', ...layout, gap: 8 }}>{tiles}</SlideRow>
+  return <div style={{ display: 'grid', ...layout, gap: isMobile ? 8 : 10 }}>{tiles}</div>
+}
+
+// A row you swipe sideways, with three cues that there is more: the far edge
+// fades out, a "Slide for more" line with a position bar sits underneath, and
+// the first time it scrolls into view it nudges itself a little way and back.
+// The cues go once everything fits or you reach the end. The nudge runs once
+// per visit, and never under prefers-reduced-motion.
+function SlideRow({ style, children }) {
+  const ref = useRef(null)
+  const count = React.Children.count(children)
+  const [pos, setPos] = useState({ more: false, atEnd: false, at: 0, shown: 1 })
+
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return undefined
+    const measure = () => {
+      const max = el.scrollWidth - el.clientWidth
+      setPos({ more: max > 4, atEnd: el.scrollLeft >= max - 4, at: max > 0 ? el.scrollLeft / max : 0, shown: el.scrollWidth ? el.clientWidth / el.scrollWidth : 1 })
+    }
+    measure()
+    el.addEventListener('scroll', measure, { passive: true })
+    window.addEventListener('resize', measure)
+    return () => { el.removeEventListener('scroll', measure); window.removeEventListener('resize', measure) }
+  }, [count])
+
+  useEffect(() => {
+    const el = ref.current
+    if (!el || typeof IntersectionObserver === 'undefined') return undefined
+    let seen = false
+    try { seen = sessionStorage.getItem('ls_shortcuts_nudged') === '1' } catch (e) { /* private mode */ }
+    const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    if (seen || still) return undefined
+    // Driven frame by frame rather than with smooth scrollTo, so snapping
+    // can't catch it on the next tile and it always comes back. A finger on
+    // the row stops it where it is.
+    let frame, stopped = false
+    const stop = () => { stopped = true; cancelAnimationFrame(frame) }
+    el.addEventListener('pointerdown', stop, { passive: true })
+    el.addEventListener('touchstart', stop, { passive: true })
+    const io = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting || el.scrollWidth <= el.clientWidth + 4) return
+      io.disconnect()
+      try { sessionStorage.setItem('ls_shortcuts_nudged', '1') } catch (e) { /* private mode */ }
+      const snap = el.style.scrollSnapType
+      el.style.scrollSnapType = 'none'
+      const start = performance.now(), dur = 1100, reach = 56
+      const step = now => {
+        if (stopped) { el.style.scrollSnapType = snap; return }
+        const t = Math.min(1, (now - start) / dur)
+        el.scrollLeft = reach * Math.sin(Math.PI * t) // out and back in one smooth arc
+        if (t < 1) frame = requestAnimationFrame(step)
+        else { el.scrollLeft = 0; el.style.scrollSnapType = snap }
+      }
+      frame = requestAnimationFrame(step)
+    }, { threshold: 0.9 })
+    io.observe(el)
+    return () => {
+      io.disconnect(); cancelAnimationFrame(frame)
+      el.removeEventListener('pointerdown', stop); el.removeEventListener('touchstart', stop)
+    }
+  }, [])
+
+  const thumb = Math.max(0.18, Math.min(1, pos.shown))
+  return (
+    <div>
+      <div style={{ position: 'relative' }}>
+        <div ref={ref} className="ls-slide-row" style={style}>{children}</div>
+        <div aria-hidden="true" style={{
+          position: 'absolute', top: 0, right: -1, bottom: 2, width: 36, pointerEvents: 'none',
+          background: 'linear-gradient(90deg, transparent, var(--surface, #fff))',
+          opacity: pos.more && !pos.atEnd ? 1 : 0, transition: 'opacity .2s ease',
+        }} />
+      </div>
+      {pos.more && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 10 }}>
+          <span aria-hidden="true" style={{ position: 'relative', flex: '0 0 48px', height: 4, borderRadius: 99, background: 'var(--border, #E6EAF4)', overflow: 'hidden' }}>
+            <span style={{ position: 'absolute', top: 0, bottom: 0, width: `${thumb * 100}%`, left: `${pos.at * (1 - thumb) * 100}%`, borderRadius: 99, background: 'var(--org-solid, var(--org-primary, #1B9AAA))', transition: 'left .08s linear' }} />
+          </span>
+          <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text3)' }}>{pos.atEnd ? 'That’s all of them' : 'Slide for more →'}</span>
+        </div>
+      )}
     </div>
   )
 }
