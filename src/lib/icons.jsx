@@ -18,7 +18,7 @@ import {
   Paperclip, Link as LinkIcon, Pin, Tag, Tags,
   Camera, Image as ImageIcon, Images, Laptop,
   Download, Upload, Printer, Share2,
-  GraduationCap, Sprout, Dumbbell, CloudRain, Sun,
+  GraduationCap, Sprout, Dumbbell, CloudRain, CloudSun, Sun,
   Smile, Meh, Hand, Lightbulb, Info, CircleHelp, LogOut, LogIn,
 } from 'lucide-react'
 
@@ -63,7 +63,7 @@ const ICONS = {
   history: RotateCw, addChild: UserPlus, groups: Tags,
   // Common actions
   check: Check, close: X, edit: Pencil, delete: Trash2, view: Eye,
-  lock: Lock, location: MapPin, clock: Clock, star: Star,
+  lock: Lock, location: MapPin, clock: Clock, star: Star, weather: CloudSun,
 }
 
 // Raw glyph -> component. Covers the glyphs actually present in the codebase.
