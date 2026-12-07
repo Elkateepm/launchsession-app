@@ -116,7 +116,7 @@ export default function RecordDonationDrawer({ org, session, campaigns = [], sup
     if (sendReceipt && canReceipt && data?.donation_id) {
       try {
         await sendDonorEmail('receipt', data.donation_id, session)
-        receiptNote = ' Receipt sent.'
+        receiptNote = ' Receipt and thank-you sent.'
       } catch (e) {
         receiptNote = ` The receipt could not be sent (${e.message}) — you can send it from the ledger.`
       }

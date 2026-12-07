@@ -774,8 +774,13 @@ export default async function handler(req, res) {
       // so they skip the claim-then-send stamp; receipts and thank-yous keep it.
       let claim = { id: donation.id }
       if (!isDeclarationRequest) {
+        // The receipt carries the campaign thank-you message, so sending one
+        // is the automatic thank-you: stamp both, clearing the unthanked queue.
+        const claimPatch = isReceipt
+          ? { receipt_sent_at: sentAt, thank_you_sent_at: sentAt, thank_you_method: 'email' }
+          : { thank_you_sent_at: sentAt, thank_you_method: 'email' }
         const claimRes = await adminClient.from('fundraising_donations')
-          .update({ [stampField]: sentAt }).eq('id', donation.id).is(stampField, null).select('id').maybeSingle()
+          .update(claimPatch).eq('id', donation.id).is(stampField, null).select('id').maybeSingle()
         if (claimRes.error) {
           console.error('send-form-email(fundraising): claim failed', claimRes.error.message)
           return res.status(500).json({ error: 'The email could not be sent. Please try again.' })
@@ -830,7 +835,7 @@ export default async function handler(req, res) {
         console.error('send-form-email(fundraising): send threw', sendErr?.message || sendErr)
       }
       if (!ok) {
-        if (!isDeclarationRequest) await adminClient.from('fundraising_donations').update({ [stampField]: null }).eq('id', donation.id)
+        if (!isDeclarationRequest) await adminClient.from('fundraising_donations').update(isReceipt ? { receipt_sent_at: null, thank_you_sent_at: null, thank_you_method: null } : { [stampField]: null }).eq('id', donation.id)
         return res.status(502).json({ error: 'The email could not be sent. Please try again in a minute.' })
       }
       await adminClient.from('fundraising_audit_log').insert({

@@ -8,6 +8,7 @@ const TYPE_STYLE = {
   grant: { label: 'Grant deadline', color: '#92640C', bg: '#FDF6E8', icon: 'doc' },
   campaign: { label: 'Campaign ends', color: 'var(--ok-text)', bg: 'var(--ok-bg)', icon: 'rocket' },
   application: { label: 'Application target', color: LS.purpleDark, bg: LS.lavender, icon: 'target' },
+  report: { label: 'Funder report due', color: 'var(--danger-text)', bg: 'var(--danger-bg)', icon: 'doc' },
 }
 
 export default function FundraisingCalendar({ org }) {
@@ -17,15 +18,15 @@ export default function FundraisingCalendar({ org }) {
   const load = useCallback(async () => {
     setLoading(true)
     const [{ data: savedGrants }, { data: campaigns }, { data: applications }] = await Promise.all([
-      supabase.from('grant_saves').select('grant_id, grants(name, funder_name, deadline_type, deadline_date, website_url)').eq('org_id', org.id),
+      supabase.from('grant_saves').select('grant_id, grants(name, funder_name, deadline_type, deadline_date, website_url, status)').eq('org_id', org.id),
       supabase.from('fundraising_campaigns').select('id, name, end_date').eq('org_id', org.id).not('end_date', 'is', null),
-      supabase.from('grant_applications').select('id, custom_name, target_date, stage, grants(name, funder_name)').eq('org_id', org.id).not('target_date', 'is', null),
+      supabase.from('grant_applications').select('id, custom_name, target_date, report_due_date, stage, grants(name, funder_name)').eq('org_id', org.id),
     ])
 
     const evts = []
     ;(savedGrants || []).forEach(row => {
       const g = row.grants
-      if (g?.deadline_type === 'fixed' && g.deadline_date) {
+      if (g?.deadline_type === 'fixed' && g.deadline_date && g.status === 'active') {
         evts.push({ type: 'grant', date: g.deadline_date, title: g.name, subtitle: g.funder_name })
       }
     })
@@ -33,6 +34,10 @@ export default function FundraisingCalendar({ org }) {
       evts.push({ type: 'campaign', date: c.end_date, title: c.name, subtitle: 'Campaign end date' })
     })
     ;(applications || []).forEach(a => {
+      if (a.report_due_date && a.stage === 'awarded') {
+        evts.push({ type: 'report', date: a.report_due_date, title: a.grants?.name || a.custom_name || 'Grant report', subtitle: a.grants?.funder_name || 'Funder report' })
+      }
+      if (!a.target_date) return
       if (a.stage === 'submitted' || a.stage === 'awarded' || a.stage === 'declined') return
       evts.push({ type: 'application', date: a.target_date, title: a.grants?.name || a.custom_name || 'Application', subtitle: a.grants?.funder_name || 'Your target date' })
     })
