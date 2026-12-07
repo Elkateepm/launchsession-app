@@ -26,6 +26,7 @@ import SettingsWorkspace, { SETTINGS_NAV as NAV } from './SettingsWorkspace'
 import { CHARITY_DISCOUNT_PERCENT, REGULATORS, regulatorFor, normaliseCharityNumber, guessRegulator, charityNumberError, hasCharityDiscount, discountedPence } from '../../lib/charityDiscount'
 import InviteAccessChoice from './access/InviteAccessChoice'
 import { inviteAccessBody } from '../../lib/accessModel'
+import { todayInLondon } from '../../lib/today'
 import { orbitShown } from '../orbit/Orbit'
 import { ORBIT_ART } from '../orbit/orbitArt'
 import { orbitIconSrc } from '../orbit/orbitIcons'
@@ -1359,6 +1360,53 @@ function CharityDiscountCard({ org, refreshOrg }) {
 }
 const charityGhostBtn = { minHeight: 44, padding: '10px 16px', borderRadius: 10, border: '1.5px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', fontWeight: 700, fontSize: 13, cursor: 'pointer', fontFamily: 'inherit' }
 
+// Gift Aid claims need HMRC recognition, which is separate from charity
+// registration. Fundraising blocks claim submission until this is recorded,
+// so the setting lives beside the charity number it depends on.
+function GiftAidSettingsCard({ org, refreshOrg }) {
+  const [recognised, setRecognised] = useState(!!org?.hmrc_recognised)
+  const [reference, setReference] = useState(org?.hmrc_reference || '')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const [saved, setSaved] = useState(false)
+  const save = async () => {
+    setSaving(true); setError(''); setSaved(false)
+    const { error: err } = await supabase.from('organisations').update({
+      hmrc_recognised: recognised,
+      hmrc_reference: reference.trim() || null,
+      hmrc_recognition_date: recognised ? (org?.hmrc_recognition_date || todayInLondon()) : null,
+    }).eq('id', org.id)
+    setSaving(false)
+    if (err) { setError('Could not save that just now. Please try again.'); return }
+    setSaved(true)
+    if (refreshOrg) await refreshOrg()
+  }
+  return (
+    <SettingCard title="Gift Aid & HMRC recognition" description="Gift Aid can only be claimed by a charity or CASC recognised by HMRC. Fundraising uses this to decide whether a claim batch can be submitted.">
+      <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer', marginBottom: 12 }}>
+        <input type="checkbox" checked={recognised} onChange={e => setRecognised(e.target.checked)} style={{ marginTop: 3 }} />
+        <span style={{ fontSize: 13.5, lineHeight: 1.55, color: 'var(--text2)' }}>
+          <strong style={{ color: 'var(--text)' }}>We are recognised by HMRC for Gift Aid</strong>
+          <br />Only tick this if HMRC has recognised {org?.name || 'your organisation'} as a charity or CASC for tax purposes.
+        </span>
+      </label>
+      <Field label="HMRC reference (optional)" hint="Your HMRC charity reference, if you have one.">
+        <input value={reference} onChange={e => setReference(e.target.value)} style={inp} placeholder="e.g. AB12345" />
+      </Field>
+      {!org?.charity_number && (
+        <div role="status" style={{ fontSize: 13, color: 'var(--warn-text)', background: 'var(--warn-bg)', borderRadius: 10, padding: '10px 12px', marginBottom: 12, lineHeight: 1.6 }}>
+          No charity number is recorded yet. Gift Aid claim batches will stay blocked until one is added above.
+        </div>
+      )}
+      {error && <div role="alert" style={{ fontSize: 13, color: 'var(--danger-text)', marginBottom: 12 }}>{error}</div>}
+      {saved && <div role="status" style={{ fontSize: 13, color: 'var(--ok-text)', marginBottom: 12 }}>Saved.</div>}
+      <button type="button" onClick={save} disabled={saving} style={{ minHeight: 44, padding: '10px 18px', borderRadius: 10, border: 'none', background: 'var(--org-solid, var(--org-primary))', color: 'var(--org-on-solid, #fff)', fontWeight: 700, fontSize: 14, cursor: 'pointer', fontFamily: 'inherit' }}>
+        {saving ? 'Saving…' : 'Save Gift Aid settings'}
+      </button>
+    </SettingCard>
+  )
+}
+
 function BillingSection({ org, session, isAdmin, refreshOrg }) {
   const isMobile = useIsMobile()
   const [plans, setPlans] = useState(null)      // null while loading
@@ -1511,6 +1559,7 @@ function BillingSection({ org, session, isAdmin, refreshOrg }) {
       </SettingCard>
 
       {isAdmin && <CharityDiscountCard org={org} refreshOrg={refreshOrg} />}
+      {isAdmin && <GiftAidSettingsCard org={org} refreshOrg={refreshOrg} />}
 
       {isAdmin && (
         <SettingCard title="Plans" description="Every plan starts with the 14-day trial. Change or cancel at any time.">

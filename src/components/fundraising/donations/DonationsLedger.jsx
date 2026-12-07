@@ -1,410 +1,185 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react'
-import { motion } from 'framer-motion'
+import React, { useMemo, useState } from 'react'
 import { supabase } from '../../../lib/supabase'
-import { useIsMobile } from '../../../hooks/useIsMobile'
-import { LS, IconGlyph, AnimatedNumber } from '../fundraisingShared'
-import { PAYMENT_METHODS, statusLabel, countsTowardsTotal } from '../../../services/paymentService'
-import RecordDonationDrawer from './RecordDonationDrawer'
-import { supporterName } from './supporters'
+import { LS } from '../fundraisingShared'
+import { buildLedgerCsv, downloadCsv } from '../../../lib/giftAid'
+import { sendDonorEmail } from '../../../lib/fundraisingClient'
+import StepUpConfirm from '../StepUpConfirm'
+import { todayInLondon } from '../../../lib/today'
+import OrbitIcon from '../../orbit/OrbitIcon'
 
-// The central donation ledger: every gift, online or offline, in one list.
+const money = (n) => `£${Number(n || 0).toFixed(2)}`
+const field = { width: '100%', boxSizing: 'border-box', minHeight: 44, padding: '10px 12px', borderRadius: 10, border: '1.5px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', fontSize: 15, fontFamily: 'inherit' }
+const ghost = { minHeight: 44, padding: '8px 12px', borderRadius: 10, border: '1.5px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', fontWeight: 700, fontSize: 13, cursor: 'pointer', fontFamily: 'inherit' }
+const pill = (bg, color) => ({ display: 'inline-block', padding: '2px 9px', borderRadius: 999, fontSize: 11.5, fontWeight: 800, background: bg, color })
 
-const METHOD_LABEL = Object.fromEntries(PAYMENT_METHODS.map(m => [m.value, m.label]))
-
-const money = n => `£${Number(n || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })}`
-const fmtDate = d => d ? new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : '—'
-
-function statusTone(status) {
-  if (status === 'paid') return { color: LS.success, bg: 'var(--ok-bg)' }
-  if (status === 'recorded') return { color: LS.purpleDark, bg: LS.lavender }
-  if (status === 'pending' || status === 'processing') return { color: LS.warning, bg: 'var(--warn-bg)' }
-  if (status === 'refunded' || status === 'partially_refunded') return { color: LS.muted, bg: 'var(--surface2)' }
-  return { color: LS.danger, bg: 'var(--danger-bg)' }
+const FILTERS = [
+  ['all', 'All gifts'], ['online', 'Online'], ['offline', 'Offline'], ['gift_aid', 'Gift Aid'],
+  ['awaiting_payout', 'Awaiting payout'], ['refunded', 'Refunded'], ['unthanked', 'Unthanked'],
+]
+const CLAIM_LABEL = {
+  not_claimed: null, in_batch: 'In claim batch', claimed: 'Claimed', adjustment_needed: 'Claim needs adjusting',
 }
 
-function StatCard({ label, value, sub, prefix = '' }) {
-  return (
-    <div style={{
-      background: 'var(--surface)', border: `1px solid ${LS.border}`, borderRadius: 16,
-      padding: '15px 16px', minWidth: 0,
-    }}>
-      <div style={{ fontSize: 11.5, fontWeight: 700, color: LS.muted, letterSpacing: 0.3, marginBottom: 5 }}>
-        {label}
-      </div>
-      <div style={{ fontSize: 24, fontWeight: 800, color: LS.text, lineHeight: 1.1 }}>
-        <AnimatedNumber value={value} prefix={prefix} />
-      </div>
-      {sub && <div style={{ fontSize: 11.5, color: LS.muted, marginTop: 4 }}>{sub}</div>}
-    </div>
-  )
-}
-
-function Pill({ active, children, onClick }) {
-  return (
-    <button onClick={onClick} style={{
-      padding: '7px 13px', borderRadius: 999, fontSize: 12.5, fontWeight: 700,
-      whiteSpace: 'nowrap', cursor: 'pointer', fontFamily: 'inherit',
-      border: `1px solid ${active ? 'transparent' : LS.border}`,
-      background: active ? LS.gradient : 'var(--surface)',
-      color: active ? '#fff' : LS.muted,
-    }}>{children}</button>
-  )
-}
-
-export default function DonationsLedger({ org, isAdmin, campaigns = [], onChanged }) {
-  const isMobile = useIsMobile()
-  const [rows, setRows] = useState([])
-  const [totals, setTotals] = useState(null)
-  const [truncated, setTruncated] = useState(false)
-  const [supporters, setSupporters] = useState({})
-  const [loading, setLoading] = useState(true)
+// The donation ledger: every gift in one list, with the corrections money
+// needs (refund, correct, move, void) behind step-up confirmation and the
+// audit log. Admins only — managers see aggregates, never donor rows.
+export default function DonationsLedger({ org, session, campaigns = [], donations = [], supportersById = {}, declarationsById = {}, campaignFilter, onChanged }) {
+  const [filter, setFilter] = useState('all')
   const [search, setSearch] = useState('')
-  const [campaignFilter, setCampaignFilter] = useState('all')
-  const [methodFilter, setMethodFilter] = useState('all')
-  const [quickFilter, setQuickFilter] = useState('all')  // all | online | offline | gift_aid | refunded
-  const [drawerOpen, setDrawerOpen] = useState(false)
+  const [busy, setBusy] = useState('')
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [stepUp, setStepUp] = useState(null)
+  const [correcting, setCorrecting] = useState(null)
 
-  const campaignName = useCallback(
-    id => campaigns.find(c => c.id === id)?.name || 'General',
-    [campaigns]
-  )
+  const campaignName = (id) => campaigns.find(c => c.id === id)?.name || 'Campaign'
+  const net = (d) => Number(d.amount || 0) - Number(d.refunded_amount || 0) - Number(d.fee_amount || 0)
 
-  const load = useCallback(async () => {
-    if (!org?.id) return
-    setLoading(true)
-
-    const PAGE = 500
-
-    const [{ data: donations }, { data: people }, { data: agg }] = await Promise.all([
-      supabase.from('fundraising_donations').select('*').eq('org_id', org.id)
-        .order('donation_date', { ascending: false })
-        .order('created_at', { ascending: false })
-        .limit(PAGE),
-      supabase.from('fundraising_supporters').select('id, first_name, last_name, email, anonymous')
-        .eq('org_id', org.id),
-      // Amount and status only, for every row -- narrow enough to stay cheap
-      // while keeping the headline figures true beyond the displayed page.
-      supabase.from('fundraising_donations')
-        .select('amount, refunded_amount, status, donation_date, created_at')
-        .eq('org_id', org.id),
-    ])
-
-    setRows(donations || [])
-    setTruncated((donations || []).length >= PAGE)
-    setTotals(agg || [])
-    setSupporters(Object.fromEntries((people || []).map(p => [p.id, p])))
-    setLoading(false)
-  }, [org?.id])
-
-  useEffect(() => { load() }, [load])
-
-  const displayDonor = useCallback(d => {
-    if (d.anonymous) return 'Anonymous'
-    if (d.supporter_id && supporters[d.supporter_id]) return supporterName(supporters[d.supporter_id])
-    return d.donor_name || 'Anonymous'
-  }, [supporters])
-
-  const stats = useMemo(() => {
-    // Computed from the full aggregate, never from the displayed page -- the
-    // list is capped at 500 rows and totals must not be.
-    const source = totals || rows
-    // Only money the organisation actually holds counts. A failed card payment
-    // sitting in the ledger must not inflate the headline figure.
-    const counted = source.filter(d => countsTowardsTotal(d.status))
-    const total = counted.reduce((s, d) => s + Number(d.amount || 0) - Number(d.refunded_amount || 0), 0)
-
-    const now = new Date()
-    const monthStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`
-    const thisMonth = counted
-      .filter(d => (d.donation_date || d.created_at || '') >= monthStart)
-      .reduce((s, d) => s + Number(d.amount || 0) - Number(d.refunded_amount || 0), 0)
-
-    return {
-      total,
-      thisMonth,
-      average: counted.length ? Math.round(total / counted.length) : 0,
-      count: source.length,
-    }
-  }, [rows, totals])
-
-  const filtered = useMemo(() => {
-    const term = search.trim().toLowerCase()
-    return rows.filter(d => {
-      if (campaignFilter !== 'all' && d.campaign_id !== campaignFilter) return false
-      if (methodFilter !== 'all' && d.payment_method !== methodFilter) return false
-
-      if (quickFilter === 'online' && d.payment_method !== 'online' && d.payment_method !== 'card') return false
-      if (quickFilter === 'offline' && (d.payment_method === 'online')) return false
-      if (quickFilter === 'gift_aid' && !d.gift_aid) return false
-      if (quickFilter === 'refunded' && d.status !== 'refunded' && d.status !== 'partially_refunded') return false
-
-      if (term) {
-        const haystack = [
-          displayDonor(d),
-          campaignName(d.campaign_id),
-          d.reference || '',
-        ].join(' ').toLowerCase()
-        if (!haystack.includes(term)) return false
-      }
+  const rows = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    return donations.filter(d => {
+      if (campaignFilter && d.campaign_id !== campaignFilter) return false
+      if (filter === 'online' && d.source !== 'online') return false
+      if (filter === 'offline' && d.source === 'online') return false
+      if (filter === 'gift_aid' && !d.gift_aid) return false
+      if (filter === 'awaiting_payout' && d.payout_status !== 'awaiting_payout') return false
+      if (filter === 'refunded' && !(d.refunded_amount > 0)) return false
+      if (filter === 'unthanked' && (d.thank_you_sent_at || !d.supporter_id || !supportersById[d.supporter_id]?.email)) return false
+      if (q && !`${d.donor_name || ''} ${d.reference || ''} ${d.donation_date || ''}`.toLowerCase().includes(q)) return false
       return true
     })
-  }, [rows, search, campaignFilter, methodFilter, quickFilter, displayDonor, campaignName])
+  }, [donations, filter, search, campaignFilter, supportersById])
+  const filteredTotal = rows.filter(d => ['paid', 'recorded', 'partially_refunded'].includes(d.status)).reduce((s, d) => s + net(d), 0)
 
-  const empty = !loading && rows.length === 0
+  const run = async (key, fn) => {
+    setBusy(key); setError(''); setNotice('')
+    try { await fn(); if (onChanged) await onChanged() } catch (e) { setError(e.message || 'That did not work. Please try again.') }
+    setBusy('')
+  }
+
+  const thank = (d) => run(`thank-${d.id}`, async () => { await sendDonorEmail('thank_you', d.id, session); setNotice('Thank-you sent.') })
+  const receipt = (d) => run(`receipt-${d.id}`, async () => { await sendDonorEmail('receipt', d.id, session); setNotice('Receipt sent.') })
+  const reconcile = (d) => run(`rec-${d.id}`, async () => {
+    const { error: err } = await supabase.from('fundraising_donations').update({ payout_status: 'reconciled', updated_at: new Date().toISOString() }).eq('id', d.id)
+    if (err) throw err
+    await supabase.rpc('log_fundraising_action', { p_action: 'payout_reconciled', p_entity_type: 'donation', p_entity_id: d.id })
+    setNotice('Marked as reconciled against its payout.')
+  })
+
+  const exportCsv = () => setStepUp({
+    title: 'Export the donation ledger?',
+    body: 'The export contains donor names and references. Keep it somewhere private.',
+    confirmLabel: 'Export ledger',
+    action: async () => {
+      downloadCsv(`donations-${todayInLondon()}.csv`, buildLedgerCsv(rows))
+      await supabase.rpc('log_fundraising_action', { p_action: 'ledger_exported', p_entity_type: 'organisation', p_entity_id: org.id, p_after: { rows: rows.length } })
+      setNotice('Ledger exported.')
+    },
+  })
+
+  const applyCorrection = () => {
+    const { donation, action, amount, reason, campaignId } = correcting
+    if (!reason.trim()) { setError('A reason is required so the audit trail explains this change.'); return }
+    setStepUp({
+      title: action === 'refund' ? 'Refund this donation?' : action === 'void' ? 'Void this donation?' : 'Correct this donation?',
+      body: 'Campaign totals update automatically. The change and your reason are written to the audit log.',
+      confirmLabel: 'Confirm',
+      action: async () => {
+        const { error: err } = await supabase.rpc('fundraising_correct_donation', {
+          p_donation_id: donation.id, p_action: action, p_reason: reason.trim(),
+          p_amount: action === 'void' ? null : Number(amount), p_campaign_id: action === 'move_campaign' ? campaignId : null,
+        })
+        if (err) throw err
+        setCorrecting(null)
+        setNotice('Donation updated.')
+        if (onChanged) await onChanged()
+      },
+    })
+  }
 
   return (
     <div>
-      {/* stats */}
-      <div style={{
-        display: 'grid',
-        gridTemplateColumns: isMobile ? '1fr 1fr' : 'repeat(4, 1fr)',
-        gap: 10, marginBottom: 16,
-      }}>
-        <StatCard label="TOTAL" value={stats.total} prefix="£" sub="Across all campaigns" />
-        <StatCard label="THIS MONTH" value={stats.thisMonth} prefix="£" sub="Received this month" />
-        <StatCard label="AVERAGE" value={stats.average} prefix="£" sub="Per donation" />
-        <StatCard label="DONATIONS" value={stats.count} sub="Recorded in total" />
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 10 }}>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', flex: 1 }}>
+          {FILTERS.map(([k, text]) => (
+            <button key={k} type="button" onClick={() => setFilter(k)} aria-pressed={filter === k}
+              style={{ minHeight: 44, padding: '8px 14px', borderRadius: 999, border: `1.5px solid ${filter === k ? LS.primary : 'var(--border)'}`, background: filter === k ? LS.primary : 'var(--surface)', color: filter === k ? '#fff' : 'var(--text)', fontWeight: 700, fontSize: 13, cursor: 'pointer', fontFamily: 'inherit' }}>
+              {text}
+            </button>
+          ))}
+        </div>
+        <button type="button" style={ghost} onClick={exportCsv}>Export CSV</button>
       </div>
-
-      {/* toolbar */}
-      <div style={{ display: 'flex', gap: 10, marginBottom: 12, flexWrap: 'wrap' }}>
-        <div style={{ position: 'relative', flex: 1, minWidth: 200 }}>
-          <div style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', display: 'flex' }}>
-            <IconGlyph name="search" color={LS.muted} size={15} />
-          </div>
-          <input
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-            placeholder="Search supporter, campaign or reference…"
-            style={{
-              width: '100%', padding: '11px 13px 11px 34px', borderRadius: 11, fontSize: 14,
-              border: `1px solid ${LS.border}`, background: 'var(--surface)', color: LS.text,
-              outline: 'none', boxSizing: 'border-box', fontFamily: 'inherit',
-            }}
-          />
-        </div>
-        {isAdmin && (
-          <button
-            onClick={() => setDrawerOpen(true)}
-            style={{
-              padding: '11px 16px', borderRadius: 11, border: 'none', background: LS.gradient,
-              color: '#fff', fontSize: 14, fontWeight: 800, cursor: 'pointer',
-              fontFamily: 'inherit', display: 'flex', alignItems: 'center', gap: 7,
-              whiteSpace: 'nowrap', flexShrink: 0,
-            }}
-          >
-            <IconGlyph name="plus" color="#fff" size={15} />
-            Record Donation
-          </button>
-        )}
-      </div>
-
-      {/* filters */}
-      <div style={{
-        display: 'flex', gap: 7, marginBottom: 14, overflowX: 'auto',
-        paddingBottom: 4, WebkitOverflowScrolling: 'touch',
-      }}>
-        {[
-          { key: 'all', label: 'All' },
-          { key: 'online', label: 'Online' },
-          { key: 'offline', label: 'Offline' },
-          { key: 'gift_aid', label: 'Gift Aid' },
-          { key: 'refunded', label: 'Refunded' },
-        ].map(f => (
-          <Pill key={f.key} active={quickFilter === f.key} onClick={() => setQuickFilter(f.key)}>
-            {f.label}
-          </Pill>
-        ))}
-
-        <select
-          value={campaignFilter}
-          onChange={e => setCampaignFilter(e.target.value)}
-          style={{
-            padding: '7px 11px', borderRadius: 999, fontSize: 12.5, fontWeight: 700,
-            border: `1px solid ${LS.border}`, background: 'var(--surface)',
-            color: campaignFilter === 'all' ? LS.muted : LS.text,
-            fontFamily: 'inherit', cursor: 'pointer', flexShrink: 0,
-          }}
-        >
-          <option value="all">All campaigns</option>
-          {campaigns.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
-
-        <select
-          value={methodFilter}
-          onChange={e => setMethodFilter(e.target.value)}
-          style={{
-            padding: '7px 11px', borderRadius: 999, fontSize: 12.5, fontWeight: 700,
-            border: `1px solid ${LS.border}`, background: 'var(--surface)',
-            color: methodFilter === 'all' ? LS.muted : LS.text,
-            fontFamily: 'inherit', cursor: 'pointer', flexShrink: 0,
-          }}
-        >
-          <option value="all">All methods</option>
-          {PAYMENT_METHODS.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}
-        </select>
-      </div>
-
-      {/* list */}
-      {loading && (
-        <div style={{ padding: 40, textAlign: 'center', color: LS.muted, fontSize: 14 }}>
-          Loading donations…
-        </div>
-      )}
-
-      {empty && (
-        <div style={{
-          padding: '48px 24px', textAlign: 'center', background: 'var(--surface)',
-          border: `1px solid ${LS.border}`, borderRadius: 16,
-        }}>
-          <div style={{
-            width: 52, height: 52, borderRadius: 16, background: LS.lavender,
-            display: 'grid', placeItems: 'center', margin: '0 auto 14px',
-          }}>
-            <IconGlyph name="coin" color={LS.purpleDark} size={24} />
-          </div>
-          <div style={{ fontSize: 17, fontWeight: 800, color: LS.text, marginBottom: 6 }}>
-            No donations yet
-          </div>
-          <div style={{ fontSize: 13.5, color: LS.muted, maxWidth: 320, margin: '0 auto 18px', lineHeight: 1.5 }}>
-            Record cash, transfers and cheques as they come in. Every gift counts toward its campaign total automatically.
-          </div>
-          {isAdmin && (
-            <button onClick={() => setDrawerOpen(true)} style={{
-              padding: '11px 20px', borderRadius: 11, border: 'none', background: LS.gradient,
-              color: '#fff', fontSize: 14, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit',
-            }}>Record a Donation</button>
-          )}
-        </div>
-      )}
-
-      {!loading && !empty && filtered.length === 0 && (
-        <div style={{
-          padding: '34px 24px', textAlign: 'center', background: 'var(--surface)',
-          border: `1px solid ${LS.border}`, borderRadius: 16, color: LS.muted, fontSize: 14,
-        }}>
-          No donations match these filters.
-        </div>
-      )}
-
-      {!loading && filtered.length > 0 && (
-        isMobile ? (
-          <div style={{ display: 'grid', gap: 8 }}>
-            {filtered.map((d, i) => {
-              const tone = statusTone(d.status)
-              return (
-                <motion.div
-                  key={d.id}
-                  initial={{ opacity: 0, y: 6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.2, delay: Math.min(i * 0.015, 0.2) }}
-                  style={{
-                    background: 'var(--surface)', border: `1px solid ${LS.border}`, borderRadius: 14,
-                    padding: '13px 14px',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, marginBottom: 4 }}>
-                    <div style={{ fontSize: 15, fontWeight: 800, color: LS.text, flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {displayDonor(d)}
-                    </div>
-                    <div style={{ fontSize: 17, fontWeight: 800, color: LS.success, flexShrink: 0 }}>
-                      {money(d.amount)}
-                    </div>
-                  </div>
-                  <div style={{ fontSize: 12.5, color: LS.muted, marginBottom: 8 }}>
-                    {campaignName(d.campaign_id)}
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
-                    <span style={{
-                      padding: '3px 9px', borderRadius: 999, fontSize: 11, fontWeight: 700,
-                      background: tone.bg, color: tone.color,
-                    }}>{statusLabel(d.status)}</span>
-                    <span style={{ fontSize: 11.5, color: LS.muted }}>
-                      {METHOD_LABEL[d.payment_method] || 'Other'} · {fmtDate(d.donation_date || d.created_at)}
-                    </span>
-                    {d.gift_aid && (
-                      <span style={{
-                        padding: '3px 9px', borderRadius: 999, fontSize: 11, fontWeight: 700,
-                        background: 'var(--ok-bg)', color: LS.success,
-                      }}>Gift Aid</span>
-                    )}
-                  </div>
-                </motion.div>
-              )
-            })}
-          </div>
-        ) : (
-          <div style={{
-            background: 'var(--surface)', border: `1px solid ${LS.border}`,
-            borderRadius: 16, overflow: 'hidden',
-          }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13.5 }}>
-              <thead>
-                <tr style={{ background: LS.bg }}>
-                  {['Supporter', 'Campaign', 'Amount', 'Method', 'Date', 'Status'].map((h, i) => (
-                    <th key={h} style={{
-                      textAlign: i === 2 ? 'right' : 'left', padding: '11px 14px',
-                      fontSize: 11.5, fontWeight: 700, color: LS.muted, letterSpacing: 0.3,
-                      borderBottom: `1px solid ${LS.border}`, whiteSpace: 'nowrap',
-                    }}>{h.toUpperCase()}</th>
+      <input style={{ ...field, marginBottom: 10 }} value={search} onChange={e => setSearch(e.target.value)} placeholder="Search donor, reference or date…" aria-label="Search donations" />
+      <div style={{ fontSize: 13.5, color: 'var(--text2)', marginBottom: 10 }}>{rows.length} gift{rows.length === 1 ? '' : 's'} · {money(filteredTotal)} net</div>
+      {error && <div role="alert" style={{ background: 'var(--danger-bg)', color: 'var(--danger-text)', borderRadius: 10, padding: '10px 12px', fontSize: 13.5, marginBottom: 10 }}>{error}</div>}
+      {notice && <div role="status" style={{ background: 'var(--ok-bg)', color: 'var(--ok-text)', borderRadius: 10, padding: '10px 12px', fontSize: 13.5, marginBottom: 10 }}>{notice}</div>}
+      {!rows.length && <div style={{ background: 'var(--surface)', border: '1px dashed var(--border)', borderRadius: 14, padding: 20, color: 'var(--text2)', fontSize: 14 }}><OrbitIcon name="searching" size={34} float style={{ display: 'block', marginBottom: 8 }} />No gifts match. Record a donation and it will appear here straight away.</div>}
+      {rows.map(d => {
+        const supporter = supportersById[d.supporter_id]
+        const declaration = declarationsById[d.gift_aid_declaration_id]
+        const canThank = d.supporter_id && supporter?.email && !d.thank_you_sent_at && !supporter.do_not_contact
+        return (
+          <div key={d.id} style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, padding: 14, marginBottom: 10 }}>
+            <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start', flexWrap: 'wrap' }}>
+              <div style={{ flex: 1, minWidth: 200 }}>
+                <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--text)' }}>{d.anonymous ? 'Anonymous' : (d.donor_name || 'Anonymous')}</div>
+                <div style={{ fontSize: 13, color: 'var(--text2)', marginTop: 2 }}>
+                  {d.donation_date} · {campaignName(d.campaign_id)} · {d.payment_method || 'recorded'}{d.reference ? ` · ${d.reference}` : ''}{d.source === 'import' ? ' · imported' : ''}
+                </div>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
+                  <span style={pill('var(--surface-hover)', 'var(--text2)')}>{d.source === 'online' ? 'Online' : 'Offline'}</span>
+                  {d.status === 'refunded' && <span style={pill('var(--surface-hover)', 'var(--text2)')}>Refunded</span>}
+                  {d.status === 'partially_refunded' && <span style={pill('var(--warn-bg)', 'var(--warn-text)')}>Part refunded</span>}
+                  {d.status === 'cancelled' && <span style={pill('var(--danger-bg)', 'var(--danger-text)')}>Void</span>}
+                  {d.gift_aid && <span style={pill(declaration ? 'var(--ok-bg)' : 'var(--warn-bg)', declaration ? 'var(--ok-text)' : 'var(--warn-text)')}>{declaration ? 'Gift Aid · declaration on file' : 'Gift Aid · declaration needed'}</span>}
+                  {d.gift_aid && CLAIM_LABEL[d.gift_aid_claim_status] && <span style={pill('var(--surface-hover)', 'var(--text2)')}>{CLAIM_LABEL[d.gift_aid_claim_status]}</span>}
+                  {d.payout_status === 'awaiting_payout' && <span style={pill('var(--warn-bg)', 'var(--warn-text)')}>Awaiting payout</span>}
+                  {d.receipt_sent_at && <span style={pill('var(--surface-hover)', 'var(--text2)')}>Receipt sent</span>}
+                  {d.thank_you_sent_at && <span style={pill('var(--ok-bg)', 'var(--ok-text)')}>Thanked</span>}
+                </div>
+              </div>
+              <div style={{ textAlign: 'right' }}>
+                <div style={{ fontSize: 17, fontWeight: 900, color: 'var(--text)' }}>{money(net(d))}</div>
+                {d.refunded_amount > 0 && <div style={{ fontSize: 12, color: 'var(--text2)' }}>{money(d.amount)} − {money(d.refunded_amount)} refunded</div>}
+                {d.fee_amount > 0 && <div style={{ fontSize: 12, color: 'var(--text2)' }}>fee {money(d.fee_amount)}</div>}
+              </div>
+            </div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
+              {canThank && <button type="button" style={ghost} disabled={busy === `thank-${d.id}`} onClick={() => thank(d)}>{busy === `thank-${d.id}` ? 'Sending…' : 'Send thank-you'}</button>}
+              {d.supporter_id && supporter?.email && !d.receipt_sent_at && <button type="button" style={ghost} disabled={busy === `receipt-${d.id}`} onClick={() => receipt(d)}>Send receipt</button>}
+              {d.payout_status === 'awaiting_payout' && <button type="button" style={ghost} disabled={busy === `rec-${d.id}`} onClick={() => reconcile(d)}>Mark payout reconciled</button>}
+              {d.status !== 'cancelled' && d.status !== 'refunded' && <button type="button" style={ghost} onClick={() => setCorrecting({ donation: d, action: 'refund', amount: '', reason: '', campaignId: d.campaign_id })}>Refund</button>}
+              {d.status !== 'cancelled' && <button type="button" style={ghost} onClick={() => setCorrecting({ donation: d, action: 'correct_amount', amount: d.amount, reason: '', campaignId: d.campaign_id })}>Correct</button>}
+            </div>
+            {correcting?.donation.id === d.id && (
+              <div style={{ marginTop: 12, border: '1.5px solid var(--border)', borderRadius: 12, padding: 14 }}>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
+                  {[['refund', 'Refund'], ['correct_amount', 'Correct amount'], ['move_campaign', 'Move campaign'], ['void', 'Void']].map(([k, text]) => (
+                    <button key={k} type="button" onClick={() => setCorrecting({ ...correcting, action: k })} aria-pressed={correcting.action === k}
+                      style={{ minHeight: 44, padding: '8px 14px', borderRadius: 999, border: `1.5px solid ${correcting.action === k ? LS.primary : 'var(--border)'}`, background: correcting.action === k ? LS.primary : 'var(--surface)', color: correcting.action === k ? '#fff' : 'var(--text)', fontWeight: 700, fontSize: 13, cursor: 'pointer', fontFamily: 'inherit' }}>
+                      {text}
+                    </button>
                   ))}
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.map(d => {
-                  const tone = statusTone(d.status)
-                  return (
-                    <tr key={d.id} style={{ borderBottom: `1px solid ${LS.border}` }}>
-                      <td style={{ padding: '12px 14px', fontWeight: 700, color: LS.text }}>
-                        {displayDonor(d)}
-                        {d.gift_aid && (
-                          <span style={{
-                            marginLeft: 7, padding: '2px 7px', borderRadius: 999, fontSize: 10.5,
-                            fontWeight: 700, background: 'var(--ok-bg)', color: LS.success,
-                          }}>Gift Aid</span>
-                        )}
-                      </td>
-                      <td style={{ padding: '12px 14px', color: LS.muted }}>{campaignName(d.campaign_id)}</td>
-                      <td style={{ padding: '12px 14px', textAlign: 'right', fontWeight: 800, color: LS.success, whiteSpace: 'nowrap' }}>
-                        {money(d.amount)}
-                      </td>
-                      <td style={{ padding: '12px 14px', color: LS.muted, whiteSpace: 'nowrap' }}>
-                        {METHOD_LABEL[d.payment_method] || 'Other'}
-                      </td>
-                      <td style={{ padding: '12px 14px', color: LS.muted, whiteSpace: 'nowrap' }}>
-                        {fmtDate(d.donation_date || d.created_at)}
-                      </td>
-                      <td style={{ padding: '12px 14px' }}>
-                        <span style={{
-                          padding: '4px 10px', borderRadius: 999, fontSize: 11.5, fontWeight: 700,
-                          background: tone.bg, color: tone.color, whiteSpace: 'nowrap',
-                        }}>{statusLabel(d.status)}</span>
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
+                </div>
+                {correcting.action === 'refund' && <input style={{ ...field, marginBottom: 8 }} inputMode="decimal" placeholder="Refund amount (£)" value={correcting.amount} onChange={e => setCorrecting({ ...correcting, amount: e.target.value })} aria-label="Refund amount" />}
+                {correcting.action === 'correct_amount' && <input style={{ ...field, marginBottom: 8 }} inputMode="decimal" placeholder="Correct amount (£)" value={correcting.amount} onChange={e => setCorrecting({ ...correcting, amount: e.target.value })} aria-label="Correct amount" />}
+                {correcting.action === 'move_campaign' && (
+                  <select style={{ ...field, marginBottom: 8 }} value={correcting.campaignId} onChange={e => setCorrecting({ ...correcting, campaignId: e.target.value })} aria-label="Move to campaign">
+                    {campaigns.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                  </select>
+                )}
+                <input style={field} placeholder="Reason (kept in the audit log)" value={correcting.reason} onChange={e => setCorrecting({ ...correcting, reason: e.target.value })} aria-label="Reason" />
+                <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+                  <button type="button" style={{ minHeight: 44, padding: '10px 18px', borderRadius: 10, border: 'none', background: LS.primary, color: '#fff', fontWeight: 800, fontSize: 14, cursor: 'pointer', fontFamily: 'inherit' }} onClick={applyCorrection}>Continue</button>
+                  <button type="button" style={ghost} onClick={() => setCorrecting(null)}>Cancel</button>
+                </div>
+              </div>
+            )}
           </div>
         )
-      )}
-
-      {truncated && (
-        <div style={{
-          marginTop: 12, padding: '10px 13px', borderRadius: 11, background: LS.bg,
-          border: `1px solid ${LS.border}`, fontSize: 12.5, color: LS.muted, textAlign: 'center',
-        }}>
-          Showing the 500 most recent donations. The totals above cover all {stats.count}.
-        </div>
-      )}
-
-      <RecordDonationDrawer
-        open={drawerOpen}
-        onClose={() => setDrawerOpen(false)}
-        org={org}
-        campaigns={campaigns}
-        onRecorded={() => { load(); onChanged?.() }}
-      />
+      })}
+      {stepUp && <StepUpConfirm title={stepUp.title} body={stepUp.body} confirmLabel={stepUp.confirmLabel} onClose={() => setStepUp(null)} onConfirm={stepUp.action} />}
     </div>
   )
 }

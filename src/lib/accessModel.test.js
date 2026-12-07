@@ -41,8 +41,9 @@ test('disciplinary records only open with a setting for that person', () => {
 test('summary reads like a sentence', () => {
   expect(accessSummary(admin, { org: trialOrg })).toBe('Everything')
   expect(accessSummary(staff, { org: trialOrg })).toBe('Everything except sensitive information')
-  expect(accessSummary({ id: 'm', role: 'manager' }, { org: trialOrg })).toBe('Everything except HR')
-  expect(accessSummary(staff, { org: trialOrg, grants: { 'u1:payments': 'none', 'u1:reports': 'view' } })).toBe('13 full · 1 view only · 5 none')
+  // Managers: HR closed, Fundraising at View (totals + grants pipeline).
+  expect(accessSummary({ id: 'm', role: 'manager' }, { org: trialOrg })).toBe('17 full · 1 view only · 2 none')
+  expect(accessSummary(staff, { org: trialOrg, grants: { 'u1:payments': 'none', 'u1:reports': 'view' } })).toBe('13 full · 1 view only · 6 none')
 })
 
 test('presets cover every area except sensitive information, and are recognised', () => {
@@ -59,9 +60,12 @@ test('presets cover every area except sensitive information, and are recognised'
 
 test('sensitive information is closed to staff until an admin opens it; managers keep theirs', () => {
   const ctx = { org: trialOrg }
-  ;['safeguarding', 'medical_alerts', 'payments', 'hr', 'hr_sensitive'].forEach(k =>
+  ;['safeguarding', 'medical_alerts', 'payments', 'fundraising', 'hr', 'hr_sensitive'].forEach(k =>
     expect(effectiveAccess(staff, k, ctx)).toEqual({ level: 'none', source: 'standard' }))
   expect(effectiveAccess({ id: 'm', role: 'manager' }, 'safeguarding', ctx).level).toBe('edit')
+  // Fundraising: managers default to View (totals + grants pipeline; donor
+  // details stay admin-only in the database at every level).
+  expect(effectiveAccess({ id: 'm', role: 'manager' }, 'fundraising', ctx)).toEqual({ level: 'view', source: 'standard' })
   expect(effectiveAccess(staff, 'safeguarding', { ...ctx, grants: { 'u1:safeguarding': 'view' } })).toEqual({ level: 'view', source: 'person' })
   expect(effectiveAccess(staff, 'medical_alerts', { ...ctx, defaults: { 'staff:medical_alerts': 'view' } })).toEqual({ level: 'view', source: 'role' })
   expect(ACCESS_GROUPS[ACCESS_GROUPS.length - 1]).toMatchObject({ key: 'sensitive', sensitive: true })

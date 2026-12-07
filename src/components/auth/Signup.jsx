@@ -62,11 +62,12 @@ const WHAT_YOU_GET_GROUPS = [
     // a new workspace would not be able to find it.
     { icon: 'users', label: 'Team & invites' }, { icon: 'chat', label: 'Messaging' },
   ]},
-  // Only things the product actually does. Fundraising is hibernated and Events
-  // & Trips is no longer a destination of its own, so advertising either here
-  // would promise a signup something it cannot then find.
+  // Only things the product actually does. Events & Trips is no longer a
+  // destination of its own, so advertising it here would promise a signup
+  // something it cannot then find.
   { title: 'Grow & report', color: '#FBBF24', items: [
-    { icon: 'chartBar', label: 'Reports & Impact' }, { icon: 'palette', label: 'Branding' },
+    { icon: 'chartBar', label: 'Reports & Impact' }, { icon: 'heart', label: 'Fundraising & Gift Aid' },
+    { icon: 'palette', label: 'Branding' },
   ]},
 ]
 

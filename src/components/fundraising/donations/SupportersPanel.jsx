@@ -1,288 +1,162 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react'
-import { motion } from 'framer-motion'
-import { supabase } from '../../../lib/supabase'
-import { useIsMobile } from '../../../hooks/useIsMobile'
-import { LS, IconGlyph } from '../fundraisingShared'
-import { supporterName, summariseSupporters } from './supporters'
+import React, { useMemo, useState } from 'react'
+import { LS } from '../fundraisingShared'
+import { supporterName, summariseSupporters, updateSupporter, mergeSupporters } from './supporters'
+import { sendDonorEmail } from '../../../lib/fundraisingClient'
+import OrbitIcon from '../../orbit/OrbitIcon'
 
-// Deliberately not a CRM. Organisations here have a few dozen supporters and no
-// fundraising officer -- the useful questions are "who gives", "how much" and
-// "when did they last hear from us", not pipeline stages and activity logging.
+const money = (n) => `£${Number(n || 0).toFixed(2)}`
+const field = { width: '100%', boxSizing: 'border-box', minHeight: 44, padding: '10px 12px', borderRadius: 10, border: '1.5px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', fontSize: 15, fontFamily: 'inherit' }
+const ghost = { minHeight: 44, padding: '8px 12px', borderRadius: 10, border: '1.5px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', fontWeight: 700, fontSize: 13, cursor: 'pointer', fontFamily: 'inherit' }
+const pill = (bg, color) => ({ display: 'inline-block', padding: '2px 9px', borderRadius: 999, fontSize: 11.5, fontWeight: 800, background: bg, color })
 
-const money = n => `£${Number(n || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })}`
-const fmtDate = d => d ? new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '—'
-
-export default function SupportersPanel({ org, isAdmin, campaigns = [] }) {
-  const isMobile = useIsMobile()
-  const [supporters, setSupporters] = useState([])
-  const [donations, setDonations] = useState([])
-  const [loading, setLoading] = useState(true)
+// Supporters are deliberately not a CRM, and never part of People/child
+// records: donor details stay money-gated. The useful jobs here are thanking
+// people quickly, keeping declarations and consent straight, and merging
+// duplicates so totals stay true.
+export default function SupportersPanel({ org, session, campaigns = [], supporters = [], donations = [], declarationsBySupporter = {}, onChanged }) {
   const [search, setSearch] = useState('')
-  const [sort, setSort] = useState('total')       // total | recent | name
   const [openId, setOpenId] = useState(null)
+  const [busy, setBusy] = useState('')
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [mergeTarget, setMergeTarget] = useState('')
 
-  const load = useCallback(async () => {
-    if (!org?.id) return
-    setLoading(true)
-    const [{ data: people }, { data: gifts }] = await Promise.all([
-      supabase.from('fundraising_supporters').select('*').eq('org_id', org.id),
-      supabase.from('fundraising_donations')
-        .select('id, supporter_id, campaign_id, amount, refunded_amount, status, donation_date, created_at')
-        .eq('org_id', org.id)
-        .not('supporter_id', 'is', null),
-    ])
-    setSupporters(people || [])
-    setDonations(gifts || [])
-    setLoading(false)
-  }, [org?.id])
+  const summarised = useMemo(() => summariseSupporters(supporters, donations), [supporters, donations])
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    return summarised
+      .filter(s => !q || `${s.first_name || ''} ${s.last_name || ''} ${s.email || ''}`.toLowerCase().includes(q))
+      .sort((a, b) => b.total - a.total)
+  }, [summarised, search])
+  const unthanked = useMemo(() => donations.filter(d =>
+    d.supporter_id && !d.thank_you_sent_at && ['paid', 'recorded', 'partially_refunded'].includes(d.status)
+    && supporters.find(s => s.id === d.supporter_id)?.email
+    && !supporters.find(s => s.id === d.supporter_id)?.do_not_contact
+  ), [donations, supporters])
+  const campaignName = (id) => campaigns.find(c => c.id === id)?.name || 'Campaign'
 
-  useEffect(() => { load() }, [load])
-
-  const rows = useMemo(() => {
-    const summarised = summariseSupporters(supporters, donations)
-    const term = search.trim().toLowerCase()
-
-    const filtered = term
-      ? summarised.filter(s =>
-          [supporterName(s), s.email || '', s.phone || ''].join(' ').toLowerCase().includes(term))
-      : summarised
-
-    const sorted = [...filtered]
-    if (sort === 'total') sorted.sort((a, b) => b.total - a.total)
-    else if (sort === 'recent') sorted.sort((a, b) => (b.last || '').localeCompare(a.last || ''))
-    else sorted.sort((a, b) => supporterName(a).localeCompare(supporterName(b)))
-    return sorted
-  }, [supporters, donations, search, sort])
-
-  const stats = useMemo(() => {
-    const summarised = summariseSupporters(supporters, donations)
-    const givers = summarised.filter(s => s.count > 0)
-    const repeat = givers.filter(s => s.count > 1)
-    const now = new Date()
-    const monthStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`
-    const newThisMonth = supporters.filter(s => (s.created_at || '') >= monthStart).length
-    return {
-      total: supporters.length,
-      repeat: repeat.length,
-      giftAid: supporters.filter(s => s.gift_aid_status === 'declaration_held').length,
-      newThisMonth,
-    }
-  }, [supporters, donations])
-
-  const campaignName = useCallback(
-    id => campaigns.find(c => c.id === id)?.name || 'General',
-    [campaigns]
-  )
-
-  const chip = (labelText, value) => (
-    <div style={{
-      background: 'var(--surface)', border: `1px solid ${LS.border}`, borderRadius: 14,
-      padding: '13px 15px', minWidth: 0,
-    }}>
-      <div style={{ fontSize: 22, fontWeight: 800, color: LS.text, lineHeight: 1.1 }}>{value}</div>
-      <div style={{ fontSize: 11.5, color: LS.muted, marginTop: 3 }}>{labelText}</div>
-    </div>
-  )
-
-  if (loading) {
-    return <div style={{ padding: 40, textAlign: 'center', color: LS.muted, fontSize: 14 }}>Loading supporters…</div>
+  const run = async (key, fn) => {
+    setBusy(key); setError(''); setNotice('')
+    try { await fn(); if (onChanged) await onChanged() } catch (e) { setError(e.message || 'That did not work. Please try again.') }
+    setBusy('')
   }
-
-  if (!supporters.length) {
-    return (
-      <div style={{
-        padding: '48px 24px', textAlign: 'center', background: 'var(--surface)',
-        border: `1px solid ${LS.border}`, borderRadius: 16,
-      }}>
-        <div style={{
-          width: 52, height: 52, borderRadius: 16, background: LS.lavender,
-          display: 'grid', placeItems: 'center', margin: '0 auto 14px',
-        }}>
-          <IconGlyph name="people" color={LS.purpleDark} size={24} />
-        </div>
-        <div style={{ fontSize: 17, fontWeight: 800, color: LS.text, marginBottom: 6 }}>
-          No supporters yet
-        </div>
-        <div style={{ fontSize: 13.5, color: LS.muted, maxWidth: 340, margin: '0 auto', lineHeight: 1.5 }}>
-          Supporters are added automatically when you record a donation with a name.
-          There's nothing to set up here.
-        </div>
-      </div>
-    )
-  }
+  const thank = (d) => run(`thank-${d.id}`, async () => { await sendDonorEmail('thank_you', d.id, session); setNotice('Thank-you sent.') })
 
   return (
     <div>
-      <div style={{
-        display: 'grid',
-        gridTemplateColumns: isMobile ? '1fr 1fr' : 'repeat(4, 1fr)',
-        gap: 10, marginBottom: 16,
-      }}>
-        {chip('Supporters', stats.total)}
-        {chip('Gave more than once', stats.repeat)}
-        {chip('Gift Aid declarations', stats.giftAid)}
-        {chip('New this month', stats.newThisMonth)}
-      </div>
+      <p style={{ fontSize: 13.5, color: 'var(--text2)', lineHeight: 1.65, margin: '0 0 14px' }}>
+        Supporters are separate from young people and families — donor details stay with admins. Receipts confirm a gift and need no marketing consent; marketing email is a separate, explicit opt-in.
+      </p>
+      {error && <div role="alert" style={{ background: 'var(--danger-bg)', color: 'var(--danger-text)', borderRadius: 10, padding: '10px 12px', fontSize: 13.5, marginBottom: 10 }}>{error}</div>}
+      {notice && <div role="status" style={{ background: 'var(--ok-bg)', color: 'var(--ok-text)', borderRadius: 10, padding: '10px 12px', fontSize: 13.5, marginBottom: 10 }}>{notice}</div>}
 
-      <div style={{ display: 'flex', gap: 10, marginBottom: 14, flexWrap: 'wrap' }}>
-        <div style={{ position: 'relative', flex: 1, minWidth: 200 }}>
-          <div style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', display: 'flex' }}>
-            <IconGlyph name="search" color={LS.muted} size={15} />
-          </div>
-          <input
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-            placeholder="Search supporters…"
-            style={{
-              width: '100%', padding: '11px 13px 11px 34px', borderRadius: 11, fontSize: 14,
-              border: `1px solid ${LS.border}`, background: 'var(--surface)', color: LS.text,
-              outline: 'none', boxSizing: 'border-box', fontFamily: 'inherit',
-            }}
-          />
+      {unthanked.length > 0 && (
+        <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, padding: 16, marginBottom: 14 }}>
+          <h4 style={{ margin: '0 0 6px', fontSize: 15, fontWeight: 900, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 8 }}><OrbitIcon name="love" size={26} float />Waiting for a thank-you ({unthanked.length})</h4>
+          <p style={{ fontSize: 13.5, color: 'var(--text2)', margin: '0 0 10px', lineHeight: 1.6 }}>One tap sends the thank-you. Quick thanks are what bring supporters back.</p>
+          {unthanked.map(d => (
+            <div key={d.id} style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', borderTop: '1px solid var(--border)', padding: '8px 0' }}>
+              <span style={{ flex: 1, fontSize: 14, color: 'var(--text)' }}>{d.donor_name} · {money(d.amount)} · {campaignName(d.campaign_id)} · {d.donation_date}</span>
+              <button type="button" style={ghost} disabled={busy === `thank-${d.id}`} onClick={() => thank(d)}>{busy === `thank-${d.id}` ? 'Sending…' : 'Send thank-you'}</button>
+            </div>
+          ))}
         </div>
-        <select
-          value={sort}
-          onChange={e => setSort(e.target.value)}
-          style={{
-            padding: '11px 13px', borderRadius: 11, fontSize: 13.5, fontWeight: 700,
-            border: `1px solid ${LS.border}`, background: 'var(--surface)', color: LS.text,
-            fontFamily: 'inherit', cursor: 'pointer',
-          }}
-        >
-          <option value="total">Most given</option>
-          <option value="recent">Most recent</option>
-          <option value="name">Name</option>
-        </select>
-      </div>
-
-      {rows.length === 0 && (
-        <div style={{
-          padding: '34px 24px', textAlign: 'center', background: 'var(--surface)',
-          border: `1px solid ${LS.border}`, borderRadius: 16, color: LS.muted, fontSize: 14,
-        }}>No supporters match that search.</div>
       )}
 
-      <div style={{ display: 'grid', gap: 8 }}>
-        {rows.map((s, i) => {
-          const open = openId === s.id
-          const theirGifts = donations
-            .filter(d => d.supporter_id === s.id)
-            .sort((a, b) => (b.donation_date || b.created_at || '').localeCompare(a.donation_date || a.created_at || ''))
+      <input style={{ ...field, marginBottom: 12 }} value={search} onChange={e => setSearch(e.target.value)} placeholder="Search supporters…" aria-label="Search supporters" />
+      {!filtered.length && <div style={{ background: 'var(--surface)', border: '1px dashed var(--border)', borderRadius: 14, padding: 20, color: 'var(--text2)', fontSize: 14 }}><OrbitIcon name="searching" size={34} float style={{ display: 'block', marginBottom: 8 }} />No supporters yet. They appear here automatically when you record a named donation.</div>}
+      {filtered.map(s => {
+        const declaration = declarationsBySupporter[s.id]
+        const gifts = donations.filter(d => d.supporter_id === s.id)
+        const open = openId === s.id
+        return (
+          <div key={s.id} style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, padding: 14, marginBottom: 10 }}>
+            <button type="button" onClick={() => setOpenId(open ? null : s.id)} aria-expanded={open}
+              style={{ width: '100%', minHeight: 44, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', background: 'none', border: 'none', cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left', padding: 0 }}>
+              <span style={{ flex: 1, fontSize: 15, fontWeight: 800, color: 'var(--text)' }}>{supporterName(s)}</span>
+              {declaration?.valid
+                ? <span style={pill('var(--ok-bg)', 'var(--ok-text)')}>Gift Aid declaration on file</span>
+                : <span style={pill('var(--surface-hover)', 'var(--text2)')}>No declaration</span>}
+              {s.email_consent_status === 'marketing' && <span style={pill('var(--surface-hover)', 'var(--text2)')}>Marketing opt-in</span>}
+              {s.do_not_contact && <span style={pill('var(--danger-bg)', 'var(--danger-text)')}>Do not contact</span>}
+              <span style={{ fontSize: 14, color: 'var(--text2)' }}>{money(s.total)} · {s.count} gift{s.count === 1 ? '' : 's'}{s.last ? ` · last ${s.last}` : ''}</span>
+            </button>
+            {open && (
+              <SupporterDetail org={org} supporter={s} gifts={gifts} declaration={declaration} campaignName={campaignName}
+                supporters={summarised} mergeTarget={mergeTarget} setMergeTarget={setMergeTarget}
+                busy={busy} run={run} />
+            )}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
 
-          return (
-            <motion.div
-              key={s.id}
-              initial={{ opacity: 0, y: 5 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.2, delay: Math.min(i * 0.015, 0.2) }}
-              style={{ background: 'var(--surface)', border: `1px solid ${LS.border}`, borderRadius: 14, overflow: 'hidden' }}
-            >
-              <button
-                onClick={() => setOpenId(open ? null : s.id)}
-                style={{
-                  width: '100%', display: 'flex', alignItems: 'center', gap: 12,
-                  padding: '13px 14px', border: 'none', background: 'transparent',
-                  cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left',
-                }}
-              >
-                <div style={{
-                  width: 38, height: 38, borderRadius: 11, background: LS.lavender, flexShrink: 0,
-                  display: 'grid', placeItems: 'center', fontSize: 14, fontWeight: 800, color: LS.purpleDark,
-                }}>
-                  {supporterName(s).slice(0, 1).toUpperCase()}
-                </div>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{
-                    fontSize: 14.5, fontWeight: 800, color: LS.text,
-                    overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-                  }}>
-                    {supporterName(s)}
-                    {s.gift_aid_status === 'declaration_held' && (
-                      <span style={{
-                        marginLeft: 7, padding: '2px 7px', borderRadius: 999, fontSize: 10.5,
-                        fontWeight: 700, background: 'var(--ok-bg)', color: LS.success,
-                      }}>Gift Aid</span>
-                    )}
-                  </div>
-                  <div style={{ fontSize: 12, color: LS.muted, marginTop: 2 }}>
-                    {s.count} donation{s.count === 1 ? '' : 's'}
-                    {s.last && ` · last ${fmtDate(s.last)}`}
-                  </div>
-                </div>
-                <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                  <div style={{ fontSize: 16, fontWeight: 800, color: LS.success }}>{money(s.total)}</div>
-                </div>
-              </button>
+function SupporterDetail({ org, supporter: s, gifts, declaration, campaignName, supporters, mergeTarget, setMergeTarget, busy, run }) {
+  const [form, setForm] = useState({
+    email: s.email || '', phone: s.phone || '',
+    address_line1: s.address_line1 || '', city: s.city || '', postcode: s.postcode || '', country: s.country || 'United Kingdom',
+    email_consent_status: s.email_consent_status || 'unknown', do_not_contact: !!s.do_not_contact,
+  })
+  const set = (patch) => setForm(prev => ({ ...prev, ...patch }))
+  const save = () => run(`save-${s.id}`, async () => {
+    await updateSupporter(org.id, s.id, {
+      email: form.email.trim().toLowerCase() || null, phone: form.phone.trim() || null,
+      address_line1: form.address_line1.trim() || null, city: form.city.trim() || null,
+      postcode: form.postcode.trim().toUpperCase() || null, country: form.country,
+      email_consent_status: form.email_consent_status, do_not_contact: form.do_not_contact,
+    })
+  })
+  const merge = () => run(`merge-${s.id}`, async () => {
+    if (!mergeTarget) throw new Error('Choose the supporter record to keep.')
+    await mergeSupporters(org.id, mergeTarget, s.id)
+  })
 
-              {open && (
-                <div style={{ borderTop: `1px solid ${LS.border}`, padding: '13px 14px', background: LS.bg }}>
-                  <div style={{ display: 'grid', gap: 5, marginBottom: 12 }}>
-                    {s.email && <div style={{ fontSize: 13, color: LS.text }}>{s.email}</div>}
-                    {s.phone && <div style={{ fontSize: 13, color: LS.text }}>{s.phone}</div>}
-                    {s.first && (
-                      <div style={{ fontSize: 12.5, color: LS.muted }}>
-                        First gave {fmtDate(s.first)}
-                      </div>
-                    )}
-                    {!s.email && !s.phone && (
-                      <div style={{ fontSize: 12.5, color: LS.muted }}>No contact details recorded.</div>
-                    )}
-                  </div>
-
-                  {s.campaigns.length > 0 && (
-                    <div style={{ marginBottom: 12 }}>
-                      <div style={{ fontSize: 11, fontWeight: 700, color: LS.muted, marginBottom: 6, letterSpacing: 0.3 }}>
-                        SUPPORTS
-                      </div>
-                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                        {s.campaigns.map(cid => (
-                          <span key={cid} style={{
-                            padding: '4px 10px', borderRadius: 999, fontSize: 12,
-                            fontWeight: 700, background: LS.lavender, color: LS.purpleDark,
-                          }}>{campaignName(cid)}</span>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  <div style={{ fontSize: 11, fontWeight: 700, color: LS.muted, marginBottom: 6, letterSpacing: 0.3 }}>
-                    DONATIONS
-                  </div>
-                  <div style={{ display: 'grid', gap: 4 }}>
-                    {theirGifts.slice(0, 8).map(d => (
-                      <div key={d.id} style={{
-                        display: 'flex', alignItems: 'center', gap: 8,
-                        fontSize: 12.5, color: LS.text,
-                      }}>
-                        <span style={{ fontWeight: 800, minWidth: 56 }}>{money(d.amount)}</span>
-                        <span style={{ color: LS.muted, flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {campaignName(d.campaign_id)}
-                        </span>
-                        <span style={{ color: LS.muted, flexShrink: 0 }}>
-                          {fmtDate(d.donation_date || d.created_at)}
-                        </span>
-                      </div>
-                    ))}
-                    {theirGifts.length > 8 && (
-                      <div style={{ fontSize: 12, color: LS.muted, marginTop: 3 }}>
-                        and {theirGifts.length - 8} more
-                      </div>
-                    )}
-                  </div>
-
-                  {s.notes && (
-                    <div style={{
-                      marginTop: 12, padding: '9px 11px', borderRadius: 9,
-                      background: 'var(--surface)', border: `1px solid ${LS.border}`,
-                      fontSize: 12.5, color: LS.text, lineHeight: 1.5,
-                    }}>{s.notes}</div>
-                  )}
-                </div>
-              )}
-            </motion.div>
-          )
-        })}
+  return (
+    <div style={{ marginTop: 12, borderTop: '1px solid var(--border)', paddingTop: 12 }}>
+      <div style={{ fontSize: 13.5, lineHeight: 1.65, color: 'var(--text2)' }}>
+        {declaration?.valid
+          ? `Gift Aid declaration on file since ${declaration.declaration_date} (${declaration.scope === 'all' ? 'past 4 years and future gifts' : declaration.scope === 'single' ? 'single gift' : 'this and future gifts'}).`
+          : 'No valid Gift Aid declaration. A declaration needs the donor’s full name, home address including postcode, and confirmation they pay UK tax. Add one from the Gift Aid queue when a gift is waiting.'}
       </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 8, marginTop: 12 }}>
+        <input style={field} value={form.email} onChange={e => set({ email: e.target.value })} placeholder="Email" aria-label="Email" />
+        <input style={field} value={form.phone} onChange={e => set({ phone: e.target.value })} placeholder="Phone (optional)" aria-label="Phone" />
+        <input style={field} value={form.address_line1} onChange={e => set({ address_line1: e.target.value })} placeholder="House name/number and street" aria-label="Home address" />
+        <input style={field} value={form.city} onChange={e => set({ city: e.target.value })} placeholder="Town / city" aria-label="Town or city" />
+        <input style={field} value={form.postcode} onChange={e => set({ postcode: e.target.value })} placeholder="Postcode" aria-label="Postcode" />
+        <select style={field} value={form.email_consent_status} onChange={e => set({ email_consent_status: e.target.value })} aria-label="Email consent">
+          <option value="unknown">Email consent: not asked</option>
+          <option value="transactional_only">Receipts only</option>
+          <option value="marketing">Marketing opt-in</option>
+          <option value="unsubscribed">Unsubscribed</option>
+        </select>
+      </div>
+      <label style={{ display: 'flex', gap: 10, alignItems: 'center', cursor: 'pointer', marginTop: 10, fontSize: 13.5, color: 'var(--text)' }}>
+        <input type="checkbox" checked={form.do_not_contact} onChange={e => set({ do_not_contact: e.target.checked })} />
+        Do not contact this supporter
+      </label>
+      <button type="button" style={{ minHeight: 44, padding: '10px 18px', borderRadius: 10, border: 'none', background: LS.primary, color: '#fff', fontWeight: 800, fontSize: 14, cursor: 'pointer', fontFamily: 'inherit', marginTop: 12 }} disabled={busy === `save-${s.id}`} onClick={save}>
+        {busy === `save-${s.id}` ? 'Saving…' : 'Save supporter'}
+      </button>
+
+      <h5 style={{ margin: '16px 0 8px', fontSize: 13.5, fontWeight: 900, color: 'var(--text)' }}>Gift history</h5>
+      {gifts.length ? gifts.map(d => (
+        <div key={d.id} style={{ fontSize: 13.5, color: 'var(--text2)', padding: '4px 0', borderTop: '1px solid var(--border)' }}>
+          {d.donation_date} · {money(d.amount - (d.refunded_amount || 0))} · {campaignName(d.campaign_id)}{d.gift_aid ? ' · Gift Aid' : ''}{d.thank_you_sent_at ? ' · thanked' : ''}
+        </div>
+      )) : <div style={{ fontSize: 13.5, color: 'var(--text2)' }}>No gifts recorded yet.</div>}
+
+      <h5 style={{ margin: '16px 0 8px', fontSize: 13.5, fontWeight: 900, color: 'var(--text)' }}>Duplicate record?</h5>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <select style={{ ...field, flex: '1 1 220px' }} value={mergeTarget} onChange={e => setMergeTarget(e.target.value)} aria-label="Merge into">
+          <option value="">Merge this record into…</option>
+          {supporters.filter(x => x.id !== s.id).map(x => <option key={x.id} value={x.id}>{supporterName(x)}</option>)}
+        </select>
+        <button type="button" style={ghost} disabled={!mergeTarget || busy === `merge-${s.id}`} onClick={merge}>{busy === `merge-${s.id}` ? 'Merging…' : 'Merge'}</button>
+      </div>
+      <p style={{ fontSize: 12.5, color: 'var(--text-faint)', lineHeight: 1.6 }}>Merging moves gifts and declarations to the record you keep and marks this one merged — nothing is deleted.</p>
     </div>
   )
 }

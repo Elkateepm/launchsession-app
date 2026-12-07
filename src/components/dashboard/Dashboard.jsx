@@ -36,7 +36,6 @@ import MedicalAlerts from '../medical/MedicalAlerts'
 import RiskAssessments from '../riskassessments/RiskAssessments'
 import ImpactOutcomes from '../impact/ImpactOutcomes'
 import Fundraising from '../fundraising/Fundraising'
-import FundraisingGate from '../fundraising/FundraisingGate'
 // The HR module is now the HR home screen: dashboard, needs-attention, the
 // people directory and the audit trail. HRCentre remains for its invite modal.
 import HR from '../hr/HRHome' 
@@ -1400,7 +1399,7 @@ export default function Dashboard({ session, org }) {
           {/* ── GROWTH PACK ── */}
           {effectiveTab === 'reports'         && (hasModule('reports')         ? <Reports org={org} session={session} userProfile={userProfile} onNavigate={handleSetTab} initialReport={openReportKey} initialMapFocus={mapFocus} />                                : <LockedModule moduleKey="reports"         label="Reports"           icon="📊" onNavigate={handleSetTab} onTrial={onTrial} />)}
           {effectiveTab === 'impact_outcomes' && (hasModule('impact_outcomes') ? <ImpactOutcomes org={org} session={session} isAdmin={isAdmin} onNavigate={handleSetTab} canSeeReports={hasModule('reports')} />                        : <LockedModule moduleKey="impact_outcomes" label="Impact & Outcomes" icon="🌱" onNavigate={handleSetTab} onTrial={onTrial} />)}
-          {effectiveTab === 'fundraising'     && (hasModule('fundraising')     ? <FundraisingGate org={org} session={session}><Fundraising org={org} session={session} isAdmin={isAdmin} /></FundraisingGate>                           : <LockedModule moduleKey="fundraising"     label="Fundraising"       icon="💷" onNavigate={handleSetTab} onTrial={onTrial} />)}
+          {effectiveTab === 'fundraising'     && (hasModule('fundraising')     ? <Fundraising org={org} session={session} isAdmin={isAdmin} />                           : <LockedModule moduleKey="fundraising"     label="Fundraising"       icon="💷" onNavigate={handleSetTab} onTrial={onTrial} />)}
 
           {/* ── OPERATIONS PACK ── */}
           {/* HR, Payments and Resource Booking are rendered inside Office below. */}

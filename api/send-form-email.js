@@ -5,6 +5,7 @@ import { birthdayEmail, canWishNow, cleanNote, hasParentEmail, londonToday, next
 import { handleWhatsapp } from '../src/lib/whatsappCloud.js'
 import { DEFAULT_SUPPORT_INBOX, cleanSupportMessage, supportEmail } from '../src/lib/supportMessage.js'
 import { sendPublicEnquiry } from '../src/server/publicEnquiry.js'
+import { donationReceiptEmail, thankYouEmail, declarationRequestEmail } from '../src/lib/fundraisingEmail.js'
 
 
 // Server-generated notification copy — the frontend only ever sends an
@@ -744,6 +745,102 @@ export default async function handler(req, res) {
     // the same 12-function Hobby cap. The browser sends only the young
     // person's id and an optional personal line; who is asking, whether they
     // may, and where the email goes are all decided here. ──
+    if (req.body?.type === 'fundraising_receipt' || req.body?.type === 'fundraising_thank_you' || req.body?.type === 'fundraising_declaration_request') {
+      // Transactional donor email. Admin-only: donor addresses are money-gated
+      // data, and the address always comes from the supporter record, never
+      // the request. Claim-then-send on the donation row stops double sends.
+      if (await refuseIfReadOnly(res, adminClient, profile.org_id, user.id)) return
+      if (!['owner', 'admin'].includes(profile.role)) {
+        return res.status(403).json({ error: 'Only organisation admins can send donor emails.' })
+      }
+      const donationId = String(req.body.donation_id || '')
+      if (!/^[0-9a-f-]{36}$/i.test(donationId)) return res.status(400).json({ error: 'Missing donation_id' })
+      const isReceipt = req.body.type === 'fundraising_receipt'
+      const isDeclarationRequest = req.body.type === 'fundraising_declaration_request'
+      const stampField = isReceipt ? 'receipt_sent_at' : 'thank_you_sent_at'
+      const { data: donation } = await adminClient.from('fundraising_donations')
+        .select('id, org_id, campaign_id, supporter_id, donor_name, amount, net_amount, donation_date, reference, gift_aid, status')
+        .eq('id', donationId).eq('org_id', profile.org_id).maybeSingle()
+      if (!donation) return res.status(404).json({ error: 'Not found in your organisation.' })
+      if (!donation.supporter_id) return res.status(400).json({ error: 'This donation has no supporter to email.' })
+      const { data: supporter } = await adminClient.from('fundraising_supporters')
+        .select('id, first_name, last_name, email, do_not_contact, marketing_consent')
+        .eq('id', donation.supporter_id).eq('org_id', profile.org_id).maybeSingle()
+      if (!supporter?.email) return res.status(400).json({ error: 'There is no email address for this supporter.' })
+      if (supporter.do_not_contact) return res.status(400).json({ error: 'This supporter has asked not to be contacted.' })
+
+      const sentAt = new Date().toISOString()
+      // Declaration requests may be re-sent (a donor can miss the first one),
+      // so they skip the claim-then-send stamp; receipts and thank-yous keep it.
+      let claim = { id: donation.id }
+      if (!isDeclarationRequest) {
+        const claimRes = await adminClient.from('fundraising_donations')
+          .update({ [stampField]: sentAt }).eq('id', donation.id).is(stampField, null).select('id').maybeSingle()
+        if (claimRes.error) {
+          console.error('send-form-email(fundraising): claim failed', claimRes.error.message)
+          return res.status(500).json({ error: 'The email could not be sent. Please try again.' })
+        }
+        claim = claimRes.data
+        if (!claim) return res.status(409).json({ error: isReceipt ? 'A receipt has already been sent for this donation.' : 'This supporter has already been thanked for this donation.', already: true })
+      }
+
+      const [{ data: org }, { data: campaign }] = await Promise.all([
+        adminClient.from('organisations')
+          .select('name, primary_color, logo_url, email_logo_url, branding_enabled, email_sender_name, email_footer_text, contact_email, charity_number')
+          .eq('id', profile.org_id).maybeSingle(),
+        donation.campaign_id
+          ? adminClient.from('fundraising_campaigns').select('name, thank_you_message').eq('id', donation.campaign_id).maybeSingle()
+          : Promise.resolve({ data: null }),
+      ])
+      const donorName = [supporter.first_name, supporter.last_name].filter(Boolean).join(' ') || donation.donor_name
+      const args = {
+        orgName: org?.name || 'Your organisation',
+        donorName,
+        amount: donation.net_amount ?? donation.amount,
+        campaignName: campaign?.name,
+        date: donation.donation_date,
+        reference: donation.reference,
+        giftAid: donation.gift_aid,
+        charityNumber: org?.charity_number,
+        thankYouMessage: campaign?.thank_you_message,
+      }
+      const email = isReceipt ? donationReceiptEmail(args) : isDeclarationRequest ? declarationRequestEmail(args) : thankYouEmail(args)
+
+      let ok = false
+      try {
+        const { data: r, error: fnErr } = await adminClient.functions.invoke('send-volunteer-broadcast', {
+          body: {
+            recipients: [{ email: String(supporter.email).trim() }],
+            subject: email.subject,
+            preheader: isReceipt ? `Your donation receipt from ${org?.name || 'us'}` : `Thank you from ${org?.name || 'us'}`,
+            body_html: email.html,
+            prerendered: true,
+            org_name: org?.name || 'Your organisation',
+            org_color: org?.primary_color,
+            org_logo: org?.email_logo_url || org?.logo_url,
+            branded: org?.branding_enabled === true,
+            org_sender_name: org?.email_sender_name || '',
+            org_footer_text: org?.email_footer_text || '',
+            ...(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(org?.contact_email || '') ? { reply_to: org.contact_email } : {}),
+          },
+        })
+        ok = !fnErr && (r?.results || [])[0]?.ok === true
+        if (!ok) console.error('send-form-email(fundraising): send failed', fnErr?.message || (r?.results || [])[0]?.error)
+      } catch (sendErr) {
+        console.error('send-form-email(fundraising): send threw', sendErr?.message || sendErr)
+      }
+      if (!ok) {
+        if (!isDeclarationRequest) await adminClient.from('fundraising_donations').update({ [stampField]: null }).eq('id', donation.id)
+        return res.status(502).json({ error: 'The email could not be sent. Please try again in a minute.' })
+      }
+      await adminClient.from('fundraising_audit_log').insert({
+        org_id: profile.org_id, actor_id: user.id, actor_role: profile.role,
+        action: isReceipt ? 'receipt_sent' : isDeclarationRequest ? 'declaration_requested' : 'thank_you_sent', entity_type: 'donation', entity_id: donation.id,
+        detail: { supporter_id: supporter.id },
+      })
+      return res.status(200).json({ success: true, sent_at: sentAt })
+    }
+
     if (req.body?.type === 'birthday_email') {
       // Sent and logged with the service key, which skips the database's
       // read-only lock, so it is checked here.

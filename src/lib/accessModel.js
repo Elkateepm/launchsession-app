@@ -27,7 +27,7 @@ export const LEVEL_SHORT = { none: 'None', view: 'View', edit: 'Full' }
 // anyone -- module_access_legacy_default() and enforce_module_grant_rules()
 // in the database say the same. Raising a safeguarding concern is not
 // "seeing" it: anyone on the team can always raise one.
-export const SENSITIVE_KEYS = ['safeguarding', 'medical_alerts', 'payments', 'hr', 'hr_sensitive']
+export const SENSITIVE_KEYS = ['safeguarding', 'medical_alerts', 'payments', 'fundraising', 'hr', 'hr_sensitive']
 export const isSensitive = key => SENSITIVE_KEYS.includes(key)
 
 export const ACCESS_GROUPS = [
@@ -36,7 +36,7 @@ export const ACCESS_GROUPS = [
   { key: 'insights', label: 'Insights', modules: ['reports', 'impact_outcomes'] },
   {
     key: 'sensitive', label: 'Sensitive information', sensitive: true, modules: SENSITIVE_KEYS,
-    note: 'Staff can only see these if an admin turns them on. Anyone can still raise a safeguarding concern, and sees only the concerns they raised.',
+    note: 'Staff can only see these if an admin turns them on. Anyone can still raise a safeguarding concern, and sees only the concerns they raised. Fundraising donor details, exports and refunds stay with admins; staff Full access there records event cash only.',
   },
 ]
 
@@ -64,6 +64,10 @@ export function orgHasModule(org, key) {
 export function standardLevel(role, key) {
   if (isAdminRole(role)) return 'edit'
   if (key === 'hr' || key === 'hr_sensitive') return 'none'
+  // Fundraising: managers see totals and work the grants pipeline by default;
+  // donor details, exports and refunds stay admin-only in the database at
+  // every level. Mirrors module_access_legacy_default().
+  if (key === 'fundraising' && role === 'manager') return 'view'
   if (role === 'staff' && isSensitive(key)) return 'none'
   return 'edit'
 }

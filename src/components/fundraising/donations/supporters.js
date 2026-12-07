@@ -23,6 +23,7 @@ export async function listSupporters(orgId, { search } = {}) {
     .from('fundraising_supporters')
     .select('*')
     .eq('org_id', orgId)
+    .is('merged_into_id', null)
     .order('created_at', { ascending: false })
 
   if (search) {
@@ -149,4 +150,42 @@ export function summariseSupporters(supporters, donations) {
   })
 
   return [...byId.values()].map(r => ({ ...r, campaigns: [...r.campaigns] }))
+}
+
+export async function updateSupporter(orgId, supporterId, fields) {
+  const { error } = await supabase
+    .from('fundraising_supporters')
+    .update({ ...fields, updated_at: new Date().toISOString() })
+    .eq('id', supporterId)
+    .eq('org_id', orgId)
+  if (error) throw error
+}
+
+// Merge a duplicate supporter into the record that stays: gifts and
+// declarations move, the duplicate is marked merged (never deleted, so the
+// audit trail keeps its shape), and missing contact details fill gaps.
+export async function mergeSupporters(orgId, keepId, duplicateId) {
+  const { data: dup } = await supabase
+    .from('fundraising_supporters').select('*').eq('id', duplicateId).eq('org_id', orgId).single()
+  const { data: keep } = await supabase
+    .from('fundraising_supporters').select('*').eq('id', keepId).eq('org_id', orgId).single()
+  if (!dup || !keep) throw new Error('Supporter not found')
+
+  const fill = {}
+  for (const f of ['email', 'phone', 'address_line1', 'address_line2', 'city', 'postcode', 'country']) {
+    if (!keep[f] && dup[f]) fill[f] = dup[f]
+  }
+  if (Object.keys(fill).length) await updateSupporter(orgId, keepId, fill)
+
+  const { error: dErr } = await supabase.from('fundraising_donations')
+    .update({ supporter_id: keepId }).eq('supporter_id', duplicateId).eq('org_id', orgId)
+  if (dErr) throw dErr
+  const { error: gErr } = await supabase.from('gift_aid_declarations')
+    .update({ supporter_id: keepId }).eq('supporter_id', duplicateId).eq('org_id', orgId)
+  if (gErr) throw gErr
+  await updateSupporter(orgId, duplicateId, { merged_into_id: keepId })
+  await supabase.rpc('log_fundraising_action', {
+    p_action: 'supporter_merged', p_entity_type: 'supporter', p_entity_id: keepId,
+    p_reason: `Merged duplicate supporter ${duplicateId}`,
+  })
 }
