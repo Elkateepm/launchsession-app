@@ -5,6 +5,7 @@ import { LS } from '../fundraisingShared'
 import { todayInLondon } from '../../../lib/today'
 import { giftAidDeclarationText, reclaimFor, GIFT_AID_WORDING_VERSION } from '../../../lib/giftAid'
 import { sendDonorEmail } from '../../../lib/fundraisingClient'
+import { useIsMobile } from '../../../hooks/useIsMobile'
 
 const ADMIN_METHODS = [
   { key: 'cash', label: 'Cash' },
@@ -23,6 +24,7 @@ const label = { display: 'block', fontSize: 12.5, fontWeight: 700, color: 'var(-
 // the single event-cash screen: amount, campaign, method, date — no donor
 // fields, no ledger read-back.
 export default function RecordDonationDrawer({ org, session, campaigns = [], supporters = [], declarationsBySupporter = {}, initialCampaignId, staffMode = false, onClose, onSaved }) {
+  const isMobile = useIsMobile()
   const [amount, setAmount] = useState('')
   const [campaignId, setCampaignId] = useState(initialCampaignId || campaigns[0]?.id || '')
   const [method, setMethod] = useState('cash')
@@ -127,13 +129,20 @@ export default function RecordDonationDrawer({ org, session, campaigns = [], sup
   }
 
   return (
-    <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.45)', zIndex: 1100, display: 'flex', justifyContent: 'flex-end' }} onClick={onClose}>
+    <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.45)', zIndex: 1100, display: 'flex', justifyContent: isMobile ? 'center' : 'flex-end', alignItems: isMobile ? 'flex-end' : 'stretch' }} onClick={onClose}>
       <motion.div
-        initial={{ x: 40, opacity: 0 }} animate={{ x: 0, opacity: 1 }}
+        initial={isMobile ? { y: 60, opacity: 0 } : { x: 40, opacity: 0 }} animate={isMobile ? { y: 0, opacity: 1 } : { x: 0, opacity: 1 }}
         onClick={e => e.stopPropagation()}
-        style={{ background: 'var(--surface)', width: 'min(480px, 100vw)', height: '100%', overflowY: 'auto', padding: 22, boxSizing: 'border-box' }}
+        style={isMobile ? {
+          // Bottom sheet: full width, capped height, rounded top corners.
+          // No bottom padding — the sticky footer owns the bottom edge.
+          background: 'var(--surface)', width: '100%', maxHeight: '92dvh', overflowY: 'auto',
+          padding: '10px 22px 0', boxSizing: 'border-box',
+          borderTopLeftRadius: 20, borderTopRightRadius: 20,
+        } : { background: 'var(--surface)', width: 'min(480px, 100vw)', height: '100%', overflowY: 'auto', padding: 22, boxSizing: 'border-box' }}
         role="dialog" aria-modal="true" aria-label={staffMode ? 'Record event cash' : 'Record a donation'}
       >
+        {isMobile && <div data-testid="drag-handle" aria-hidden="true" style={{ width: 40, height: 4, borderRadius: 999, background: 'var(--border)', margin: '0 auto 12px' }} />}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <h3 style={{ margin: 0, fontSize: 18, fontWeight: 900, color: 'var(--text)' }}>{staffMode ? 'Record event cash' : 'Record a donation'}</h3>
           <button type="button" onClick={onClose} aria-label="Close" style={{ minWidth: 44, minHeight: 44, border: 'none', background: 'none', fontSize: 20, cursor: 'pointer', color: 'var(--text2)' }}>×</button>
@@ -267,13 +276,20 @@ export default function RecordDonationDrawer({ org, session, campaigns = [], sup
             )}
 
             {error && <div role="alert" style={{ fontSize: 13.5, color: 'var(--danger-text)', background: 'var(--danger-bg)', borderRadius: 10, padding: '10px 12px', marginTop: 16, lineHeight: 1.6 }}>{error}</div>}
-            <div style={{ display: 'flex', gap: 8, marginTop: 20 }}>
-              <button type="button" onClick={save} disabled={saving} style={{ minHeight: 48, padding: '12px 22px', borderRadius: 12, border: 'none', background: LS.primary, color: '#fff', fontWeight: 800, fontSize: 15, cursor: saving ? 'default' : 'pointer', fontFamily: 'inherit', opacity: saving ? 0.65 : 1 }}>
+            {isMobile && staffMode && <p style={{ fontSize: 12.5, color: 'var(--text-faint)', lineHeight: 1.6, marginTop: 14 }}>Event cash is recorded anonymously and logged with your name for the audit trail. An admin can add donor details later if needed.</p>}
+            <div style={isMobile ? {
+              position: 'sticky', bottom: 0, display: 'flex', gap: 8,
+              // Negative side margins run the footer edge to edge; the
+              // safe-area padding keeps the buttons clear of the home bar.
+              margin: '20px -22px 0', padding: '12px 22px calc(12px + env(safe-area-inset-bottom, 0px))',
+              background: 'var(--surface)', borderTop: '1px solid var(--border)',
+            } : { display: 'flex', gap: 8, marginTop: 20 }}>
+              <button type="button" onClick={save} disabled={saving} style={{ minHeight: 48, padding: '12px 22px', borderRadius: 12, border: 'none', background: LS.primary, color: '#fff', fontWeight: 800, fontSize: 15, cursor: saving ? 'default' : 'pointer', fontFamily: 'inherit', opacity: saving ? 0.65 : 1, ...(isMobile ? { flex: 1 } : null) }}>
                 {saving ? 'Recording…' : 'Record donation'}
               </button>
-              <button type="button" onClick={onClose} disabled={saving} style={{ minHeight: 48, padding: '12px 18px', borderRadius: 12, border: '1.5px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', fontWeight: 700, fontSize: 14, cursor: 'pointer', fontFamily: 'inherit' }}>Cancel</button>
+              <button type="button" onClick={onClose} disabled={saving} style={{ minHeight: 48, padding: '12px 18px', borderRadius: 12, border: '1.5px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', fontWeight: 700, fontSize: 14, cursor: 'pointer', fontFamily: 'inherit', ...(isMobile ? { flexShrink: 0 } : null) }}>Cancel</button>
             </div>
-            {staffMode && <p style={{ fontSize: 12.5, color: 'var(--text-faint)', lineHeight: 1.6, marginTop: 14 }}>Event cash is recorded anonymously and logged with your name for the audit trail. An admin can add donor details later if needed.</p>}
+            {!isMobile && staffMode && <p style={{ fontSize: 12.5, color: 'var(--text-faint)', lineHeight: 1.6, marginTop: 14 }}>Event cash is recorded anonymously and logged with your name for the audit trail. An admin can add donor details later if needed.</p>}
           </>
         )}
       </motion.div>

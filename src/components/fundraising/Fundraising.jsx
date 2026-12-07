@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { LS } from './fundraisingShared'
@@ -16,6 +16,7 @@ import ImportPanel from './donations/ImportPanel'
 import ReportsPanel from './donations/ReportsPanel'
 import RecordDonationDrawer from './donations/RecordDonationDrawer'
 import OrbitIcon from '../orbit/OrbitIcon'
+import { usePrefersReducedMotion } from '../hub/MobileHomeNav'
 
 // Fundraising v1: money in, supporters thanked, grants tracked. Capabilities
 // come from the database (fundraising_capabilities) and are enforced there by
@@ -33,6 +34,19 @@ const card = { background: 'var(--surface)', border: '1px solid var(--border)', 
 const pill = (bg, color) => ({ display: 'inline-block', padding: '2px 9px', borderRadius: 999, fontSize: 11.5, fontWeight: 800, background: bg, color })
 
 const TAB_LABELS = { overview: 'Overview', campaigns: 'Donations & Campaigns', supporters: 'Supporters', gift_aid: 'Gift Aid', grants: 'Grants Pipeline' }
+
+// Centres the active chip in a swipeable row so the current section is
+// always on screen — the same approach as the Home shortcuts bar. Guarded
+// because jsdom has no layout and older webviews may lack scrollTo.
+function scrollChipIntoView(row, selector, reduced) {
+  if (!row || typeof row.scrollTo !== 'function') return
+  const chip = row.querySelector(selector)
+  if (!chip) return
+  row.scrollTo({
+    left: chip.offsetLeft - row.clientWidth / 2 + chip.clientWidth / 2,
+    behavior: reduced ? 'auto' : 'smooth',
+  })
+}
 
 export function campaignSlug(orgName, campaignName) {
   const base = `${orgName || ''} ${campaignName || ''}`.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'donate'
@@ -77,6 +91,11 @@ export default function Fundraising({ org, session, isAdmin }) {
   const [detailId, setDetailId] = useState(null)
   const [trackerRefresh, setTrackerRefresh] = useState(0)
   const [sessionRecorded, setSessionRecorded] = useState(0)
+  const reducedMotion = usePrefersReducedMotion()
+  const tabBarRef = useRef(null)
+  const tabRowRef = useRef(null)
+  const grantsRowRef = useRef(null)
+  const [tabBarPinned, setTabBarPinned] = useState(false)
 
   const load = useCallback(async () => {
     if (!org?.id) return
@@ -145,6 +164,35 @@ export default function Fundraising({ org, session, isAdmin }) {
   const activeTab = tabs.includes(tab) ? tab : tabs[0]
   const detail = campaigns.find(c => c.id === detailId)
 
+  // On phones the tab rows swipe sideways instead of wrapping; keep the
+  // active chip on screen whenever it changes. Desktop rows wrap, so
+  // there is nothing to scroll there.
+  useEffect(() => {
+    if (isMobile) scrollChipIntoView(tabRowRef.current, `[data-tab="${activeTab}"]`, reducedMotion)
+  }, [isMobile, activeTab, reducedMotion])
+  useEffect(() => {
+    if (isMobile) scrollChipIntoView(grantsRowRef.current, `[data-grants-sub="${grantsSub}"]`, reducedMotion)
+  }, [isMobile, grantsSub, reducedMotion])
+
+  // The mobile tab bar sticks to the top of the scroll region; once stuck
+  // it picks up a blurred background and shadow (the Home shortcuts bar
+  // treatment) so content sliding underneath stays readable.
+  useEffect(() => {
+    if (!isMobile) { setTabBarPinned(false); return }
+    const scroller = document.getElementById('ls-main-scroll')
+    if (!scroller) return
+    let raf = 0
+    const update = () => {
+      raf = 0
+      const bar = tabBarRef.current
+      if (bar) setTabBarPinned(bar.getBoundingClientRect().top <= scroller.getBoundingClientRect().top + 1)
+    }
+    const onScroll = () => { if (!raf) raf = requestAnimationFrame(update) }
+    update()
+    scroller.addEventListener('scroll', onScroll, { passive: true })
+    return () => { scroller.removeEventListener('scroll', onScroll); if (raf) cancelAnimationFrame(raf) }
+  }, [isMobile, loading, caps])
+
   const prompts = useMemo(() => {
     if (!caps?.aggregates) return []
     const aggCampaigns = Object.fromEntries((aggregates?.campaigns || []).map(c => [c.campaign_id, c]))
@@ -190,23 +238,49 @@ export default function Fundraising({ org, session, isAdmin }) {
 
   return (
     <div style={{ padding: isMobile ? '14px 12px 90px' : '20px 22px 40px', maxWidth: 1180, margin: '0 auto' }}>
-      <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start', flexWrap: 'wrap', marginBottom: 14 }}>
+      <div style={isMobile ? { marginBottom: 14 } : { display: 'flex', gap: 12, alignItems: 'flex-start', flexWrap: 'wrap', marginBottom: 14 }}>
         <div style={{ flex: 1, minWidth: 240 }}>
           <h2 style={{ margin: 0, fontSize: 24, fontWeight: 900, color: 'var(--text)' }}>Fundraising</h2>
           <div style={{ fontSize: 13.5, color: 'var(--text2)', marginTop: 3 }}>Money in, supporters thanked, grants tracked.</div>
           {!caps.donor_details && <div style={{ fontSize: 12.5, color: 'var(--text-faint)', marginTop: 3 }}>You see totals and the grants pipeline. Donor details, exports and refunds stay with admins.</div>}
         </div>
-        {caps.record_donations && <button type="button" style={btn} onClick={() => { setRecordCampaignId(null); setShowRecord(true) }}>Record donation</button>}
-        {caps.manage_campaigns && <button type="button" style={ghost} onClick={() => setShowCreate(true)}>New campaign</button>}
+        {/* On phones the actions get their own row under the title: Record
+            donation wide under the thumb, New campaign beside it. On
+            desktop display:contents dissolves the wrapper, so the header
+            layout is exactly as before. */}
+        <div style={isMobile ? { display: 'flex', gap: 8, marginTop: 12 } : { display: 'contents' }}>
+          {caps.record_donations && <button type="button" style={isMobile ? { ...btn, flex: 1, minHeight: 48 } : btn} onClick={() => { setRecordCampaignId(null); setShowRecord(true) }}>Record donation</button>}
+          {caps.manage_campaigns && <button type="button" style={isMobile ? { ...ghost, minHeight: 48, flexShrink: 0, flex: caps.record_donations ? undefined : 1 } : ghost} onClick={() => setShowCreate(true)}>New campaign</button>}
+        </div>
       </div>
 
-      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 16 }} role="tablist" aria-label="Fundraising sections">
-        {tabs.map(t => (
-          <button key={t} type="button" role="tab" aria-selected={activeTab === t} onClick={() => { setTab(t); setDetailId(null) }}
-            style={{ minHeight: 44, padding: '9px 16px', borderRadius: 999, border: `1.5px solid ${activeTab === t ? LS.primary : 'var(--border)'}`, background: activeTab === t ? LS.primary : 'var(--surface)', color: activeTab === t ? '#fff' : 'var(--text)', fontWeight: 800, fontSize: 13.5, cursor: 'pointer', fontFamily: 'inherit' }}>
-            {TAB_LABELS[t]}
-          </button>
-        ))}
+      {/* Inline styles cannot hide a scrollbar in WebKit; the mobile rows
+          still swipe sideways, they just do not show a track. */}
+      <style>{'.ls-fundraising-row::-webkit-scrollbar{display:none}'}</style>
+      <div ref={tabBarRef} style={isMobile ? {
+        // Negative margins cancel the page padding so the stuck bar's
+        // background runs edge to edge, like the Home shortcuts bar.
+        position: 'sticky', top: 0, zIndex: 40, margin: '0 -12px 16px', padding: '8px 12px',
+        background: tabBarPinned ? 'var(--bg)' : 'transparent',
+        backdropFilter: tabBarPinned ? 'blur(10px) saturate(1.4)' : 'none',
+        WebkitBackdropFilter: tabBarPinned ? 'blur(10px) saturate(1.4)' : 'none',
+        boxShadow: tabBarPinned ? '0 10px 18px -12px rgba(15,23,42,0.35)' : 'none',
+        borderBottom: `1px solid ${tabBarPinned ? 'var(--border)' : 'transparent'}`,
+        transition: reducedMotion ? 'none' : 'background .25s ease, box-shadow .25s ease, border-color .25s ease',
+      } : { marginBottom: 16 }}>
+        <div ref={tabRowRef} className={isMobile ? 'ls-fundraising-row' : undefined} role="tablist" aria-label="Fundraising sections" style={isMobile ? {
+          display: 'flex', gap: 6, flexWrap: 'nowrap', overflowX: 'auto', scrollbarWidth: 'none', padding: '2px 2px 4px',
+          // The fade at the right edge is the hint that more tabs swipe in.
+          maskImage: 'linear-gradient(to right, black calc(100% - 28px), transparent)',
+          WebkitMaskImage: 'linear-gradient(to right, black calc(100% - 28px), transparent)',
+        } : { display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          {tabs.map(t => (
+            <button key={t} type="button" role="tab" data-tab={t} aria-selected={activeTab === t} onClick={() => { setTab(t); setDetailId(null) }}
+              style={{ minHeight: 44, padding: '9px 16px', borderRadius: 999, border: `1.5px solid ${activeTab === t ? LS.primary : 'var(--border)'}`, background: activeTab === t ? LS.primary : 'var(--surface)', color: activeTab === t ? '#fff' : 'var(--text)', fontWeight: 800, fontSize: 13.5, cursor: 'pointer', fontFamily: 'inherit', ...(isMobile ? { flex: '0 0 auto', whiteSpace: 'nowrap' } : null) }}>
+              {TAB_LABELS[t]}
+            </button>
+          ))}
+        </div>
       </div>
 
       {activeTab === 'overview' && (
@@ -263,10 +337,15 @@ export default function Fundraising({ org, session, isAdmin }) {
 
       {activeTab === 'grants' && (
         <>
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 14 }}>
+          <div ref={grantsRowRef} className={isMobile ? 'ls-fundraising-row' : undefined} style={isMobile ? {
+            display: 'flex', gap: 6, flexWrap: 'nowrap', overflowX: 'auto', scrollbarWidth: 'none',
+            margin: '0 -12px 14px', padding: '2px 12px 6px',
+            maskImage: 'linear-gradient(to right, black calc(100% - 28px), transparent)',
+            WebkitMaskImage: 'linear-gradient(to right, black calc(100% - 28px), transparent)',
+          } : { display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 14 }}>
             {[['discover', 'Discover funding'], ['applications', 'Applications'], ['documents', 'Documents'], ['deadlines', 'Deadlines']].map(([k, text]) => (
-              <button key={k} type="button" onClick={() => setGrantsSub(k)} aria-pressed={grantsSub === k}
-                style={{ minHeight: 44, padding: '8px 14px', borderRadius: 999, border: `1.5px solid ${grantsSub === k ? LS.primary : 'var(--border)'}`, background: grantsSub === k ? LS.primary : 'var(--surface)', color: grantsSub === k ? '#fff' : 'var(--text)', fontWeight: 700, fontSize: 13, cursor: 'pointer', fontFamily: 'inherit' }}>
+              <button key={k} type="button" data-grants-sub={k} onClick={() => setGrantsSub(k)} aria-pressed={grantsSub === k}
+                style={{ minHeight: 44, padding: '8px 14px', borderRadius: 999, border: `1.5px solid ${grantsSub === k ? LS.primary : 'var(--border)'}`, background: grantsSub === k ? LS.primary : 'var(--surface)', color: grantsSub === k ? '#fff' : 'var(--text)', fontWeight: 700, fontSize: 13, cursor: 'pointer', fontFamily: 'inherit', ...(isMobile ? { flex: '0 0 auto', whiteSpace: 'nowrap' } : null) }}>
                 {text}
               </button>
             ))}

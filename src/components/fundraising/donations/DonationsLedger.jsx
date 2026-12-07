@@ -6,6 +6,7 @@ import { sendDonorEmail } from '../../../lib/fundraisingClient'
 import StepUpConfirm from '../StepUpConfirm'
 import { todayInLondon } from '../../../lib/today'
 import OrbitIcon from '../../orbit/OrbitIcon'
+import { useIsMobile } from '../../../hooks/useIsMobile'
 
 const money = (n) => `£${Number(n || 0).toFixed(2)}`
 const field = { width: '100%', boxSizing: 'border-box', minHeight: 44, padding: '10px 12px', borderRadius: 10, border: '1.5px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', fontSize: 15, fontFamily: 'inherit' }
@@ -24,6 +25,7 @@ const CLAIM_LABEL = {
 // needs (refund, correct, move, void) behind step-up confirmation and the
 // audit log. Admins only — managers see aggregates, never donor rows.
 export default function DonationsLedger({ org, session, campaigns = [], donations = [], supportersById = {}, declarationsById = {}, campaignFilter, onChanged }) {
+  const isMobile = useIsMobile()
   const [filter, setFilter] = useState('all')
   const [search, setSearch] = useState('')
   const [busy, setBusy] = useState('')
@@ -112,11 +114,19 @@ export default function DonationsLedger({ org, session, campaigns = [], donation
 
   return (
     <div>
+      {/* Inline styles cannot hide a scrollbar in WebKit; the mobile row
+          still swipes sideways, it just does not show a track. */}
+      <style>{'.ls-ledger-row::-webkit-scrollbar{display:none}'}</style>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 10 }}>
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', flex: 1 }}>
+        <div className={isMobile ? 'ls-ledger-row' : undefined} style={isMobile ? {
+          display: 'flex', gap: 6, flexWrap: 'nowrap', overflowX: 'auto', scrollbarWidth: 'none',
+          flex: '1 1 100%', minWidth: 0, margin: '0 -12px', padding: '2px 12px 6px',
+          maskImage: 'linear-gradient(to right, black calc(100% - 28px), transparent)',
+          WebkitMaskImage: 'linear-gradient(to right, black calc(100% - 28px), transparent)',
+        } : { display: 'flex', gap: 6, flexWrap: 'wrap', flex: 1 }}>
           {FILTERS.map(([k, text]) => (
             <button key={k} type="button" onClick={() => setFilter(k)} aria-pressed={filter === k}
-              style={{ minHeight: 44, padding: '8px 14px', borderRadius: 999, border: `1.5px solid ${filter === k ? LS.primary : 'var(--border)'}`, background: filter === k ? LS.primary : 'var(--surface)', color: filter === k ? '#fff' : 'var(--text)', fontWeight: 700, fontSize: 13, cursor: 'pointer', fontFamily: 'inherit' }}>
+              style={{ minHeight: 44, padding: '8px 14px', borderRadius: 999, border: `1.5px solid ${filter === k ? LS.primary : 'var(--border)'}`, background: filter === k ? LS.primary : 'var(--surface)', color: filter === k ? '#fff' : 'var(--text)', fontWeight: 700, fontSize: 13, cursor: 'pointer', fontFamily: 'inherit', ...(isMobile ? { flex: '0 0 auto', whiteSpace: 'nowrap' } : null) }}>
               {text}
             </button>
           ))}
