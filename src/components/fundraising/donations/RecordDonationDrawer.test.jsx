@@ -1,6 +1,7 @@
 import React from 'react'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import RecordDonationDrawer from './RecordDonationDrawer'
+import { LS } from '../fundraisingShared'
 import { supabase } from '../../../lib/supabase'
 import { useIsMobile } from '../../../hooks/useIsMobile'
 
@@ -92,4 +93,12 @@ test('the phone sheet records staff cash exactly like the drawer does', async ()
   const payload = supabase.rpc.mock.calls[0][1].p
   expect(payload.supporter_mode).toBe('anonymous')
   expect(payload.payment_method).toBe('cash')
+})
+
+test('primary action button uses the defined LS.primary fill', () => {
+  render(<RecordDonationDrawer org={org} session={{}} campaigns={campaigns} onClose={() => {}} onSaved={() => {}} />)
+  const button = screen.getByRole('button', { name: 'Record donation' })
+  expect(LS.primary).toBeTruthy()
+  expect(button.style.background).toBe('rgb(91, 61, 240)')
+  expect(button.style.color).toBe('rgb(255, 255, 255)')
 })
