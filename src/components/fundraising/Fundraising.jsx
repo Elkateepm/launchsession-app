@@ -12,6 +12,8 @@ import DonationsLedger from './donations/DonationsLedger'
 import SupportersPanel from './donations/SupportersPanel'
 import GiftAidPanel from './donations/GiftAidPanel'
 import OnlineGivingPanel from './donations/OnlineGivingPanel'
+import ImportPanel from './donations/ImportPanel'
+import ReportsPanel from './donations/ReportsPanel'
 import RecordDonationDrawer from './donations/RecordDonationDrawer'
 import OrbitIcon from '../orbit/OrbitIcon'
 
@@ -100,8 +102,8 @@ export default function Fundraising({ org, session, isAdmin }) {
     }
     if (capabilities.grants_read) {
       queries.push(
-        supabase.from('grants').select('id, name, funder_name, deadline_type, deadline_date, active').eq('active', true).limit(200),
-        supabase.from('grant_applications').select('id, custom_name, stage, target_date').eq('org_id', org.id),
+        supabase.from('grants').select('id, name, funder_name, deadline_type, deadline_date, status, last_verified_at, review_due_at').neq('status', 'archived').limit(200),
+        supabase.from('grant_applications').select('id, custom_name, stage, target_date, amount_awarded, report_due_date').eq('org_id', org.id),
         supabase.from('grant_saves').select('grant_id').eq('org_id', org.id),
       )
     }
@@ -242,6 +244,8 @@ export default function Fundraising({ org, session, isAdmin }) {
             <div style={{ marginTop: 18 }}>
               <OnlineGivingPanel org={org} session={session} campaigns={campaigns} paymentLinks={paymentLinks} caps={caps} onChanged={load} goSettings={goSettings} />
             </div>
+            <ImportPanel org={org} campaigns={campaigns} donations={donations} supporters={supporters} caps={caps} onChanged={load} />
+            <ReportsPanel org={org} donations={donations} campaigns={campaigns} applications={applications} aggregates={aggregates} caps={caps} />
           </>
         )
       )}
@@ -269,7 +273,7 @@ export default function Fundraising({ org, session, isAdmin }) {
           </div>
           {grantsSub === 'discover' && <FundingMarketplace org={org} primary={LS.primary} onTrack={() => { setTrackerRefresh(k => k + 1); load() }} />}
           {grantsSub === 'applications' && <ApplicationTracker org={org} refreshKey={trackerRefresh} />}
-          {grantsSub === 'documents' && <DocumentVault org={org} isAdmin={caps.donor_details} />}
+          {grantsSub === 'documents' && <DocumentVault org={org} isAdmin={caps.manage_grants} />}
           {grantsSub === 'deadlines' && <FundraisingCalendar org={org} />}
         </>
       )}
@@ -291,7 +295,7 @@ function Overview({ org, caps, campaigns, aggregates, prompts, freshStart, saved
   const ready = aggregates?.gift_aid_ready
   const steps = [
     { done: campaigns.length > 0, title: 'Create a campaign', body: 'A named appeal with a target and a story supporters can share.', cta: 'Create campaign', action: onCreate },
-    { done: (aggregates?.donation_count || 0) > 0, title: 'Record your first gifts', body: 'Cash, transfers and cheques take under 30 seconds each. CSV import arrives with the grants update.', cta: 'Record a donation', action: onRecord },
+    { done: (aggregates?.donation_count || 0) > 0, title: 'Record your first gifts', body: 'Cash, transfers and cheques take under 30 seconds each — or import past gifts from a spreadsheet in Donations & Campaigns.', cta: 'Record a donation', action: onRecord },
     { done: !!org?.stripe_connect_charges_enabled, title: 'Turn on online giving', body: caps.online_giving_plan ? 'Connect your own Stripe account so supporters can give by card from your public page.' : 'Online giving needs the Payments plan. Fundraising itself is included in Platform — public pages still work with bank-transfer giving.', cta: 'See online giving', action: () => onTab('campaigns') },
     { done: savedGrantIds.length > 0, title: 'Save your first grant', body: 'The Discover directory is curated and re-verified weekly. Save a grant to start an application.', cta: 'Discover funding', action: () => onTab('grants') },
   ]

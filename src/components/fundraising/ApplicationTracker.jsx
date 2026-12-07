@@ -6,6 +6,7 @@ import FundraisingEmptyState from './hub/FundraisingEmptyState'
 import Icon from '../../lib/icons'
 import { withAlpha } from '../../lib/withAlpha'
 import { todayInLondon } from '../../lib/today'
+import OrbitIcon from '../orbit/OrbitIcon'
 
 const STAGES = [
   { key: 'researching', label: 'Researching', color: 'var(--text3)', bg: 'var(--surface2)' },
@@ -21,6 +22,9 @@ export default function ApplicationTracker({ org, refreshKey }) {
   const [showAdd, setShowAdd] = useState(false)
   const [newApp, setNewApp] = useState({ custom_name: '', amount_requested: '', target_date: '' })
   const [creating, setCreating] = useState(false)
+  const [projects, setProjects] = useState([])
+  const [openId, setOpenId] = useState(null)
+  const [awardDraft, setAwardDraft] = useState({})
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -30,6 +34,16 @@ export default function ApplicationTracker({ org, refreshKey }) {
   }, [org.id])
 
   useEffect(() => { load() }, [load, refreshKey])
+
+  useEffect(() => {
+    supabase.from('projects').select('id, name').eq('org_id', org.id).order('name')
+      .then(({ data }) => setProjects(data || []))
+  }, [org.id])
+
+  const patchApp = async (id, patch) => {
+    setApps(a => a.map(x => x.id === id ? { ...x, ...patch } : x))
+    await supabase.from('grant_applications').update({ ...patch, updated_at: new Date().toISOString() }).eq('id', id)
+  }
 
   const moveStage = async (id, stage) => {
     setApps(a => a.map(x => x.id === id ? { ...x, stage } : x))
@@ -64,6 +78,7 @@ export default function ApplicationTracker({ org, refreshKey }) {
   }, [apps])
 
   const totalRequested = useMemo(() => apps.filter(a => a.stage !== 'declined').reduce((s, a) => s + (a.amount_requested || 0), 0), [apps])
+  const totalAwarded = useMemo(() => apps.filter(a => a.stage === 'awarded').reduce((s, a) => s + Number(a.amount_awarded || 0), 0), [apps])
   const inp = { padding: '9px 12px', borderRadius: 10, border: `1.5px solid ${LS.lavenderBorder}`, fontSize: 13, fontFamily: 'inherit', outline: 'none' }
 
   if (loading) return <div style={{ textAlign: 'center', padding: 40, color: LS.muted }}>Loading…</div>
@@ -71,7 +86,7 @@ export default function ApplicationTracker({ org, refreshKey }) {
   return (
     <div>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 18, flexWrap: 'wrap', gap: 10 }}>
-        <div style={{ fontSize: 13, color: LS.muted, fontWeight: 600 }}>{apps.length} application{apps.length !== 1 ? 's' : ''} tracked · £{totalRequested.toLocaleString()} in active pipeline</div>
+        <div style={{ fontSize: 13, color: LS.muted, fontWeight: 600 }}>{apps.length} application{apps.length !== 1 ? 's' : ''} tracked · £{totalRequested.toLocaleString()} in active pipeline{totalAwarded > 0 ? ` · £${totalAwarded.toLocaleString()} awarded` : ''}</div>
         <button onClick={() => setShowAdd(v => !v)} style={{
           display: 'flex', alignItems: 'center', gap: 7, padding: '9px 18px', borderRadius: 10,
           border: 'none', background: LS.gradient, color: '#fff', fontWeight: 700, fontSize: 12.5, cursor: 'pointer',
@@ -103,19 +118,27 @@ export default function ApplicationTracker({ org, refreshKey }) {
               </div>
               <div style={{ background: 'var(--surface)', border: `1px solid ${LS.border}`, borderRadius: 16, padding: '4px 18px' }}>
                 {byStage[stage.key].map((a, i) => (
-                  <div key={a.id} style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '14px 0', borderBottom: i === byStage[stage.key].length - 1 ? 'none' : `1px solid ${LS.border}` }}>
+                  <React.Fragment key={a.id}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '14px 0', borderBottom: i === byStage[stage.key].length - 1 ? 'none' : `1px solid ${LS.border}` }}>
                     <div style={{ width: 34, height: 34, borderRadius: 10, background: stage.bg, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                      <IconGlyph name="doc" color={stage.color} size={15} />
+                      {stage.key === 'awarded' ? <OrbitIcon name="trophy" size={24} /> : <IconGlyph name="doc" color={stage.color} size={15} />}
                     </div>
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ fontSize: 13.5, fontWeight: 700, color: LS.text }}>{a.grants?.name || a.custom_name}</div>
                       <div style={{ fontSize: 11.5, color: LS.muted, marginTop: 1 }}>
                         {a.grants?.funder_name || 'Custom entry'}
                         {a.amount_requested ? ` · £${a.amount_requested.toLocaleString()}` : ''}
+                        {a.stage === 'awarded' && a.amount_awarded ? ` · Awarded £${Number(a.amount_awarded).toLocaleString()}` : ''}
                         {a.target_date ? ` · Target ${format(new Date(a.target_date), 'd MMM yyyy')}` : ''}
+                        {a.report_due_date ? ` · Report due ${format(new Date(a.report_due_date), 'd MMM yyyy')}` : ''}
+                        {a.restricted_fund_label ? ` · Restricted: ${a.restricted_fund_label}` : ''}
                       </div>
                     </div>
-                    <select value={a.stage} onChange={e => moveStage(a.id, e.target.value)} style={{
+                    <button type="button" onClick={() => { setOpenId(openId === a.id ? null : a.id); setAwardDraft(d => ({ ...d, [a.id]: a.amount_awarded ?? '' })) }}
+                      style={{ minHeight: 36, padding: '6px 12px', borderRadius: 20, border: `1.5px solid ${LS.lavenderBorder}`, background: 'var(--surface)', color: LS.purpleDark, fontWeight: 700, fontSize: 11.5, cursor: 'pointer', fontFamily: 'inherit' }}>
+                      {openId === a.id ? 'Close' : 'Details'}
+                    </button>
+                    <select value={a.stage} onChange={e => { moveStage(a.id, e.target.value); if (e.target.value === 'awarded') { setOpenId(a.id); setAwardDraft(d => ({ ...d, [a.id]: a.amount_awarded ?? a.amount_requested ?? '' })) } }} style={{
                       fontSize: 11.5, fontWeight: 700, padding: '6px 10px', borderRadius: 20, border: 'none',
                       color: stage.color, background: stage.bg, cursor: 'pointer',
                     }}>
@@ -123,6 +146,39 @@ export default function ApplicationTracker({ org, refreshKey }) {
                     </select>
                     <button onClick={() => removeApp(a.id)} title="Remove" style={{ background: 'none', border: 'none', color: 'var(--text-faint)', cursor: 'pointer', fontSize: 14, width: 32, height: 32, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', marginRight: -6 }}><Icon name="✕" /></button>
                   </div>
+                  {openId === a.id && (
+                    <div style={{ padding: '0 0 16px 48px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(200px,100%),1fr))', gap: 10 }}>
+                      <label style={{ fontSize: 12, color: LS.muted }}>Amount awarded (£)
+                        <input type="number" min="0" step="0.01" style={{ ...inp, width: '100%', boxSizing: 'border-box' }} value={awardDraft[a.id] ?? ''} aria-label="Amount awarded"
+                          onChange={e => setAwardDraft(d => ({ ...d, [a.id]: e.target.value }))}
+                          onBlur={e => patchApp(a.id, { amount_awarded: e.target.value === '' ? null : Number(e.target.value) })} />
+                      </label>
+                      <label style={{ fontSize: 12, color: LS.muted }}>Report due
+                        <input type="date" style={{ ...inp, width: '100%', boxSizing: 'border-box' }} value={a.report_due_date || ''} aria-label="Report due date"
+                          onChange={e => patchApp(a.id, { report_due_date: e.target.value || null })} />
+                      </label>
+                      <label style={{ fontSize: 12, color: LS.muted }}>Funder contact
+                        <input style={{ ...inp, width: '100%', boxSizing: 'border-box' }} defaultValue={a.contact_name || ''} placeholder="Name" aria-label="Funder contact name"
+                          onBlur={e => patchApp(a.id, { contact_name: e.target.value.trim() || null })} />
+                      </label>
+                      <label style={{ fontSize: 12, color: LS.muted }}>Contact email
+                        <input type="email" style={{ ...inp, width: '100%', boxSizing: 'border-box' }} defaultValue={a.contact_email || ''} placeholder="name@funder.org" aria-label="Funder contact email"
+                          onBlur={e => patchApp(a.id, { contact_email: e.target.value.trim() || null })} />
+                      </label>
+                      <label style={{ fontSize: 12, color: LS.muted }}>Restricted project
+                        <select style={{ ...inp, width: '100%', boxSizing: 'border-box' }} value={a.project_id || ''} aria-label="Restricted project"
+                          onChange={e => patchApp(a.id, { project_id: e.target.value || null })}>
+                          <option value="">Not restricted to a project</option>
+                          {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                        </select>
+                      </label>
+                      <label style={{ fontSize: 12, color: LS.muted }}>Restricted fund label
+                        <input style={{ ...inp, width: '100%', boxSizing: 'border-box' }} defaultValue={a.restricted_fund_label || ''} placeholder="e.g. Minibus appeal only" aria-label="Restricted fund label"
+                          onBlur={e => patchApp(a.id, { restricted_fund_label: e.target.value.trim() || null })} />
+                      </label>
+                    </div>
+                  )}
+                  </React.Fragment>
                 ))}
               </div>
             </div>

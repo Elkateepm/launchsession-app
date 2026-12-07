@@ -85,7 +85,8 @@ export function buildFundraisingPrompts({ campaigns = [], aggregates = null, app
   }
 
   for (const g of grants) {
-    if (g.deadline_type === 'fixed' && g.deadline_date) {
+    if (g.status === 'archived') continue
+    if (g.deadline_type === 'fixed' && g.deadline_date && g.status !== 'needs_review') {
       const days = daysBetween(new Date(g.deadline_date + 'T12:00:00').getTime(), t)
       if (days >= 0 && days <= 45) {
         push('urgent', `${g.name} closes in ${days} day${days === 1 ? '' : 's'}`, `Fixed deadline ${g.deadline_date}. Start the application now so the document pack has time to come together.`, 'grants')
@@ -94,6 +95,11 @@ export function buildFundraisingPrompts({ campaigns = [], aggregates = null, app
     if (g.review_due_at && new Date(g.review_due_at).getTime() <= t) {
       push('check', `${g.name} is due its weekly check`, 'This directory entry is on the weekly watch list. Its details may have changed since it was last verified.', 'grants')
     }
+  }
+  const awarded = applications.filter(a => a.stage === 'awarded')
+  if (awarded.length) {
+    const total = awarded.reduce((sum, a) => sum + Number(a.amount_awarded || 0), 0)
+    push('ready', `${awarded.length} grant${awarded.length === 1 ? '' : 's'} awarded${total ? ` — £${total.toLocaleString('en-GB')}` : ''}`, 'Awarded grants appear in Reports with their restricted labels, and report dates land on the deadlines calendar.', 'grants')
   }
   for (const a of applications) {
     if (a.report_due_date && ['awarded', 'submitted'].includes(a.stage)) {

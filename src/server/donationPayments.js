@@ -208,7 +208,10 @@ async function sendReceipt(recorded, row, amount, { admin }) {
       },
     })
     if (!fnErr && (r?.results || [])[0]?.ok === true) {
-      await admin.from('fundraising_donations').update({ receipt_sent_at: new Date().toISOString() }).eq('id', recorded.donation_id)
+      // The online receipt carries the thank-you message, so it is also the
+      // automatic thank-you; the unthanked queue only holds gifts with no email.
+      const sentAt = new Date().toISOString()
+      await admin.from('fundraising_donations').update({ receipt_sent_at: sentAt, thank_you_sent_at: sentAt, thank_you_method: 'email' }).eq('id', recorded.donation_id)
     }
   } catch (err) {
     console.error('donations: receipt', recorded.donation_id, err?.message)

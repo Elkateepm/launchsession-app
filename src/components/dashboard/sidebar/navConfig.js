@@ -48,6 +48,17 @@ export const NAV_SECTIONS = [
     ],
   },
   {
+    // Money in is daily work for the organisations that fundraise, not an
+    // occasional insight: Fundraising sits top-level beside Office (where
+    // Payments lives) instead of inside the collapsed Insights group, so it
+    // is visible without expanding anything.
+    id: 'money',
+    label: 'Money',
+    items: [
+      { id: 'fundraising', label: 'Fundraising', icon: 'fundraising', tab: 'fundraising', moduleKey: 'fundraising' },
+    ],
+  },
+  {
     id: 'safety',
     label: 'Safety',
     items: [
@@ -68,7 +79,6 @@ export const NAV_GROUPS = [
     items: [
       { id: 'reports', label: 'Reports', icon: 'reports', tab: 'reports', moduleKey: 'reports' },
       { id: 'impact_outcomes', label: 'Impact & Outcomes', icon: 'impact', tab: 'impact_outcomes', moduleKey: 'impact_outcomes' },
-      { id: 'fundraising', label: 'Fundraising', icon: 'fundraising', tab: 'fundraising', moduleKey: 'fundraising' },
     ],
   },
   {

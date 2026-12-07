@@ -4,6 +4,8 @@ import { supabase } from '../../lib/supabase'
 import { format } from 'date-fns'
 import Icon from '../../lib/icons'
 import { withAlpha } from '../../lib/withAlpha'
+import { AMOUNT_BANDS, DEADLINE_FILTERS, NATIONS, eligibilityFacts, filterGrants, sortGrants } from '../../lib/grantFilters'
+import OrbitIcon from '../orbit/OrbitIcon'
 
 const DAY_MS = 1000 * 60 * 60 * 24
 const RECENT_KEY = 'ls_grant_recent_searches'
@@ -106,6 +108,12 @@ function eligibilityBullets(text) {
 }
 
 function DeadlineBadge({ grant }) {
+  if (grant.status === 'needs_review') {
+    return <span style={{ fontSize: 13, color: 'var(--warn-text)', fontWeight: 600 }}>Closed — watch</span>
+  }
+  if (grant.deadline_type === 'rounds') {
+    return <span style={{ fontSize: 13, color: 'var(--text)', fontWeight: 500 }}>Rounds</span>
+  }
   if (grant.deadline_type !== 'fixed' || !grant.deadline_date) {
     return <span style={{ fontSize: 13, color: 'var(--text)', fontWeight: 500 }}>Rolling</span>
   }
@@ -131,6 +139,9 @@ export default function FundingMarketplace({ org, primary, onTrack }) {
   const [recentSearches, setRecentSearches] = useState([])
   const [category, setCategory] = useState('all')
   const [savedOnly, setSavedOnly] = useState(false)
+  const [nation, setNation] = useState('any')
+  const [band, setBand] = useState('any')
+  const [deadline, setDeadline] = useState('any')
   const [busyId, setBusyId] = useState(null)
   const [trackedFeedback, setTrackedFeedback] = useState(null)
   const [shareFeedback, setShareFeedback] = useState(null)
@@ -170,7 +181,7 @@ export default function FundingMarketplace({ org, primary, onTrack }) {
   const load = useCallback(async () => {
     setLoading(true)
     const [{ data: g }, { data: s }] = await Promise.all([
-      supabase.from('grants').select('*').eq('active', true).order('funder_name'),
+      supabase.from('grants').select('*').neq('status', 'archived').order('funder_name'),
       supabase.from('grant_saves').select('id, grant_id').eq('org_id', org.id),
     ])
     setGrants(g || [])
@@ -224,22 +235,15 @@ export default function FundingMarketplace({ org, primary, onTrack }) {
   }, [grants])
 
   const mostRecentUpdate = useMemo(() => {
-    if (grants.length === 0) return null
-    const latest = grants.reduce((max, g) => new Date(g.created_at) > new Date(max) ? g.created_at : max, grants[0].created_at)
+    const verified = grants.filter(g => g.last_verified_at)
+    if (!verified.length) return null
+    const latest = verified.reduce((max, g) => g.last_verified_at > max ? g.last_verified_at : max, verified[0].last_verified_at)
     return format(new Date(latest), 'd MMM yyyy')
   }, [grants])
 
-  const filtered = useMemo(() => {
-    return grants.filter(g => {
-      if (category !== 'all' && g.category !== category) return false
-      if (savedOnly && !saves[g.id]) return false
-      if (search) {
-        const q = search.toLowerCase()
-        if (!(g.name.toLowerCase().includes(q) || g.funder_name.toLowerCase().includes(q) || g.description.toLowerCase().includes(q))) return false
-      }
-      return true
-    })
-  }, [grants, category, savedOnly, saves, search])
+  const filtered = useMemo(() => sortGrants(filterGrants(grants, {
+    search, category, nation, band, deadline, savedOnly, saves,
+  })), [grants, category, savedOnly, saves, search, nation, band, deadline])
 
   const inp = { padding: '11px 14px 11px 38px', borderRadius: 12, border: '1.5px solid #E5E3DC', fontSize: 14, fontFamily: 'inherit', outline: 'none' }
   const blobColors = [primary, '#8C5A3C', '#4C4A8C', '#4E7A3A', '#92640C']
@@ -262,7 +266,7 @@ export default function FundingMarketplace({ org, primary, onTrack }) {
         <span style={{ fontSize: 13, color: 'var(--text3)' }}>
           <strong style={{ color: 'var(--text)', fontVariantNumeric: 'tabular-nums' }}>{grants.length}</strong> funder{grants.length === 1 ? '' : 's'}
         </span>
-        {mostRecentUpdate && <span style={{ fontSize: 12, color: 'var(--text-faint)' }}>Last added {mostRecentUpdate}</span>}
+        {mostRecentUpdate && <span style={{ fontSize: 12, color: 'var(--text-faint)' }}>Directory verified {mostRecentUpdate} · checked weekly</span>}
       </div>
 
       {!tipDismissed && (
@@ -270,7 +274,7 @@ export default function FundingMarketplace({ org, primary, onTrack }) {
           style={{ display: 'flex', alignItems: 'flex-start', gap: 10, background: '#FDF6E8', border: '1px solid #F3E3BC', borderRadius: 12, padding: '10px 14px', marginBottom: 16 }}>
           <span style={{ fontSize: 13 }}><Icon name="💡" /></span>
           <span style={{ fontSize: 12.5, color: '#8A6A2E', lineHeight: 1.5, flex: 1 }}>
-            This is a manually researched directory, not a live-matched feed — always confirm current criteria on the funder's own site before applying.
+            A curated directory, verified against funder pages and checked weekly — still confirm current criteria on the funder's own site before applying. “Closed — watch” funds reopen in rounds.
           </span>
           <button onClick={dismissTip} style={{ background: 'none', border: 'none', color: '#B08B3F', cursor: 'pointer', fontSize: 13, flexShrink: 0 }}><Icon name="✕" /></button>
         </motion.div>
@@ -308,6 +312,19 @@ export default function FundingMarketplace({ org, primary, onTrack }) {
               <span style={{ opacity: 0.55, fontWeight: 500 }}>({categoryCounts[c.key] || 0})</span>
             </button>
           ))}
+          <select value={nation} onChange={e => setNation(e.target.value)} aria-label="Nation"
+            style={{ minHeight: 36, padding: '6px 10px', borderRadius: 20, border: '1.5px solid #E5E3DC', background: 'var(--surface)', color: 'var(--text3)', fontSize: 12.5, fontWeight: 600, fontFamily: 'inherit' }}>
+            <option value="any">Any nation</option>
+            {NATIONS.map(n => <option key={n} value={n}>{n}</option>)}
+          </select>
+          <select value={band} onChange={e => setBand(e.target.value)} aria-label="Amount"
+            style={{ minHeight: 36, padding: '6px 10px', borderRadius: 20, border: '1.5px solid #E5E3DC', background: 'var(--surface)', color: 'var(--text3)', fontSize: 12.5, fontWeight: 600, fontFamily: 'inherit' }}>
+            {AMOUNT_BANDS.map(b => <option key={b.key} value={b.key}>{b.label}</option>)}
+          </select>
+          <select value={deadline} onChange={e => setDeadline(e.target.value)} aria-label="Deadline"
+            style={{ minHeight: 36, padding: '6px 10px', borderRadius: 20, border: '1.5px solid #E5E3DC', background: 'var(--surface)', color: 'var(--text3)', fontSize: 12.5, fontWeight: 600, fontFamily: 'inherit' }}>
+            {DEADLINE_FILTERS.map(d => <option key={d.key} value={d.key}>{d.label}</option>)}
+          </select>
           <button onClick={() => setSavedOnly(v => !v)}
             style={{ padding: '6px 14px', borderRadius: 20, border: savedOnly ? '1.5px solid #BA7517' : '1.5px solid #E5E3DC', background: savedOnly ? '#FDF6E8' : 'var(--surface)', color: savedOnly ? '#92640C' : 'var(--text3)', fontSize: 12.5, fontWeight: 600, cursor: 'pointer', marginLeft: 'auto' }}>
             {savedOnly ? '★ Saved only' : '☆ Saved only'}
@@ -319,6 +336,7 @@ export default function FundingMarketplace({ org, primary, onTrack }) {
         <div style={{ textAlign: 'center', padding: 40, color: 'var(--text-faint)' }}>Loading…</div>
       ) : filtered.length === 0 ? (
         <div style={{ textAlign: 'center', padding: 40, border: '1.5px dashed #E5E3DC', borderRadius: 14, color: 'var(--text-faint)' }}>
+          <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 8 }}><OrbitIcon name="searching" size={44} /></div>
           <div style={{ fontWeight: 600, color: 'var(--text2)', marginBottom: 4 }}>No funders match your filters</div>
           <div style={{ fontSize: 13 }}>Try a broader category or clear your search.</div>
         </div>
@@ -328,7 +346,7 @@ export default function FundingMarketplace({ org, primary, onTrack }) {
           <AnimatePresence>
             {filtered.map(g => {
               const meta = CATEGORY_META[g.category] || CATEGORY_META.general
-              const bullets = eligibilityBullets(g.eligibility)
+              const bullets = [...eligibilityFacts(g), ...eligibilityBullets(g.eligibility)].slice(0, 6)
               return (
                 <motion.div key={g.id} layout variants={cardVariants}
                   onMouseMove={e => {
@@ -365,6 +383,10 @@ export default function FundingMarketplace({ org, primary, onTrack }) {
                     </span>
                     <span style={{ padding: '3px 10px', borderRadius: 20, background: 'var(--surface2)', color: 'var(--text3)', fontSize: 11, fontWeight: 600 }}>{g.scope === 'local' ? 'Local' : 'National'}</span>
                     <span style={{ padding: '3px 10px', borderRadius: 20, background: 'var(--surface2)', color: 'var(--text3)', fontSize: 11, fontWeight: 600 }}>{FUNDING_TYPE_META[g.funding_type] || g.funding_type}</span>
+                    {g.status === 'needs_review'
+                      ? <span style={{ padding: '3px 10px', borderRadius: 20, background: 'var(--warn-bg)', color: 'var(--warn-text)', fontSize: 11, fontWeight: 700 }}>Closed — watch</span>
+                      : g.last_verified_at && <span style={{ padding: '3px 10px', borderRadius: 20, background: 'var(--ok-bg)', color: 'var(--ok-text)', fontSize: 11, fontWeight: 700 }}>Verified {format(new Date(g.last_verified_at), 'd MMM yyyy')}</span>}
+                    {(g.nations || []).length > 0 && <span style={{ padding: '3px 10px', borderRadius: 20, background: 'var(--surface2)', color: 'var(--text3)', fontSize: 11, fontWeight: 600 }}>{g.nations.join(' · ')}</span>}
                   </div>
 
                   <div style={{ fontSize: 13, color: 'var(--text2)', lineHeight: 1.5, marginBottom: 16, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{g.description}</div>
