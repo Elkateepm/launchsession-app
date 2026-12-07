@@ -5,7 +5,7 @@ import Icon from '../../lib/icons'
 export const SETTINGS_NAV = [
   { key: 'organisation', icon: '🏢', label: 'Organisation', group: 'Workspace', description: 'Profile, contact details and organisation type', keywords: 'name address email phone charity groups', requiresAdmin: true },
   { key: 'branding', icon: 'branding', label: 'Branding', group: 'Workspace', description: 'Logo, colours and your branded experience', requiresBranding: true, requiresAdmin: true },
-  { key: 'display', icon: 'settings', label: 'Display', group: 'Workspace', description: 'Choose what appears in your sidebar', keywords: 'navigation modules hide', requiresAdmin: true },
+  { key: 'display', icon: 'settings', label: 'Display', group: 'Workspace', description: 'Choose what appears in your sidebar, and Orbit', keywords: 'navigation modules hide orbit mascot robot character', requiresAdmin: true },
   { key: 'users', icon: 'team', label: 'People & invitations', group: 'People & safety', description: 'Manage accounts and invite your team', keywords: 'admin staff users' },
   { key: 'access', icon: 'lock', label: 'Team access', group: 'People & safety', description: 'Choose who can open which parts of your organisation', keywords: 'permissions roles access staff managers modules', requiresAdmin: true },
   { key: 'support', icon: 'lock', label: 'LaunchSession support', group: 'People & safety', description: 'Approve support access and see what they did', keywords: 'launchsession support access log help', requiresAdmin: true },

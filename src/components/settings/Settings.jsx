@@ -25,6 +25,8 @@ import SettingsWorkspace, { SETTINGS_NAV as NAV } from './SettingsWorkspace'
 import { CHARITY_DISCOUNT_PERCENT, REGULATORS, regulatorFor, normaliseCharityNumber, guessRegulator, charityNumberError, hasCharityDiscount, discountedPence } from '../../lib/charityDiscount'
 import InviteAccessChoice from './access/InviteAccessChoice'
 import { inviteAccessBody } from '../../lib/accessModel'
+import { orbitShown } from '../orbit/Orbit'
+import { ORBIT_ART } from '../orbit/orbitArt'
 
 // Shown everywhere an org logo would go, whenever the org hasn't set one (or has removed one)
 const FALLBACK_LOGO_URL = '/launchsession-badge.png'
@@ -230,6 +232,58 @@ function SidebarDisplayCard({ org, isAdmin }) {
       </div>
     </SettingCard>
   )
+}
+
+// ── ORBIT ─────────────────────────────────────────────────────────────────
+// Orbit is LaunchSession's mascot. Organisations that brand the app as their
+// own may not want him, so an owner or admin can switch him off for everyone.
+// He only ever decorates (the Home greeting, the weather, getting started,
+// celebrations, empty pages, help and the in-app loading screen), so turning
+// him off removes nothing else.
+function OrbitCard({ org }) {
+  const { refreshOrg } = useOrg()
+  const [on, setOn] = useState(orbitShown(org))
+  const [saving, setSaving] = useState(false)
+  const [msg, setMsg] = useState('')
+
+  useEffect(() => { setOn(orbitShown(org)) }, [org?.show_orbit]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const flip = async () => {
+    const next = !on
+    setOn(next); setSaving(true); setMsg('')
+    const { error } = await supabase.from('organisations').update({ show_orbit: next }).eq('id', org?.id)
+    setSaving(false)
+    if (error) { setOn(!next); setMsg('Could not save: ' + error.message); return }
+    setMsg(next ? 'Orbit is back for everyone here.' : 'Orbit is off for everyone here.')
+    if (refreshOrg) refreshOrg()
+  }
+
+  return (
+    <SettingCard
+      title="Orbit"
+      description="Orbit is LaunchSession's friendly robot. He pops up in a few cheerful places, like the weather and getting started. Turn him off if you'd rather the app felt entirely your own."
+    >
+      <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+        <span aria-hidden="true" style={{ width: 48, height: 48, flexShrink: 0, display: 'grid', placeItems: 'center', opacity: on ? 1 : 0.35, filter: on ? 'none' : 'grayscale(1)', transition: 'opacity .2s, filter .2s' }}>
+          <OrbitArt />
+        </span>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text)' }}>Show Orbit</div>
+          <div style={{ fontSize: 12.5, color: 'var(--text3)', marginTop: 2, lineHeight: 1.5 }}>
+            {on ? 'Shown to everyone in your organisation.' : 'Hidden for everyone in your organisation.'} He never appears on safeguarding or medical screens.
+          </div>
+        </div>
+        <SettingsSwitch value={on} disabled={saving} label="Show Orbit" onChange={flip} />
+      </div>
+      {msg && <div role="status" style={{ marginTop: 12, fontSize: 12.5, fontWeight: 700, color: 'var(--text2)' }}>{msg}</div>}
+    </SettingCard>
+  )
+}
+
+// The card always shows what Orbit looks like, even while he is switched off,
+// so admins can see what they are turning back on.
+function OrbitArt() {
+  return <img src={ORBIT_ART.happy} alt="" width={48} height={48} style={{ display: 'block', width: 48, height: 48, objectFit: 'contain' }} />
 }
 
 function OrgTypeCard({ org }) {
@@ -2278,7 +2332,7 @@ export default function Settings({ org, session, userProfile, initialSection, on
           </div>
         </div>
       )
-      case 'display':        return isAdmin ? <SidebarDisplayCard org={org} isAdmin={isAdmin} /> : (
+      case 'display':        return isAdmin ? <><SidebarDisplayCard org={org} isAdmin={isAdmin} /><OrbitCard org={org} /></> : (
         <div style={{ textAlign: 'center', padding: '60px 24px', background: 'var(--surface2)', borderRadius: 16, border: '1.5px dashed #CBD5E1' }}>
           <div style={{ fontSize: 48, marginBottom: 16 }}><Icon name="🔒" /></div>
           <div style={{ fontSize: 20, fontWeight: 900, color: 'var(--text)', marginBottom: 8 }}>Admins only</div>

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, Suspense, lazy } from 'react'
 import { supabase } from './lib/supabase'
 import { OrgProvider, useOrg } from './context/OrgContext'
+import RouteLoading from './components/common/RouteLoading'
 import SplashScreen from './components/common/SplashScreen'
 import { useIdleLogout, useMobileInactivityLogout } from './hooks/useAutoLogout'
 import { markSignedIn } from './lib/idleClock'
@@ -52,22 +53,6 @@ function useSystemTheme() {
   }, [])
 }
 
-function RouteLoading() {
-  // Orbit keeps people company while a screen loads. Plain <img>, no import
-  // of the Orbit component, so this fallback stays out of the lazy chunks it
-  // is waiting for. The spinner is kept for reduced motion and as the
-  // fallback if the image is slow.
-  return (
-    <div role="status" aria-label="Loading" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: 14, height: '100vh', background: '#0A0A1A' }}>
-      <img src="/orbit/focused.webp" alt="" width="72" height="72" className="ls-route-orbit" style={{ width: 72, height: 72, objectFit: 'contain' }} />
-      <div style={{ width: 22, height: 22, border: '3px solid #8035D5', borderTop: '3px solid transparent', borderRadius: '50%', animation: 'ls-route-spin 0.8s linear infinite' }} />
-      <style>{`@keyframes ls-route-spin { to { transform: rotate(360deg); } }
-@keyframes ls-route-bob { 0%,100% { transform: translateY(0) } 50% { transform: translateY(-5px) } }
-.ls-route-orbit { animation: ls-route-bob 1.8s ease-in-out infinite }
-@media (prefers-reduced-motion: reduce) { .ls-route-orbit { animation: none } }`}</style>
-    </div>
-  )
-}
 
 
 // Biometric app lock. Engages when the app has been backgrounded or unused for
