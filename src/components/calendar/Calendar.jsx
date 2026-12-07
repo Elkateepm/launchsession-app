@@ -9,6 +9,8 @@ import { withAlpha } from '../../lib/withAlpha'
 import { useTerms } from '../../context/OrgContext'
 import SessionSheet, { flowButton } from '../sessions/SessionSheet'
 import OrgPageHero, { orgBrand, heroButtons } from '../shared/OrgPageHero'
+import Orbit from '../orbit/Orbit'
+import OrbitNote from '../orbit/OrbitNote'
 import {
   KINDS, addDaysIso, addMonthsIso, monthWeeks, weekDays, startOfMonthIso,
   sessionEntries, bookingEntries, deadlineEntries, byDay, staffGap, sessionsToIcs,
@@ -221,6 +223,9 @@ export default function Calendar({ org, onNavigate, access: accessProp, initialD
     return c
   }, [sessions, bookings, resourceNames, applications, range])
 
+  // Orbit's reminder: the next session that hasn't started yet.
+  const upcoming = useMemo(() => sessions.find(s => isOpenPlan(s) && s.session_date >= today && sessionPhase(s) === 'upcoming') || null, [sessions, today])
+
   const nextUp = useMemo(() => {
     const live = sessions.find(s => isOpenPlan(s) && sessionPhase(s) === 'live')
     if (live) return { label: 'Live now', detail: live.title }
@@ -371,6 +376,15 @@ export default function Calendar({ org, onNavigate, access: accessProp, initialD
           )}
         </div>
 
+        {upcoming && !focus && (
+          <div style={{ ...card, padding: isMobile ? 12 : 14, marginBottom: 14 }}>
+            <OrbitNote mood="excited" size={isMobile ? 48 : 56} compact={isMobile}
+              title={`Your next ${terms.session} is ready for launch!`}
+              text={`${upcoming.title} · ${longDay(upcoming.session_date)}${upcoming.start_time ? ` at ${upcoming.start_time.slice(0, 5)}` : ''}`}
+              action="Open it" onAction={() => setOpenSession(upcoming)} />
+          </div>
+        )}
+
         <div style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', gap: 14, alignItems: 'flex-start' }}>
           <div style={{ ...card, flex: 1, minWidth: 0, width: isMobile ? '100%' : undefined, overflow: 'hidden' }}>
             {view === 'month' && <MonthGrid cursor={cursor} today={today} selected={selected} days={days} bankHolidays={bankHolidays} mobile={isMobile} onPick={pick} onOpen={(e) => { pick(e.date); openEntry(e) }} />}
@@ -378,7 +392,7 @@ export default function Calendar({ org, onNavigate, access: accessProp, initialD
               ? <AgendaList dates={weekDays(cursor)} days={days} today={today} showEmpty flagContext={flagContext} onPick={(d) => { setSelected(d); if (access.plan && d >= today) setPlanDate(d) }} onOpen={openEntry} canPlan={access.plan} />
               : <WeekGrid cursor={cursor} today={today} selected={selected} days={days} bankHolidays={bankHolidays} onPick={pick} onOpen={(e) => { pick(e.date); openEntry(e) }} />)}
             {view === 'agenda' && <AgendaList dates={Object.keys(days).filter(d => d >= today).sort()} days={days} today={today} onOpen={openEntry} flagContext={flagContext}
-              empty={<EmptyState text={focus ? 'Nothing left to sort. Nice.' : 'Nothing planned in the next three months.'} action={access.plan && !focus ? () => setPlanDate(today) : null} />} />}
+              empty={<EmptyState mood={focus ? 'excited' : 'thinking'} text={focus ? 'Nothing left to sort. Nice.' : 'Nothing planned in the next three months.'} action={access.plan && !focus ? () => setPlanDate(today) : null} />} />}
           </div>
           {view !== 'agenda' && !(isMobile && view === 'week') && (
             <div style={{ width: isMobile ? '100%' : 340, flexShrink: 0, position: isMobile ? 'static' : 'sticky', top: 16 }}>{dayPanel}</div>
@@ -620,9 +634,10 @@ function DayPanel({ date, today, entries, loading, bankHoliday, access, mobile, 
   )
 }
 
-function EmptyState({ text, action }) {
+function EmptyState({ text, action, mood = 'thinking' }) {
   return (
-    <div style={{ textAlign: 'center', padding: '48px 20px' }}>
+    <div style={{ textAlign: 'center', padding: '40px 20px' }}>
+      <div style={{ marginBottom: 10 }}><Orbit mood={mood} size={72} bob /></div>
       <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--text2)', marginBottom: action ? 14 : 0 }}>{text}</div>
       {action && <button onClick={action} style={{ ...flowButton, color: 'var(--org-ink)' }}>+ Plan something</button>}
     </div>

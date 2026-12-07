@@ -1,6 +1,6 @@
 import React from 'react'
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
-import InsightsHome from './InsightsHome'
+import InsightsHome, { impactNote } from './InsightsHome'
 import ReportStudio from './ReportStudio'
 import { normalizeInsights, fromLegacy } from '../../lib/insights'
 import { loadInsights, loadDocs, insertReportDefinition, updateReportDefinition } from '../../lib/insightsService'
@@ -68,6 +68,15 @@ describe('InsightsHome', () => {
     expect(screen.getByRole('region', { name: 'Safeguarding concerns raised' })).toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'By project' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /All projects/ })).toBeInTheDocument()
+    // Figures are down here, so Orbit is focused rather than celebrating.
+    expect(screen.getByText("Here's how things are going.")).toBeInTheDocument()
+    expect(document.querySelector('[data-orbit="focused"]')).not.toBeNull()
+  })
+
+  test('Orbit celebrates only when nothing is down', () => {
+    expect(impactNote([{ tone: 'good' }, { tone: 'neutral' }]).mood).toBe('celebrating')
+    expect(impactNote([{ tone: 'good' }, { tone: 'bad' }]).mood).toBe('focused')
+    expect(impactNote([{ tone: 'neutral' }]).mood).toBe('happy')
   })
 
   test('never shows safeguarding figures to staff, even if they arrive', async () => {
