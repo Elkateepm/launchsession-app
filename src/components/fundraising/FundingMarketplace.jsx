@@ -6,6 +6,7 @@ import Icon from '../../lib/icons'
 import { withAlpha } from '../../lib/withAlpha'
 import { AMOUNT_BANDS, DEADLINE_FILTERS, NATIONS, eligibilityFacts, filterGrants, sortGrants } from '../../lib/grantFilters'
 import OrbitIcon from '../orbit/OrbitIcon'
+import { LS, formatGrantAmount } from './fundraisingShared'
 
 const DAY_MS = 1000 * 60 * 60 * 24
 const RECENT_KEY = 'ls_grant_recent_searches'
@@ -92,14 +93,6 @@ function ShareIcon({ color }) {
   return <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><circle cx="18" cy="5" r="3" /><circle cx="6" cy="12" r="3" /><circle cx="18" cy="19" r="3" /><path d="M8.6 13.5l6.8 3.9M15.4 6.6L8.6 10.5" /></svg>
 }
 
-function formatAmount(min, max) {
-  const fmt = n => `£${Number(n).toLocaleString()}`
-  if (min && max) return `${fmt(min)} – ${fmt(max)}`
-  if (max) return `Up to ${fmt(max)}`
-  if (min) return `From ${fmt(min)}`
-  return 'Amount varies'
-}
-
 // Best-effort reformat of free-text eligibility into scannable bullets.
 // This is a text-splitting convenience, not a structured or matched checklist.
 function eligibilityBullets(text) {
@@ -130,7 +123,7 @@ function DeadlineBadge({ grant }) {
 
 const cardVariants = { hidden: { opacity: 0, y: 10 }, show: { opacity: 1, y: 0, transition: { duration: 0.3 } } }
 
-export default function FundingMarketplace({ org, primary, onTrack }) {
+export default function FundingMarketplace({ org, primary = LS.primary, onTrack }) {
   const [grants, setGrants] = useState([])
   const [saves, setSaves] = useState({})
   const [loading, setLoading] = useState(true)
@@ -394,7 +387,7 @@ export default function FundingMarketplace({ org, primary, onTrack }) {
                   <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap', marginBottom: 14, paddingTop: 14, paddingBottom: 14, borderTop: '0.5px solid #ECEAE4', borderBottom: '0.5px solid #ECEAE4' }}>
                     <div>
                       <div style={{ fontSize: 10.5, color: 'var(--text-faint)', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: 3 }}>Funding</div>
-                      <div style={{ fontFamily: 'Georgia, "Times New Roman", serif', fontSize: 18, color: '#92640C', fontWeight: 600 }}>{formatAmount(g.amount_min, g.amount_max)}</div>
+                      <div style={{ fontFamily: 'Georgia, "Times New Roman", serif', fontSize: 18, color: '#92640C', fontWeight: 600 }}>{formatGrantAmount(g.amount_min, g.amount_max)}</div>
                     </div>
                     <div>
                       <div style={{ fontSize: 10.5, color: 'var(--text-faint)', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: 3 }}>Deadline</div>
