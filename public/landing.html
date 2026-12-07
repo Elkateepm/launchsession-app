@@ -781,7 +781,7 @@ a, button, .faq-q, .step-card, .feature-card, .pricing-card {
 .orbit-art-library{position:absolute;left:0;top:0;width:0;height:0;overflow:hidden;pointer-events:none}
 .orbit-mini-note{display:inline-flex;align-items:center;gap:10px;max-width:100%;width:max-content;padding:7px 12px 7px 8px;border:1px solid rgba(167,139,250,.25);border-radius:16px;background:linear-gradient(110deg,rgba(139,92,246,.14),rgba(59,130,246,.06));color:#ede9fe;text-align:left;transition:border-color .2s,background .2s,transform .2s}
 .orbit-mini-note:hover{background:rgba(139,92,246,.18);border-color:rgba(196,181,253,.55);transform:translateY(-2px)}
-.orbit-mini-note:focus-visible,.orbit-nav-peek:focus-visible{outline:2px solid #c4b5fd;outline-offset:4px}
+.orbit-mini-note:focus-visible{outline:2px solid #c4b5fd;outline-offset:4px}
 .orbit-mini-art{display:block;width:52px;height:43px;flex:0 0 52px;filter:drop-shadow(0 3px 5px rgba(0,0,0,.35))}
 .orbit-mini-note strong,.orbit-mini-note small{display:block;line-height:1.4}
 .orbit-mini-note strong{font-size:13px;font-weight:800;color:#f1f5f9}
@@ -791,11 +791,22 @@ a, button, .faq-q, .step-card, .feature-card, .pricing-card {
 .orbit-report-note{display:flex;margin-top:16px}
 .orbit-how-note{margin:18px auto 0}
 .orbit-faq-note{margin-top:14px}
-.orbit-nav-peek{position:absolute;right:22px;top:-15px;width:50px;height:35px;z-index:2;display:none;align-items:center;justify-content:center;transition:transform .2s}
-.orbit-nav-peek:hover{transform:translateY(-3px)}
-.orbit-nav-art{width:44px;height:34px;display:block;filter:drop-shadow(0 2px 4px rgba(0,0,0,.4))}
-.orbit-nav-peek span{position:absolute;left:0;top:3px;color:#fbbf24;font-size:11px;line-height:1}
-@media(min-width:1025px){.orbit-nav-peek{display:flex}}
+.orbit-signin-wrap{position:relative;display:flex;align-items:center;flex-shrink:0}
+.orbit-signin-wrap .btn-signin::after{content:'';position:absolute;inset:50% 0 auto;height:44px;transform:translateY(-50%)}
+/* Crop the shared full-body artwork at the button edge, even while Orbit tilts. */
+.orbit-signin-peek{position:absolute;left:0;right:0;bottom:100%;height:26px;display:none;justify-content:center;overflow:hidden;pointer-events:none}
+.orbit-signin-art{display:block;overflow:hidden;transform:rotate(8deg);transform-origin:50% 88%;transition:transform .24s ease}
+.orbit-signin-wrap:hover .orbit-signin-art,.orbit-signin-wrap:focus-within .orbit-signin-art{transform:translateY(1px) rotate(12deg)}
+@media(prefers-reduced-motion:no-preference){
+  .orbit-signin-eyes{transition:transform .22s ease-out}
+  .orbit-signin-wrap:is(:hover,:focus-within) .orbit-signin-eyes{transform:translate(-5px,11px)}
+  .orbit-signin-eyes > g{transform-box:fill-box;transform-origin:center;animation:orbit-signin-blink 7s ease-in-out infinite}
+}
+@keyframes orbit-signin-blink{
+  0%,22%,25%,76%,79%,81%,84%,100%{transform:scale(1)}
+  23.5%,77.5%,82.5%{transform:scale(1.18,.1)}
+}
+@media(min-width:1025px){.orbit-signin-peek{display:flex}}
 .orbit-final-cta{padding-left:190px}
 .orbit-final-art{position:absolute;width:145px;height:auto;left:22px;bottom:22px;filter:drop-shadow(0 10px 18px rgba(0,0,0,.4));pointer-events:none}
 .orbit-final-cta .cta-tag,.orbit-final-cta .cta-title,.orbit-final-cta .cta-sub,.orbit-final-cta .cta-btns{position:relative}
@@ -836,8 +847,30 @@ a, button, .faq-q, .step-card, .feature-card, .pricing-card {
       <a href="#pricing">Pricing</a>
     </div>
     <div class="nav-right">
-      <a class="orbit-nav-peek" href="#meet-orbit" aria-label="Meet Orbit"><svg class="orbit-nav-art" viewBox="24 0 350 270" width="70" height="54" aria-hidden="true" focusable="false"><use href="#orbit-marketing-character"/></svg><span aria-hidden="true">✦</span></a>
-      <button class="btn-signin" onclick="window.location.href='https://app.launchsession.co.uk/members'">Sign in</button>
+      <div class="orbit-signin-wrap">
+        <button class="btn-signin" onclick="window.location.href='https://app.launchsession.co.uk/members'">Sign in</button>
+        <span class="orbit-signin-peek" aria-hidden="true">
+          <svg class="orbit-signin-art" viewBox="20 0 365 274" width="38" height="29" focusable="false">
+            <defs>
+              <linearGradient id="orbit-nav-visor" x1="0" y1="0" x2="0.2" y2="1"><stop stop-color="#181123"/><stop offset=".55" stop-color="#100b19"/><stop offset="1" stop-color="#1e102b"/></linearGradient>
+              <filter id="orbit-nav-eye-glow" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="5"/></filter>
+            </defs>
+            <use href="#orbit-marketing-character"/>
+            <path d="M165 148 Q185 127 221 130 Q252 134 265 130 Q293 123 323 139 Q338 152 334 177 Q331 196 310 202 L194 222 Q165 220 159 199 Q152 172 165 148Z" fill="url(#orbit-nav-visor)"/>
+            <g class="orbit-signin-eyes" fill="#c16bff">
+              <g>
+                <ellipse cx="206" cy="188" rx="15" ry="17" filter="url(#orbit-nav-eye-glow)"/>
+                <ellipse cx="206" cy="188" rx="10" ry="13" fill="#f7e8ff"/>
+              </g>
+              <g>
+                <ellipse cx="298" cy="174" rx="15" ry="17" filter="url(#orbit-nav-eye-glow)"/>
+                <ellipse cx="298" cy="174" rx="10" ry="13" fill="#f7e8ff"/>
+              </g>
+            </g>
+            <path d="M246 207q9 5 17-2" fill="none" stroke="#bb87ee" stroke-width="3.5" stroke-linecap="round"/>
+          </svg>
+        </span>
+      </div>
       <button class="btn-start" onclick="window.location.href='/signup'">Start free trial →</button>
       <button class="hamburger" id="hamBtn" onclick="toggleMenu()" aria-label="Menu" aria-expanded="false">
         <span></span><span></span><span></span>
