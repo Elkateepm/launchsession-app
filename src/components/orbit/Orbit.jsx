@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
 import { ORBIT_ART } from './orbitArt'
+import { useOrg } from '../../context/OrgContext'
 
 // Orbit, LaunchSession's companion. One component so every appearance is the
 // same size rules, the same motion and the same art, wherever he turns up.
@@ -13,6 +14,10 @@ import { ORBIT_ART } from './orbitArt'
 // The artwork lives in public/orbit/ and is listed in orbitArt.js. A mood with
 // no file yet draws a simple SVG placeholder, so new moods can be used first
 // and drawn later. If an image fails to load, the placeholder shows instead.
+//
+// An organisation can turn Orbit off (Settings > Display, organisations.show_orbit).
+// Then he renders nothing at all, so every place that uses him must read fine
+// without him: he is decoration, never the only carrier of a message.
 
 export const ORBIT_MOODS = [
   'happy', 'excited', 'wink', 'thinking', 'love',
@@ -112,6 +117,10 @@ function Placeholder({ mood }) {
   )
 }
 
+// Only an explicit false hides him, so an org row without the column (or no
+// org at all, as on the sign-in screens) keeps the default.
+export const orbitShown = (org) => org?.show_orbit !== false
+
 /**
  * @param mood   one of ORBIT_MOODS
  * @param size   px, square
@@ -120,6 +129,8 @@ function Placeholder({ mood }) {
  */
 export default function Orbit({ mood = 'happy', size = 72, label = '', bob = false, style }) {
   const [failed, setFailed] = useState(false)
+  const orgCtx = useOrg()
+  if (!orbitShown(orgCtx?.org)) return null
   const art = failed ? null : ORBIT_ART[mood]
   const a11y = label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true }
   return (
