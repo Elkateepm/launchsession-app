@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { useTerms } from '../../context/OrgContext'
 import OrgPageHero, { orgBrand, heroButtons } from '../shared/OrgPageHero'
@@ -57,6 +57,7 @@ export default function SafeguardingHub({
   const userId = session?.user?.id
 
   const [tab, setTab] = useState(requestedTab || (initialOpenCaseId ? 'cases' : 'overview'))
+  const activeTab = useRef(null)
   const [concernFilter, setConcernFilter] = useState('all')
   const [pendingCaseId, setPendingCaseId] = useState(initialOpenCaseId || null)
   const [openConcernId, setOpenConcernId] = useState(initialOpenConcernId || null)
@@ -73,6 +74,26 @@ export default function SafeguardingHub({
   useEffect(() => { if (requestedTab) setTab(requestedTab) }, [initialSubTab]) // eslint-disable-line react-hooks/exhaustive-deps
   // The side menu shows which view is open.
   useEffect(() => { if (onTabChange) onTabChange(tab) }, [tab]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Opening Children from the sidebar can leave the selected tab off screen.
+  // Scroll just the tab strip so the hub keeps its vertical position.
+  useEffect(() => {
+    const button = activeTab.current
+    if (!button) return
+    const strip = button.parentElement
+    const reveal = () => {
+      const bounds = strip.getBoundingClientRect()
+      const item = button.getBoundingClientRect()
+      if (item.left < bounds.left || item.right > bounds.right) {
+        strip.scrollLeft += item.left - bounds.left - (bounds.width - item.width) / 2
+      }
+    }
+    reveal()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(reveal)
+    observer.observe(strip)
+    return () => observer.disconnect()
+  }, [tab])
 
   const { today } = data
   const attention = useMemo(() => hubAttention({ ...data, today }), [data, today])
@@ -159,7 +180,7 @@ export default function SafeguardingHub({
               const active = tab === t.key
               const n = counts[t.key]
               return (
-                <button key={t.key} type="button" role="tab" aria-selected={active} onClick={() => setTab(t.key)}
+                <button key={t.key} ref={active ? activeTab : null} type="button" role="tab" aria-selected={active} onClick={() => setTab(t.key)}
                   style={{ display: 'inline-flex', alignItems: 'center', gap: 7, minHeight: 44, padding: '0 14px', borderRadius: 12, cursor: 'pointer', fontSize: 13.5, fontWeight: 800, fontFamily: 'inherit', whiteSpace: 'nowrap', flexShrink: 0,
                     border: `1px solid ${active ? 'var(--danger-border)' : 'transparent'}`, background: active ? 'var(--danger-bg)' : 'transparent', color: active ? 'var(--danger-text)' : 'var(--text2)', transition: 'background .15s, color .15s' }}>
                   <span aria-hidden="true"><Icon name={t.icon} /></span>
