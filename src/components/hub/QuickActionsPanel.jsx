@@ -4,6 +4,7 @@ import { displayTitle } from '../../lib/sessionForm'
 import Icon from '../../lib/icons'
 import OverlayPortal from '../shared/OverlayPortal'
 import InjuryForm from '../incidents/InjuryForm'
+import ShareTodayCard from './ShareTodayCard'
 
 // ─── QUICK ACTIONS ─────────────────────────────────────────────────────────
 // The rail's quick actions used to be three safeguarding buttons that opened
@@ -97,7 +98,6 @@ export default function QuickActionsPanel(props) {
   const [team, setTeam] = useState(null)
   const [assigning, setAssigning] = useState('')
   const [assignError, setAssignError] = useState('')
-  const [copied, setCopied] = useState(false)
   const [logged, setLogged] = useState([])
   const [loggedTick, setLoggedTick] = useState(0)
 
@@ -143,22 +143,6 @@ export default function QuickActionsPanel(props) {
     }).catch(() => {})
     return () => { cancelled = true }
   }, [org?.id, today, loggedRefresh, loggedTick])
-
-  const shareMessage = useMemo(() => {
-    if (!todaySessions.length) return ''
-    const lines = todaySessions.map(s => {
-      const when = `${timeOf(s)}${endOf(s) ? `–${endOf(s)}` : ''}`
-      const where = s.location ? ` — ${s.location}` : ''
-      return `• ${when} ${displayTitle(s)}${where}`
-    })
-    const noun = (terms?.Sessions || 'Sessions').toLowerCase()
-    return `Hi everyone — today's ${noun} at ${org?.name || ''} (${shortDate(today)}):\n${lines.join('\n')}`
-  }, [todaySessions, org?.name, today, terms])
-
-  const copyMessage = async () => {
-    try { await navigator.clipboard.writeText(shareMessage); setCopied(true); setTimeout(() => setCopied(false), 2000) }
-    catch (e) { window.prompt('Copy this message:', shareMessage) }
-  }
 
   const openStaffDialog = () => {
     setDialog('staff')
@@ -384,19 +368,19 @@ export default function QuickActionsPanel(props) {
         </Sheet>
       )}
 
-      {/* Share today: the message is written from today's sessions. The link
-          and QR come from the existing report share sheet — the public forms
-          already have real codes, so this does not invent a register link
-          (there is no /registers/today route). */}
+      {/* Share today: a friendly card written from today's sessions (see
+          ShareTodayCard). The link and QR still come from the existing
+          report share sheet — the public forms already have real codes, so
+          this does not invent a register link (there is no /registers/today
+          route). */}
       {dialog === 'share' && (
-        <Sheet title="Share today" subtitle="A ready-made message with today's times and venues." onClose={() => setDialog(null)} isMobile={isMobile}>
-          <pre style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontFamily: 'inherit', fontSize: 13.5, lineHeight: 1.6, color: 'var(--text)', background: 'var(--surface2)', border: '1px solid var(--border)', borderRadius: 12, padding: '12px 14px', margin: '12px 0' }}>{shareMessage}</pre>
-          <button type="button" onClick={copyMessage} style={{ width: '100%', minHeight: 46, borderRadius: 12, border: 'none', background: 'var(--org-primary)', color: 'var(--org-on-primary, #fff)', fontSize: 14, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit', marginBottom: 8 }}>
-            {copied ? 'Copied ✓' : 'Copy message'}
-          </button>
-          <button type="button" onClick={() => { setDialog(null); onShare?.() }} style={{ width: '100%', minHeight: 46, borderRadius: 12, border: '1.5px solid var(--border)', background: 'var(--surface)', color: 'var(--text2)', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>
-            Report link &amp; QR code
-          </button>
+        <Sheet title="Share today" subtitle="A friendly card for today \u2014 copy it, send it, or save it as an image." onClose={() => setDialog(null)} isMobile={isMobile}>
+          <ShareTodayCard
+            org={org} terms={terms} today={today} sessions={todaySessions}
+            sessionStaffList={sessionStaffList} signedInBySession={signedInBySession}
+            isMobile={isMobile}
+            onReportShare={() => { setDialog(null); onShare?.() }}
+          />
         </Sheet>
       )}
 
