@@ -324,3 +324,26 @@ test('a past register with no live start offers paper entry above the live contr
   fireEvent.click(screen.getByRole('button', { name: /Enter from paper/ }))
   expect(await screen.findByRole('dialog', { name: /Type up a paper register/ })).toHaveTextContent('3 Jul 2020')
 })
+
+// Brand colours with the branding package, a plain white panel without.
+test('an org with the branding package gets a register in its own colours', async () => {
+  const { container } = renderPanel('volunteer', { id: 'o1', branding_enabled: true, primary_color: '#7C3AED' })
+  const root = container.querySelector('[data-register-branded]')
+  expect(root.getAttribute('data-register-branded')).toBe('true')
+  expect(root.style.getPropertyValue('--rg-bg')).toMatch(/^linear-gradient\(160deg, #/)
+  expect(root.style.getPropertyValue('--rg-text')).toBe('#fff')
+  // Same register underneath: signing in still writes the attendance row.
+  fireEvent.click(screen.getAllByRole('button', { name: 'Sign in' })[0])
+  await waitFor(() => expect(mockCalls.some(c => c.table === 'attendance' && c.op === 'update')).toBe(true))
+})
+
+test('without the branding package the register is a white panel on the app tokens', () => {
+  const { container } = renderPanel('volunteer', { id: 'o1', branding_enabled: false, primary_color: '#7C3AED' })
+  const root = container.querySelector('[data-register-branded]')
+  expect(root.getAttribute('data-register-branded')).toBe('false')
+  expect(root.style.getPropertyValue('--rg-bg')).toBe('var(--surface)')
+  expect(root.style.getPropertyValue('--rg-text')).toBe('var(--text)')
+  // The brand colour is not painted anywhere in the register.
+  expect(container.innerHTML.toLowerCase()).not.toContain('7c3aed')
+  expect(screen.getAllByRole('button', { name: 'Sign in' })).toHaveLength(3)
+})

@@ -1,12 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
 import { supabase } from '../../lib/supabase'
 import { useIsMobile } from '../../hooks/useIsMobile'
-import Icon from '../../lib/icons'
-import { LiveSessionPanel, ModalEdgeFade } from '../hub/Hub'
+import { LiveSessionPanel } from '../hub/Hub'
+import RegisterFrame from './RegisterFrame'
 
 // The register. Every "Open register" in the dashboard opens this: the same
-// dark register that Home's session cards open, over whatever page you are
+// register that Home's session cards open, over whatever page you are
 // on, so closing it puts you back where you were. It used to depend on where
 // you pressed: Home had this one, while Sessions, Calendar, Projects, Today,
 // Safeguarding and Registers opened a different full-page register.
@@ -55,13 +54,13 @@ export default function RegisterSheet({ sessionId, org, authUserId, userRole, on
 
   let body
   if (state.loading) {
-    body = <div role="status" style={{ padding: 40, textAlign: 'center', color: 'rgba(255,255,255,0.7)', fontSize: 14 }}>Opening register…</div>
+    body = <div role="status" style={{ padding: 40, textAlign: 'center', color: 'var(--rg-text3)', fontSize: 14 }}>Opening register…</div>
   } else if (state.error) {
     body = (
-      <div role="alert" style={{ padding: '32px 16px', textAlign: 'center', color: '#fff' }}>
+      <div role="alert" style={{ padding: '32px 16px', textAlign: 'center', color: 'var(--rg-text)' }}>
         <div style={{ fontSize: 15, fontWeight: 800 }}>This register could not be opened.</div>
-        <div style={{ fontSize: 13, color: 'rgba(255,255,255,0.65)', marginTop: 6 }}>Check your connection and try again.</div>
-        <button type="button" onClick={() => setRetry(n => n + 1)} style={{ marginTop: 16, minHeight: 44, padding: '0 20px', borderRadius: 12, border: 'none', background: '#fff', color: '#0B1023', fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit' }}>Try again</button>
+        <div style={{ fontSize: 13, color: 'var(--rg-text3)', marginTop: 6 }}>Check your connection and try again.</div>
+        <button type="button" onClick={() => setRetry(n => n + 1)} style={{ marginTop: 16, minHeight: 44, padding: '0 20px', borderRadius: 12, border: 'none', background: 'var(--rg-cta-bg)', color: 'var(--rg-cta-text)', fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit' }}>Try again</button>
       </div>
     )
   } else {
@@ -85,33 +84,9 @@ export default function RegisterSheet({ sessionId, org, authUserId, userRole, on
     )
   }
 
-  return createPortal(
-    <div role="dialog" aria-modal="true" aria-label="Register" style={{
-      // Over the phone's bottom bar (9999), which otherwise covered Notes and
-      // Close register at the foot of the register; under the register's own
-      // windows (10200 and up).
-      position: 'fixed', inset: 0, zIndex: 10100, display: 'flex', flexDirection: 'column',
-      background: isMobile ? '#0B1023' : 'rgba(8,11,23,0.7)',
-      alignItems: isMobile ? 'stretch' : 'center', justifyContent: isMobile ? 'flex-start' : 'center',
-      padding: isMobile ? 0 : 24, boxSizing: 'border-box',
-    }}>
-      <div style={{
-        position: 'relative', width: '100%', maxWidth: isMobile ? 'none' : 720, maxHeight: isMobile ? 'none' : '90vh',
-        display: 'flex', flexDirection: 'column', overflow: 'hidden', borderRadius: isMobile ? 0 : 26, flex: isMobile ? 1 : undefined,
-      }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 8, padding: '14px 14px 0', background: '#0B1023' }}>
-          <button type="button" onClick={onClose} aria-label="Leave the register (it stays open)" style={{
-            width: 44, height: 44, borderRadius: '50%', border: '1px solid rgba(255,255,255,0.2)',
-            background: 'rgba(255,255,255,0.1)', color: '#fff', fontSize: 18, fontWeight: 700,
-            display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer',
-          }}><Icon name="✕" /></button>
-        </div>
-        <div style={{ flex: 1, overflowY: 'auto', padding: isMobile ? '10px 14px 24px' : '10px 20px 24px', background: '#0B1023' }}>
-          {body}
-        </div>
-        <ModalEdgeFade />
-      </div>
-    </div>,
-    document.body
+  return (
+    <RegisterFrame org={org} isMobile={isMobile} onClose={onClose}>
+      {body}
+    </RegisterFrame>
   )
 }
