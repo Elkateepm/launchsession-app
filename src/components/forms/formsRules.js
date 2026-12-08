@@ -14,7 +14,7 @@
 
 import { CHILD_TAG } from './FormBuilder'
 import { relative } from '../office/officeHub'
-import { AUDIENCES } from './sessionFeedback'
+import { AUDIENCES, isSessionForm } from './sessionFeedback'
 
 const DAY = 86400000
 
@@ -204,7 +204,9 @@ export function buildFormsNeeds({ forms = [], submissions = [], canView = () => 
   }
 
   if (isAdmin) {
-    const lookalikes = findLookalikes(forms)
+    // Session feedback forms are kept apart on Feedback; two of them are
+    // never "which one should people fill in".
+    const lookalikes = findLookalikes(forms.filter(f => !isSessionForm(f)))
     for (const g of lookalikes) {
       const parts = [g.live && plural(g.live, 'live', 'live'), g.drafts && plural(g.drafts, 'draft', 'drafts')].filter(Boolean)
       out.push({ key: `same:${g.key}`, tone: 'soon', title: `${g.forms.length} forms called "${g.name}"`,

@@ -9,13 +9,10 @@ import { QRCard } from '../shared/QRShareSheet'
 import { relative } from '../office/officeHub'
 import {
   GROUPS, SORTS, STATUS_LABEL, EMPTY_STATS, statusOf, groupOf, groupLabel, findLookalikes, lookalikeNote,
-  replyStats, replierName, buildFormsNeeds, visibleForms, statusCounts,
+  replyStats, buildFormsNeeds, visibleForms, statusCounts,
 } from './formsRules'
-import { sessionDay } from './sessionFeedback'
-import MoodFace from './MoodFace'
 import FormPreviewSheet from './FormPreviewSheet'
-import ReviewChips from './ReviewChips'
-import { replyWeeks, reviewChips } from './reviewRules'
+import { replyWeeks } from './reviewRules'
 
 // The forms library: one list for finding a form and doing the everyday jobs
 // on it -- read who replied, share or send it, edit it, archive or copy it.
@@ -89,84 +86,6 @@ function NeedsStrip({ needs, onGo }) {
     </section>
   )
 }
-
-// ─── post-session reviews ────────────────────────────────────────────
-
-const endedLabel = s => {
-  const day = sessionDay(s)
-  const when = day === 'Today' || day === 'Yesterday' ? day.toLowerCase() : day
-  return `Ended ${when}${s.end_time ? ` at ${String(s.end_time).slice(0, 5)}` : ''}`
-}
-
-// One finished session, labelled with where its review stands. Every button
-// says what it does: they were bare chart and phone icons.
-function PostSessionItem({ session: s, review, asked, askedLabel, onAsk, onReviews, onQuick }) {
-  const done = review?.state === 'in' && !!onReviews
-  const chips = reviewChips(review || { replies: [], asked: !!asked?.asked?.length })
-  const small = { ...BTN, minHeight: 40, padding: '0 11px', fontSize: 12.5, flex: '1 1 auto' }
-  return (
-    <div style={{ padding: '12px 14px', background: 'var(--surface)', display: 'flex', flexDirection: 'column', gap: 9, minWidth: 0 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-        <MoodFace score={review?.score ?? null} size={38} />
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: 14.5, fontWeight: 800, color: 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.title}</div>
-          <div style={{ fontSize: 12.5, color: 'var(--text3)', marginTop: 1 }}>{endedLabel(s)}</div>
-        </div>
-      </div>
-      <ReviewChips chips={chips} />
-      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-        <button type="button" onClick={() => (done ? onReviews(s) : onAsk(s))}
-          aria-label={`${done ? 'See how' : 'Ask how'} ${s.title}, ${sessionDay(s)}, went. ${askedLabel(asked)}`}
-          style={{ ...small, ...(done ? {} : { border: '1px solid transparent', background: 'var(--org-solid)', color: 'var(--org-on-solid)' }) }}>
-          <Icon name={done ? '📊' : '📤'} /> {done ? 'See review' : 'Ask how it went'}
-        </button>
-        {done && <button type="button" onClick={() => onAsk(s)} aria-label={`Ask more people how ${s.title} went`} style={small}><Icon name="📤" /> Ask</button>}
-        {onQuick && <button type="button" onClick={() => onQuick(s)} aria-label={`Quick review QR code for ${s.title}`} style={small}><Icon name="📱" /> QR code</button>}
-      </div>
-    </div>
-  )
-}
-
-// The sessions that have just finished, under a heading that says what they
-// are. Beside the forms on a wide screen; above them otherwise.
-function PostSessionPanel({ sessions, asked, askedLabel, reviews = [], onAsk, onReviews, onQuick, side, isMobile }) {
-  const terms = useTerms()
-  if (!sessions.length) return null
-  const reviewOf = id => reviews.find(r => r.session.id === id)
-  const shown = sessions.slice(0, side ? 3 : isMobile ? 2 : 3)
-  const allInHeader = onReviews && !side && !isMobile
-  return (
-    <section aria-labelledby="post-session-reviews" style={{ ...CARD, overflow: 'hidden', marginBottom: side ? 0 : 20 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 11, padding: '13px 14px', background: 'var(--org-solid)', color: 'var(--org-on-solid)' }}>
-        <span aria-hidden="true" style={{ width: 36, height: 36, borderRadius: 11, flexShrink: 0, display: 'grid', placeItems: 'center', fontSize: 17, background: 'var(--org-on-solid)', color: 'var(--org-solid)' }}><Icon name="⭐" /></span>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <h2 id="post-session-reviews" style={{ margin: 0, fontSize: 16, fontWeight: 900, letterSpacing: -0.2 }}>Post-session reviews</h2>
-          <div style={{ fontSize: 12.5, marginTop: 2, opacity: 0.92 }}>How your latest {terms.sessions} went</div>
-        </div>
-        {allInHeader && (
-          <button type="button" onClick={() => onReviews(null)} style={{ ...BTN, minHeight: 40, border: 'none', background: 'var(--org-on-solid)', color: 'var(--org-solid)' }}>
-            <Icon name="📊" /> All reviews
-          </button>
-        )}
-      </div>
-      {/* The 1px gaps over a border-coloured backing draw the dividers, in a
-          column or a grid alike. */}
-      <div style={{ display: 'grid', gap: 1, background: 'var(--border-soft, var(--border))', gridTemplateColumns: side || isMobile ? 'minmax(0, 1fr)' : 'repeat(auto-fit, minmax(min(100%, 250px), 1fr))' }}>
-        {shown.map(s => (
-          <PostSessionItem key={s.id} session={s} review={reviewOf(s.id)} asked={asked[s.id]} askedLabel={askedLabel}
-            onAsk={onAsk} onReviews={onReviews} onQuick={onQuick} />
-        ))}
-      </div>
-      {onReviews && !allInHeader && (
-        <div style={{ padding: '10px 14px 14px', borderTop: '1px solid var(--border-soft, var(--border))' }}>
-          <button type="button" onClick={() => onReviews(null)} style={{ ...BTN, width: '100%' }}><Icon name="📊" /> All post-session reviews</button>
-        </div>
-      )}
-    </section>
-  )
-}
-
-// ─── More menu ───────────────────────────────────────────────────────
 
 // A popover on a desktop; on a phone an action sheet, because a popover from
 // the last row opens off the bottom of the screen and its items are too small
@@ -420,44 +339,11 @@ function FormCard({ form, index, stats, weeks, note, terms, isMobile, isAdmin, c
   )
 }
 
-// ─── latest replies ──────────────────────────────────────────────────
-
-function LatestReplies({ forms, submissions, canView, onOpen, onAll }) {
-  const visible = new Set(forms.filter(canView).map(f => f.id))
-  const rows = submissions.filter(s => visible.has(s.form_id)).slice(0, 6)
-  return (
-    <section aria-labelledby="latest-replies" style={{ ...CARD, padding: 16 }}>
-      <h2 id="latest-replies" style={{ margin: '0 0 6px', fontSize: 14, fontWeight: 800, color: 'var(--text)' }}>Latest replies</h2>
-      {rows.length === 0
-        ? <p style={{ margin: '6px 0 0', fontSize: 12.5, color: 'var(--text3)', lineHeight: 1.6 }}>No replies yet. Share a live form and they will appear here.</p>
-        : rows.map(s => {
-          const name = replierName(s)
-          const form = forms.find(f => f.id === s.form_id)
-          return (
-            <button key={s.id} type="button" onClick={() => onOpen(s)} style={{ display: 'flex', gap: 10, alignItems: 'center', width: '100%', minHeight: 52, padding: '8px 0', border: 'none', borderTop: '1px solid var(--border-soft, var(--border))', background: 'transparent', cursor: 'pointer', textAlign: 'left', fontFamily: 'inherit' }}>
-              <span aria-hidden="true" style={{ width: 32, height: 32, borderRadius: 99, flexShrink: 0, display: 'grid', placeItems: 'center', fontSize: 13, fontWeight: 800, background: LOOK[groupOf(form)].color, color: '#fff' }}>{name.charAt(0).toUpperCase()}</span>
-              <span style={{ flex: 1, minWidth: 0 }}>
-                <span style={{ display: 'block', fontSize: 13, fontWeight: s.viewed_at ? 700 : 900, color: 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</span>
-                <span style={{ display: 'block', fontSize: 11.5, color: 'var(--text3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{form?.name || 'Form'} · {relative(s.created_at)}</span>
-              </span>
-              {!s.viewed_at && <span style={{ fontSize: 10.5, fontWeight: 900, padding: '2px 7px', borderRadius: 99, background: 'var(--org-solid)', color: 'var(--org-on-solid)' }}>New</span>}
-            </button>
-          )
-        })}
-      {rows.length > 0 && <button type="button" onClick={onAll} style={{ ...BTN, width: '100%', marginTop: 8 }}>All replies</button>}
-    </section>
-  )
-}
-
-// ─── the library ─────────────────────────────────────────────────────
-
 export default function FormsLibrary({
-  org, forms, submissions, staff = [], loading, isAdmin, canViewSubmissions,
-  ranSessions = [], asked = {}, askedLabel = () => '', onAsk, reviews = [], onReviews, onQuick,
+  org, forms, allForms = forms, submissions, staff = [], loading, isAdmin, canViewSubmissions,
   onCreate, onTemplates, onEdit, onReplies, onEmail, onWhatsApp, onSetStatus, onDuplicate, onDelete, onAccess,
 }) {
   const isMobile = useIsMobile()
-  const roomy = !useIsMobile(1180)
   const terms = useTerms()
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState('all')
@@ -477,7 +363,9 @@ export default function FormsLibrary({
     lookalikes.forEach(g => g.forms.forEach(f => { m[f.id] = g }))
     return m
   }, [lookalikes])
-  const needs = useMemo(() => buildFormsNeeds({ forms, submissions, canView: canViewSubmissions, isAdmin, today }), [forms, submissions, canViewSubmissions, isAdmin, today])
+  // Needs counts every reply, session feedback included; twins are only
+  // looked for among the forms in this list.
+  const needs = useMemo(() => buildFormsNeeds({ forms: allForms, submissions, canView: canViewSubmissions, isAdmin, today }), [allForms, submissions, canViewSubmissions, isAdmin, today])
   const counts = statusCounts(forms)
   const groupsPresent = GROUPS.filter(g => forms.some(f => groupOf(f) === g.key))
   // Forms of one kind sit together, so the colours run in blocks; archived ones
@@ -486,13 +374,6 @@ export default function FormsLibrary({
   const list = [...matching.filter(f => statusOf(f) !== 'archived'), ...matching.filter(f => statusOf(f) === 'archived')]
   const staffName = id => staff.find(s => s.id === id)?.full_name || null
   const narrowGroup = narrow?.lookalike ? lookalikes.find(g => g.key === narrow.lookalike) : null
-  // A side panel of replies means nothing to someone who may read none of
-  // them; it said "No replies yet", which was not true.
-  const canReadReplies = isAdmin || forms.some(canViewSubmissions)
-  const showPost = !!onAsk && ranSessions.length > 0
-  // Wide screens keep the forms in the main column and put what has happened
-  // (sessions that finished, replies that came in) beside them.
-  const side = roomy && (canReadReplies || showPost)
 
   // The strip's buttons say where they go; this is the one place that knows
   // how to get there.
@@ -526,13 +407,11 @@ export default function FormsLibrary({
   if (loading) return <div role="status" style={{ ...CARD, padding: 40, textAlign: 'center', color: 'var(--text3)' }}>Loading your forms…</div>
 
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: side ? 'minmax(0, 1fr) 330px' : 'minmax(0, 1fr)', gap: 20, alignItems: 'start' }}>
+    // One column: what needs doing, then the forms. How sessions went lives on
+    // Feedback and the replies on Replies, so neither crowds the list.
+    <div>
       <div style={{ minWidth: 0 }}>
         <NeedsStrip needs={needs} onGo={go} />
-        {showPost && !side && (
-          <PostSessionPanel sessions={ranSessions} asked={asked} askedLabel={askedLabel} reviews={reviews}
-            onAsk={onAsk} onReviews={onReviews} onQuick={onQuick} isMobile={isMobile} />
-        )}
 
         <section aria-labelledby="your-forms">
         <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, margin: '0 2px 10px' }}>
@@ -563,25 +442,16 @@ export default function FormsLibrary({
                   </button>
                 ))}
               </div>
+              {groupsPresent.length > 1 && (
+                <select aria-label="Type of form" value={group} onChange={e => setGroup(e.target.value)} style={{ ...select, width: isMobile ? '100%' : undefined, minWidth: 0 }}>
+                  <option value="all">All types ({forms.length})</option>
+                  {groupsPresent.map(g => <option key={g.key} value={g.key}>{g.label(terms)} ({forms.filter(f => groupOf(f) === g.key).length})</option>)}
+                </select>
+              )}
               <select aria-label="Sort forms" value={sort} onChange={e => setSort(e.target.value)} style={{ ...select, width: isMobile ? '100%' : undefined, minWidth: 0 }}>
                 {SORTS.map(s => <option key={s.key} value={s.key}>{s.label}</option>)}
               </select>
             </div>
-            {groupsPresent.length > 1 && (
-              <div role="group" aria-label="Type of form" style={{ display: 'flex', gap: 8, marginTop: 12, ...(isMobile ? { overflowX: 'auto', margin: '12px -16px 0', padding: '2px 16px 4px' } : { flexWrap: 'wrap' }) }}>
-                {[{ key: 'all', text: 'All types', n: forms.length, color: 'var(--org-solid)', on: 'var(--org-on-solid)', icon: 'templates' },
-                  ...groupsPresent.map(g => ({ key: g.key, text: g.label(terms), n: forms.filter(f => groupOf(f) === g.key).length, on: '#fff', ...LOOK[g.key] }))].map(t => {
-                  const picked = group === t.key
-                  return (
-                    <motion.button key={t.key} type="button" aria-pressed={picked} onClick={() => setGroup(picked ? 'all' : t.key)} whileTap={{ scale: 0.96 }}
-                      style={{ minHeight: 44, padding: '0 14px 0 7px', borderRadius: 13, border: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: 13.5, fontWeight: 800, whiteSpace: 'nowrap', flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: 9, background: picked ? t.color : withAlpha(t.color, '1F'), color: picked ? t.on : 'var(--text)', transition: 'background 180ms ease, color 180ms ease' }}>
-                      <span aria-hidden="true" style={{ width: 30, height: 30, borderRadius: 9, display: 'grid', placeItems: 'center', fontSize: 15, background: t.color, color: t.on }}><Icon name={t.icon} /></span>
-                      {t.text} <span style={{ fontWeight: 700 }}>{t.n}</span>
-                    </motion.button>
-                  )
-                })}
-              </div>
-            )}
           </div>
         )}
 
@@ -607,7 +477,7 @@ export default function FormsLibrary({
           </div>
         ) : (
           <div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 400px), 1fr))', gap: 12, marginBottom: 10 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 340px), 1fr))', gap: 12, marginBottom: 10 }}>
               {list.map((form, i) => (
                 <FormCard
                   key={form.id}
@@ -636,21 +506,6 @@ export default function FormsLibrary({
         )}
         </section>
       </div>
-
-      {/* Not sticky: with two panels the column can be taller than the
-          window, and a sticky one would hide its own bottom. */}
-      {side && (
-        <aside aria-label="Sessions and replies" style={{ display: 'grid', gap: 16, alignContent: 'start', minWidth: 0 }}>
-          {showPost && (
-            <PostSessionPanel side sessions={ranSessions} asked={asked} askedLabel={askedLabel} reviews={reviews}
-              onAsk={onAsk} onReviews={onReviews} onQuick={onQuick} isMobile={isMobile} />
-          )}
-          {canReadReplies && (
-            <LatestReplies forms={forms} submissions={submissions} canView={canViewSubmissions}
-              onOpen={s => onReplies({ openId: s.id })} onAll={() => onReplies({})} />
-          )}
-        </aside>
-      )}
 
       {shareFor && <ShareSheet org={org} form={shareFor} onClose={() => setShareFor(null)} onEmail={onEmail} onWhatsApp={onWhatsApp} />}
       {previewFor && <FormPreviewSheet url={formLink(org, previewFor)} title={previewFor.name} onClose={() => setPreviewFor(null)} />}

@@ -78,6 +78,29 @@ export const SESSION_TEMPLATES = AUDIENCES.map(a => ({ ...a.template, purpose: a
 
 export const audienceByKey = key => AUDIENCES.find(a => a.key === key) || null
 
+// ─── session feedback forms are not library forms ────────────────────
+//
+// "Ask how it went" and the Quick review QR need a form row (replies point at
+// one), but nobody made it on purpose and nobody looks for it among the
+// sign-up and consent forms. So the forms made for them -- recognised by their
+// `purpose` -- live on the Feedback page, one per audience, and stay out of
+// "Your forms". A form someone built themselves is never hidden, whatever it
+// is called.
+export const QUICK_PURPOSE = 'Quick review'
+const SESSION_PURPOSES = new Set([...AUDIENCES.map(a => a.purpose), QUICK_PURPOSE])
+export const isSessionForm = form => !!form && SESSION_PURPOSES.has(form.purpose)
+export const libraryForms = (forms = []) => forms.filter(f => !isSessionForm(f))
+
+/** The session feedback form in use for one audience: live first, then newest. */
+export function sessionFormFor(audience, forms = []) {
+  const purpose = audience === 'quick' ? QUICK_PURPOSE : audienceByKey(audience)?.purpose
+  if (!purpose) return null
+  const live = f => (f.status || (f.is_active ? 'active' : 'draft')) === 'active'
+  const stamp = f => f.updated_at || f.created_at || ''
+  return forms.filter(f => f.purpose === purpose)
+    .sort((a, b) => live(b) - live(a) || stamp(b).localeCompare(stamp(a)))[0] || null
+}
+
 // ─── which forms ask how it went ─────────────────────────────────────
 
 const ASKS = /feedback|reflection|debrief|evaluation|how was/

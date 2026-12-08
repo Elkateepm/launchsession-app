@@ -78,3 +78,23 @@ describe('who to email', () => {
     expect(recipientsFor('volunteers', data).people.map(p => p.name)).toEqual(['Vic', 'Val B'])
   })
 })
+
+describe('session feedback forms stay off the library', () => {
+  const { isSessionForm, libraryForms, sessionFormFor } = require('./sessionFeedback')
+  const made = (id, purpose, extra = {}) => ({ id, name: id, purpose, status: 'active', is_active: true, updated_at: '2026-12-01T10:00:00Z', ...extra })
+  test('forms made by Ask how it went or the QR code are session forms; ones people built are not', () => {
+    expect(isSessionForm(made('a', 'Parent feedback'))).toBe(true)
+    expect(isSessionForm(made('q', 'Quick review'))).toBe(true)
+    expect(isSessionForm(made('mine', null, { name: 'Summer feedback survey' }))).toBe(false)
+    expect(libraryForms([made('a', 'Team reflection'), made('b', 'register_volunteer')]).map(f => f.id)).toEqual(['b'])
+  })
+  test('the one in use: live before switched off, then newest', () => {
+    const old = made('old', 'Volunteer feedback', { updated_at: '2026-11-01T10:00:00Z' })
+    const newer = made('new', 'Volunteer feedback', { updated_at: '2026-12-05T10:00:00Z' })
+    const off = made('off', 'Volunteer feedback', { status: 'archived', is_active: false, updated_at: '2026-12-07T10:00:00Z' })
+    expect(sessionFormFor('volunteers', [old, off, newer]).id).toBe('new')
+    expect(sessionFormFor('volunteers', [off]).id).toBe('off')
+    expect(sessionFormFor('parents', [old])).toBe(null)
+    expect(sessionFormFor('quick', [made('q', 'Quick review')]).id).toBe('q')
+  })
+})

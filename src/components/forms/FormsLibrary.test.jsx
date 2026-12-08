@@ -75,50 +75,33 @@ test('twin forms are pointed out, and Compare shows just the two', () => {
   expect(screen.getAllByRole('article')).toHaveLength(4)
 })
 
-test('pick a type by what forms are for, and again to clear it', () => {
+test('pick a type from one list, and All types to clear it', () => {
   setup()
-  const types = within(screen.getByRole('group', { name: 'Type of form' }))
-  expect(types.getAllByRole('button').map(b => b.textContent.trim())).toEqual(['All types 4', 'Safety & health 1', 'Staff & volunteers 2', 'Requests & claims 1'])
-  fireEvent.click(types.getByRole('button', { name: /Staff & volunteers/ }))
+  const types = screen.getByRole('combobox', { name: 'Type of form' })
+  expect([...types.options].map(o => o.textContent)).toEqual(['All types (4)', 'Safety & health (1)', 'Staff & volunteers (2)', 'Requests & claims (1)'])
+  fireEvent.change(types, { target: { value: 'people' } })
   expect(screen.getAllByRole('article')).toHaveLength(2)
-  fireEvent.click(types.getByRole('button', { name: /Staff & volunteers/ }))
+  fireEvent.change(types, { target: { value: 'all' } })
   expect(screen.getAllByRole('article')).toHaveLength(4)
 })
 
-test('sessions that have just run are one tap from asking about them', () => {
-  const onAsk = jest.fn()
-  const ran = { id: 's1', title: 'Football Fridays', session_date: '2026-11-27' }
-  setup({ ranSessions: [ran], onAsk, askedLabel: () => 'Not asked yet' })
-  fireEvent.click(screen.getByRole('button', { name: /Ask how Football Fridays/ }))
-  expect(onAsk).toHaveBeenCalledWith(ran)
+test('one column: no side panels of sessions or replies beside the forms', () => {
+  window.innerWidth = 1440
+  setup()
+  expect(screen.queryByRole('region', { name: 'Post-session reviews' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('region', { name: 'Latest replies' })).not.toBeInTheDocument()
+  expect(screen.getByRole('region', { name: /Your forms/ })).toBeInTheDocument()
 })
 
-test('finished sessions sit under a Post-session reviews heading, each labelled in words', () => {
-  const onAsk = jest.fn()
-  const onReviews = jest.fn()
-  const onQuick = jest.fn()
-  const done = { id: 's1', title: 'Football Fridays', session_date: '2026-11-27', end_time: '19:00:00' }
-  const fresh = { id: 's2', title: 'Cook and Create', session_date: '2026-11-26' }
-  const reviews = [
-    { session: done, state: 'in', score: 0.9, replies: [{}, {}], asked: true, reflection: { overall_rating: 5 } },
-    { session: fresh, state: 'todo', score: null, replies: [], asked: false, reflection: null },
-  ]
-  setup({ ranSessions: [done, fresh], reviews, onAsk, onReviews, onQuick, askedLabel: () => '' })
-  const panel = screen.getByRole('region', { name: 'Post-session reviews' })
-  // How the day reads depends on today; the time it ended does not.
-  expect(within(panel).getByText(/^Ended .+ at 19:00$/)).toBeInTheDocument()
-  expect(within(panel).getByText('9/10 · Great')).toBeInTheDocument()
-  expect(within(panel).getByText('2 replies')).toBeInTheDocument()
-  expect(within(panel).getByText('Reflection written')).toBeInTheDocument()
-  expect(within(panel).getByText('Not asked yet')).toBeInTheDocument()
-  fireEvent.click(within(panel).getByRole('button', { name: /See how Football Fridays/ }))
-  expect(onReviews).toHaveBeenCalledWith(done)
-  fireEvent.click(within(panel).getByRole('button', { name: 'Quick review QR code for Cook and Create' }))
-  expect(onQuick).toHaveBeenCalledWith(fresh)
-  fireEvent.click(within(panel).getByRole('button', { name: /All reviews/ }))
-  expect(onReviews).toHaveBeenCalledWith(null)
-  // The forms have a heading of their own below.
-  expect(screen.getByRole('region', { name: /Your forms/ })).toBeInTheDocument()
+test('unread replies to session feedback still show in Needs you, but its forms are not twins', () => {
+  const fb1 = { ...base, id: 'fb1', name: 'How was volunteering?', purpose: 'Volunteer feedback' }
+  const fb2 = { ...base, id: 'fb2', name: 'How was volunteering?', purpose: 'Volunteer feedback' }
+  const subs = [{ id: 'x1', form_id: 'fb1', created_at: new Date().toISOString(), viewed_at: null }]
+  setup({ forms: [expense], allForms: [expense, fb1, fb2], submissions: subs })
+  const strip = screen.getByRole('region', { name: 'Needs you' })
+  expect(within(strip).getByText('1 new reply')).toBeInTheDocument()
+  expect(within(strip).queryByText(/forms called "How was volunteering\?"/)).not.toBeInTheDocument()
+  expect(screen.getAllByRole('article')).toHaveLength(1)
 })
 
 test('More holds the rarer jobs, and Archive archives', () => {
@@ -141,15 +124,6 @@ test('Share puts the link, email, QR code and preview in one place', () => {
   expect(h.onEmail).toHaveBeenCalledWith(expense)
 })
 
-test('on a wide screen, the latest replies sit beside the list, unread ones marked', () => {
-  window.innerWidth = 1440
-  const h = setup()
-  const panel = screen.getByRole('region', { name: 'Latest replies' })
-  expect(within(panel).getAllByText('New')).toHaveLength(2)
-  fireEvent.click(within(panel).getByRole('button', { name: /Moe/ }))
-  expect(h.onReplies).toHaveBeenCalledWith({ openId: 's1' })
-})
-
 test('someone who may not read replies is told so, and cannot edit', () => {
   window.innerWidth = 1440
   setup({ isAdmin: false, canViewSubmissions: () => false })
@@ -158,7 +132,6 @@ test('someone who may not read replies is told so, and cannot edit', () => {
   expect(within(expRow).queryByRole('button', { name: /Edit/ })).not.toBeInTheDocument()
   expect(within(expRow).queryByRole('button', { name: /More/ })).not.toBeInTheDocument()
   expect(screen.queryByRole('region', { name: 'Needs you' })).not.toBeInTheDocument()
-  expect(screen.queryByRole('region', { name: 'Latest replies' })).not.toBeInTheDocument()
 })
 
 test('on a phone, More opens as a sheet with big targets', () => {

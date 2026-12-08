@@ -10,7 +10,7 @@ import { BTN, BTN_BRAND, FormSheet } from './FormsLibrary'
 import WhatsAppSend, { PeopleList, useWhatsapp } from './WhatsAppSend'
 import FormPreviewSheet from './FormPreviewSheet'
 import {
-  AUDIENCES, audienceByKey, formsFor, formFromTemplate, recipientsFor, sessionDay, sessionFormLink,
+  AUDIENCES, audienceByKey, formsFor, formFromTemplate, sessionFormFor, recipientsFor, sessionDay, sessionFormLink,
 } from './sessionFeedback'
 
 // "Ask how it went": pick a session that has run, say who to ask, then email
@@ -103,9 +103,14 @@ export default function SessionFeedbackSheet({ org, userId, isAdmin, forms, sess
   const chooseSession = s => { chooseAudience(null); setSession(s) }
   const toggle = id => setOff(prev => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next })
 
+  // One feedback form per audience, reused for every session: an old one that
+  // was closed or left as a draft is switched back on rather than copied.
   const takeReadyMade = async () => {
     setBusy('form'); setError('')
-    const { data, error: e } = await supabase.from('org_forms').insert(formFromTemplate(audience, { orgId: org.id, userId })).select().single()
+    const parked = sessionFormFor(audience, forms)
+    const { data, error: e } = parked
+      ? await supabase.from('org_forms').update({ status: 'active', is_active: true, visibility: 'public', closing_date: null, updated_by: userId || null }).eq('id', parked.id).select().single()
+      : await supabase.from('org_forms').insert(formFromTemplate(audience, { orgId: org.id, userId })).select().single()
     setBusy(null)
     if (e || !data) { setError(`The form could not be made. ${e?.message || 'Please try again.'}`); return }
     onFormCreated(data)
@@ -242,7 +247,7 @@ export default function SessionFeedbackSheet({ org, userId, isAdmin, forms, sess
                       {who.template.fields.map(f => <li key={f.label}>{f.label}</li>)}
                     </ol>
                     <button type="button" onClick={takeReadyMade} disabled={busy === 'form'} style={{ ...BTN_BRAND, width: '100%', minHeight: 48 }}>{busy === 'form' ? 'Getting it ready…' : 'Use this form'}</button>
-                    <p style={{ margin: '9px 0 0', fontSize: 12.5, color: 'var(--text3)', lineHeight: 1.5 }}>You can change the questions later in Forms.</p>
+                    <p style={{ margin: '9px 0 0', fontSize: 12.5, color: 'var(--text3)', lineHeight: 1.5 }}>It is used again for every {terms.session}, and stays on the Feedback page rather than in Your forms. You can change the questions there.</p>
                   </div>
                 ) : <p style={{ margin: 0, fontSize: 14, color: 'var(--text3)', lineHeight: 1.55 }}>There is no live form for this yet. Ask an admin to add one in Forms.</p>
               ) : (
