@@ -8,6 +8,7 @@ import { WhatsAppFormSheet } from './WhatsAppSend'
 import SessionFeedbackSheet from './SessionFeedbackSheet'
 import { SESSION_TEMPLATES, askedBySession, sessionsThatRan, libraryForms } from './sessionFeedback'
 import { FeedbackGuide, FeedbackForms } from './FeedbackGuide'
+import FormsTutorial, { tutorialSeen } from './FormsTutorial'
 import FormPreviewSheet from './FormPreviewSheet'
 import { formLink } from './FormsLibrary'
 import { londonDate } from '../../lib/sessionPhase'
@@ -641,6 +642,10 @@ export default function Forms({ org, session, isAdmin, askAbout, onNavigate, ini
   const [showDuplicatePicker, setShowDuplicatePicker] = useState(false)
   const [accessModalFor, setAccessModalFor] = useState(null)
   const [previewFor, setPreviewFor] = useState(null)
+  const [tutorial, setTutorial] = useState(false)
+  // Offered once, until it has been opened or waved away on this device.
+  const [offerTutorial, setOfferTutorial] = useState(() => !tutorialSeen())
+  const dismissTutorialOffer = () => { setOfferTutorial(false); try { window.localStorage.setItem('ls-forms-tutorial-seen', '1') } catch (e) { /* private mode */ } }
   // Session feedback forms live on Feedback, not in the library (sessionFeedback.js).
   const library = React.useMemo(() => libraryForms(forms), [forms])
   const primary = org?.primary_color || '#1B9AAA'
@@ -800,6 +805,11 @@ export default function Forms({ org, session, isAdmin, askAbout, onNavigate, ini
           <h1 style={{ fontSize: isMobile ? 24 : 28, fontWeight: 800, color: 'var(--text)', letterSpacing: -0.6, margin: 0 }}>Forms</h1>
           <p style={{ fontSize: 13.5, color: 'var(--text3)', margin: '4px 0 0', lineHeight: 1.5 }}>Make and share forms, read replies, and see how your {terms.sessions} went.</p>
         </div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', width: isMobile ? '100%' : 'auto' }}>
+        <button type="button" onClick={() => { setTutorial(true); setOfferTutorial(false) }}
+          style={{ minHeight: 46, padding: '0 16px', borderRadius: 12, border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', fontSize: 14, fontWeight: 800, fontFamily: 'inherit', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8, flex: isMobile ? '1 1 100%' : '0 0 auto' }}>
+          <Icon name="help" /> How Forms works
+        </button>
         {isAdmin && (
           <NewFormMenu
             fullWidth={isMobile}
@@ -809,7 +819,16 @@ export default function Forms({ org, session, isAdmin, askAbout, onNavigate, ini
             onImport={() => setShowImport(true)}
           />
         )}
+        </div>
       </div>
+
+      {offerTutorial && (
+        <div role="note" style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', padding: '12px 12px 12px 16px', borderRadius: 14, marginBottom: 16, background: 'var(--org-a05, var(--surface-hover))', border: '1px solid var(--border)' }}>
+          <span style={{ flex: '1 1 240px', fontSize: 14, fontWeight: 700, color: 'var(--text)', lineHeight: 1.45 }}>New to Forms? A short tutorial shows how to make, share and read forms, and ask how {terms.sessions} went.</span>
+          <button type="button" onClick={() => { setTutorial(true); setOfferTutorial(false) }} style={{ ...BTN_BRAND, minHeight: 44 }}>Start the tutorial</button>
+          <button type="button" onClick={dismissTutorialOffer} style={{ minHeight: 44, padding: '0 14px', borderRadius: 11, border: 'none', background: 'transparent', color: 'var(--text3)', fontSize: 13, fontWeight: 700, fontFamily: 'inherit', cursor: 'pointer' }}>Not now</button>
+        </div>
+      )}
 
       <SectionTabs sections={sections} current={section} isMobile={isMobile}
         onPick={key => (key === 'replies' ? openReplies() : setSection(key))} />
@@ -934,6 +953,7 @@ export default function Forms({ org, session, isAdmin, askAbout, onNavigate, ini
         <SessionReport org={org} sessionId={reportFor.id} onClose={() => setReportFor(null)}
           onReflect={onNavigate && (sess => { setReportFor(null); onNavigate('planner', { reflectSessionId: sess.id }) })} />
       )}
+      {tutorial && <FormsTutorial isAdmin={isAdmin} onClose={() => setTutorial(false)} onGo={key => (key === 'replies' ? openReplies() : setSection(key))} />}
       {previewFor && <FormPreviewSheet url={formLink(org, previewFor)} title={previewFor.name} onClose={() => setPreviewFor(null)} />}
       {whatsappFor && <WhatsAppFormSheet org={org} form={whatsappFor} onClose={() => setWhatsappFor(null)} onSetUp={setUpWhatsapp} />}
       {emailModalFor && (
