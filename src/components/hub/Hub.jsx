@@ -31,7 +31,7 @@ import { useTrialClock } from '../../hooks/useTrialClock'
 import { useModuleAccess } from '../../context/ModuleAccessContext'
 import { todayOverview, monthReflectionCount } from './homeOverview'
 import GettingStarted from './GettingStarted'
-import { DaySpine, GlanceStats, QuickJump, LearningBrief, WeatherStrip, hubHomeKeyframes, CountUp } from './HubHomeSections'
+import { DaySpine, GlanceStats, QuickJump, LearningBrief, hubHomeKeyframes, CountUp } from './HubHomeSections'
 import { RiskRow, useSessionRisk, SessionRiskChip } from '../riskassessments/SessionRiskRow'
 import { WeekStrip, NextUpCard, BirthdaysCard, ComingUpCard, ArrivalsCard, PostSessionReviewCard } from './HomeWidgets'
 import { postSessionReviewItems, countBySession } from './postSessionReview'
@@ -4736,11 +4736,7 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
         {/* Learning and impact wait until there is something to learn from:
             on day one they were two panels of zeros explaining themselves. */}
         {hasModule('reports') && sessionsRunThisMonth > 0 && <Reveal enabled={isMobile} delay={180}><div {...rise(4)} style={{ ...rise(4).style, minWidth: 0 }}><LearningBrief reflections={reflections} sessions={sessions} today={today} primary={primary} terms={terms} onOpen={() => go('reports')} /></div></Reveal>}
-        {(weather || (weatherError && ['owner', 'admin'].includes(userProfile?.role))) && <Reveal enabled={isMobile} delay={240}><div {...rise(5)} style={{ ...rise(5).style, minWidth: 0 }}>
-          <WeatherStrip weather={weather} weatherError={weatherError} primary={primary}
-            onSetup={['owner', 'admin'].includes(userProfile?.role) ? () => go('settings') : null} />
-        </div></Reveal>}
-        {hasModule('reports') && (sessionsRunThisMonth > 0 || reachedThisMonth > 0) && <Reveal enabled={isMobile} delay={300}><div {...rise(6)} style={{ ...rise(6).style, gridColumn: '1 / -1', minWidth: 0 }}>
+        {hasModule('reports') && (sessionsRunThisMonth > 0 || reachedThisMonth > 0) && <Reveal enabled={isMobile} delay={240}><div {...rise(5)} style={{ ...rise(5).style, gridColumn: '1 / -1', minWidth: 0 }}>
           <Panel title="Impact snapshot · this month" right={<button onClick={() => go('reports')} style={sectionLinkBtn('var(--org-ink)')}>Explore reports →</button>}>
             <GlanceStats isMobile={isMobile} stats={[
               { key: 'children', value: reachedThisMonth, label: `${terms.People} reached`, bg: 'var(--org-a10)', colour: 'var(--org-ink)', onClick: () => go('reports') },
@@ -4753,7 +4749,7 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
             </p>
           </Panel>
         </div></Reveal>}
-        {hasModule('messaging') && ['admin', 'owner', 'manager', 'staff'].includes(userProfile?.role) && <Reveal enabled={isMobile} delay={360}><div {...rise(7)} style={{ ...rise(7).style, gridColumn: '1 / -1' }}><AnnouncementsPanel orgId={orgId} primary={primary} userId={session?.user?.id} /></div></Reveal>}
+        {hasModule('messaging') && ['admin', 'owner', 'manager', 'staff'].includes(userProfile?.role) && <Reveal enabled={isMobile} delay={300}><div {...rise(6)} style={{ ...rise(6).style, gridColumn: '1 / -1' }}><AnnouncementsPanel orgId={orgId} primary={primary} userId={session?.user?.id} /></div></Reveal>}
           </div>
         </div>
         </Reveal>

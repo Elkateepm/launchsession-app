@@ -6,9 +6,7 @@ import OverlayPortal from '../shared/OverlayPortal'
 import { WeatherStrip } from './WeatherStrip'
 import { useIsMobile } from '../../hooks/useIsMobile'
 
-// The forecast, opened from Home's Weather shortcut. It shows the same card
-// as the weather strip lower down Home, so the two never disagree. A sheet
-// from the bottom on a phone, a centred dialog on a wide screen.
+// Home's Weather shortcut opens a bottom sheet on phones and a centred dialog on wider screens.
 export default function WeatherSheet({ weather, weatherError, primary, onSetup, onClose }) {
   const mobile = useIsMobile()
   const closeRef = useRef(null)

@@ -64,12 +64,13 @@ test('on day one Home leaves out the panels that would only show zeros', async (
   expect(screen.queryByRole('list', { name: 'Today at a glance' })).not.toBeInTheDocument()
   // Nothing on today: the hero offers "Plan a session", so Quick actions does not repeat it.
   expect(screen.queryByRole('button', { name: /^New session$/ })).not.toBeInTheDocument()
-  // And no "weather unavailable" card for a club that has not set a town.
-  expect(screen.queryByText(/Weather unavailable/)).not.toBeInTheDocument()
+  // Town setup is still available to admins through the shortcut.
+  expect(screen.queryByRole('button', { name: /Add your town in Settings/ })).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Weather' }))
   expect(screen.getByRole('button', { name: /Add your town in Settings/ })).toBeInTheDocument()
 })
 
-test('Home uses local daylight and daily wind from the five-day forecast', async () => {
+test('Home shows the five-day forecast only through the Weather shortcut', async () => {
   const originalFetch = global.fetch
   global.fetch = jest.fn(async url => {
     if (url.startsWith('https://geocoding-api.open-meteo.com/')) {
@@ -90,12 +91,16 @@ test('Home uses local daylight and daily wind from the five-day forecast', async
   })
   try {
     render(<Hub org={{ ...org, city: 'London' }} userProfile={{ role: 'admin' }} onNavigate={jest.fn()} />)
-    const forecast = within(await screen.findByRole('region', { name: /Weather in London/ }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Weather' }))
+    const sheet = within(await screen.findByRole('dialog', { name: 'Weather' }))
+    const forecast = within(await sheet.findByRole('region', { name: /Weather in London/ }))
     expect(forecast.getByText('After dark')).toBeInTheDocument()
     expect(forecast.getByText('5 mph')).toBeInTheDocument()
     fireEvent.click(forecast.getByRole('button', { name: /^Mon 7 Dec/ }))
     expect(forecast.getByText('Up to 20 mph')).toBeInTheDocument()
     expect(forecast.getByText('Hold on to your hats')).toBeInTheDocument()
+    fireEvent.click(sheet.getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('region', { name: /Weather in London/ })).not.toBeInTheDocument()
   } finally {
     global.fetch = originalFetch
   }
