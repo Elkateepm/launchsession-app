@@ -43,7 +43,7 @@ const show = v => {
   return v === null || v === undefined || v === '' ? '—' : String(v)
 }
 
-export function ResponseInbox({ org, forms = [], sessions = [], initialFilter = 'all', initialFormId = null, initialOpenId = null, onChanged }) {
+export function ResponseInbox({ org, forms = [], sessions = [], initialFilter = 'all', initialFormId = null, initialOpenId = null, onChanged, onDownload }) {
   const isMobile = useIsMobile()
   const [filter, setFilter] = useState(initialFilter)
   const [formId, setFormId] = useState(initialFormId || 'all')
@@ -197,6 +197,12 @@ export function ResponseInbox({ org, forms = [], sessions = [], initialFilter = 
         {unreadHere.length > 0 && (
           <button type="button" onClick={() => markRead(unreadHere)} style={{ ...BTN, marginLeft: isMobile ? 0 : 'auto', width: isMobile ? '100%' : 'auto' }}>
             <Icon name="✓" /> Mark {unreadHere.length === 1 ? 'it' : `all ${unreadHere.length}`} as read
+          </button>
+        )}
+        {onDownload && inForm.length > 0 && (
+          <button type="button" onClick={() => onDownload({ formId: formId === 'all' ? undefined : formId, sessionId: sessionId === 'all' ? undefined : sessionId })}
+            style={{ ...BTN, marginLeft: isMobile || unreadHere.length ? 0 : 'auto', width: isMobile ? '100%' : 'auto' }}>
+            <Icon name="⬇" /> Download these replies
           </button>
         )}
       </div>
