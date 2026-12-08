@@ -17,8 +17,8 @@ jest.mock('../../lib/supabase', () => {
     child_injuries: [{ id: 'i1', child_id: 'g2', child_name: 'Ruby Clarke', occurred_at: day(2), injury_type: 'Graze', parent_notified: false }],
     wellbeing_checks: [{ id: 'w1', child_id: 'g1', mood: 'worried', created_at: day(1) }],
     children: [
-      { id: 'g1', first_name: 'Jordan', last_name: 'Miles', active: true },
-      { id: 'g2', first_name: 'Ruby', last_name: 'Clarke', active: true },
+      { id: 'g1', first_name: 'Jordan', last_name: 'Miles', group_name: 'Owls', active: true },
+      { id: 'g2', first_name: 'Ruby', last_name: 'Clarke', group_name: 'Owls', active: true, allergies: 'Nuts', has_epipen: true, has_asthma: true, takes_medication: true, collection_restricted: true },
       { id: 'g3', first_name: 'Sami', last_name: 'Haddad', active: true },
     ],
     sessions: [],
@@ -91,5 +91,60 @@ describe('the Safeguarding Hub', () => {
     setup()
     await screen.findByRole('article', { name: /Jordan Miles/ })
     expect(screen.getByRole('link', { name: /Call Aisha/ })).toHaveAttribute('href', 'tel:07700900123')
+  })
+})
+
+describe('the safeguarding files directory', () => {
+  const open = async () => {
+    setup({ initialSubTab: 'children' })
+    await screen.findByRole('article', { name: 'Jordan Miles' })
+  }
+  const names = () => screen.queryAllByRole('article').map(row => row.getAttribute('aria-label'))
+  const click = name => fireEvent.click(screen.getByRole('button', { name }))
+  const select = (name, value) => fireEvent.change(screen.getByRole('combobox', { name }), { target: { value } })
+
+  it('combines search, group and safeguarding filters, updates counts and recovers from no matches', async () => {
+    await open()
+    expect(names()).toEqual(['Jordan Miles', 'Sami Haddad', 'Ruby Clarke'])
+    select('Filter by group', 'g:Owls')
+    click(/1 Open concern or case/)
+    expect(names()).toEqual(['Jordan Miles'])
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'clarke OWLS' } })
+    expect(screen.getByText('No matching files')).toBeInTheDocument()
+    click('Clear filters')
+    expect(names()).toHaveLength(3)
+    click(/1 Recent low mood/)
+    expect(names()).toEqual(['Jordan Miles'])
+    expect(screen.getByText('Worried')).toBeInTheDocument()
+    expect(screen.getByText('Yesterday')).toBeInTheDocument()
+  })
+
+  it('keeps all support flags visible and retains sorting when changing layout', async () => {
+    await open()
+    select('Sort files', 'surname')
+    expect(names()).toEqual(['Ruby Clarke', 'Sami Haddad', 'Jordan Miles'])
+    click('Cards')
+    expect(screen.getByRole('button', { name: 'Cards' })).toHaveAttribute('aria-pressed', 'true')
+    expect(names()[0]).toBe('Ruby Clarke')
+    expect(within(screen.getByRole('article', { name: 'Ruby Clarke' })).getByText('Collection restricted')).toBeVisible()
+    select('Sort files', 'latest')
+    expect(names()[0]).toBe('Jordan Miles')
+    click('Open file for Ruby Clarke')
+    expect(await screen.findByRole('dialog', { name: 'Ruby Clarke' })).toBeInTheDocument()
+  })
+
+  it('opens the selected check-in', async () => {
+    await open()
+    click('Check-in for Sami Haddad')
+    expect(await screen.findByRole('dialog', { name: "How's Sami today?" })).toBeInTheDocument()
+  })
+
+  it('keeps the report warning and links the selected file without submitting anything', async () => {
+    await open()
+    click('Report a concern for Jordan Miles')
+    const report = within(await screen.findByRole('dialog', { name: 'Report a concern' }))
+    fireEvent.click(report.getByText(/I understand/))
+    expect(report.getByDisplayValue('Jordan Miles')).toBeInTheDocument()
+    expect(report.getByText(/Linked to a child on the register/)).toBeInTheDocument()
   })
 })
