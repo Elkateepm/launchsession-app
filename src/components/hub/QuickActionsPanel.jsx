@@ -85,7 +85,7 @@ function Sheet({ title, subtitle, onClose, children, isMobile }) {
 export default function QuickActionsPanel(props) {
   const {
     org, userProfile, people, terms, today, isMobile,
-    todaySessions, sessionStaffList, openRegisters, signedInBySession, signedInStill,
+    todaySessions, sessionStaffList, openRegisters, signedInBySession, signedInStill, bookedBySession,
     oldestReflection, reflectionsDue, reviewCount,
     canCloseRegisters, canAssignStaff, canReflect, canRaiseConcern, canLogInjury, canShare,
     canPlanSession, canAddPerson, defaultSession,
@@ -374,10 +374,10 @@ export default function QuickActionsPanel(props) {
           this does not invent a register link (there is no /registers/today
           route). */}
       {dialog === 'share' && (
-        <Sheet title="Share today" subtitle="A friendly card for today \u2014 copy it, send it, or save it as an image." onClose={() => setDialog(null)} isMobile={isMobile}>
+        <Sheet title="Share today" subtitle={"A friendly card for today \u2014 copy it, send it, or save it as an image."} onClose={() => setDialog(null)} isMobile={isMobile}>
           <ShareTodayCard
             org={org} terms={terms} today={today} sessions={todaySessions}
-            sessionStaffList={sessionStaffList} signedInBySession={signedInBySession}
+            sessionStaffList={sessionStaffList} signedInBySession={signedInBySession} bookedBySession={bookedBySession}
             isMobile={isMobile}
             onReportShare={() => { setDialog(null); onShare?.() }}
           />

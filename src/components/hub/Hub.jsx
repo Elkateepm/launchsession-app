@@ -3544,6 +3544,13 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
     return map
   }, [openRegisters, attendance]) // eslint-disable-line react-hooks/exhaustive-deps
   const signedInStill = useMemo(() => Object.values(signedInBySession).reduce((n, v) => n + v, 0), [signedInBySession])
+  // Who is booked on each of today's sessions (everyone on the register but
+  // the absent), for the expected numbers on Share today.
+  const bookedBySession = useMemo(() => {
+    const map = {}
+    todaySessions.forEach(s => { map[s.id] = attendance.filter(a => a.session_id === s.id && a.status !== 'absent').length })
+    return map
+  }, [todaySessions, attendance])
   const oldestReflection = (reviewItems.find(i => i.reflectionDue) || {}).session || null
   const reflectionsDue = reviewItems.filter(i => i.reflectionDue).length
   // A concern or injury defaults to the session that needs attention first:
@@ -4619,7 +4626,7 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
                 <QuickActionsPanel
                   org={org} userProfile={userProfile} people={children} terms={terms} today={today} isMobile={isMobile}
                   todaySessions={todaySessions} sessionStaffList={sessionStaffList}
-                  openRegisters={openRegisters} signedInBySession={signedInBySession} signedInStill={signedInStill}
+                  openRegisters={openRegisters} signedInBySession={signedInBySession} signedInStill={signedInStill} bookedBySession={bookedBySession}
                   oldestReflection={oldestReflection} reflectionsDue={reflectionsDue} reviewCount={reviewItems.length}
                   canCloseRegisters={canCloseRegisters} canAssignStaff={canEdit('planner')} canReflect={canEdit('planner')}
                   canRaiseConcern={canRaiseConcern} canLogInjury={['owner', 'admin', 'manager', 'staff'].includes(userProfile?.role)}
