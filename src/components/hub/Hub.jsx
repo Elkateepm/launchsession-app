@@ -45,6 +45,7 @@ import SessionReport from '../reports/SessionReport'
 import AttentionList from './AttentionList'
 import { MobileShortcutsBar, BackToTopPill, Reveal, usePrefersReducedMotion } from './MobileHomeNav'
 import ActivityShuffle from './ActivityShuffle'
+import OrbitPlayCorner from './OrbitPlayCorner'
 import WeatherSheet from './WeatherSheet'
 import Orbit from '../orbit/Orbit'
 import OrbitIcon from '../orbit/OrbitIcon'
@@ -4678,6 +4679,13 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
         <Reveal enabled={isMobile} delay={0}><div {...rise(1)} style={{ ...rise(1).style, gridColumn: '1 / -1', minWidth: 0 }}>
           <ActivityShuffle key={JSON.stringify([orgId, session?.user?.id])} orgId={orgId} userId={session?.user?.id}
             today={today} canPlan={canEdit('planner')} />
+        </div></Reveal>
+        {/* Orbit's Play Corner fills the space under the shuffle: jokes,
+            would-you-rather, a 60-second challenge and compliments, dressed
+            for the season. Pure client-side play, so like the shuffle it is
+            always here and asks the database for nothing. */}
+        <Reveal enabled={isMobile} delay={60}><div {...rise(2)} style={{ ...rise(2).style, gridColumn: '1 / -1', minWidth: 0 }}>
+          <OrbitPlayCorner today={today} sessionsToday={strictlyTodaySessions.length} birthdaysThisWeek={widgetBirthdays.length} />
         </div></Reveal>
         {activeProject && <Reveal enabled={isMobile} delay={120}><div {...rise(3)} style={{ ...rise(3).style, gridColumn: '1 / -1', minWidth: 0 }}>
           {activeProject && (
