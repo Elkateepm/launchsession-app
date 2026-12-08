@@ -1,0 +1,56 @@
+import { available, buildRoster, childRemovable, isVolunteerRow, matches, teamCounts, teamRemovable } from './sessionPeople'
+
+jest.mock('./supabase', () => ({ supabase: {} }))
+
+const session = { id: 's1', lead_staff_id: 'lead' }
+
+test('volunteer rows: role volunteer, or an old row with only volunteer_id', () => {
+  expect(isVolunteerRow({ user_id: 'u', role: 'volunteer' })).toBe(true)
+  expect(isVolunteerRow({ volunteer_id: 'v', role: 'lead' })).toBe(true)
+  expect(isVolunteerRow({ user_id: 'u', role: 'support' })).toBe(false)
+})
+
+test('counts staff and volunteers apart, per session', () => {
+  const c = teamCounts([
+    { session_id: 'a', user_id: 'lead', role: 'lead' },
+    { session_id: 'a', user_id: 'v1', role: 'volunteer' },
+    { session_id: 'a', volunteer_id: 'v2', role: 'volunteer' },
+    { session_id: 'b', user_id: 's2', role: 'support' },
+  ])
+  expect(c.a).toMatchObject({ staff: 1, volunteers: 2, staffIds: ['lead'], volunteerIds: ['v1', 'v2'] })
+  expect(c.b).toMatchObject({ staff: 1, volunteers: 0 })
+})
+
+test('only people still just expected can come off the register', () => {
+  expect(childRemovable({ status: 'expected' })).toBe(true)
+  expect(childRemovable({ status: null })).toBe(true)
+  expect(childRemovable({ status: 'signed_in' })).toBe(false)
+  expect(childRemovable({ status: 'absent' })).toBe(false)
+})
+
+test('the lead and anyone signed in stay on the team', () => {
+  expect(teamRemovable({ user_id: 'lead', role: 'lead' }, session)).toBe(false)
+  expect(teamRemovable({ user_id: 's2', role: 'support', signed_in_at: '2026-12-08T10:00:00Z' }, session)).toBe(false)
+  expect(teamRemovable({ user_id: 's2', role: 'support', attended: true }, session)).toBe(false)
+  expect(teamRemovable({ user_id: 's2', role: 'support' }, session)).toBe(true)
+  expect(teamRemovable({ user_id: 'v1', role: 'volunteer' }, session)).toBe(true)
+})
+
+test('builds the roster by kind, lead first, with names from the records', () => {
+  const r = buildRoster({
+    session,
+    register: [{ id: 'a1', child_id: 'c1', status: 'expected' }, { id: 'a2', child_id: 'c2', status: 'signed_in' }],
+    team: [{ id: 't1', user_id: 's2', role: 'support' }, { id: 't2', user_id: 'lead', role: 'lead' }, { id: 't3', user_id: 'v1', role: 'volunteer' }],
+    children: { c1: { first_name: 'Mia', last_name: 'Ogundimu', group_name: 'Scouts' }, c2: { first_name: 'Kai', last_name: 'Nakamura' } },
+    people: { lead: { full_name: 'Sam Taylor' }, s2: { full_name: 'Aisha Rahman' }, v1: { full_name: 'Priya Shah' } },
+  })
+  expect(r.young.map(p => [p.name, p.removable])).toEqual([['Kai Nakamura', false], ['Mia Ogundimu', true]])
+  expect(r.staff.map(p => [p.name, p.sub, p.removable])).toEqual([['Sam Taylor', 'Lead', false], ['Aisha Rahman', '', true]])
+  expect(r.volunteers.map(p => p.name)).toEqual(['Priya Shah'])
+})
+
+test('search and what is left to add', () => {
+  expect(matches({ name: 'Mia Ogundimu', sub: 'Scouts' }, 'scout')).toBe(true)
+  expect(matches({ name: 'Mia Ogundimu' }, 'kai')).toBe(false)
+  expect(available([{ id: 'a' }, { id: 'b' }], [{ id: 'a' }]).map(o => o.id)).toEqual(['b'])
+})
