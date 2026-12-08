@@ -71,8 +71,8 @@ export function signalChips(s) {
   const out = []
   if (s.openCases) out.push({ label: s.openCases === 1 ? 'Open case' : `${s.openCases} open cases`, bg: 'var(--violet-bg, #EDE9FE)', fg: 'var(--violet-text, #5B21B6)' })
   if (s.openConcerns) out.push({ label: s.openConcerns === 1 ? 'Open concern' : `${s.openConcerns} open concerns`, bg: 'var(--danger-bg)', fg: 'var(--danger-text)' })
-  if (s.lowMoods) out.push({ label: s.lowMoods === 1 ? 'Worried lately' : `Low ${s.lowMoods} times lately`, bg: 'var(--warn-bg)', fg: 'var(--warn-text)' })
-  if (s.injuries30) out.push({ label: s.injuries30 === 1 ? 'Injury this month' : `${s.injuries30} injuries this month`, bg: 'var(--warn-bg)', fg: 'var(--warn-text)' })
+  if (s.lowMoods) out.push({ label: `${s.lowMoods} low mood${s.lowMoods === 1 ? '' : 's'} in 14 days`, bg: 'var(--warn-bg)', fg: 'var(--warn-text)' })
+  if (s.injuries30) out.push({ label: `${s.injuries30} ${s.injuries30 === 1 ? 'injury' : 'injuries'} in 30 days`, bg: 'var(--warn-bg)', fg: 'var(--warn-text)' })
   return out
 }
 
