@@ -25,6 +25,9 @@ import { planSummary } from '../../lib/sessionPlan'
 import { useScrollFade } from '../../hooks/useScrollFade'
 import { PeopleStrip, SessionPeopleSheet, usePeopleAccess } from './SessionPeople'
 import { teamCounts, youngTile } from '../../lib/sessionPeople'
+import ShareSessionSheet from '../share/ShareSessionSheet'
+import { useModuleAccess } from '../../context/ModuleAccessContext'
+import { makeModuleLevel } from '../../lib/moduleAccess'
 
 const SESSION_TYPES = [
   { key: 'activity',  label: 'Activity',  icon: '🏃', color: '#1B9AAA' },
@@ -462,7 +465,7 @@ function Chipline({ icon, text }) {
   )
 }
 
-function SessionDetailDrawer({ session, org, onClose, onEdit, onVolunteers, volCount, attendanceCounts, hasReflection, project, onOpenProject, onOpenRegister, onReflect, hasRiskAssessment, onRisk, onPlan, onAskFeedback, onReport }) {
+function SessionDetailDrawer({ session, org, onClose, onEdit, onVolunteers, volCount, attendanceCounts, hasReflection, project, onOpenProject, onOpenRegister, onReflect, hasRiskAssessment, onRisk, onPlan, onAskFeedback, onReport, onShare, onRemind }) {
   const terms = useTerms(), primary = org?.primary_color || '#1B9AAA'
   const phase = sessionPhase(session), isPast = phase === 'completed'
   const needed = session.volunteer_limit || 0, covered = needed === 0 || volCount >= needed
@@ -580,7 +583,7 @@ function SessionDetailDrawer({ session, org, onClose, onEdit, onVolunteers, volC
             </div>
           )}
 
-    <div style={{ borderTop: '1px solid var(--border)', paddingTop: 16, marginTop: 16, display: 'grid', gap: 10 }}><div style={{ fontSize: 13, fontWeight: 800 }}>Next steps</div><button onClick={() => { onVolunteers(session); onClose() }} style={{ ...flowButton, textAlign: 'left' }}>Manage volunteer cover · {volCount} assigned →</button>{session.risk_assessment_required && <button onClick={onRisk} style={{ ...flowButton, textAlign: 'left' }}>{hasRiskAssessment ? 'View linked risk assessment' : 'Add a risk assessment'} →</button>}{isPast && <button onClick={() => { onReflect(session); onClose() }} style={{ ...flowButton, textAlign: 'left' }}>{hasReflection ? 'View or update reflection' : `Reflect on this ${terms.session}`} →</button>}{isPast && onAskFeedback && <button onClick={() => { onClose(); onAskFeedback(session) }} style={{ ...flowButton, textAlign: 'left' }}>Ask people how it went →</button>}{isPast && onReport && <button onClick={() => { onClose(); onReport(session) }} style={{ ...flowButton, textAlign: 'left' }}>{terms.Session} report · print or share →</button>}</div>
+    <div style={{ borderTop: '1px solid var(--border)', paddingTop: 16, marginTop: 16, display: 'grid', gap: 10 }}><div style={{ fontSize: 13, fontWeight: 800 }}>Next steps</div>{onShare && (phase === 'upcoming' || phase === 'live') && <button onClick={() => { onClose(); onShare(session) }} style={{ ...flowButton, textAlign: 'left', borderColor: 'var(--org-a20)', background: 'var(--org-a10)', color: 'var(--org-ink)' }}>Share this {terms.session} · WhatsApp, card image →</button>}{onRemind && phase === 'upcoming' && <button onClick={() => { onClose(); onRemind(session) }} style={{ ...flowButton, textAlign: 'left' }}>Email a reminder to the people coming →</button>}<button onClick={() => { onVolunteers(session); onClose() }} style={{ ...flowButton, textAlign: 'left' }}>Manage volunteer cover · {volCount} assigned →</button>{session.risk_assessment_required && <button onClick={onRisk} style={{ ...flowButton, textAlign: 'left' }}>{hasRiskAssessment ? 'View linked risk assessment' : 'Add a risk assessment'} →</button>}{isPast && <button onClick={() => { onReflect(session); onClose() }} style={{ ...flowButton, textAlign: 'left' }}>{hasReflection ? 'View or update reflection' : `Reflect on this ${terms.session}`} →</button>}{isPast && onAskFeedback && <button onClick={() => { onClose(); onAskFeedback(session) }} style={{ ...flowButton, textAlign: 'left' }}>Ask people how it went →</button>}{isPast && onReport && <button onClick={() => { onClose(); onReport(session) }} style={{ ...flowButton, textAlign: 'left' }}>{terms.Session} report · print or share →</button>}</div>
   </SessionSheet>
 }
 
@@ -925,9 +928,12 @@ function MetaStat({ value, label }) {
 
 // Row-level ••• menu. Destructive actions are withheld for live sessions so we
 // can't leave attendance pointing at a session that's mid-flight.
-function CardMenu({ status, onView, onEdit, onDuplicate, onDelete, onSaveTemplate, onAskFeedback, onReport, onClose }) {
+function CardMenu({ status, onView, onEdit, onDuplicate, onDelete, onSaveTemplate, onAskFeedback, onReport, onShare, onRemind, onClose }) {
+  const shareable = status === 'upcoming' || status === 'live'
   const items = [
     { label: 'View', onClick: onView },
+    ...(onShare && shareable ? [{ label: 'Share…', onClick: onShare }] : []),
+    ...(onRemind && status === 'upcoming' ? [{ label: 'Email a reminder', onClick: onRemind }] : []),
     ...(status !== 'completed' ? [{ label: 'Edit', onClick: onEdit }] : []),
     ...(onAskFeedback && (status === 'completed' || status === 'review') ? [{ label: 'Ask how it went', onClick: onAskFeedback }] : []),
     ...(onReport && (status === 'completed' || status === 'review') ? [{ label: 'Session report', onClick: onReport }] : []),
@@ -958,7 +964,7 @@ function CardMenu({ status, onView, onEdit, onDuplicate, onDelete, onSaveTemplat
   )
 }
 
-function SessionRowCard({ s, status, counts, volCount, hasReflection, issues, project, onOpenProject, isMobile, onView, onEdit, onDelete, onDuplicate, onSaveTemplate, onVolunteers, onReflect, onOpenRegister, primary, brandGradient, hasRiskAssessment, requests, names, userId, onRequestsChanged, onPlan, onAskFeedback, onReport, staffNames = [], volunteerNames = [], canEditPeople, onPeople }) {
+function SessionRowCard({ s, status, counts, volCount, hasReflection, issues, project, onOpenProject, isMobile, onView, onEdit, onDelete, onDuplicate, onSaveTemplate, onVolunteers, onReflect, onOpenRegister, primary, brandGradient, hasRiskAssessment, requests, names, userId, onRequestsChanged, onPlan, onAskFeedback, onReport, staffNames = [], volunteerNames = [], canEditPeople, onPeople, onShare, onRemind }) {
   const [menuOpen, setMenuOpen] = useState(false)
   const terms = useTerms()
   const past = status === 'completed' || status === 'review'
@@ -983,7 +989,7 @@ function SessionRowCard({ s, status, counts, volCount, hasReflection, issues, pr
         {s.location && <div style={{ fontSize: 13, color: 'var(--text3)', marginTop: 3, overflowWrap: 'anywhere' }}><Icon name="📍" /> {s.location}</div>}
         {project && <button onClick={() => onOpenProject(project)} style={{ ...flowButton, border: 0, background: 'none', color: 'var(--org-ink)', padding: '6px 0', textAlign: 'left', fontSize: 12 }}>{project.name}{s.project_day_number ? ` · Day ${s.project_day_number}` : ''} →</button>}
       </div>
-      <div style={{ position: 'relative', flexShrink: 0 }}><button aria-label={`Actions for ${s.title}`} aria-expanded={menuOpen} onClick={() => setMenuOpen(v => !v)} style={{ ...flowButton, width: 44, padding: 0, border: 0, fontSize: 18 }}>•••</button>{menuOpen && <CardMenu status={status} onClose={() => setMenuOpen(false)} onView={onView} onEdit={onEdit} onDuplicate={onDuplicate} onDelete={onDelete} onSaveTemplate={onSaveTemplate} onAskFeedback={onAskFeedback} onReport={onReport} />}</div>
+      <div style={{ position: 'relative', flexShrink: 0 }}><button aria-label={`Actions for ${s.title}`} aria-expanded={menuOpen} onClick={() => setMenuOpen(v => !v)} style={{ ...flowButton, width: 44, padding: 0, border: 0, fontSize: 18 }}>•••</button>{menuOpen && <CardMenu status={status} onClose={() => setMenuOpen(false)} onView={onView} onEdit={onEdit} onDuplicate={onDuplicate} onDelete={onDelete} onSaveTemplate={onSaveTemplate} onAskFeedback={onAskFeedback} onReport={onReport} onShare={onShare} onRemind={onRemind} />}</div>
     </div>
     {onPeople ? <PeopleStrip isMobile={isMobile} canEdit={canEditPeople && !past && status !== 'cancelled'} onOpen={onPeople}
       {...(() => { const t = youngTile({ count: { total: counts?.total || 0, signedIn: counts?.signedIn || 0 }, walkIn: !!s.allow_walk_ins, phase: status === 'live' ? 'live' : past ? 'past' : 'upcoming', terms }); return { youngCount: t.value, youngLabel: t.label } })()}
@@ -1049,6 +1055,10 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
   const [teamBySession, setTeamBySession] = useState({}) // session id -> { staffIds, volunteerIds }
   const [peopleSheet, setPeopleSheet] = useState(null) // { session, kind }
   const peopleAccess = usePeopleAccess(org, userRole)
+  const { levels: moduleLevels } = useModuleAccess()
+  // Reminders are newsletters, so they need what sending a newsletter needs.
+  const canEmailReminders = ['owner', 'admin', 'manager', 'staff'].includes(userRole) && makeModuleLevel(org, moduleLevels)('messaging') === 'edit'
+  const [sharing, setSharing] = useState(null) // { session, tab }
   // Volunteers who asked to help from the portal, by session.
   const [volRequests, setVolRequests] = useState({})
   const [attendanceCounts, setAttendanceCounts] = useState({})
@@ -1793,6 +1803,8 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
                     onPlan={() => setBuildingSession(s)}
                     onAskFeedback={onNavigate && (() => onNavigate('forms', { feedbackSessionId: s.id }))}
                     onReport={() => setReportingSession(s)}
+                    onShare={() => setSharing({ session: s, tab: 'share' })}
+                    onRemind={canEmailReminders ? () => setSharing({ session: s, tab: 'email' }) : undefined}
                   />
                 ))}
               </div>
@@ -1969,6 +1981,8 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
             onPlan={(sess) => { setViewingSession(null); setBuildingSession(sess) }}
             onAskFeedback={onNavigate && (sess => onNavigate('forms', { feedbackSessionId: sess.id }))}
             onReport={setReportingSession}
+            onShare={sess => setSharing({ session: sess, tab: 'share' })}
+            onRemind={canEmailReminders ? sess => setSharing({ session: sess, tab: 'email' }) : undefined}
           />
         )}
       </AnimatePresence>
@@ -1997,6 +2011,21 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
           past={['completed', 'review'].includes(sessionPhase(peopleSheet.session, clock)) || !!peopleSheet.session.closed_at}
           onClose={() => setPeopleSheet(null)} onChanged={loadData} />
       )}
+      {sharing && (() => {
+        const sh = sharing.session
+        const namesFor = id => (teamBySession[id]?.staffIds || []).map(x => memberNames[x]).filter(Boolean)
+        // On the day, Share today needs every shareable session that day.
+        const todays = sessions.filter(x => x.session_date === sh.session_date && !x.cancelled_at && x.status !== 'cancelled' && x.status !== 'draft')
+        return (
+          <ShareSessionSheet org={org} terms={terms} session={sh} initialTab={sharing.tab}
+            staffNames={namesFor(sh.id)} expected={attendanceCounts[sh.id]?.total || 0}
+            todaySessions={todays}
+            todayStaff={Object.fromEntries(todays.map(x => [x.id, namesFor(x.id).map(name => ({ name }))]))}
+            todayBooked={Object.fromEntries(todays.map(x => [x.id, attendanceCounts[x.id]?.total || 0]))}
+            canEmail={canEmailReminders} userId={session?.user?.id}
+            onClose={() => setSharing(null)} />
+        )
+      })()}
       {reportingSession && (
         <SessionReport
           org={org}

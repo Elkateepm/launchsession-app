@@ -100,7 +100,10 @@ export default function NewsletterStudio({ org, session }) {
     notice: 'This is a copy. Change what you like — sending it creates a new newsletter.',
   })
   const open = (n) => {
-    if (n.status === 'draft' || n.status === 'scheduled') compose(n)
+    // A session reminder's audience is one session, which the composer
+    // cannot show or keep; it is managed from Share session instead.
+    if (n.template_key === 'session_reminder') setView({ name: 'report', newsletter: n })
+    else if (n.status === 'draft' || n.status === 'scheduled') compose(n)
     else setView({ name: 'report', newsletter: n })
   }
   const removeDraft = async (n) => {

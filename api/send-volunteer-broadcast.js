@@ -113,8 +113,18 @@ async function sendNewsletter(adminClient, nl, profile, { testTo, retryFailed } 
     // hand is what previously let the confirmation dialog promise one number
     // while a different set of people got the email.
     const aud = nl.audience || {}
-    const { data: resolved, error: resolveErr } = await adminClient
-      .rpc('resolve_newsletter_audience', {
+    // A session reminder (Share session → Email reminder) is a newsletter
+    // whose audience is one session's people: parents of the young people
+    // booked on it, its staff, its volunteers. Its own resolver checks the
+    // session belongs to this organisation.
+    const { data: resolved, error: resolveErr } = aud.session_id
+      ? await adminClient.rpc('resolve_session_reminder_audience', {
+        p_org_id: nl.org_id,
+        p_session_id: aud.session_id,
+        p_groups: roles,
+        p_excluded_emails: nl.excluded_emails || [],
+      })
+      : await adminClient.rpc('resolve_newsletter_audience', {
         p_org_id: nl.org_id,
         p_roles: roles,
         p_group_names: aud.group_names || [],
@@ -136,7 +146,7 @@ async function sendNewsletter(adminClient, nl, profile, { testTo, retryFailed } 
         body: {
           error: suppressed
             ? 'Everyone matching that audience has unsubscribed.'
-            : 'Nobody in this organisation matches that audience',
+            : aud.session_id ? 'Nobody booked on that session has an email address on file.' : 'Nobody in this organisation matches that audience',
         },
       }
     }
@@ -264,7 +274,15 @@ async function handleScheduled(adminClient) {
       ? await adminClient.from('user_profiles').select('id, org_id, role, status, full_name, email, first_name').eq('id', senderId).maybeSingle()
       : { data: null }
     let problem = null
-    if (!profile || profile.org_id !== nl.org_id) problem = 'Not sent: the person who scheduled it is no longer in your organisation.'
+    // A reminder for a session that has since been cancelled must not go:
+    // "see you at 4pm" for something that is off is worse than nothing.
+    const reminderSessionId = nl.status === 'scheduled' && nl.audience?.session_id
+    const { data: remindSession } = reminderSessionId
+      ? await adminClient.from('sessions').select('id, org_id, status, cancelled_at, session_date, start_time').eq('id', reminderSessionId).maybeSingle()
+      : { data: null }
+    if (reminderSessionId && (!remindSession || remindSession.org_id !== nl.org_id)) problem = 'Not sent: that session no longer exists.'
+    else if (remindSession && (remindSession.cancelled_at || remindSession.status === 'cancelled')) problem = 'Not sent: the session was cancelled.'
+    else if (!profile || profile.org_id !== nl.org_id) problem = 'Not sent: the person who scheduled it is no longer in your organisation.'
     else if (!SENDER_ROLES.includes(profile.role) || (profile.status && profile.status !== 'active')) problem = 'Not sent: the person who scheduled it can no longer send newsletters.'
     else {
       try {

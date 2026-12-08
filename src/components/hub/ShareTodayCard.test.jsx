@@ -3,7 +3,7 @@ import { render, screen, fireEvent, within, waitFor } from '@testing-library/rea
 import ShareTodayCard, { staffLine, numbersLine, shareRows, buildShareMessage, drawShareCard } from './ShareTodayCard'
 import { sessionPhase } from '../../lib/sessionPhase'
 
-jest.mock('../../lib/sessionPhase', () => ({ sessionPhase: jest.fn() }))
+jest.mock('../../lib/sessionPhase', () => ({ ...jest.requireActual('../../lib/sessionPhase'), sessionPhase: jest.fn() }))
 
 const org = { id: 'org-1', name: 'Solidarity Sports', primary_color: '#0e7490' }
 const terms = { Sessions: 'Sessions' }
@@ -97,7 +97,7 @@ test('the card shows the day and the toggles change what gets copied', async () 
   expect(navigator.clipboard.writeText.mock.calls[0][0]).toContain('12 expected')
 })
 
-test('a live session shows the Live chip and who is in', () => {
+test('a live session shows the On now countdown and who is in', () => {
   sessionPhase.mockImplementation(s => (s.id === 's1' ? 'live' : 'upcoming'))
   render(
     <ShareTodayCard
@@ -105,8 +105,29 @@ test('a live session shows the Live chip and who is in', () => {
       sessionStaffList={staff} signedInBySession={{ s1: 9 }} onReportShare={jest.fn()} isMobile
     />,
   )
-  expect(screen.getByText('Live now')).toBeInTheDocument()
+  expect(screen.getByText('On now')).toBeInTheDocument()
   expect(screen.getByText('9 signed in so far')).toBeInTheDocument()
+})
+
+test('expected numbers come from the register when the caller has them', () => {
+  const { child_ids, ...noIds } = football
+  expect(numbersLine(noIds, 0, 'upcoming', 5)).toBe('5 expected')
+  expect(numbersLine(noIds, 0, 'upcoming', 0)).toBe('')
+  const rows = shareRows([noIds], staff, {}, new Date(), { s1: 5 })
+  expect(rows[0].booked).toBe(5)
+})
+
+test('a highlighted session stands out when Share session hands over on the day', () => {
+  render(
+    <ShareTodayCard
+      org={org} terms={terms} today={today} sessions={[football, cook]} highlightId="s2"
+      sessionStaffList={staff} signedInBySession={{}} isMobile
+    />,
+  )
+  expect(screen.getByText('Cook and Create').parentElement).toHaveAttribute('aria-current', 'true')
+  expect(screen.getByText('After-School Football').parentElement).not.toHaveAttribute('aria-current')
+  // No report link without a handler (the Sessions page has none).
+  expect(screen.queryByText(/Report link/)).toBeNull()
 })
 
 test('the greeting is editable and lands in the message preview', () => {

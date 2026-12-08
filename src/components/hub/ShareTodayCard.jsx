@@ -2,6 +2,8 @@ import React, { useMemo, useState } from 'react'
 import { displayTitle } from '../../lib/sessionForm'
 import { sessionPhase } from '../../lib/sessionPhase'
 import Icon from '../../lib/icons'
+import { countdown } from '../../lib/shareSession'
+import { AuroraHeader, CountdownChip, ShareKeyframes, rise, useConfetti, useNow, useReducedMotion } from '../share/shareVisuals'
 
 // ─── SHARE TODAY CARD ────────────────────────────────────────────────────────
 // The share dialog used to be a plain text box. It is now a friendly card
@@ -34,10 +36,12 @@ export function staffLine(staff) {
 // What the numbers line says. A live session reports who's in; a booked
 // session reports who's expected; a walk-in with no list says so plainly
 // instead of claiming "0 expected".
-export function numbersLine(session, signedIn, phase) {
+// `booked` is the register count when the caller has it: sessions carry no
+// child_ids column, so without it every session read as walk-ins.
+export function numbersLine(session, signedIn, phase, booked) {
   if (phase === 'live') return signedIn > 0 ? `${signedIn} signed in so far` : 'On now'
   if (phase === 'completed') return signedIn > 0 ? `${signedIn} came along` : ''
-  const expected = Array.isArray(session.child_ids) ? session.child_ids.length : 0
+  const expected = Number.isFinite(booked) ? booked : Array.isArray(session.child_ids) ? session.child_ids.length : 0
   if (expected > 0) return `${expected} expected`
   if (session.allow_walk_ins) return 'Walk-ins welcome'
   return ''
@@ -51,7 +55,7 @@ export function phaseChip(phase) {
 
 // One row per shareable session, in start-time order. Cancelled and draft
 // sessions are left out — sharing them as "on today" would mislead.
-export function shareRows(sessions, sessionStaffList, signedInBySession, now = new Date()) {
+export function shareRows(sessions, sessionStaffList, signedInBySession, now = new Date(), bookedBySession = null) {
   return (sessions || [])
     .filter(s => s && !s.cancelled_at && s.status !== 'cancelled' && s.status !== 'draft')
     .slice()
@@ -60,6 +64,7 @@ export function shareRows(sessions, sessionStaffList, signedInBySession, now = n
       session: s,
       staff: sessionStaffList?.[s.id] || [],
       signedIn: signedInBySession?.[s.id] || 0,
+      booked: bookedBySession ? bookedBySession[s.id] || 0 : undefined,
       phase: sessionPhase(s, now),
     }))
 }
@@ -71,11 +76,11 @@ export function buildShareMessage({ org, terms, today, rows, greeting, tone, sho
     const lines = rows.map(({ session: s }) => `• ${whenOf(s)} ${displayTitle(s)}${showVenues && s.location ? ` — ${s.location}` : ''}`)
     return `Hi everyone — today's ${noun} at ${orgName} (${shortDate(today)}):\n${lines.join('\n')}`
   }
-  const blocks = rows.map(({ session: s, staff, signedIn, phase }) => {
+  const blocks = rows.map(({ session: s, staff, signedIn, phase, booked }) => {
     const head = `• ${whenOf(s)} ${displayTitle(s)}${showVenues && s.location ? ` — ${s.location}` : ''}`
     const meta = [
       showStaff ? staffLine(staff) : '',
-      showNumbers ? numbersLine(s, signedIn, phase) : '',
+      showNumbers ? numbersLine(s, signedIn, phase, booked) : '',
     ].filter(Boolean).join(' · ')
     return meta ? `${head}\n  ${meta}` : head
   })
@@ -88,22 +93,22 @@ export function buildShareMessage({ org, terms, today, rows, greeting, tone, sho
 // dependency, and the image is exactly what the card says (org colour,
 // greeting, toggles) at a size that posts well to WhatsApp and socials.
 
-function hexToRgb(hex) {
+export function hexToRgb(hex) {
   const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim())
   if (!m) return { r: 37, g: 99, b: 235 }
   const n = parseInt(m[1], 16)
   return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 }
 }
-const shade = (hex, f) => {
+export const shade = (hex, f) => {
   const { r, g, b } = hexToRgb(hex)
   return `rgb(${Math.round(r * f)},${Math.round(g * f)},${Math.round(b * f)})`
 }
-const rgba = (hex, a) => {
+export const rgba = (hex, a) => {
   const { r, g, b } = hexToRgb(hex)
   return `rgba(${r},${g},${b},${a})`
 }
 
-function roundRect(ctx, x, y, w, h, r) {
+export function roundRect(ctx, x, y, w, h, r) {
   ctx.beginPath()
   ctx.moveTo(x + r, y)
   ctx.arcTo(x + w, y, x + w, y + h, r)
@@ -113,7 +118,7 @@ function roundRect(ctx, x, y, w, h, r) {
   ctx.closePath()
 }
 
-function wrapText(ctx, text, maxWidth) {
+export function wrapText(ctx, text, maxWidth) {
   const words = String(text || '').split(/\s+/).filter(Boolean)
   const lines = []
   let line = ''
@@ -166,7 +171,7 @@ export function drawShareCard(ctx, { org, today, rows, greeting, showStaff, show
 
   // Sessions
   let y = headerH + 20
-  for (const { session: s, staff, signedIn, phase } of rows) {
+  for (const { session: s, staff, signedIn, phase, booked } of rows) {
     ctx.fillStyle = '#ffffff'
     roundRect(ctx, PAD, y, W - PAD * 2, rowH, 18)
     ctx.fill()
@@ -202,7 +207,7 @@ export function drawShareCard(ctx, { org, today, rows, greeting, showStaff, show
     const meta = [
       showVenues && s.location ? s.location : '',
       showStaff ? staffLine(staff) : '',
-      showNumbers ? numbersLine(s, signedIn, phase) : '',
+      showNumbers ? numbersLine(s, signedIn, phase, booked) : '',
     ].filter(Boolean).join('  ·  ')
     if (meta) {
       ctx.fillStyle = '#64748b'
@@ -218,30 +223,41 @@ export function drawShareCard(ctx, { org, today, rows, greeting, showStaff, show
   return { width: W, height: H }
 }
 
-async function downloadCardImage(model) {
+// Any card drawer -> a PNG blob. Shared with the Share session card.
+export async function cardBlob(draw, model) {
   const probe = document.createElement('canvas').getContext('2d')
   if (!probe) throw new Error('no canvas')
   // First pass on a scratch canvas to learn the height, then draw for real.
   const scratch = document.createElement('canvas')
   scratch.width = 760; scratch.height = 4000
-  const { height } = drawShareCard(scratch.getContext('2d'), model)
+  const { height } = draw(scratch.getContext('2d'), model)
   const canvas = document.createElement('canvas')
   const scale = 2
   canvas.width = 760 * scale
   canvas.height = height * scale
   const ctx = canvas.getContext('2d')
   ctx.scale(scale, scale)
-  drawShareCard(ctx, model)
+  draw(ctx, model)
   const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'))
   if (!blob) throw new Error('no blob')
+  return blob
+}
+
+export const slug = v => String(v || 'launchsession').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+
+export function downloadBlob(blob, filename) {
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
-  a.download = `today-at-${String(model.org?.name || 'launchsession').toLowerCase().replace(/[^a-z0-9]+/g, '-')}.png`
+  a.download = filename
   document.body.appendChild(a)
   a.click()
   a.remove()
   setTimeout(() => URL.revokeObjectURL(url), 4000)
+}
+
+async function downloadCardImage(model) {
+  downloadBlob(await cardBlob(drawShareCard, model), `today-at-${slug(model.org?.name)}.png`)
 }
 
 // ─── Dialog content ──────────────────────────────────────────────────────────
@@ -249,7 +265,7 @@ async function downloadCardImage(model) {
 const toggleRow = { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, minHeight: 44, padding: '4px 2px' }
 const toggleLabel = { fontSize: 13.5, fontWeight: 700, color: 'var(--text)' }
 
-function Toggle({ label, checked, onChange }) {
+export function Toggle({ label, checked, onChange }) {
   return (
     <div style={toggleRow}>
       <span style={toggleLabel}>{label}</span>
@@ -270,7 +286,10 @@ function Toggle({ label, checked, onChange }) {
   )
 }
 
-export default function ShareTodayCard({ org, terms, today, sessions, sessionStaffList, signedInBySession, onReportShare, isMobile }) {
+export default function ShareTodayCard({ org, terms, today, sessions, sessionStaffList, signedInBySession, bookedBySession, onReportShare, isMobile, highlightId }) {
+  const reduced = useReducedMotion()
+  const now = useNow()
+  const { burst, layer } = useConfetti(org, reduced)
   const [greeting, setGreeting] = useState("Here's what's on today — see you there!")
   const [showStaff, setShowStaff] = useState(true)
   const [showNumbers, setShowNumbers] = useState(true)
@@ -281,8 +300,8 @@ export default function ShareTodayCard({ org, terms, today, sessions, sessionSta
   const [showText, setShowText] = useState(false)
 
   const rows = useMemo(
-    () => shareRows(sessions, sessionStaffList, signedInBySession),
-    [sessions, sessionStaffList, signedInBySession],
+    () => shareRows(sessions, sessionStaffList, signedInBySession, undefined, bookedBySession),
+    [sessions, sessionStaffList, signedInBySession, bookedBySession],
   )
   const model = { org, today, rows, greeting, showStaff, showNumbers, showVenues }
   const message = useMemo(
@@ -291,18 +310,18 @@ export default function ShareTodayCard({ org, terms, today, sessions, sessionSta
   )
 
   const copyMessage = async () => {
-    try { await navigator.clipboard.writeText(message); setCopied(true); setTimeout(() => setCopied(false), 2000) }
+    try { await navigator.clipboard.writeText(message); setCopied(true); burst(); setTimeout(() => setCopied(false), 2000) }
     catch (e) { window.prompt('Copy this message:', message) }
   }
 
   const nativeShare = async () => {
-    try { await navigator.share({ title: `Today at ${org?.name || ''}`, text: message }) }
+    try { await navigator.share({ title: `Today at ${org?.name || ''}`, text: message }); burst() }
     catch (e) { /* user cancelled the share sheet */ }
   }
 
   const saveImage = async () => {
     setImageError(false)
-    try { await downloadCardImage(model) } catch (e) { setImageError(true) }
+    try { await downloadCardImage(model); burst() } catch (e) { setImageError(true) }
   }
 
   const canNativeShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function'
@@ -316,32 +335,30 @@ export default function ShareTodayCard({ org, terms, today, sessions, sessionSta
   return (
     <div>
       {/* The card */}
-      <div style={{ borderRadius: 20, overflow: 'hidden', border: '1px solid var(--border)', boxShadow: '0 16px 36px rgba(15,23,42,0.12)', margin: '10px 0 14px', minWidth: 0 }}>
-        <div style={{
-          background: 'var(--org-primary)',
-          backgroundImage: 'linear-gradient(135deg, var(--org-primary), color-mix(in srgb, var(--org-primary) 62%, #0b1220))',
-          color: 'var(--org-on-primary, #fff)', padding: '18px 18px 16px', position: 'relative', overflow: 'hidden',
-        }}>
-          <div aria-hidden="true" style={{ position: 'absolute', right: -30, top: -50, width: 150, height: 150, borderRadius: '50%', background: 'rgba(255,255,255,0.14)' }} />
+      <ShareKeyframes />
+      <div style={{ position: 'relative', perspective: 900, margin: '10px 0 14px' }}>
+      {layer}
+      <div style={{ borderRadius: 20, overflow: 'hidden', border: '1px solid var(--border)', boxShadow: '0 16px 36px rgba(15,23,42,0.12)', minWidth: 0, ...(reduced ? {} : { animation: 'lsShareRise .6s cubic-bezier(.2,.8,.2,1) both' }) }}>
+        <AuroraHeader org={org} reduced={reduced} compact>
           <div style={{ fontSize: 11.5, fontWeight: 850, letterSpacing: 1.2, textTransform: 'uppercase', opacity: 0.85 }}>{org?.name}</div>
           <div style={{ fontSize: 21, fontWeight: 900, lineHeight: 1.2, marginTop: 3 }}>Today at {org?.name}</div>
           <div style={{ fontSize: 13.5, fontWeight: 650, opacity: 0.92, marginTop: 2 }}>{longDate(today)}</div>
           {greeting.trim() && <div style={{ fontSize: 14, fontWeight: 650, marginTop: 10, lineHeight: 1.45 }}>{greeting}</div>}
-        </div>
+        </AuroraHeader>
 
         <div style={{ background: 'var(--surface2)', padding: 12, display: 'grid', gap: 10 }}>
-          {rows.map(({ session: s, staff, signedIn, phase }) => {
-            const chip = phaseChip(phase)
+          {rows.map(({ session: s, staff, signedIn, phase, booked }, i) => {
             const meta = [
               showVenues && s.location ? { icon: 'location', text: s.location } : null,
               showStaff && staffLine(staff) ? { icon: 'team', text: staffLine(staff) } : null,
-              showNumbers && numbersLine(s, signedIn, phase) ? { icon: 'children', text: numbersLine(s, signedIn, phase) } : null,
+              showNumbers && numbersLine(s, signedIn, phase, booked) ? { icon: 'children', text: numbersLine(s, signedIn, phase, booked) } : null,
             ].filter(Boolean)
+            const focus = highlightId && s.id === highlightId
             return (
-              <div key={s.id} style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, padding: '12px 14px', minWidth: 0 }}>
+              <div key={s.id} aria-current={focus ? 'true' : undefined} style={{ background: 'var(--surface)', border: focus ? '2px solid var(--org-primary)' : '1px solid var(--border)', boxShadow: focus ? '0 6px 18px var(--org-a10)' : 'none', borderRadius: 14, padding: '12px 14px', minWidth: 0, ...rise(reduced, i) }}>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
                   <span style={{ fontSize: 12.5, fontWeight: 850, color: 'var(--org-ink)', background: 'var(--org-a10)', borderRadius: 99, padding: '4px 11px', whiteSpace: 'nowrap' }}>{whenOf(s)}</span>
-                  <span style={{ fontSize: 11.5, fontWeight: 800, color: chip.color, background: chip.bg, border: `1px solid ${chip.border}`, borderRadius: 99, padding: '3px 10px', whiteSpace: 'nowrap' }}>{chip.label}</span>
+                  <CountdownChip countdown={countdown(s, now)} reduced={reduced} size="sm" />
                 </div>
                 <div style={{ fontSize: 16, fontWeight: 850, color: 'var(--text)', lineHeight: 1.3, marginTop: 8 }}>{displayTitle(s)}</div>
                 {meta.length > 0 && (
@@ -360,6 +377,7 @@ export default function ShareTodayCard({ org, terms, today, sessions, sessionSta
             Shared from LaunchSession · {shortDate(today)}
           </div>
         </div>
+      </div>
       </div>
 
       {/* Make it yours */}
@@ -411,9 +429,9 @@ export default function ShareTodayCard({ org, terms, today, sessions, sessionSta
           Couldn't create the image here — copy the message instead.
         </div>
       )}
-      <button type="button" onClick={onReportShare} style={{ ...actionBtn, width: '100%', border: '1.5px solid var(--border)', background: 'var(--surface)', color: 'var(--text2)', fontWeight: 700 }}>
+      {onReportShare && <button type="button" onClick={onReportShare} style={{ ...actionBtn, width: '100%', border: '1.5px solid var(--border)', background: 'var(--surface)', color: 'var(--text2)', fontWeight: 700 }}>
         Report link &amp; QR code
-      </button>
+      </button>}
 
       <button
         type="button" onClick={() => setShowText(v => !v)} aria-expanded={showText}
