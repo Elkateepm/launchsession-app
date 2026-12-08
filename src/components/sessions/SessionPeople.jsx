@@ -4,7 +4,7 @@ import SessionSheet, { flowButton, flowInput } from './SessionSheet'
 import { useTerms } from '../../context/OrgContext'
 import { useModuleAccess } from '../../context/ModuleAccessContext'
 import { makeModuleLevel } from '../../lib/moduleAccess'
-import { addPeople, available, buildRoster, loadOptions, loadRoster, matches, notifyVolunteersAdded, removePerson } from '../../lib/sessionPeople'
+import { addPeople, available, buildRoster, loadOptions, loadRoster, matches, notifyVolunteersAdded, removePerson, setWalkIn } from '../../lib/sessionPeople'
 
 // Who is coming to a session, from its card: a strip of three counts on the
 // card, and a sheet to see everyone and add or take people off. Storage and
@@ -36,11 +36,11 @@ function Avatars({ names }) {
  * The card's row of people: young people, staff and volunteers, each a
  * button that opens the sheet at that list.
  */
-export function PeopleStrip({ youngCount, youngLabel, staffNames = [], volunteerNames = [], volunteerLimit, canEdit, isMobile, onOpen, extra }) {
+export function PeopleStrip({ youngCount, youngLabel, walkIn, staffNames = [], volunteerNames = [], volunteerLimit, canEdit, isMobile, onOpen, extra }) {
   const terms = useTerms()
-  const tile = (kind, value, label, names, need) => (
+  const tile = (kind, value, label, names, need, open) => (
     <button key={kind} onClick={() => onOpen(kind)} aria-label={`${value} ${label}. ${canEdit ? 'See, add or remove' : 'See who'}`}
-      style={{ flex: isMobile ? '1 1 0' : '0 1 auto', minWidth: isMobile ? 0 : 150, position: 'relative', minHeight: 56, display: 'flex', alignItems: isMobile ? 'flex-start' : 'center', gap: isMobile ? 4 : 8, padding: isMobile ? '8px 8px 8px 10px' : '8px 12px', borderRadius: 12, border: `1px solid ${need ? 'var(--warn-text)' : 'var(--border)'}`, background: need ? 'var(--warn-bg)' : 'var(--surface2)', color: 'var(--text)', cursor: 'pointer', textAlign: 'left', fontFamily: 'inherit', boxSizing: 'border-box' }}>
+      style={{ flex: isMobile ? '1 1 0' : '0 1 auto', minWidth: isMobile ? 0 : 150, position: 'relative', minHeight: 56, display: 'flex', alignItems: isMobile ? 'flex-start' : 'center', gap: isMobile ? 4 : 8, padding: isMobile ? '8px 8px 8px 10px' : '8px 12px', borderRadius: 12, border: `1px solid ${need ? 'var(--warn-text)' : open ? 'var(--org-a20)' : 'var(--border)'}`, background: need ? 'var(--warn-bg)' : open ? 'var(--org-a10)' : 'var(--surface2)', color: 'var(--text)', cursor: 'pointer', textAlign: 'left', fontFamily: 'inherit', boxSizing: 'border-box' }}>
       {!isMobile && <Avatars names={names} />}
       <span style={{ minWidth: 0, flex: 1 }}>
         <strong style={{ display: 'block', fontSize: 17, lineHeight: 1.1 }}>{value}</strong>
@@ -51,7 +51,7 @@ export function PeopleStrip({ youngCount, youngLabel, staffNames = [], volunteer
   )
   const vols = volunteerNames.length
   return <div style={{ display: 'flex', gap: 8, flexWrap: isMobile ? 'nowrap' : 'wrap', alignItems: 'stretch', padding: '14px 0', marginTop: 10, borderTop: '1px solid var(--border-soft)' }}>
-    {tile('young', youngCount, youngLabel || `${terms.people} expected`, [], false)}
+    {tile('young', youngCount, youngLabel || `${terms.people} expected`, [], false, walkIn)}
     {tile('staff', staffNames.length, terms.Staff, staffNames, false)}
     {tile('volunteers', volunteerLimit ? `${vols}/${volunteerLimit}` : vols, vols === 1 && !volunteerLimit ? 'Volunteer' : 'Volunteers', volunteerNames, !!volunteerLimit && vols < volunteerLimit && canEdit)}
     {extra}
@@ -68,6 +68,25 @@ function Row({ person, action, busy }) {
     {action}
     {busy && <span className="sr-only">Saving</span>}
   </li>
+}
+
+/** "This is a walk-in session": the session form's Walk-ins setting, from the card. */
+function WalkInCard({ on, canEdit, busy, onToggle, terms }) {
+  const text = <span style={{ minWidth: 0, flex: 1 }}>
+    <span style={{ display: 'block', fontSize: 14, fontWeight: 800 }}>This is a walk-in {terms.session}</span>
+    <span style={{ display: 'block', fontSize: 12.5, color: 'var(--text3)', lineHeight: 1.45, marginTop: 2 }}>
+      {on ? `${terms.People} can turn up on the day and be signed in on the register. No list needed.` : `Turn on if ${terms.people} can just turn up. Otherwise only the people listed below are expected.`}
+    </span>
+  </span>
+  const box = { display: 'flex', alignItems: 'center', gap: 12, width: '100%', boxSizing: 'border-box', padding: '12px 14px', marginBottom: 16, borderRadius: 12, border: `1px solid ${on ? 'var(--org-a20)' : 'var(--border)'}`, background: on ? 'var(--org-a10)' : 'var(--surface2)', color: 'var(--text)', textAlign: 'left', fontFamily: 'inherit' }
+  if (!canEdit) return on ? <div style={box}><span aria-hidden="true" style={{ fontSize: 20 }}>🚪</span>{text}</div> : null
+  return <button type="button" role="switch" aria-checked={on} onClick={onToggle} disabled={busy} style={{ ...box, cursor: busy ? 'default' : 'pointer', minHeight: 64 }}>
+    <span aria-hidden="true" style={{ fontSize: 20 }}>🚪</span>
+    {text}
+    <span aria-hidden="true" style={{ position: 'relative', width: 44, height: 26, flexShrink: 0, borderRadius: 99, background: on ? 'var(--org-primary, #1B9AAA)' : 'var(--border2)', transition: 'background .15s' }}>
+      <span style={{ position: 'absolute', top: 3, left: on ? 21 : 3, width: 20, height: 20, borderRadius: 99, background: '#fff', boxShadow: '0 1px 2px #0003', transition: 'left .15s' }} />
+    </span>
+  </button>
 }
 
 const STATUS_WORDS = { signed_in: 'Signed in', signed_out: 'Signed out', absent: 'Absent' }
@@ -89,6 +108,7 @@ export function SessionPeopleSheet({ org, session, kind: startKind = 'young', ac
   const [search, setSearch] = useState('')
   const [tell, setTell] = useState(true)
   const [note, setNote] = useState('')
+  const [walkIn, setWalkInState] = useState(!!session.allow_walk_ins)
   const changed = useRef(false)
   const alive = useRef(true)
   useEffect(() => () => { alive.current = false }, [])
@@ -151,6 +171,15 @@ export function SessionPeopleSheet({ org, session, kind: startKind = 'young', ac
     else { changed.current = true; await refresh() }
     setBusy(null)
   }
+  const flipWalkIn = async () => {
+    const next = !walkIn
+    setBusy('walkin'); setProblem(''); setWalkInState(next)
+    const { error } = await setWalkIn(org, session, next)
+    if (!alive.current) return
+    if (error) { setWalkInState(!next); setProblem(error.message || 'That did not save. Try again.') }
+    else changed.current = true
+    setBusy(null)
+  }
   const toggle = id => setPicked(prev => { const next = new Set(prev); next.has(id) ? next.delete(id) : next.add(id); return next })
 
   const labels = { young: terms.People, staff: terms.Staff, volunteers: 'Volunteers' }
@@ -185,12 +214,14 @@ export function SessionPeopleSheet({ org, session, kind: startKind = 'young', ac
     {note && <p role="status" style={{ padding: 12, borderRadius: 10, background: note.startsWith('Added, and') ? 'var(--ok-bg)' : 'var(--warn-bg)', color: note.startsWith('Added, and') ? 'var(--ok-text)' : 'var(--warn-text)', fontSize: 13, margin: '0 0 12px' }}>{note}</p>}
     {problem && <p role="alert" style={{ padding: 12, borderRadius: 10, background: 'var(--danger-bg)', color: 'var(--danger-text)', fontSize: 13, margin: '0 0 12px' }}>{problem}</p>}
 
+    {kind === 'young' && <WalkInCard on={walkIn} canEdit={!readOnly && access.team} busy={busy === 'walkin'} onToggle={flipWalkIn} terms={terms} />}
+
     <section aria-label={`${labels[kind]} on this ${terms.session}`}>
       <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
         <h3 style={{ fontSize: 14, margin: '0 0 4px' }}>On this {terms.session}{cap ? <span style={{ color: over ? 'var(--warn-text)' : 'var(--text3)', fontWeight: 700 }}> · {list.length} of {cap}{kind === 'volunteers' ? ' places' : ''}</span> : null}</h3>
       </div>
       {!roster ? <p style={{ color: 'var(--text3)', fontSize: 13 }}>Loading…</p>
-        : list.length === 0 ? <p style={{ color: 'var(--text3)', fontSize: 13, margin: '6px 0 0' }}>No {labels[kind].toLowerCase()} on this {terms.session} yet.</p>
+        : list.length === 0 ? <p style={{ color: 'var(--text3)', fontSize: 13, margin: '6px 0 0' }}>{kind === 'young' && walkIn ? `No list needed: anyone who turns up is signed in on the register. You can still add ${terms.people} you know are coming.` : `No ${labels[kind].toLowerCase()} on this ${terms.session} yet.`}</p>
         : <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
           {list.map(p => {
             const person = kind === 'young' ? { ...p, sub: [p.sub, STATUS_WORDS[p.status]].filter(Boolean).join(' · ') } : { ...p, sub: [p.sub, p.signedIn ? 'Signed in' : ''].filter(Boolean).join(' · ') }

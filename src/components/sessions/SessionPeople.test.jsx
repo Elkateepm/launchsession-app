@@ -6,7 +6,7 @@ import { SessionPeopleSheet, PeopleStrip } from './SessionPeople'
 // writes that stick, so a test sees what the next read would.
 const mockDb = {}
 const mockWrites = []
-const mockFail = { insert: null }
+const mockFail = { insert: null, update: null }
 jest.mock('../../lib/supabase', () => {
   const run = (table, state) => {
     const pass = r => state.filters.every(f => f(r))
@@ -14,6 +14,10 @@ jest.mock('../../lib/supabase', () => {
       if (mockFail.insert) return { data: null, error: mockFail.insert }
       const rows = state.rows.map((r, i) => ({ id: `${table}-new-${mockDb[table].length + i}`, ...r }))
       mockDb[table].push(...rows); mockWrites.push([table, 'insert', state.rows]); return { data: rows, error: null }
+    }
+    if (state.op === 'update') {
+      if (mockFail.update) return { data: null, error: mockFail.update }
+      const hit = mockDb[table].filter(pass); hit.forEach(r => Object.assign(r, state.rows)); mockWrites.push([table, 'update', state.rows, hit.map(r => r.id)]); return { data: hit, error: null }
     }
     if (state.op === 'delete') {
       const gone = mockDb[table].filter(pass)
@@ -31,6 +35,7 @@ jest.mock('../../lib/supabase', () => {
       or: () => { state.filters.push(r => !r.status || r.status === 'expected'); return q },
       insert: rows => { state.op = 'insert'; state.rows = rows; return q },
       delete: () => { state.op = 'delete'; return q },
+      update: rows => { state.op = 'update'; state.rows = rows; return q },
       then: (res, rej) => Promise.resolve(run(table, state)).then(res, rej),
     }
     return q
@@ -52,6 +57,8 @@ beforeEach(() => {
   global.fetch = jest.fn((url, init) => { posts.push([url, JSON.parse(init.body)]); return Promise.resolve({ ok: true }) })
   mockWrites.length = 0
   mockFail.insert = null
+  mockFail.update = null
+  mockDb.sessions = [{ id: 's1', org_id: 'o1', allow_walk_ins: false }]
   mockDb.children = [
     { id: 'c1', org_id: 'o1', first_name: 'Mia', last_name: 'Ogundimu', group_name: 'Scouts', active: true },
     { id: 'c2', org_id: 'o1', first_name: 'Kai', last_name: 'Nakamura', group_name: 'Scouts', active: true },
@@ -197,4 +204,34 @@ test('young people and staff are added without any notice', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Add 1 staff' }))
   await waitFor(() => expect(mockWrites).toHaveLength(1))
   expect(posts).toEqual([])
+})
+
+test('"This is a walk-in session" sets the session form\'s Walk-ins flag', async () => {
+  const onChanged = jest.fn()
+  open({ onChanged })
+  const sw = await screen.findByRole('switch', { name: /This is a walk-in session/ })
+  expect(sw).toHaveAttribute('aria-checked', 'false')
+  fireEvent.click(sw)
+  await waitFor(() => expect(mockWrites).toContainEqual(['sessions', 'update', { allow_walk_ins: true }, ['s1']]))
+  expect(sw).toHaveAttribute('aria-checked', 'true')
+  expect(screen.getByText(/can turn up on the day/)).toBeInTheDocument()
+  // The list is left alone.
+  expect(mockDb.attendance).toHaveLength(2)
+  fireEvent.click(screen.getByRole('button', { name: 'Close panel' }))
+  expect(onChanged).toHaveBeenCalled()
+})
+
+test('a refused walk-in change flips back and says so', async () => {
+  mockFail.update = { message: 'permission denied for table sessions' }
+  open({ session: { ...session, allow_walk_ins: true } })
+  const sw = await screen.findByRole('switch', { name: /This is a walk-in session/ })
+  fireEvent.click(sw)
+  expect(await screen.findByRole('alert')).toHaveTextContent('permission denied')
+  expect(sw).toHaveAttribute('aria-checked', 'true')
+})
+
+test('without edit access a walk-in session is shown, not switchable', async () => {
+  open({ session: { ...session, allow_walk_ins: true }, access: { team: false, young: false } })
+  expect(await screen.findByText(/This is a walk-in session/)).toBeInTheDocument()
+  expect(screen.queryByRole('switch')).toBeNull()
 })

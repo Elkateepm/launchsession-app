@@ -24,7 +24,7 @@ import ActivityLibrary from './builder/ActivityLibrary'
 import { planSummary } from '../../lib/sessionPlan'
 import { useScrollFade } from '../../hooks/useScrollFade'
 import { PeopleStrip, SessionPeopleSheet, usePeopleAccess } from './SessionPeople'
-import { teamCounts } from '../../lib/sessionPeople'
+import { teamCounts, youngTile } from '../../lib/sessionPeople'
 
 const SESSION_TYPES = [
   { key: 'activity',  label: 'Activity',  icon: '🏃', color: '#1B9AAA' },
@@ -986,8 +986,8 @@ function SessionRowCard({ s, status, counts, volCount, hasReflection, issues, pr
       <div style={{ position: 'relative', flexShrink: 0 }}><button aria-label={`Actions for ${s.title}`} aria-expanded={menuOpen} onClick={() => setMenuOpen(v => !v)} style={{ ...flowButton, width: 44, padding: 0, border: 0, fontSize: 18 }}>•••</button>{menuOpen && <CardMenu status={status} onClose={() => setMenuOpen(false)} onView={onView} onEdit={onEdit} onDuplicate={onDuplicate} onDelete={onDelete} onSaveTemplate={onSaveTemplate} onAskFeedback={onAskFeedback} onReport={onReport} />}</div>
     </div>
     {onPeople ? <PeopleStrip isMobile={isMobile} canEdit={canEditPeople && !past && status !== 'cancelled'} onOpen={onPeople}
-      youngCount={status === 'live' || past ? counts?.signedIn || 0 : counts?.total || 0}
-      youngLabel={status === 'live' ? `of ${counts?.total || 0} signed in` : past ? 'attended' : `${terms.people} expected`}
+      {...(() => { const t = youngTile({ count: { total: counts?.total || 0, signedIn: counts?.signedIn || 0 }, walkIn: !!s.allow_walk_ins, phase: status === 'live' ? 'live' : past ? 'past' : 'upcoming', terms }); return { youngCount: t.value, youngLabel: t.label } })()}
+      walkIn={!!s.allow_walk_ins && !past}
       staffNames={staffNames} volunteerNames={volunteerNames} volunteerLimit={s.volunteer_limit || null}
       extra={past && counts?.absent ? <MetaStat value={counts.absent} label="absent" /> : null} />
       : <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', padding: '14px 0', marginTop: 10, borderTop: '1px solid var(--border-soft)' }}><MetaStat value={status === 'live' || past ? counts?.signedIn || 0 : counts?.total || 0} label={status === 'live' ? 'signed in' : past ? 'attended' : 'expected'} />{status === 'live' && <MetaStat value={counts?.expected || 0} label="to arrive" />}<MetaStat value={volCount} label={volCount === 1 ? 'volunteer' : 'volunteers'} />{past && <MetaStat value={counts?.absent || 0} label="absent" />}</div>}

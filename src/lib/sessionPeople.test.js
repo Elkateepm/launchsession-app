@@ -62,3 +62,13 @@ test('the volunteer email escapes what staff typed', () => {
   expect(m.body_html).toContain('Art &lt;b&gt;&amp; craft&lt;/b&gt;')
   expect(m.body_html).toContain('Wednesday 9 December at 10:00 at Hall &quot;B&quot;')
 })
+
+test('the card says Walk-in instead of 0 expected', () => {
+  const { youngTile } = require('./sessionPeople')
+  const terms = { people: 'young people' }
+  expect(youngTile({ count: { total: 0, signedIn: 0 }, walkIn: true, phase: 'upcoming', terms })).toEqual({ value: 'Walk-in', label: 'no list needed' })
+  expect(youngTile({ count: { total: 3, signedIn: 0 }, walkIn: true, phase: 'upcoming', terms })).toEqual({ value: 3, label: 'expected + walk-ins' })
+  expect(youngTile({ count: { total: 3, signedIn: 0 }, walkIn: false, phase: 'upcoming', terms })).toEqual({ value: 3, label: 'young people expected' })
+  expect(youngTile({ count: { total: 0, signedIn: 4 }, walkIn: true, phase: 'live', terms })).toEqual({ value: 4, label: 'signed in · walk-in' })
+  expect(youngTile({ count: { total: 5, signedIn: 4 }, walkIn: true, phase: 'past', terms })).toEqual({ value: 4, label: 'attended' })
+})

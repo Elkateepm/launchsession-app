@@ -139,6 +139,26 @@ export async function removePerson(org, session, kind, person) {
   return {}
 }
 
+/**
+ * Mark the session as walk-in (or not): the same allow_walk_ins flag as the
+ * Walk-ins chip on the session form. It does not touch the list; anyone
+ * already expected stays expected.
+ */
+export async function setWalkIn(org, session, on) {
+  const { data, error } = await supabase.from('sessions').update({ allow_walk_ins: !!on }).eq('org_id', org.id).eq('id', session.id).select('id')
+  if (error) return { error }
+  if (!data?.length) return { error: { message: 'That did not save. You may not have permission to change this session.' } }
+  return {}
+}
+
+/** The young people button on the card: what number and words to show. */
+export function youngTile({ count, walkIn, phase, terms }) {
+  if (phase === 'live') return { value: count.signedIn, label: walkIn && !count.total ? 'signed in · walk-in' : `of ${count.total} signed in` }
+  if (phase === 'past') return { value: count.signedIn, label: 'attended' }
+  if (walkIn && !count.total) return { value: 'Walk-in', label: 'no list needed' }
+  return { value: count.total, label: walkIn ? `expected + walk-ins` : `${terms.people} expected` }
+}
+
 // ─── Telling volunteers ──────────────────────────────────────────
 
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
