@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react'
 import { supabase } from '../../lib/supabase'
+import { jurisdictionFor, localiseVetting } from '../../lib/jurisdiction'
 import Icon from '../../lib/icons'
 
 const ORG_SLUG = window.location.pathname.split('/register-volunteer/')[1]?.split('/').filter(Boolean)[0]
@@ -22,6 +23,7 @@ function toggleInArray(arr, val) {
 
 export default function PublicVolunteerRegistration() {
   const [org, setOrg] = useState(undefined) // undefined = loading, null = not found
+  const vet = jurisdictionFor(org).vetting
   const [step, setStep] = useState(1)
   const [submitting, setSubmitting] = useState(false)
   const [done, setDone] = useState(false)
@@ -38,7 +40,10 @@ export default function PublicVolunteerRegistration() {
   useEffect(() => {
     if (!ORG_SLUG) { setOrg(null); return }
     // Public-safe view -- no auth context here (volunteer registration form).
-    supabase.from('organisations_public').select('id, name, slug, logo_url, primary_color, secondary_color')
+    // '*' rather than a column list: the view holds only public-safe columns,
+    // and nation/city (for DBS vs PVG wording) arrive with 20261207190000
+    // without this page failing on a database that has not caught up.
+    supabase.from('organisations_public').select('*')
       .eq('slug', ORG_SLUG).maybeSingle().then(({ data }) => setOrg(data || null))
   }, [])
 
@@ -122,7 +127,7 @@ export default function PublicVolunteerRegistration() {
       <div style={{ maxWidth: 560, margin: '0 auto', padding: '24px 16px 60px' }}>
         {/* Step indicator */}
         <div style={{ display: 'flex', gap: 6, marginBottom: 18 }}>
-          {['About You', 'Contact', 'Skills', 'DBS', 'Review'].map((s, i) => (
+          {['About You', 'Contact', 'Skills', vet.scheme, 'Review'].map((s, i) => (
             <div key={s} style={{ flex: 1, textAlign: 'center' }}>
               <div style={{ height: 4, borderRadius: 99, background: step > i ? primary : 'var(--border)', marginBottom: 5 }} />
               <div style={{ fontSize: 10, fontWeight: 700, color: step === i + 1 ? 'var(--org-ink)' : 'var(--text-faint)' }}>{s}</div>
@@ -185,9 +190,9 @@ export default function PublicVolunteerRegistration() {
 
         {step === 4 && (
           <div style={section}>
-            <div style={sectionTitle}>DBS check (if you have one)</div>
-            <Field><label style={label}>DBS certificate number</label><input style={inp} value={form.dbs_number} onChange={e => set('dbs_number', e.target.value)} placeholder="Leave blank if you don't have one yet" /></Field>
-            <Field><label style={label}>DBS expiry date</label><input type="date" style={inp} value={form.dbs_expiry} onChange={e => set('dbs_expiry', e.target.value)} /></Field>
+            <div style={sectionTitle}>{vet.check} (if you have one)</div>
+            <Field><label style={label}>{vet.number}</label><input style={inp} value={form.dbs_number} onChange={e => set('dbs_number', e.target.value)} placeholder="Leave blank if you don't have one yet" /></Field>
+            <Field><label style={label}>{localiseVetting('DBS expiry date', vet)}</label><input type="date" style={inp} value={form.dbs_expiry} onChange={e => set('dbs_expiry', e.target.value)} /></Field>
             <Field><label style={label}>Anything else we should know?</label><textarea style={{ ...inp, minHeight: 70, resize: 'vertical' }} value={form.notes} onChange={e => set('notes', e.target.value)} /></Field>
           </div>
         )}
@@ -202,7 +207,7 @@ export default function PublicVolunteerRegistration() {
               ['Emergency contact', form.emergency_contact_name],
               ['Skills', form.skills.join(', ') || 'None selected'],
               ['Availability', form.availability.join(', ') || 'None selected'],
-              ['DBS number', form.dbs_number || 'Not provided'],
+              [vet.number, form.dbs_number || 'Not provided'],
             ].map(([k, v]) => v ? (
               <div key={k} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '7px 0', borderBottom: '1px solid var(--border-soft)', fontSize: 13 }}>
                 <span style={{ color: 'var(--text3)' }}>{k}</span><span style={{ fontWeight: 700, color: 'var(--text)', textAlign: 'right' }}>{v}</span>

@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<title>Sub-processors | LaunchSession</title>
+  <meta name="description" content="The suppliers LaunchSession uses to process organisations&#x27; data, what each does and where." />
+<meta name="robots" content="noindex" />
+<link rel="canonical" href="https://www.launchsession.co.uk/subprocessors.html" />
+<meta name="legal-version" content="2026-12-07" />
+<link rel="icon" href="/logo.png" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --navy:#06091A; --navy2:#0B0F27; --navy3:#111630;
+  --blue:#3B82F6; --teal:#1B9AAA; --indigo:#6366F1; --purple:#8B5CF6; --green:#22C55E;
+  --text:#F1F5F9; --text2:#94A3B8; --text3:#64748B;
+  --border:rgba(255,255,255,0.07); --border2:rgba(255,255,255,0.12);
+  --glass:rgba(255,255,255,0.04); --glass2:rgba(255,255,255,0.08);
+  --font:'Plus Jakarta Sans',sans-serif;
+}
+html{scroll-behavior:smooth}
+body{background:var(--navy);color:var(--text);font-family:var(--font);line-height:1.65;-webkit-font-smoothing:antialiased}
+a{color:var(--teal);text-decoration:none}
+a:hover{text-decoration:underline}
+img{max-width:100%}
+
+.nav-wrap{position:sticky;top:0;z-index:50;background:rgba(6,9,26,0.85);backdrop-filter:blur(12px);border-bottom:1px solid var(--border)}
+nav{max-width:1200px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;padding:14px 24px}
+.logo{display:flex;align-items:center;gap:10px}
+.logo img{width:32px;height:32px;border-radius:8px}
+.logo-name{font-weight:800;font-size:18px;color:var(--text)}
+.logo-name span{color:var(--teal)}
+.nav-links{display:flex;gap:28px;font-size:14px;font-weight:600;color:var(--text2)}
+.nav-links a:hover{color:var(--text);text-decoration:none}
+.nav-right{display:flex;align-items:center;gap:10px}
+.btn-signin{background:transparent;color:var(--text2);border:1px solid var(--border2);padding:9px 16px;border-radius:10px;font-weight:600;font-size:14px;cursor:pointer;font-family:var(--font)}
+.btn-start{background:linear-gradient(135deg,var(--teal),var(--blue));color:#fff;border:none;padding:9px 18px;border-radius:10px;font-weight:700;font-size:14px;cursor:pointer;font-family:var(--font)}
+@media(max-width:820px){.nav-links{display:none} .btn-signin{padding:8px 12px}}
+
+.legal-wrap{max-width:780px;margin:0 auto;padding:56px 24px 100px}
+.legal-badge{display:inline-block;font-size:12px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:var(--teal);background:rgba(27,154,170,0.12);border:1px solid rgba(27,154,170,0.3);padding:5px 12px;border-radius:100px;margin-bottom:18px}
+.legal-wrap h1{font-size:34px;font-weight:800;letter-spacing:-0.01em;margin-bottom:8px}
+.legal-updated{color:var(--text3);font-size:14px;margin-bottom:40px}
+.legal-body h1{font-size:26px;margin:44px 0 16px;padding-bottom:10px;border-bottom:1px solid var(--border)}
+.legal-body h2{font-size:21px;margin:36px 0 14px;color:var(--text)}
+.legal-body h3{font-size:17px;margin:26px 0 10px;color:var(--text)}
+.legal-body p{color:var(--text2);margin-bottom:14px;font-size:15px}
+.legal-body ul,.legal-body ol{color:var(--text2);margin:0 0 16px 22px;font-size:15px}
+.legal-body li{margin-bottom:6px}
+.legal-body strong{color:var(--text);font-weight:700}
+.legal-body em{color:var(--text3)}
+.legal-body code{background:var(--glass2);padding:2px 6px;border-radius:5px;font-size:13px;color:#F0ABFC}
+.legal-body hr{border:none;border-top:1px solid var(--border);margin:32px 0}
+.legal-body table{width:100%;border-collapse:collapse;margin:16px 0 24px;font-size:14px}
+.legal-body th,.legal-body td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--border);color:var(--text2)}
+.legal-body th{color:var(--text);font-weight:700;background:var(--glass)}
+.legal-body a{color:var(--teal)}
+
+.legal-review{background:rgba(234,179,8,0.10);border:1px solid rgba(234,179,8,0.45);color:#FDE68A;padding:12px 16px;border-radius:10px;margin:0 0 28px;font-size:14px;line-height:1.55}
+.legal-review strong{color:#FDE68A}
+.legal-note{background:var(--glass);border-left:3px solid var(--teal);padding:14px 16px;border-radius:8px;margin:0 0 18px}
+.legal-note p{margin-bottom:6px}
+.table-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.legal-body h2{scroll-margin-top:80px}
+@media print{.nav-wrap,footer{display:none}body{background:#fff;color:#000}.legal-body p,.legal-body li,.legal-body td{color:#000}}
+footer{background:var(--navy2);border-top:1px solid var(--border);padding:56px 24px 28px}
+.footer-inner{max-width:1200px;margin:0 auto;display:grid;grid-template-columns:2fr 1fr 1fr;gap:32px}
+.footer-logo{font-weight:800;font-size:18px;margin-bottom:10px}
+.footer-logo span{color:var(--teal)}
+.footer-tagline{color:var(--text3);font-size:14px;max-width:280px}
+.footer-col-title{font-size:13px;font-weight:700;color:var(--text2);margin-bottom:14px;text-transform:uppercase;letter-spacing:0.04em}
+.footer-col a{display:block;color:var(--text3);font-size:14px;margin-bottom:10px}
+.footer-col a:hover{color:var(--text2);text-decoration:none}
+.footer-bottom{max-width:1200px;margin:40px auto 0;padding-top:24px;border-top:1px solid var(--border);display:flex;justify-content:space-between;font-size:13px;color:var(--text3);flex-wrap:wrap;gap:10px}
+@media(max-width:700px){.footer-inner{grid-template-columns:1fr}}
+</style>
+<script>
+/* Shown inside the sign-up form's Terms/Privacy window: drop the site nav and
+   footer so nobody wanders off mid-sign-up, and open any links in a new tab. */
+if (/[?&]embed=1(&|$)/.test(location.search)) {
+  document.documentElement.classList.add('embed');
+  document.addEventListener('DOMContentLoaded', function () {
+    document.querySelectorAll('a[href]').forEach(function (a) { a.target = '_blank'; a.rel = 'noopener'; });
+  });
+}
+</script>
+<style>.embed .nav-wrap,.embed footer{display:none}.embed .legal-wrap{padding:24px 20px 40px}</style>
+</head>
+<body>
+<div class="nav-wrap" id="navWrap">
+  <nav>
+    <a href="/landing.html" class="logo">
+      <img src="/logo.png" alt="LaunchSession" />
+      <div class="logo-name">Launch<span>Session</span></div>
+    </a>
+    <div class="nav-links">
+      <a href="/landing.html#how">How it works</a>
+      <a href="/landing.html#features">Features</a>
+      <a href="/landing.html#pricing">Pricing</a>
+    </div>
+    <div class="nav-right">
+      <button class="btn-signin" onclick="window.location.href='https://app.launchsession.co.uk/members'">Sign in</button>
+      <button class="btn-start" onclick="window.location.href='/signup'">Start free trial &rarr;</button>
+    </div>
+  </nav>
+</div>
+<div class="legal-wrap">
+  <div class="legal-badge">Legal</div>
+  <h1>Sub-processors</h1>
+  <div class="legal-updated">LaunchSession is provided by LaunchNexus Ltd (company no. 17333693), 14 Souldern Street, Watford, United Kingdom, WD18 0EU</div>
+  <p class="legal-updated">Version 2026-12-07 &middot; published 7 December 2026</p>
+  <div class="legal-review" role="note"><strong>Draft for legal review.</strong> This version has not yet been reviewed by a solicitor. Contact info@launchnexus.co.uk with any question about it.</div>
+  <div class="legal-body">
+<p>These are the suppliers LaunchNexus Ltd uses to provide LaunchSession, under the <a href="/data-processing-agreement.html">Data Processing Agreement</a>. We give organisations at least 30 days' notice before adding or replacing one (DPA clause 6).</p>
+<h2 id="sub-processors">Sub-processors</h2>
+<div class="table-wrap"><table><thead><tr><th>Supplier</th><th>What it does</th><th>Data it handles</th><th>Where</th><th>Transfer safeguard</th></tr></thead><tbody><tr><td>Supabase Inc.</td><td>Database, sign-in, file storage, scheduled jobs</td><td>All Customer Data</td><td>Frankfurt, Germany (EEA)</td><td>UK adequacy for the EEA; UK Addendum for any US support access</td></tr><tr><td>Vercel Inc.</td><td>App hosting; server functions (run in Frankfurt)</td><td>Requests passing through, server logs</td><td>EEA for functions; global edge network</td><td>UK–US data bridge / UK Addendum</td></tr><tr><td>Cloudflare Inc.</td><td>Domain names and network protection for launchsession.co.uk</td><td>Requests passing through</td><td>Global network</td><td>UK–US data bridge / UK Addendum</td></tr><tr><td>Resend Inc.</td><td>Sending emails the Service or an organisation sends</td><td>Recipient address, message content, delivery logs</td><td>United States</td><td>UK–US data bridge / UK Addendum</td></tr><tr><td>Anthropic PBC</td><td>Optional AI-written summaries in Impact and Fundraising</td><td>Aggregated figures, goal titles and placeholders such as [P1] in place of young people's names</td><td>United States</td><td>UK Addendum; not used for training</td></tr></tbody></table></div>
+<h2 id="services-an-organisation-connects-itself">Services an organisation connects itself</h2>
+<p>These act for the organisation under the organisation's own agreement with them, not as our sub-processors. We list them so organisations know what happens when they turn them on.</p>
+<div class="table-wrap"><table><thead><tr><th>Service</th><th>When it is used</th></tr></thead><tbody><tr><td>Stripe Payments UK / Stripe Inc.</td><td>An organisation collects fees or donations through its own Stripe account (Stripe Connect)</td></tr><tr><td>Meta Platforms (WhatsApp Business Platform)</td><td>An organisation connects its own WhatsApp Business account to message families</td></tr></tbody></table></div>
+<h2 id="our-own-suppliers-launchsession-as-controller">Our own suppliers (LaunchSession as controller)</h2>
+<div class="table-wrap"><table><thead><tr><th>Supplier</th><th>What it does</th></tr></thead><tbody><tr><td>Stripe</td><td>Taking LaunchSession subscription payments</td></tr><tr><td>[Email provider for info@launchnexus.co.uk: to confirm]</td><td>Our support and business email</td></tr></tbody></table></div>
+<h2 id="public-services-that-receive-limited-data">Public services that receive limited data</h2>
+<p>postcodes.io (postcodes only, to place them on maps), OpenStreetMap (map tiles), Open-Meteo (weather for the organisation's location), Google Fonts and cdnjs (fonts and a QR code library). None receive names or records. See the <a href="/cookies.html">Cookie Policy</a>.</p>
+<h2 id="history">History</h2>
+<div class="table-wrap"><table><thead><tr><th>Date</th><th>Change</th></tr></thead><tbody><tr><td>7 December 2026</td><td>List published as its own page; Cloudflare added; organisation-connected services separated out.</td></tr></tbody></table></div>
+  </div>
+</div>
+<footer>
+  <div class="footer-inner">
+    <div class="footer-brand">
+      <div class="footer-logo">Launch<span>Session</span></div>
+      <div class="footer-tagline">The platform built for youth &amp; community organisations across the UK.</div>
+    </div>
+    <div class="footer-col">
+      <div class="footer-col-title">Product</div>
+      <a href="/landing.html#features">Features</a>
+      <a href="/landing.html#pricing">Pricing</a>
+      <a href="/signup">Start free trial</a>
+    </div>
+    <div class="footer-col">
+      <div class="footer-col-title">Company</div>
+      <a href="mailto:info@launchnexus.co.uk">Contact us</a>
+    </div>
+    <div class="footer-col">
+      <div class="footer-col-title">Legal</div>
+      <a href="/privacy.html">Privacy Policy</a>
+      <a href="/terms.html">Terms of Service</a>
+      <a href="/data-processing-agreement.html">Data Processing Agreement</a>
+      <a href="/acceptable-use.html">Acceptable Use</a>
+      <a href="/cookies.html">Cookies</a>
+      <a href="/subprocessors.html">Sub-processors</a>
+      <a href="/safeguarding.html">Safeguarding</a>
+      <a href="/legal.html">All versions</a>
+    </div>
+  </div>
+  <div class="footer-bottom">
+    <div class="footer-copy">&copy; 2026 LaunchSession &middot; Provided by LaunchNexus Ltd</div>
+    <div class="footer-links">
+      <a href="mailto:info@launchnexus.co.uk">info@launchnexus.co.uk</a>
+    </div>
+  </div>
+</footer>
+</body>
+</html>

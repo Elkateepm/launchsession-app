@@ -7,6 +7,7 @@ import Icon from '../../lib/icons'
 import JoinLinkPanel from '../team/JoinLinkPanel'
 import { INVITABLE, ROLE_NAMES, canManageTeam, sendTeamInvite } from '../team/teamJoin'
 import InviteAccessChoice from '../settings/access/InviteAccessChoice'
+import { useVetting, localiseVetting } from '../../lib/jurisdiction'
 import { canChooseInviteAccess, inviteAccessChoices } from '../../lib/accessModel'
 
 // HR Centre — the single place staff are managed.
@@ -65,6 +66,7 @@ function Pill({ state }) {
 }
 
 export default function HRCentre({ org, session, userProfile, onNavigate, hasHRModule = true }) {
+  const vet = useVetting()
   const isMobile = useIsMobile()
   const primary = org?.primary_color || '#6D5DF6'
   const isAdmin = ['owner', 'admin'].includes(userProfile?.role)
@@ -116,7 +118,7 @@ export default function HRCentre({ org, session, userProfile, onNavigate, hasHRM
     const items = []
     directory.forEach(p => {
       const checks = [
-        ['DBS', p.dbs_expiry, p.dbs_status],
+        [vet.scheme, p.dbs_expiry, p.dbs_status],
         ['Safeguarding training', p.safeguarding_training_expiry, null],
         ['First aid', p.first_aid_expiry, null],
       ]
@@ -148,7 +150,7 @@ export default function HRCentre({ org, session, userProfile, onNavigate, hasHRM
       })
     }
     return items
-  }, [directory, invites])
+  }, [directory, invites, vet.scheme])
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -453,6 +455,7 @@ export default function HRCentre({ org, session, userProfile, onNavigate, hasHRM
 // --------------------------------------------------------------- compliance
 
 function ComplianceTab({ directory, isMobile, onOpen }) {
+  const vet = useVetting()
   const rows = directory.map(p => ({
     ...p,
     dbs: complianceState(p.dbs_expiry, p.dbs_status),
@@ -498,7 +501,7 @@ function ComplianceTab({ directory, isMobile, onOpen }) {
               <div key={r.user_id || r.hr_id} style={{ border: '1px solid var(--border-soft)', borderRadius: 12, padding: 12 }}>
                 <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--text)', marginBottom: 8 }}>{r.full_name}</div>
                 <div style={{ display: 'grid', gap: 6 }}>
-                  <Row label="DBS" state={r.dbs} />
+                  <Row label={vet.scheme} state={r.dbs} />
                   <Row label="Safeguarding" state={r.training} />
                   <Row label="First aid" state={r.firstAid} />
                 </div>
@@ -509,7 +512,7 @@ function ComplianceTab({ directory, isMobile, onOpen }) {
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13.5 }}>
             <thead>
               <tr style={{ background: 'var(--surface2)' }}>
-                {['Staff', 'DBS', 'Safeguarding', 'First aid'].map(h => (
+                {['Staff', vet.scheme, 'Safeguarding', 'First aid'].map(h => (
                   <th key={h} style={{
                     textAlign: 'left', padding: '10px 16px', fontSize: 11.5, fontWeight: 700,
                     color: 'var(--text3)', letterSpacing: 0.3, borderBottom: '1px solid #ECE9F5',
@@ -590,6 +593,7 @@ function LeaveTab({ leave, directory }) {
 // ------------------------------------------------------------ staff profile
 
 function StaffProfile({ person, org, leave, primary, isAdmin, hasHRModule, viewerRole, onBack, onChanged }) {
+  const vet = useVetting()
   const isMobile = useIsMobile()
   const [tab, setTab] = useState('overview')
   const [editing, setEditing] = useState(false)
@@ -695,7 +699,7 @@ function StaffProfile({ person, org, leave, primary, isAdmin, hasHRModule, viewe
       {tab === 'compliance' && hasHRModule && (
         <div style={{ ...CARD, padding: 20, display: 'grid', gap: 16 }}>
           {[
-            ['DBS', person.dbs_expiry, person.dbs_status],
+            [vet.scheme, person.dbs_expiry, person.dbs_status],
             ['Safeguarding training', person.safeguarding_training_expiry, null],
             ['First aid', person.first_aid_expiry, null],
           ].map(([label, expiry, recorded]) => (
@@ -963,6 +967,7 @@ export function InviteStaffModal({ org, primary, onClose, onSent, inviterRole = 
  * anything about them, which was the state the first version shipped in.
  */
 export function EditStaffModal({ person, org, primary, onClose, onSaved }) {
+  const vet = useVetting()
   const isMobile = useIsMobile()
   const [form, setForm] = useState({
     job_title: person.job_title || '',
@@ -1039,7 +1044,7 @@ export function EditStaffModal({ person, org, primary, onClose, onSaved }) {
 
           <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: 10 }}>
             <div>
-              <label style={label}>DBS STATUS</label>
+              <label style={label}>{localiseVetting('DBS STATUS', vet)}</label>
               <select value={form.dbs_status} onChange={set('dbs_status')} style={input}>
                 <option value="">Not recorded</option>
                 <option value="clear">Clear</option>
@@ -1047,7 +1052,7 @@ export function EditStaffModal({ person, org, primary, onClose, onSaved }) {
               </select>
             </div>
             <div>
-              <label style={label}>DBS EXPIRY</label>
+              <label style={label}>{localiseVetting('DBS EXPIRY', vet)}</label>
               <input type="date" value={form.dbs_expiry} onChange={set('dbs_expiry')} style={input} />
             </div>
           </div>

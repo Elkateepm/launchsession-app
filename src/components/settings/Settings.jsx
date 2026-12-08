@@ -9,6 +9,7 @@ import { makeHasModule, trialDaysRemaining, isPlanEnded, ACCESS_MODULES } from '
 import { getThemeChoice, setThemeChoice, resolveTheme } from '../../lib/theme'
 import OrgSettingsPanel from './OrgSettingsPanel'
 import AccessSection from './AccessSection'
+import LegalRecordCard from '../legal/LegalRecordCard'
 import SupportSection from '../support/SupportSection'
 import {
   isPushSupported, getNotificationPermission, subscribeToPush, unsubscribeFromPush,
@@ -25,8 +26,12 @@ import SettingsWorkspace, { SETTINGS_NAV as NAV } from './SettingsWorkspace'
 import { CHARITY_DISCOUNT_PERCENT, REGULATORS, regulatorFor, normaliseCharityNumber, guessRegulator, charityNumberError, hasCharityDiscount, discountedPence } from '../../lib/charityDiscount'
 import InviteAccessChoice from './access/InviteAccessChoice'
 import { inviteAccessBody } from '../../lib/accessModel'
+import { todayInLondon } from '../../lib/today'
 import { orbitShown } from '../orbit/Orbit'
 import { ORBIT_ART } from '../orbit/orbitArt'
+import { orbitIconSrc } from '../orbit/orbitIcons'
+import OrbitIcon from '../orbit/OrbitIcon'
+import { NATIONS, jurisdictionFor } from '../../lib/jurisdiction'
 
 // Shown everywhere an org logo would go, whenever the org hasn't set one (or has removed one)
 const FALLBACK_LOGO_URL = '/launchsession-badge.png'
@@ -268,7 +273,7 @@ function OrbitCard({ org }) {
           <OrbitArt />
         </span>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text)' }}>Show Orbit</div>
+          <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 7 }}><OrbitIcon name="maintenance" size={18} />Show Orbit</div>
           <div style={{ fontSize: 12.5, color: 'var(--text3)', marginTop: 2, lineHeight: 1.5 }}>
             {on ? 'Shown to everyone in your organisation.' : 'Hidden for everyone in your organisation.'} He never appears on safeguarding or medical screens.
           </div>
@@ -281,9 +286,15 @@ function OrbitCard({ org }) {
 }
 
 // The card always shows what Orbit looks like, even while he is switched off,
-// so admins can see what they are turning back on.
+// so admins can see what they are turning back on. He floats here too, so the
+// preview matches the living Orbit admins are choosing to show.
 function OrbitArt() {
-  return <img src={ORBIT_ART.happy} alt="" width={48} height={48} style={{ display: 'block', width: 48, height: 48, objectFit: 'contain' }} />
+  return (
+    <>
+      <style>{`@keyframes lsOrbitSettingsFloat{0%,100%{transform:translateY(0) rotate(-1.4deg)}50%{transform:translateY(-3px) rotate(1.4deg)}}.ls-orbit-settings-art{animation:lsOrbitSettingsFloat 3.4s ease-in-out infinite}@media (prefers-reduced-motion:reduce){.ls-orbit-settings-art{animation:none!important}}`}</style>
+      <img className="ls-orbit-settings-art" src={orbitIconSrc('waving') || ORBIT_ART.happy} alt="" width={48} height={48} style={{ display: 'block', width: 48, height: 48, objectFit: 'contain' }} />
+    </>
+  )
 }
 
 function OrgTypeCard({ org }) {
@@ -363,6 +374,65 @@ function OrgTypeCard({ org }) {
           background: (!changed || saving) ? 'var(--border)' : 'var(--org-primary)',
           color: '#fff', fontSize: 14, fontWeight: 700, cursor: (!changed || saving) ? 'default' : 'pointer' }}>
         {saving ? 'Saving...' : changed ? 'Save type' : 'Saved'}
+      </button>
+      {msg && <div style={{ fontSize: 13, marginTop: 12, fontWeight: 600, color: msg.startsWith('✅') ? '#16A34A' : '#DC2626' }}>{msg}</div>}
+    </SettingCard>
+  )
+}
+
+// Where the organisation works decides the vetting scheme (DBS, PVG,
+// AccessNI) and the child protection guidance every screen names. Until an
+// admin chooses, it is worked out from the charity regulator and address.
+function NationCard({ org }) {
+  const { refreshOrg } = useOrg()
+  const inferred = jurisdictionFor({ ...org, nation: null }).country
+  const current = org?.nation || ''
+  const [selected, setSelected] = useState(current)
+  const [saving, setSaving] = useState(false)
+  const [msg, setMsg] = useState('')
+  useEffect(() => { setSelected(org?.nation || '') }, [org?.nation])
+
+  const shown = jurisdictionFor({ ...org, nation: selected || null })
+  const changed = selected !== current
+  const label = key => NATIONS.find(n => n.key === key)?.label || key
+
+  const handleSave = async () => {
+    setSaving(true); setMsg('')
+    const { error } = await supabase.from('organisations').update({ nation: selected || null }).eq('id', org?.id)
+    setSaving(false)
+    if (error) {
+      setMsg(/nation/.test(error.message) ? 'Could not save yet: this setting is still being switched on. Try again later.' : 'Could not save: ' + error.message)
+      return
+    }
+    setMsg('✅ Saved. Checks and guidance now follow ' + label(shown.country) + '.')
+    if (refreshOrg) refreshOrg()
+  }
+
+  return (
+    <SettingCard title="Where you work" description="Sets the criminal record check and child protection guidance named across your workspace.">
+      <Field label="Nation" hint={current ? undefined : `Not chosen yet, so we use ${label(inferred)} from your address and charity regulator.`}>
+        <select style={inp} value={selected} onChange={e => { setSelected(e.target.value); setMsg('') }}>
+          <option value="">Work it out from our address ({label(inferred)})</option>
+          {NATIONS.map(n => <option key={n.key} value={n.key}>{n.label}</option>)}
+        </select>
+      </Field>
+      <div style={{ background: 'var(--surface2)', border: '1px solid var(--border)', borderRadius: 10, padding: 14, marginTop: 4, display: 'grid', gap: 8 }}>
+        <div style={{ fontSize: 13, color: 'var(--text2)', lineHeight: 1.5 }}>
+          <span style={{ color: 'var(--text3)', fontWeight: 600 }}>Checks: </span>
+          <a href={shown.vetting.url} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--org-ink, var(--text))', fontWeight: 700 }}>{shown.vetting.scheme}</a>
+          {' '}from {shown.vetting.body}, for example {shown.vetting.enhanced}.
+        </div>
+        <div style={{ fontSize: 13, color: 'var(--text2)', lineHeight: 1.5 }}>
+          <span style={{ color: 'var(--text3)', fontWeight: 600 }}>Guidance: </span>
+          <a href={shown.framework.url} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--org-ink, var(--text))', fontWeight: 700 }}>{shown.framework.name}</a>.
+          {' '}Concerns go to {shown.framework.referTo}; allegations against staff or volunteers go to {shown.framework.allegations}.
+        </div>
+      </div>
+      <button onClick={handleSave} disabled={!changed || saving}
+        style={{ minWidth: 44, minHeight: 44, marginTop: 14, padding: '10px 20px', borderRadius: 8, border: 'none',
+          background: (!changed || saving) ? 'var(--border)' : 'var(--org-primary)',
+          color: '#fff', fontSize: 14, fontWeight: 700, cursor: (!changed || saving) ? 'default' : 'pointer' }}>
+        {saving ? 'Saving...' : changed ? 'Save nation' : 'Saved'}
       </button>
       {msg && <div style={{ fontSize: 13, marginTop: 12, fontWeight: 600, color: msg.startsWith('✅') ? '#16A34A' : '#DC2626' }}>{msg}</div>}
     </SettingCard>
@@ -457,6 +527,7 @@ function OrgSection({ org, onDirtyChange }) {
         </SettingCard>
       </form>
       <OrgTypeCard org={org} />
+      <NationCard org={org} />
       <RegisterGroupsManager org={org} />
     </div>
   )
@@ -1289,6 +1360,53 @@ function CharityDiscountCard({ org, refreshOrg }) {
 }
 const charityGhostBtn = { minHeight: 44, padding: '10px 16px', borderRadius: 10, border: '1.5px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', fontWeight: 700, fontSize: 13, cursor: 'pointer', fontFamily: 'inherit' }
 
+// Gift Aid claims need HMRC recognition, which is separate from charity
+// registration. Fundraising blocks claim submission until this is recorded,
+// so the setting lives beside the charity number it depends on.
+function GiftAidSettingsCard({ org, refreshOrg }) {
+  const [recognised, setRecognised] = useState(!!org?.hmrc_recognised)
+  const [reference, setReference] = useState(org?.hmrc_reference || '')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const [saved, setSaved] = useState(false)
+  const save = async () => {
+    setSaving(true); setError(''); setSaved(false)
+    const { error: err } = await supabase.from('organisations').update({
+      hmrc_recognised: recognised,
+      hmrc_reference: reference.trim() || null,
+      hmrc_recognition_date: recognised ? (org?.hmrc_recognition_date || todayInLondon()) : null,
+    }).eq('id', org.id)
+    setSaving(false)
+    if (err) { setError('Could not save that just now. Please try again.'); return }
+    setSaved(true)
+    if (refreshOrg) await refreshOrg()
+  }
+  return (
+    <SettingCard title="Gift Aid & HMRC recognition" description="Gift Aid can only be claimed by a charity or CASC recognised by HMRC. Fundraising uses this to decide whether a claim batch can be submitted.">
+      <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer', marginBottom: 12 }}>
+        <input type="checkbox" checked={recognised} onChange={e => setRecognised(e.target.checked)} style={{ marginTop: 3 }} />
+        <span style={{ fontSize: 13.5, lineHeight: 1.55, color: 'var(--text2)' }}>
+          <strong style={{ color: 'var(--text)' }}>We are recognised by HMRC for Gift Aid</strong>
+          <br />Only tick this if HMRC has recognised {org?.name || 'your organisation'} as a charity or CASC for tax purposes.
+        </span>
+      </label>
+      <Field label="HMRC reference (optional)" hint="Your HMRC charity reference, if you have one.">
+        <input value={reference} onChange={e => setReference(e.target.value)} style={inp} placeholder="e.g. AB12345" />
+      </Field>
+      {!org?.charity_number && (
+        <div role="status" style={{ fontSize: 13, color: 'var(--warn-text)', background: 'var(--warn-bg)', borderRadius: 10, padding: '10px 12px', marginBottom: 12, lineHeight: 1.6 }}>
+          No charity number is recorded yet. Gift Aid claim batches will stay blocked until one is added above.
+        </div>
+      )}
+      {error && <div role="alert" style={{ fontSize: 13, color: 'var(--danger-text)', marginBottom: 12 }}>{error}</div>}
+      {saved && <div role="status" style={{ fontSize: 13, color: 'var(--ok-text)', marginBottom: 12 }}>Saved.</div>}
+      <button type="button" onClick={save} disabled={saving} style={{ minHeight: 44, padding: '10px 18px', borderRadius: 10, border: 'none', background: 'var(--org-solid, var(--org-primary))', color: 'var(--org-on-solid, #fff)', fontWeight: 700, fontSize: 14, cursor: 'pointer', fontFamily: 'inherit' }}>
+        {saving ? 'Saving…' : 'Save Gift Aid settings'}
+      </button>
+    </SettingCard>
+  )
+}
+
 function BillingSection({ org, session, isAdmin, refreshOrg }) {
   const isMobile = useIsMobile()
   const [plans, setPlans] = useState(null)      // null while loading
@@ -1441,6 +1559,7 @@ function BillingSection({ org, session, isAdmin, refreshOrg }) {
       </SettingCard>
 
       {isAdmin && <CharityDiscountCard org={org} refreshOrg={refreshOrg} />}
+      {isAdmin && <GiftAidSettingsCard org={org} refreshOrg={refreshOrg} />}
 
       {isAdmin && (
         <SettingCard title="Plans" description="Every plan starts with the 14-day trial. Change or cancel at any time.">
@@ -1706,7 +1825,7 @@ function SafeguardingSection({ org, onOpenPolicies }) {
           </select>
         </Field>
         <div style={{ fontSize: 12, color: 'var(--text3)', background: 'rgba(245,158,11,0.06)', border: '1px solid rgba(245,158,11,0.2)', borderRadius: 8, padding: '10px 12px' }}>
-          ⚠️ Ofsted and the NSPCC recommend reviewing safeguarding policies at least annually, or following any concern or legislative change.
+          ⚠️ Review your safeguarding policy at least annually, and after any concern or change in the law. Your guidance: <a href={jurisdictionFor(org).framework.url} target="_blank" rel="noopener noreferrer" style={{ color: 'inherit', fontWeight: 700 }}>{jurisdictionFor(org).framework.name}</a>.
         </div>
       </SettingCard>
 
@@ -1725,7 +1844,7 @@ function SafeguardingSection({ org, onOpenPolicies }) {
             ['NSPCC Helpline', '0808 800 5000'],
             ['Police (non-emergency)', '101'],
             ['Childline', '0800 1111'],
-            ['LADO referral', 'via your Local Authority'],
+            jurisdictionFor(org).framework.allegationsRow,
           ].map(([label, value]) => (
             <div key={label} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 0', borderBottom: '1px solid var(--border-soft)' }}>
               <span style={{ fontSize: 13, color: 'var(--text2)' }}>{label}</span>
@@ -2346,7 +2465,7 @@ export default function Settings({ org, session, userProfile, initialSection, on
       case 'support':        return isAdmin ? <SupportSection /> : null
       case 'notifications':  return <NotificationsSection org={org} session={session} />
       case 'integrations':   return <IntegrationsSection isAdmin={isAdmin} />
-      case 'billing':        return <BillingSection org={org} session={session} isAdmin={isAdmin} refreshOrg={refreshOrg} />
+      case 'billing':        return <><BillingSection org={org} session={session} isAdmin={isAdmin} refreshOrg={refreshOrg} />{isAdmin && <LegalRecordCard />}</>
       case 'registers':      return <GroupsSection org={org} refreshOrg={refreshOrg} />
       case 'sessions':       return <VenuesSection org={org} isAdmin={isAdmin} />
       case 'safeguarding':   return <SafeguardingSection org={org} onOpenPolicies={onOpenPolicies} />

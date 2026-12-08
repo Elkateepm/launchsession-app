@@ -1,5 +1,6 @@
 import {
   isItemVisible, visibleItems, HIDEABLE_ITEMS, NAV_SECTIONS, NAV_GROUPS, CREATE_ACTIONS, OFFICE_TABS,
+  groupContainingTab,
 } from './navConfig'
 
 // An organisation with everything, so only the hidden list is under test.
@@ -239,5 +240,28 @@ describe('People navigation', () => {
   it('keeps ordinary staff to the people they work with', () => {
     const staff = visibleItems(peopleItems, { ...ctx(), isAdmin: false, isManager: false })
     expect(staff.map(i => i.id)).toEqual(['children', 'volunteers'])
+  })
+})
+
+describe('Fundraising navigation', () => {
+  const fundraising = allItems.find(i => i.id === 'fundraising')
+
+  it('sits top-level in the Money section, not inside a collapsed group', () => {
+    const money = NAV_SECTIONS.find(s => s.id === 'money')
+    expect(money.items.map(i => i.id)).toEqual(['fundraising'])
+    expect(NAV_GROUPS.flatMap(g => g.items.map(i => i.id))).not.toContain('fundraising')
+    expect(groupContainingTab('fundraising')).toBeNull()
+  })
+
+  it('keeps the fundraising tab and module gate', () => {
+    expect(fundraising).toMatchObject({ label: 'Fundraising', tab: 'fundraising', moduleKey: 'fundraising' })
+    expect(isItemVisible(fundraising, ctx())).toBe(true)
+    expect(isItemVisible(fundraising, { ...ctx(), hasModule: key => key !== 'fundraising' })).toBe(false)
+    expect(isItemVisible(fundraising, { ...ctx(), moduleLevel: key => (key === 'fundraising' ? 'none' : 'edit') })).toBe(false)
+  })
+
+  it('is hideable from Settings under Money', () => {
+    const money = HIDEABLE_ITEMS.find(g => g.group === 'Money')
+    expect(money.items.map(i => i.id)).toEqual(['fundraising'])
   })
 })

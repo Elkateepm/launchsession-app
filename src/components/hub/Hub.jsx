@@ -31,7 +31,7 @@ import { useTrialClock } from '../../hooks/useTrialClock'
 import { useModuleAccess } from '../../context/ModuleAccessContext'
 import { todayOverview, monthReflectionCount } from './homeOverview'
 import GettingStarted from './GettingStarted'
-import { DaySpine, GlanceStats, QuickJump, LearningBrief, WeatherStrip, hubHomeKeyframes, CountUp } from './HubHomeSections'
+import { DaySpine, GlanceStats, QuickJump, LearningBrief, hubHomeKeyframes, CountUp } from './HubHomeSections'
 import { RiskRow, useSessionRisk, SessionRiskChip } from '../riskassessments/SessionRiskRow'
 import { WeekStrip, NextUpCard, BirthdaysCard, ComingUpCard, ArrivalsCard, PostSessionReviewCard } from './HomeWidgets'
 import { postSessionReviewItems, countBySession } from './postSessionReview'
@@ -44,6 +44,7 @@ import { MobileShortcutsBar, BackToTopPill, Reveal, usePrefersReducedMotion } fr
 import ActivityShuffle from './ActivityShuffle'
 import WeatherSheet from './WeatherSheet'
 import Orbit from '../orbit/Orbit'
+import OrbitIcon from '../orbit/OrbitIcon'
 import RegisterNameSearch from './RegisterNameSearch'
 import WalkInComposer from './WalkInComposer'
 import { exactNameMatches, walkInRecord } from '../../lib/walkIn'
@@ -1472,6 +1473,15 @@ function SessionOverflowMenu({ isClosed, isUpcoming, duplicating, cancelling, on
   )
 }
 
+// Orbit wears his Santa hat from 1 to 26 December (London time, like every
+// other date in the app); the rest of the year he waves.
+function isChristmasSeason() {
+  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', month: 'numeric', day: 'numeric' }).formatToParts(new Date())
+  const month = Number(parts.find(p => p.type === 'month')?.value)
+  const day = Number(parts.find(p => p.type === 'day')?.value)
+  return month === 12 && day >= 1 && day <= 26
+}
+
 // The status pill at the top of the register.
 const PHASE_PILLS = {
   closed: { label: 'CLOSED', color: 'var(--text-faint)', bg: 'rgba(148,163,184,0.16)', border: 'rgba(148,163,184,0.35)' },
@@ -1483,9 +1493,13 @@ const PHASE_PILLS = {
 function RegisterPhasePill({ phase, registerOpen }) {
   const p = PHASE_PILLS[phase] || PHASE_PILLS.live
   const label = phase === 'upcoming' && registerOpen ? 'REGISTER OPEN' : p.label
+  // Time-critical phases carry Orbit's clock; the dot stays as the fallback.
+  const timed = phase === 'overrun' || phase === 'ending' || phase === 'upcoming'
   return (
     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: p.bg, border: `1px solid ${p.border}`, borderRadius: 99, padding: '3px 10px', fontSize: 10.5, fontWeight: 900, color: p.color, letterSpacing: 0.8 }}>
-      <span style={{ width: 6, height: 6, background: p.color, borderRadius: '50%', animation: p.pulse ? 'pulse-live 1.5s infinite' : undefined }}></span>
+      {timed
+        ? <OrbitIcon name="time" size={15} fallback={<span style={{ width: 6, height: 6, background: p.color, borderRadius: '50%', animation: p.pulse ? 'pulse-live 1.5s infinite' : undefined }}></span>} />
+        : <span style={{ width: 6, height: 6, background: p.color, borderRadius: '50%', animation: p.pulse ? 'pulse-live 1.5s infinite' : undefined }}></span>}
       {label}
     </span>
   )
@@ -1503,8 +1517,9 @@ function UpcomingSessionBody({ session, minsToStart, registerOpen }) {
   return (
     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', padding: '12px 12px 12px 14px', marginBottom: 14, borderRadius: 14, background: 'rgba(251,191,36,0.08)', border: '1px solid rgba(251,191,36,0.22)' }}>
       <div style={{ minWidth: 0, flex: '1 1 180px' }}>
-        <div style={{ fontSize: 15, fontWeight: 900, color: '#fff' }}>
-          {countdownLabel ? `Starts in ${countdownLabel}` : `${session?.title} is due to start now`}
+        <div style={{ fontSize: 15, fontWeight: 900, color: '#fff', display: 'flex', alignItems: 'center', gap: 8 }}>
+          <OrbitIcon name="time" size={22} />
+          <span>{countdownLabel ? `Starts in ${countdownLabel}` : `${session?.title} is due to start now`}</span>
         </div>
         <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.68)', marginTop: 2, fontWeight: 600, lineHeight: 1.4 }}>
           {registerOpen ? 'Register is open. Signing the first person in starts the session.' : 'This register is closed.'}
@@ -3390,10 +3405,10 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
     // Weather took Risk assessments' place: risk has its own side-bar link,
     // and the forecast is what people check before heading out.
     // Hidden only when no town is set and this person can't set one.
-    if (!weatherError || ['owner', 'admin'].includes(userProfile?.role)) list.push({ key: 'weather', icon: 'weather', hue: '#0284C7', label: 'Weather', onClick: () => setWeatherOpen(true) })
+    if (!weatherError || ['owner', 'admin'].includes(userProfile?.role)) list.push({ key: 'weather', icon: 'weather', orbitIcon: 'weather', hue: '#0284C7', label: 'Weather', onClick: () => setWeatherOpen(true) })
     if (canEdit('messaging')) list.push({ key: 'message', icon: 'messaging', hue: '#0369A1', label: 'Send a message', onClick: () => go('messaging') })
     if (canEdit('forms')) list.push({ key: 'forms', icon: 'forms', hue: '#B45309', label: 'Send a form', onClick: () => go('forms') })
-    if (hasModule('planner') || hasModule('calendar')) list.push({ key: 'calendar', icon: 'calendar', hue: '#4338CA', label: 'Calendar', onClick: () => go('calendar') })
+    if (hasModule('planner') || hasModule('calendar')) list.push({ key: 'calendar', icon: 'calendar', orbitIcon: 'calendar', hue: '#4338CA', label: 'Calendar', onClick: () => go('calendar') })
     if (canRaiseConcern && !heroHasReports) list.push({ key: 'concern', icon: '🚨', label: 'Report a concern', tone: 'alert', onClick: () => raiseConcern(null) })
     // The accident book lives in the Safeguarding Hub, three clicks from Home.
     // Asked for on the spot by an inspector or a parent, it should be one.
@@ -3985,7 +4000,7 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
                 <span style={{ fontSize: isMobile ? 10.5 : 11.5, fontWeight: 800, letterSpacing: 1.5, textTransform: 'uppercase', color: 'rgba(255,255,255,0.88)', overflowWrap: 'anywhere' }}>{orgName}</span>
               </div>
               <h1 style={{ margin: 0, fontSize: isMobile ? 21 : 30, fontWeight: 900, lineHeight: 1.12, fontFamily: 'var(--font-display, sans-serif)', letterSpacing: '-0.4px', color: '#fff' }}>
-                {getGreeting()}, {hubUserName.split(' ')[0]} <Orbit mood="happy" size={isMobile ? 30 : 42} bob style={{ verticalAlign: 'middle', marginLeft: 4 }} />
+                {getGreeting()}, {hubUserName.split(' ')[0]} <OrbitIcon name={isChristmasSeason() ? 'christmas' : 'waving'} size={isMobile ? 34 : 46} float style={{ verticalAlign: 'middle', marginLeft: 4 }} fallback={<Orbit mood="happy" size={isMobile ? 30 : 42} bob style={{ verticalAlign: 'middle', marginLeft: 4 }} />} />
               </h1>
               <p style={{ margin: '7px 0 0', fontSize: isMobile ? 12 : 13, color: 'rgba(255,255,255,0.9)', lineHeight: 1.6 }}>{heroSummary}</p>
               {/* The organisation's own welcome message, set in Branding. It
@@ -4721,11 +4736,7 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
         {/* Learning and impact wait until there is something to learn from:
             on day one they were two panels of zeros explaining themselves. */}
         {hasModule('reports') && sessionsRunThisMonth > 0 && <Reveal enabled={isMobile} delay={180}><div {...rise(4)} style={{ ...rise(4).style, minWidth: 0 }}><LearningBrief reflections={reflections} sessions={sessions} today={today} primary={primary} terms={terms} onOpen={() => go('reports')} /></div></Reveal>}
-        {(weather || (weatherError && ['owner', 'admin'].includes(userProfile?.role))) && <Reveal enabled={isMobile} delay={240}><div {...rise(5)} style={{ ...rise(5).style, minWidth: 0 }}>
-          <WeatherStrip weather={weather} weatherError={weatherError} primary={primary}
-            onSetup={['owner', 'admin'].includes(userProfile?.role) ? () => go('settings') : null} />
-        </div></Reveal>}
-        {hasModule('reports') && (sessionsRunThisMonth > 0 || reachedThisMonth > 0) && <Reveal enabled={isMobile} delay={300}><div {...rise(6)} style={{ ...rise(6).style, gridColumn: '1 / -1', minWidth: 0 }}>
+        {hasModule('reports') && (sessionsRunThisMonth > 0 || reachedThisMonth > 0) && <Reveal enabled={isMobile} delay={240}><div {...rise(5)} style={{ ...rise(5).style, gridColumn: '1 / -1', minWidth: 0 }}>
           <Panel title="Impact snapshot · this month" right={<button onClick={() => go('reports')} style={sectionLinkBtn('var(--org-ink)')}>Explore reports →</button>}>
             <GlanceStats isMobile={isMobile} stats={[
               { key: 'children', value: reachedThisMonth, label: `${terms.People} reached`, bg: 'var(--org-a10)', colour: 'var(--org-ink)', onClick: () => go('reports') },
@@ -4738,7 +4749,7 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
             </p>
           </Panel>
         </div></Reveal>}
-        {hasModule('messaging') && ['admin', 'owner', 'manager', 'staff'].includes(userProfile?.role) && <Reveal enabled={isMobile} delay={360}><div {...rise(7)} style={{ ...rise(7).style, gridColumn: '1 / -1' }}><AnnouncementsPanel orgId={orgId} primary={primary} userId={session?.user?.id} /></div></Reveal>}
+        {hasModule('messaging') && ['admin', 'owner', 'manager', 'staff'].includes(userProfile?.role) && <Reveal enabled={isMobile} delay={300}><div {...rise(6)} style={{ ...rise(6).style, gridColumn: '1 / -1' }}><AnnouncementsPanel orgId={orgId} primary={primary} userId={session?.user?.id} /></div></Reveal>}
           </div>
         </div>
         </Reveal>

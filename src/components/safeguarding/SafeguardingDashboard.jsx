@@ -2,15 +2,14 @@ import React, { useState, useEffect, useCallback, useId } from 'react'
 import { useSafeguardingPolicy } from '../policies/useSafeguardingPolicy'
 import { openPolicy } from '../../lib/policies'
 import { supabase } from '../../lib/supabase'
-import SignedImg from '../shared/SignedImg'
+import ChildrenView from './SafeguardingChildren'
 import SessionSheet, { flowButton, flowInput } from '../sessions/SessionSheet'
 import { signOne } from '../../lib/storageUrl'
 import Icon from '../../lib/icons'
 import {
-  CONCERN_PRIORITY, CONCERN_STATUS, MOODS, ageFrom, childFlags, concernLabel, concernProblems, formatDay, fullName,
-  isHandedOver, isOpenConcern, moodOf, relativeDay,
+  CONCERN_PRIORITY, CONCERN_STATUS, MOODS, concernLabel, concernProblems, formatDay,
+  isHandedOver, isOpenConcern, relativeDay,
 } from './sgModel'
-import { signalChips } from './SafeguardingOverview'
 import { SG_RED } from './ConcernSheet'
 
 // The hub's list views: concerns, children, documents and the audit log.
@@ -23,7 +22,6 @@ export { isHandedOver }
 const card = { background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 18 }
 const pill = (on) => ({ minHeight: 44, padding: '0 14px', borderRadius: 999, flexShrink: 0, cursor: 'pointer', fontFamily: 'inherit', fontSize: 13, fontWeight: 800, border: `1px solid ${on ? 'var(--danger-border)' : 'var(--border)'}`, background: on ? 'var(--danger-bg)' : 'var(--surface)', color: on ? 'var(--danger-text)' : 'var(--text2)', whiteSpace: 'nowrap' })
 const search = { ...flowInput, background: 'var(--surface)', maxWidth: 420 }
-const TONE = { danger: ['var(--danger-bg)', 'var(--danger-text)'], warn: ['var(--warn-bg)', 'var(--warn-text)'], info: ['var(--info-bg)', 'var(--info-text)'], ok: ['var(--ok-bg)', 'var(--ok-text)'] }
 
 function timeAgo(ts) {
   const mins = Math.floor((Date.now() - new Date(ts).getTime()) / 60000)
@@ -205,82 +203,6 @@ export function WellbeingQuickLog({ child, orgId, userId, onClose, onLogged }) {
   )
 }
 
-// ── CHILDREN ─────────────────────────────────────────
-const CHILD_FILTERS = {
-  all: { label: 'Everyone', test: () => true },
-  watch: { label: 'Keep an eye on', test: (s) => (s?.score || 0) > 0 },
-  concerns: { label: 'Open concern or case', test: (s) => !!(s?.openConcerns || s?.openCases) },
-  low: { label: 'Low moods lately', test: (s) => !!s?.lowMoods },
-}
-
-function ChildrenView({ children, signals, loading, today, onOpenChild, onCheckIn, mobile }) {
-  const [q, setQ] = useState('')
-  const [filter, setFilter] = useState('all')
-  const searchId = useId()
-  const term = q.trim().toLowerCase()
-  const counts = Object.fromEntries(Object.entries(CHILD_FILTERS).map(([k, f]) => [k, children.filter(ch => f.test(signals[ch.id])).length]))
-  const list = children
-    .filter(ch => CHILD_FILTERS[filter].test(signals[ch.id]))
-    .filter(ch => !term || fullName(ch).toLowerCase().includes(term) || (ch.group_name || '').toLowerCase().includes(term))
-    .sort((a, b) => (signals[b.id]?.score || 0) - (signals[a.id]?.score || 0) || fullName(a).localeCompare(fullName(b)))
-
-  return (
-    <div>
-      <label htmlFor={searchId} style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>Search children</label>
-      <input id={searchId} type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Search by name or group" style={{ ...search, marginBottom: 10 }} />
-      <div role="group" aria-label="Show" style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 4, marginBottom: 14, scrollbarWidth: 'none' }}>
-        {Object.entries(CHILD_FILTERS).map(([k, f]) => (
-          <button key={k} type="button" aria-pressed={filter === k} onClick={() => setFilter(k)} style={pill(filter === k)}>{f.label} <span style={{ opacity: .75 }}>{counts[k]}</span></button>
-        ))}
-      </div>
-
-      {loading ? (
-        <div style={{ padding: 40, textAlign: 'center', color: 'var(--text2)' }}>Loading…</div>
-      ) : list.length === 0 ? (
-        <div style={{ ...card, padding: '44px 24px', textAlign: 'center', borderStyle: 'dashed', color: 'var(--text2)' }}>
-          <div style={{ fontWeight: 850, color: 'var(--text)', marginBottom: 4 }}>{filter === 'all' ? 'No children found' : 'Nobody here right now'}</div>
-          {filter !== 'all' && <div style={{ fontSize: 13.5 }}>That's good news.</div>}
-        </div>
-      ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: mobile ? '1fr' : 'repeat(auto-fill, minmax(290px, 1fr))', gap: 12 }}>
-          {list.map((ch, i) => {
-            const s = signals[ch.id]
-            const mood = s?.lastCheck ? moodOf(s.lastCheck.mood) : null
-            const chips = signalChips(s)
-            const age = ageFrom(ch.date_of_birth, today)
-            const flags = childFlags(ch).slice(0, 4)
-            return (
-              <article key={ch.id} className="ls-rise" aria-label={fullName(ch)} style={{ ...card, animationDelay: `${Math.min(i, 10) * 40}ms`, padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                  <span aria-hidden="true" style={{ width: 46, height: 46, borderRadius: 14, background: chips.length ? 'var(--danger-bg)' : 'var(--surface2)', color: chips.length ? 'var(--danger-text)' : 'var(--text2)', display: 'grid', placeItems: 'center', fontSize: 17, fontWeight: 900, flexShrink: 0, overflow: 'hidden' }}>
-                    {ch.photo_url ? <SignedImg bucket="gallery" src={ch.photo_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : (ch.first_name?.[0] || '?')}
-                  </span>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 15, fontWeight: 850, color: 'var(--text)' }}>{fullName(ch)}</div>
-                    <div style={{ fontSize: 12.5, color: 'var(--text2)' }}>{[age != null ? `${age} years old` : 'Age unknown', ch.group_name].filter(Boolean).join(' · ')}</div>
-                  </div>
-                  {mood && <span title={`Last check-in: ${mood.label}, ${relativeDay(s.lastCheck.created_at, today)}`} aria-label={`Last check-in: ${mood.label}`} style={{ fontSize: 22 }}>{mood.emoji}</span>}
-                </div>
-                {(chips.length > 0 || flags.length > 0 || s?.concernsEver > 0) && (
-                  <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
-                    {chips.map(c => <span key={c.label} style={{ fontSize: 11.5, fontWeight: 800, color: c.fg, background: c.bg, padding: '2px 8px', borderRadius: 999 }}>{c.label}</span>)}
-                    {!chips.length && s?.concernsEver > 0 && <span style={{ fontSize: 11.5, fontWeight: 800, color: 'var(--text2)', background: 'var(--surface2)', padding: '2px 8px', borderRadius: 999 }}>{s.concernsEver} past {s.concernsEver === 1 ? 'concern' : 'concerns'}</span>}
-                    {flags.map(f => { const [bg, fg] = TONE[f.tone]; return <span key={f.key} style={{ fontSize: 11.5, fontWeight: 700, color: fg, background: bg, padding: '2px 8px', borderRadius: 999 }}>{f.label}</span> })}
-                  </div>
-                )}
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginTop: 'auto' }}>
-                  <button type="button" onClick={() => onOpenChild(ch.id)} style={{ ...flowButton, border: 'none', background: 'var(--text)', color: 'var(--surface)', fontSize: 13.5 }}>Open file</button>
-                  <button type="button" onClick={() => onCheckIn(ch)} style={{ ...flowButton, fontSize: 13.5 }}><Icon name="💬" /> Check-in</button>
-                </div>
-              </article>
-            )
-          })}
-        </div>
-      )}
-    </div>
-  )
-}
-
 // The Medical tab that stood here listed children carrying an allergy, an
 // EpiPen, asthma, diabetes or medication. Medical Alerts is its own screen
 // reading the same `children` table with the same flags, plus review
@@ -418,7 +340,7 @@ export default function SafeguardingDashboard({
   onOpenConcern, onOpenChild, onCheckIn, onReport,
 }) {
   if (view === 'concerns') return <ConcernsView concerns={concerns} loading={loading} today={today} filter={filter} setFilter={setFilter} onOpenConcern={onOpenConcern} onReport={onReport} mobile={mobile} />
-  if (view === 'children') return <ChildrenView children={children} signals={signals} loading={loading} today={today} onOpenChild={onOpenChild} onCheckIn={onCheckIn} mobile={mobile} />
+  if (view === 'children') return <ChildrenView key={org?.id} onReport={onReport} children={children} signals={signals} loading={loading} today={today} onOpenChild={onOpenChild} onCheckIn={onCheckIn} mobile={mobile} />
   if (view === 'documents') return <DocumentsTab org={org} userId={userId} mobile={mobile} />
   if (view === 'audit') return <AuditLogTab org={org} />
   return null

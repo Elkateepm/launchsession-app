@@ -11,6 +11,7 @@ import { planLabel } from '../../lib/moduleAccess'
 import { orgBrand, OrgLogo } from '../shared/OrgPageHero'
 import { withAlpha } from '../../lib/withAlpha'
 import { getThemeChoice, setThemeChoice, resolveTheme } from '../../lib/theme'
+import { useVetting, localiseVetting } from '../../lib/jurisdiction'
 import { readRememberMe, staySignedInSummary } from '../../lib/idleClock'
 
 // Your own profile: one scrolling sheet in the organisation's colours, full
@@ -54,6 +55,7 @@ const formatDate = iso => {
 // can go straight to another page (which closes the profile). It is the dock's
 // height as CSS, and the bottom of the profile stays clear of it.
 export default function ProfilePage({ session, org, onClose, onSignOut, onProfileUpdate, onStartTour, onOpenHelp, dockClearance }) {
+  const vet = useVetting()
   const isMobile = useIsMobile()
   const { isDesktop } = useBreakpoint()
   const reduceMotion = useReducedMotion()
@@ -124,7 +126,8 @@ export default function ProfilePage({ session, org, onClose, onSignOut, onProfil
   const initials = name.split(/\s+/).filter(Boolean).map(n => n[0]).join('').toUpperCase().slice(0, 2)
   const roleLabel = ROLE_LABELS[profile?.role] || 'Team member'
   const done = CHECKLIST.filter(c => c.done(profile)).length
-  const next = CHECKLIST.find(c => !c.done(profile))
+  const nextItem = CHECKLIST.find(c => !c.done(profile))
+  const next = nextItem && { ...nextItem, label: localiseVetting(nextItem.label, vet) }
   const startNext = () => {
     const action = typeof next.action === 'function' ? next.action(profile) : next.action
     if (action === 'photo') fileInputRef.current?.click()
@@ -141,7 +144,7 @@ export default function ProfilePage({ session, org, onClose, onSignOut, onProfil
   const signIn = staySignedInSummary({ isDesktop, remembered: readRememberMe() })
 
   const row = (field, extra) => (
-    <Row key={field} icon={FIELDS[field].icon} label={FIELDS[field].label}
+    <Row key={field} icon={FIELDS[field].icon} label={field === 'dbs_number' ? vet.number : FIELDS[field].label}
       value={field === 'dbs_expiry' ? formatDate(profile?.dbs_expiry) : profile?.[field]}
       onClick={() => setEditing(field)} {...extra} />
   )
@@ -242,7 +245,7 @@ export default function ProfilePage({ session, org, onClose, onSignOut, onProfil
               {row('emergency_contact_phone')}
             </Section>
 
-            <Section title="DBS check">
+            <Section title={vet.check}>
               {row('dbs_number')}
               {row('dbs_expiry', { badge: dbsStatus })}
             </Section>
@@ -275,7 +278,7 @@ export default function ProfilePage({ session, org, onClose, onSignOut, onProfil
       </motion.div>
 
       {editing && (
-        <EditSheet field={editing} value={profile?.[editing]} isMobile={isMobile} brand={brand}
+        <EditSheet field={editing} value={profile?.[editing]} isMobile={isMobile} brand={brand} vet={vet}
           onClose={() => setEditing(null)} onSave={value => saveField(editing, value)} />
       )}
       {showPassword && <PasswordSheet isMobile={isMobile} brand={brand} onClose={() => setShowPassword(false)} onDone={() => flash('Password changed')} />}
@@ -385,8 +388,8 @@ function Sheet({ title, isMobile, onClose, children }) {
   )
 }
 
-function EditSheet({ field, value, isMobile, brand, onClose, onSave }) {
-  const config = FIELDS[field]
+function EditSheet({ field, value, isMobile, brand, vet, onClose, onSave }) {
+  const config = field === 'dbs_number' && vet ? { ...FIELDS[field], label: vet.number, placeholder: vet.numberHint } : FIELDS[field]
   const [val, setVal] = useState(value || '')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')

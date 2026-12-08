@@ -5,6 +5,8 @@ import { useIsMobile } from '../../hooks/useIsMobile'
 import { withAlpha } from '../../lib/withAlpha'
 import Icon from '../../lib/icons'
 import Orbit from '../orbit/Orbit'
+import OrbitIcon from '../orbit/OrbitIcon'
+import { useVetting, localiseVetting } from '../../lib/jurisdiction'
 
 // A short welcome tour, one per role. Owners come first: whoever signs the
 // organisation up sees it the moment they finish setting it up. Admin and
@@ -95,37 +97,37 @@ export function ownerTour({ org, firstName }) {
   ].filter(Boolean)
   return [
     {
-      key: 'welcome', icon: '🎉', eyebrow: 'Welcome to LaunchSession',
+      key: 'welcome', icon: '🎉', orbitIcon: 'waving', eyebrow: 'Welcome to LaunchSession',
       title: firstName ? `You're in, ${firstName}!` : "You're in!",
       body: `${name} is all set up. Here's the whole app in about a minute: five quick stops, no quiz at the end.`,
       visual: 'brand',
     },
     {
-      key: 'home', icon: '🏠', eyebrow: 'Stop 1 of 5 · Home', title: 'Your day at a glance',
+      key: 'home', icon: '🏠', orbitIcon: 'time', eyebrow: 'Stop 1 of 5 · Home', title: 'Your day at a glance',
       body: "Today's sessions, who's arrived and anything that needs you, the moment you log in.",
       shot: { src: '/tour/home.webp', alt: "Home: today's sessions, who has arrived and what needs attention", kind: 'desktop' },
       guide: GUIDES.home,
     },
     {
-      key: 'sessions', icon: '📅', eyebrow: 'Stop 2 of 5 · Sessions', title: 'Plan it once, reuse it all term',
+      key: 'sessions', icon: '📅', orbitIcon: 'calendar', eyebrow: 'Stop 2 of 5 · Sessions', title: 'Plan it once, reuse it all term',
       body: "Choose when, where, who's coming and who's leading. Duplicate it, or save it as a template for next time.",
       shot: { src: '/tour/sessions.webp', alt: 'Sessions: upcoming sessions, each with its register', kind: 'desktop' },
       guide: GUIDES.sessions,
     },
     {
-      key: 'registers', icon: '✅', eyebrow: 'Stop 3 of 5 · Registers', title: 'Clipboards, retired',
+      key: 'registers', icon: '✅', orbitIcon: 'checklist', eyebrow: 'Stop 3 of 5 · Registers', title: 'Clipboards, retired',
       body: 'Sign young people in and out from any phone. Allergy and medical flags sit right on their name.',
       shot: { src: '/tour/register.webp', alt: 'A register on a phone, with an allergy flag on a child', kind: 'phone' },
       guide: GUIDES.registers,
     },
     {
-      key: 'people', icon: '🧒', eyebrow: 'Stop 4 of 5 · Young people', title: 'Everyone, safely in one place',
+      key: 'people', icon: '🧒', orbitIcon: 'support', eyebrow: 'Stop 4 of 5 · Young people', title: 'Everyone, safely in one place',
       body: 'Profiles, medical details and safeguarding concerns live together, and each role only sees what it should.',
       shot: { src: '/tour/people.webp', alt: 'The young people directory with groups, ages and care alerts', kind: 'desktop' },
       guide: GUIDES.people,
     },
     {
-      key: 'team', icon: '🤝', eyebrow: 'Stop 5 of 5 · Team & Office', title: 'Bring your crew',
+      key: 'team', icon: '🤝', orbitIcon: 'cool', eyebrow: 'Stop 5 of 5 · Team & Office', title: 'Bring your crew',
       body: 'Invite your staff and volunteers, then let the Office take the paperwork off your plate.',
       points: [
         { icon: '👋', label: 'Team', hint: 'Invites, and what each role can see' },
@@ -135,7 +137,7 @@ export function ownerTour({ org, firstName }) {
       guide: GUIDES.team,
     },
     {
-      key: 'go', icon: '🚀', eyebrow: "You're ready", title: 'Ready, set, launch',
+      key: 'go', icon: '🚀', orbitIcon: 'launching', eyebrow: "You're ready", title: 'Ready, set, launch',
       body: 'Pick a first move. You can replay this tour any time from your profile.',
       moves,
     },
@@ -283,7 +285,7 @@ export default function WelcomeTour({ role = 'owner', org, firstName, onClose, o
                   <Orbit mood={slide.key === 'go' ? 'celebrating' : 'onboarding'} size={isMobile ? 64 : 80} bob style={{ marginBottom: 8 }} />
                 )}
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
-                  <span aria-hidden="true" style={{ width: 38, height: 38, borderRadius: 12, display: 'grid', placeItems: 'center', fontSize: 19, background: withAlpha(brand.primary, '1A'), color: brand.ink }}><Icon name={slide.icon} /></span>
+                  <span aria-hidden="true" style={{ width: 38, height: 38, borderRadius: 12, display: 'grid', placeItems: 'center', fontSize: 19, background: withAlpha(brand.primary, '1A'), color: brand.ink }}>{slide.orbitIcon ? <OrbitIcon name={slide.orbitIcon} size={30} fallback={<Icon name={slide.icon} />} /> : <Icon name={slide.icon} />}</span>
                   <span style={{ fontSize: 11.5, fontWeight: 800, letterSpacing: 1.1, textTransform: 'uppercase', color: brand.ink }}>{slide.eyebrow}</span>
                 </div>
                 <h2 id="ls-tour-title" style={{ margin: '0 0 10px', fontFamily: 'var(--font-display, inherit)', fontSize: isMobile ? 25 : 31, lineHeight: 1.12, fontWeight: 800, letterSpacing: -0.6, color: 'var(--text)' }}>{slide.title}</h2>
@@ -311,7 +313,7 @@ export default function WelcomeTour({ role = 'owner', org, firstName, onClose, o
                     borderRadius: 12, border: '1.5px solid var(--border)', background: 'var(--surface2)', color: 'var(--text)',
                     fontSize: 13.5, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit',
                   }}>
-                    <span aria-hidden="true" style={{ color: brand.ink, display: 'inline-flex' }}><Icon name="📋" /></span>
+                    <span aria-hidden="true" style={{ color: brand.ink, display: 'inline-flex' }}><OrbitIcon name="checklist" size={20} fallback={<Icon name="📋" />} /></span>
                     Show me step by step <span aria-hidden="true" style={{ color: brand.ink }}>→</span>
                   </button>
                 )}
@@ -351,6 +353,7 @@ export default function WelcomeTour({ role = 'owner', org, firstName, onClose, o
 // One stop's step-by-step guide: numbered steps, each naming the button as it
 // appears on screen, and a tip.
 function GuideSteps({ guide, icon, brand, isMobile }) {
+  const vet = useVetting()
   return (
     <div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
@@ -364,7 +367,7 @@ function GuideSteps({ guide, icon, brand, isMobile }) {
             <span aria-hidden="true" style={{ width: 26, height: 26, borderRadius: 99, flexShrink: 0, display: 'grid', placeItems: 'center', fontSize: 12.5, fontWeight: 800, color: '#fff', background: brand.ink, marginTop: 1 }}>{i + 1}</span>
             <div style={{ minWidth: 0 }}>
               <div style={{ fontSize: 14.5, fontWeight: 800, color: 'var(--text)' }}>{step.title}</div>
-              <div style={{ fontSize: 13.5, lineHeight: 1.55, color: 'var(--text2, var(--text))', marginTop: 2 }}>{step.body}</div>
+              <div style={{ fontSize: 13.5, lineHeight: 1.55, color: 'var(--text2, var(--text))', marginTop: 2 }}>{localiseVetting(step.body, vet)}</div>
             </div>
           </li>
         ))}

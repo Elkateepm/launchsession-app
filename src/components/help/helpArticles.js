@@ -113,11 +113,11 @@ export const HELP_ARTICLES = [
     id: 'your-profile', topic: 'start',
     title: 'Update your profile',
     summary: 'Your photo, contact details and light or dark mode.',
-    keywords: 'picture photo phone emergency contact dbs dark mode theme appearance sign out',
+    keywords: 'picture photo phone emergency contact dbs pvg accessni dark mode theme appearance sign out',
     steps: [
       'Press your name or photo. On a computer it is at the bottom of the side menu: choose **My profile**.',
       'Tap your photo to change it.',
-      'Add your phone number, an emergency contact and your DBS details, and press **Save**.',
+      'Add your phone number, an emergency contact and your criminal record check details (DBS in England and Wales, PVG in Scotland, AccessNI in Northern Ireland), and press **Save**.',
       'Under **Appearance**, choose **Light**, **Dark** or **Match device**. It only changes the app for you.',
     ],
   },
@@ -487,6 +487,21 @@ export const HELP_ARTICLES = [
 
   // ── Forms and messages ──
   {
+    id: 'forms-around', topic: 'forms', popular: true, who: FORMS,
+    title: 'Find your way around Forms',
+    summary: 'The four tabs, and a tutorial that walks you through them.',
+    keywords: 'forms tutorial tour guide how to learn tabs feedback replies ready-made',
+    steps: [
+      'Open **Office**, then **Forms**.',
+      '**Forms** lists your own forms, with **Needs you** at the top for anything waiting.',
+      '**Feedback** shows how each {session} went and what people are asked afterwards.',
+      '**Replies** has everything people have sent. **Ready-made** has forms to start from (admins only).',
+      'Press **How Forms works** at the top for a step-by-step tutorial. Each step has a **Show me** button that takes you there.',
+    ],
+    open: { label: 'Open Forms', tab: 'forms' },
+    related: ['make-form', 'form-replies', 'ask-how-it-went'],
+  },
+  {
     id: 'make-form', topic: 'forms', who: { ...FORMS, adminOnly: true },
     title: 'Make a form and share it',
     summary: 'Consent, sign-ups, feedback and more.',
@@ -494,7 +509,7 @@ export const HELP_ARTICLES = [
     steps: [
       'Open **Office**, then **Forms**, and press **New form**.',
       'Choose **From a ready-made form** for a head start, or **Blank form**.',
-      'Change the questions, then press **Publish Form**.',
+      'Change the questions, then press **Publish Form**. Until then it is a draft and nobody can fill it in.',
       'Press **Share** on the form to copy its link, email it, send it on WhatsApp or show a QR code.',
     ],
     open: { label: 'Open Forms', tab: 'forms' },
@@ -507,10 +522,10 @@ export const HELP_ARTICLES = [
     keywords: 'responses submissions answers results inbox private',
     steps: [
       'Open **Forms** and choose **Replies**. New ones are marked.',
-      'Filter by form or by {session}, or search by name or answer.',
+      'Filter by form or by {session}, or search by name or answer. **To check** gathers replies that mention medical needs, medication or withdrawn consent.',
       'Open a reply to read it.',
     ],
-    more: [{ title: 'Who can read them', text: 'Admins always can. To let someone else, an admin can open the menu on the form’s card and choose **Who can read replies**.' }],
+    more: [{ title: 'Who can read them', text: 'Admins always can. To let someone else, an admin can press **More** on the form and choose **Who can read replies**.' }],
     open: { label: 'Open Forms', tab: 'forms' },
   },
   {
@@ -519,12 +534,12 @@ export const HELP_ARTICLES = [
     summary: 'Send a short form to the people who were there.',
     keywords: 'feedback reflection survey after past parents volunteers young people evaluation',
     steps: [
-      'Open **Forms** and choose a {session} under **How did it go?** Or press **•••** on a past {session} and choose **Ask how it went**.',
+      'Open **Forms**, then the **Feedback** tab, and press **Ask how it went** on a {session}. Or press **•••** on a past {session} and choose **Ask how it went**.',
       'Choose who to ask: your team, {people}, parents and carers, or volunteers.',
       'Check the form. If there is not one yet, an admin can press **Use this form** to take a ready-made one.',
       'Send it by **Email** or **WhatsApp**, or use **Show QR code** or **Copy link**.',
     ],
-    tip: 'Replies appear in Forms, marked with the {session} they are about.',
+    tip: 'Replies land on that {session}’s review in Feedback. The same short form is used every time, so these forms do not appear in your list. Change their questions under **What people are asked**.',
     open: { label: 'Open Forms', tab: 'forms' },
     related: ['reflection', 'form-whatsapp'],
   },

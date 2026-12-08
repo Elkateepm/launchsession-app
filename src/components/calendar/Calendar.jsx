@@ -10,6 +10,7 @@ import { useTerms } from '../../context/OrgContext'
 import SessionSheet, { flowButton } from '../sessions/SessionSheet'
 import OrgPageHero, { orgBrand, heroButtons } from '../shared/OrgPageHero'
 import Orbit from '../orbit/Orbit'
+import OrbitIcon from '../orbit/OrbitIcon'
 import { LaunchCard, LaunchChecklist, fixTarget, useLeadName } from './LaunchCheck'
 import { launchChecks, launchSummary, upcomingSessions } from '../../lib/launchCheck'
 import { useSessionRisk, SESSION_RISK_SELECT } from '../riskassessments/SessionRiskRow'
@@ -701,7 +702,7 @@ function DayPanel({ date, today, entries, loading, bankHoliday, access, mobile, 
 function EmptyState({ text, action, mood = 'thinking' }) {
   return (
     <div style={{ textAlign: 'center', padding: '40px 20px' }}>
-      <div style={{ marginBottom: 10 }}><Orbit mood={mood} size={72} bob /></div>
+      <div style={{ marginBottom: 10 }}><OrbitIcon name="calendar" size={64} float fallback={<Orbit mood={mood} size={72} bob />} /></div>
       <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--text2)', marginBottom: action ? 14 : 0 }}>{text}</div>
       {action && <button onClick={action} style={{ ...flowButton, color: 'var(--org-ink)' }}>+ Plan something</button>}
     </div>
@@ -713,15 +714,15 @@ function PlanChooser({ date, access, onClose, onChoose }) {
   const terms = useTerms()
   const options = [
     { title: `A ${terms.session}`, text: 'A club night, workshop, mentoring or training', icon: '🏃', go: () => onChoose('planner', { autoOpenWizard: true, planDate: date }) },
-    { title: 'A trip or event', text: 'Day trip, residential, theatre visit, competition or celebration', icon: '🚌', go: () => onChoose('planner', { autoOpenWizard: true, planDate: date, planType: 'trip' }) },
-    access.bookings && { title: 'A room or kit booking', text: 'Reserve a room, minibus or equipment', icon: '🗓️', go: () => onChoose('resource_booking') },
+    { title: 'A trip or event', text: 'Day trip, residential, theatre visit, competition or celebration', icon: '🚌', orbitIcon: 'travel', go: () => onChoose('planner', { autoOpenWizard: true, planDate: date, planType: 'trip' }) },
+    access.bookings && { title: 'A room or kit booking', text: 'Reserve a room, minibus or equipment', icon: '🗓️', orbitIcon: 'calendar', go: () => onChoose('resource_booking') },
   ].filter(Boolean)
   return (
     <SessionSheet title="What are you planning?" subtitle={longDay(date)} onClose={onClose} width={460}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         {options.map(o => (
           <button key={o.title} onClick={o.go} style={{ display: 'flex', alignItems: 'center', gap: 14, width: '100%', padding: '14px 16px', borderRadius: 14, border: '1px solid var(--border)', background: 'var(--surface)', cursor: 'pointer', textAlign: 'left', fontFamily: 'inherit' }}>
-            <span aria-hidden="true" style={{ width: 42, height: 42, borderRadius: 12, background: 'var(--org-a10)', color: 'var(--org-ink)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 20, flexShrink: 0 }}><Icon name={o.icon} /></span>
+            <span aria-hidden="true" style={{ width: 42, height: 42, borderRadius: 12, background: 'var(--org-a10)', color: 'var(--org-ink)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 20, flexShrink: 0 }}>{o.orbitIcon ? <OrbitIcon name={o.orbitIcon} size={32} fallback={<Icon name={o.icon} />} /> : <Icon name={o.icon} />}</span>
             <span style={{ flex: 1, minWidth: 0 }}>
               <span style={{ display: 'block', fontSize: 15, fontWeight: 800, color: 'var(--text)' }}>{o.title}</span>
               <span style={{ display: 'block', fontSize: 12.5, color: 'var(--text3)', marginTop: 2, lineHeight: 1.4 }}>{o.text}</span>

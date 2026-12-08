@@ -1,16 +1,8 @@
 import React, { useEffect, useState, useMemo } from 'react'
 import { supabase } from '../../../lib/supabase'
-import { LS, IconGlyph, matchScoreBand, computeMatchScore, daysLeftNumber } from '../fundraisingShared'
+import { LS, IconGlyph, matchScoreBand, computeMatchScore, daysLeftNumber, formatGrantAmount } from '../fundraisingShared'
 import FundraisingEmptyState from './FundraisingEmptyState'
 import Icon from '../../../lib/icons'
-
-function formatAmount(min, max) {
-  const fmt = n => `£${Number(n).toLocaleString()}`
-  if (min && max) return `${fmt(min)} – ${fmt(max)}`
-  if (max) return `Up to ${fmt(max)}`
-  if (min) return `From ${fmt(min)}`
-  return 'Amount varies'
-}
 
 export default function FundingOpportunitiesPanel({ org, campaigns, onOpen, onViewAll }) {
   const [grants, setGrants] = useState([])
@@ -57,7 +49,7 @@ export default function FundingOpportunitiesPanel({ org, campaigns, onOpen, onVi
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: 13, fontWeight: 700, color: LS.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{g.funder_name}</div>
                   <div style={{ fontSize: 11.5, color: LS.muted, marginTop: 1 }}>
-                    {formatAmount(g.amount_min, g.amount_max)}
+                    {formatGrantAmount(g.amount_min, g.amount_max)}
                     {g.deadline_type === 'fixed' && g.deadline_date && days !== null ? ` · Closes in ${days}d` : ' · Rolling'}
                   </div>
                 </div>

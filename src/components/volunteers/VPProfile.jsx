@@ -6,6 +6,7 @@ import SignedImg from '../shared/SignedImg'
 import Icon from '../../lib/icons'
 import { orgBrand } from '../shared/OrgPageHero'
 import { formatHours, summariseHours } from '../../lib/volunteerHours'
+import { useVetting, localiseVetting } from '../../lib/jurisdiction'
 import { useScrollFade } from '../../hooks/useScrollFade'
 
 // The volunteer's own details. Hours here are the register's count, the same
@@ -68,12 +69,13 @@ export default function VPProfile({ org, user, profile, teamRows = [], sessionsB
 }
 
 function Overview({ profile, hours, onSignOut, onNavigate }) {
+  const vet = useVetting()
   return (
     <div>
       <div style={{ ...glassCard({ padding: 16, marginBottom: 12 }) }}>
         <h2 style={{ margin: '0 0 10px', fontSize: 12.5, fontWeight: 900, color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: 0.6 }}>Your volunteering</h2>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-          {[['Hours volunteered', formatHours(hours.totalMinutes)], ['Sessions', hours.sessionCount], ['Emergency contact', profile?.emergency_contact_name || 'Not added'], ['DBS', profile?.dbs_number ? 'On file' : 'Not added yet']].map(([l, v]) => (
+          {[['Hours volunteered', formatHours(hours.totalMinutes)], ['Sessions', hours.sessionCount], ['Emergency contact', profile?.emergency_contact_name || 'Not added'], [vet.scheme, profile?.dbs_number ? 'On file' : 'Not added yet']].map(([l, v]) => (
             <div key={l}><div style={{ fontSize: 12, color: 'var(--text3)', fontWeight: 700 }}>{l}</div><div style={{ fontSize: 15, fontWeight: 800, color: 'var(--text)', marginTop: 2 }}>{v}</div></div>
           ))}
         </div>
@@ -140,6 +142,7 @@ function Availability({ profile, org, user, primary, onProfileUpdated }) {
 }
 
 function Training({ org, user, primary }) {
+  const vet = useVetting()
   const [records, setRecords] = useState([])
   const [loading, setLoading] = useState(true)
   useEffect(() => {
@@ -159,7 +162,7 @@ function Training({ org, user, primary }) {
         return (
           <div key={m} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: 12, borderRadius: 14, background: done ? 'var(--ok-bg)' : 'var(--warn-bg)', marginBottom: 8 }}>
             <span style={{ fontSize: 18 }}>{done ? '✅' : '⏳'}</span>
-            <div style={{ flex: 1 }}><div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text)' }}>{m}</div><div style={{ fontSize: 11, color: done ? '#16A34A' : 'var(--warn-text)' }}>{done ? 'Completed' : 'Outstanding'}</div></div>
+            <div style={{ flex: 1 }}><div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text)' }}>{localiseVetting(m, vet)}</div><div style={{ fontSize: 11, color: done ? '#16A34A' : 'var(--warn-text)' }}>{done ? 'Completed' : 'Outstanding'}</div></div>
           </div>
         )
       })}

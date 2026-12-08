@@ -4,9 +4,10 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <title>Cookie Policy | LaunchSession</title>
-  <meta name="description" content="Which cookies LaunchSession uses, what each one does, and how to control them." />
+  <meta name="description" content="What LaunchSession stores on your device and which outside services your browser contacts, and why no consent banner is needed." />
 <meta name="robots" content="noindex" />
 <link rel="canonical" href="https://www.launchsession.co.uk/cookies.html" />
+<meta name="legal-version" content="2026-12-07" />
 <link rel="icon" href="/logo.png" />
 <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -58,6 +59,13 @@ nav{max-width:1200px;margin:0 auto;display:flex;align-items:center;justify-conte
 .legal-body th{color:var(--text);font-weight:700;background:var(--glass)}
 .legal-body a{color:var(--teal)}
 
+.legal-review{background:rgba(234,179,8,0.10);border:1px solid rgba(234,179,8,0.45);color:#FDE68A;padding:12px 16px;border-radius:10px;margin:0 0 28px;font-size:14px;line-height:1.55}
+.legal-review strong{color:#FDE68A}
+.legal-note{background:var(--glass);border-left:3px solid var(--teal);padding:14px 16px;border-radius:8px;margin:0 0 18px}
+.legal-note p{margin-bottom:6px}
+.table-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.legal-body h2{scroll-margin-top:80px}
+@media print{.nav-wrap,footer{display:none}body{background:#fff;color:#000}.legal-body p,.legal-body li,.legal-body td{color:#000}}
 footer{background:var(--navy2);border-top:1px solid var(--border);padding:56px 24px 28px}
 .footer-inner{max-width:1200px;margin:0 auto;display:grid;grid-template-columns:2fr 1fr 1fr;gap:32px}
 .footer-logo{font-weight:800;font-size:18px;margin-bottom:10px}
@@ -69,6 +77,17 @@ footer{background:var(--navy2);border-top:1px solid var(--border);padding:56px 2
 .footer-bottom{max-width:1200px;margin:40px auto 0;padding-top:24px;border-top:1px solid var(--border);display:flex;justify-content:space-between;font-size:13px;color:var(--text3);flex-wrap:wrap;gap:10px}
 @media(max-width:700px){.footer-inner{grid-template-columns:1fr}}
 </style>
+<script>
+/* Shown inside the sign-up form's Terms/Privacy window: drop the site nav and
+   footer so nobody wanders off mid-sign-up, and open any links in a new tab. */
+if (/[?&]embed=1(&|$)/.test(location.search)) {
+  document.documentElement.classList.add('embed');
+  document.addEventListener('DOMContentLoaded', function () {
+    document.querySelectorAll('a[href]').forEach(function (a) { a.target = '_blank'; a.rel = 'noopener'; });
+  });
+}
+</script>
+<style>.embed .nav-wrap,.embed footer{display:none}.embed .legal-wrap{padding:24px 20px 40px}</style>
 </head>
 <body>
 <div class="nav-wrap" id="navWrap">
@@ -92,26 +111,21 @@ footer{background:var(--navy2);border-top:1px solid var(--border);padding:56px 2
   <div class="legal-badge">Legal</div>
   <h1>Cookie Policy</h1>
   <div class="legal-updated">LaunchSession is provided by LaunchNexus Ltd (company no. 17333693), 14 Souldern Street, Watford, United Kingdom, WD18 0EU</div>
-  <p class="legal-updated">Last updated: 27 November 2026</p>
+  <p class="legal-updated">Version 2026-12-07 &middot; published 7 December 2026 &middot; <a href="/legal.html">earlier versions</a></p>
+  <div class="legal-review" role="note"><strong>Draft for legal review.</strong> This version has not yet been reviewed by a solicitor. Contact info@launchnexus.co.uk with any question about it.</div>
   <div class="legal-body">
-<p>This policy explains how LaunchNexus Ltd uses cookies and similar technologies (such as local storage and session storage) on the LaunchSession marketing site (launchsession.co.uk) and the LaunchSession application (app.launchsession.co.uk).</p>
-<h2>What are cookies?</h2>
-<p>Cookies are small text files placed on your device when you visit a website. "Similar technologies" includes browser local storage and session storage, which work in a comparable way but are not sent to the server automatically with every request.</p>
-<h2>Categories of cookies and storage we use</h2>
-<h3>Strictly necessary</h3>
-<p>Required for the Service to function — for example, keeping you signed in (Supabase authentication session tokens), maintaining your selected organisation context, and remembering short-lived interface state (such as which tab you last viewed). These cannot be switched off, as the Service will not work without them.</p>
-<h3>Preferences</h3>
-<p>Used to remember your choices, such as dark mode preference or dismissed banners, so you don't have to reset them on every visit.</p>
-<h3>Analytics</h3>
-<p>We do not currently use analytics cookies or tools on the marketing site or the application. If this changes in future, this policy will be updated before any such technology is introduced.</p>
-<h3>Marketing</h3>
-<p>We do not use marketing or advertising cookies.</p>
-<h2>Managing cookies</h2>
-<p>Most browsers let you refuse or delete cookies through their settings. Blocking strictly necessary cookies will prevent sign-in and core functionality from working. You can also clear local/session storage via your browser's developer tools or settings.</p>
-<h2>Changes</h2>
-<p>We may update this policy as our use of cookies changes. Material changes will be reflected in the "last updated" date above.</p>
-<h2>Contact</h2>
-<p><strong>launchsession@outlook.com</strong></p>
+<p>This policy covers launchsession.co.uk and the LaunchSession app (app.launchsession.co.uk and the installed app). It is provided by LaunchNexus Ltd.</p>
+<div class="legal-note"><p><strong>In short:</strong> we only store what is needed to sign you in, keep you secure and remember choices you make. We use no analytics, advertising or tracking. Under the Privacy and Electronic Communications Regulations (PECR) storage that is strictly necessary for a service you asked for does not need consent, which is why we do not show a cookie banner. If that ever changes, we will ask first.</p></div>
+<h2 id="what-we-store-on-your-device">What we store on your device</h2>
+<p>We do not set our own cookies. The app uses your browser's <em>local storage</em> and <em>session storage</em>, which PECR treats the same way as cookies.</p>
+<div class="table-wrap"><table><thead><tr><th>Name</th><th>Type</th><th>What it is for</th><th>How long</th></tr></thead><tbody><tr><td><code>sb-…-auth-token</code></td><td>Local storage</td><td>Keeps you signed in (Supabase)</td><td>Until you sign out, or 30 days of inactivity on phones</td></tr><tr><td><code>ls_remember_me</code>, <code>ls_last_activity</code></td><td>Local storage</td><td>"Keep me signed in" choice and signing you out when idle</td><td>Until you sign out</td></tr><tr><td><code>ls_biometric_*</code></td><td>Local storage</td><td>Face ID / fingerprint unlock, if you turn it on (the key stays on your device)</td><td>Until you turn it off</td></tr><tr><td><code>launchsession_org_slug</code>, <code>launchsession_remembered_org_slug</code></td><td>Local storage</td><td>Which organisation you sign in to, if you ask to be remembered</td><td>Until you change it</td></tr><tr><td><code>ls_cache:…</code></td><td>Local storage</td><td>Today's registers and sessions, so a register can be read with no signal</td><td>Cleared when you sign out</td></tr><tr><td><code>ls_signup_draft_v2</code></td><td>Local storage</td><td>Saves the sign-up form if you leave part-way</td><td>Until sign-up completes</td></tr><tr><td><code>ls_theme</code>, <code>launchsession_sidebar_collapsed</code>, <code>ls.insights.view</code>, <code>ls_hints_dismissed</code>, <code>ls_welcome_tour</code>, tip and prompt dismissals</td><td>Local storage</td><td>Remembering display choices and messages you have dismissed</td><td>Until you clear them</td></tr><tr><td><code>ls_dashboard_tab</code>, <code>ls_sidebar_groups</code>, <code>ls_legal_prompt_snoozed</code>, other <code>ls_…</code> items</td><td>Session storage</td><td>Where you were in the app, and reminders you put off, for this visit</td><td>Until you close the tab or app</td></tr><tr><td>Service worker cache</td><td>Cache storage</td><td>Lets the installed app open quickly</td><td>Replaced on each update</td></tr></tbody></table></div>
+<h2 id="outside-services-your-browser-contacts">Outside services your browser contacts</h2>
+<p>Some screens load content from other services. They receive your IP address and the request, but we do not let them set tracking cookies and they are not used for analytics.</p>
+<div class="table-wrap"><table><thead><tr><th>Service</th><th>When</th><th>What it receives</th></tr></thead><tbody><tr><td>Google Fonts</td><td>Our website, and the app when an organisation uses a custom brand font</td><td>Your IP address and browser details [we plan to host fonts ourselves]</td></tr><tr><td>Cloudflare (cdnjs)</td><td>Showing a QR code</td><td>Your IP address</td></tr><tr><td>OpenStreetMap</td><td>Viewing a map</td><td>Your IP address and the map area</td></tr><tr><td>postcodes.io</td><td>Placing postcodes on a map</td><td>The postcode only, never a name</td></tr><tr><td>Open-Meteo</td><td>The weather card on Home</td><td>The organisation's town or location</td></tr><tr><td>Stripe</td><td>Choosing or managing a plan</td><td>Stripe sets its own cookies on its own pages to prevent fraud; see Stripe's privacy policy</td></tr></tbody></table></div>
+<h2 id="managing-storage">Managing storage</h2>
+<p>You can clear local storage in your browser's settings. Signing out removes the sign-in token and cached registers. Blocking storage entirely will stop sign-in from working.</p>
+<h2 id="contact">Contact</h2>
+<p>info@launchnexus.co.uk</p>
   </div>
 </div>
 <footer>
@@ -128,7 +142,7 @@ footer{background:var(--navy2);border-top:1px solid var(--border);padding:56px 2
     </div>
     <div class="footer-col">
       <div class="footer-col-title">Company</div>
-      <a href="mailto:hello@launchsession.co.uk">Contact us</a>
+      <a href="mailto:info@launchnexus.co.uk">Contact us</a>
     </div>
     <div class="footer-col">
       <div class="footer-col-title">Legal</div>
@@ -137,12 +151,15 @@ footer{background:var(--navy2);border-top:1px solid var(--border);padding:56px 2
       <a href="/data-processing-agreement.html">Data Processing Agreement</a>
       <a href="/acceptable-use.html">Acceptable Use</a>
       <a href="/cookies.html">Cookies</a>
+      <a href="/subprocessors.html">Sub-processors</a>
+      <a href="/safeguarding.html">Safeguarding</a>
+      <a href="/legal.html">All versions</a>
     </div>
   </div>
   <div class="footer-bottom">
     <div class="footer-copy">&copy; 2026 LaunchSession &middot; Provided by LaunchNexus Ltd</div>
     <div class="footer-links">
-      <a href="mailto:hello@launchsession.co.uk">hello@launchsession.co.uk</a>
+      <a href="mailto:info@launchnexus.co.uk">info@launchnexus.co.uk</a>
     </div>
   </div>
 </footer>

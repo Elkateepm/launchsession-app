@@ -6,6 +6,7 @@ import { useModuleAccess } from '../../context/ModuleAccessContext'
 import { makeModuleLevel } from '../../lib/moduleAccess'
 import QuickReviewSheet from '../forms/QuickReview'
 import OrbitNote from '../orbit/OrbitNote'
+import OrbitIcon from '../orbit/OrbitIcon'
 
 export const attendanceToResolve = rows => ({
   onsite: rows.filter(row => row.status === 'signed_in').length,
@@ -130,7 +131,7 @@ export default function EndSessionFlow({ session, org, authUserId, canCloseRegis
       {closed ? <>
         {/* Closing needs everyone marked, so this is always true here. */}
         <OrbitNote mood="celebrating" title="Great work! Everyone is accounted for." size={64} style={{ margin: '14px 0 4px' }} />
-        <p role="status">Attendance is saved and the register is closed.</p>
+        <p role="status" style={{ display: 'flex', alignItems: 'center', gap: 8 }}><OrbitIcon name="thumbs-up" size={22} /><span>Attendance is saved and the register is closed.</span></p>
         <p style={{ color: 'var(--text2, #64748B)', lineHeight: 1.6 }}>Now review it while it is fresh: a few lines on how it went, and what people thought. It waits under {terms.Sessions || 'Sessions'} → Follow-up until it is reviewed.</p>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           {onReflect && <button style={{ ...button, background: 'var(--org-primary, #2563EB)', color: 'var(--org-on-primary, #fff)' }} onClick={() => { onClosed(closed); onReflect(session.id) }}>Continue to reflection →</button>}

@@ -26,6 +26,24 @@ function cacheWrite(key, data) {
   }
 }
 
+// The cache holds young people's records (registers embed whole children
+// rows), so it must not outlive the person who signed in. Signing out on a
+// shared tablet clears it, as storageUrl.js does for signed photo links; a
+// recovery link replacing the session clears it too.
+export function clearOfflineCache() {
+  try {
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i)
+      if (k && k.startsWith(CACHE_PREFIX)) localStorage.removeItem(k)
+    }
+  } catch {
+    // Storage unavailable: nothing was cached either.
+  }
+}
+supabase.auth?.onAuthStateChange?.((event) => {
+  if (event === 'SIGNED_OUT' || event === 'PASSWORD_RECOVERY') clearOfflineCache()
+})
+
 // ─── ONLINE STATUS ────────────────────────────────────────────
 // Tracks browser connectivity so the UI can show an offline indicator and
 // fall back to cached data. navigator.onLine is a reasonable proxy — it

@@ -4,6 +4,7 @@ import { useTerms } from '../../context/OrgContext'
 import { getReportMetrics, buildSpec } from '../../lib/reportDocs'
 import { loadInsights } from '../../lib/insightsService'
 import { DocShell, SpecSections } from './docShared'
+import { useVetting } from '../../lib/jurisdiction'
 
 // One renderer for every report in the library.
 //
@@ -46,7 +47,8 @@ export default function ReportDocument({ reportKey, title, org, range, onClose }
 
   useEffect(() => { load() }, [load])
 
-  const spec = useMemo(() => buildSpec(reportKey, m, terms), [reportKey, m, terms])
+  const vet = useVetting()
+  const spec = useMemo(() => buildSpec(reportKey, m, terms, vet), [reportKey, m, terms, vet])
 
   return (
     <DocShell

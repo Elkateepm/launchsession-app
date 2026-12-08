@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react'
 import { supabase } from '../../lib/supabase'
 import { signOne } from '../../lib/storageUrl'
 import { ukDate, daysUntil } from '../../lib/hrAccess'
+import { useVetting, localiseVetting } from '../../lib/jurisdiction'
 
 // Staff documents.
 //
@@ -42,13 +43,14 @@ export const DOCUMENT_TYPES = [
   ['other', 'Other'],
 ]
 
-const typeLabel = (k) => (DOCUMENT_TYPES.find(t => t[0] === k) || [null, k])[1]
+const typeLabel = (k, vet) => localiseVetting((DOCUMENT_TYPES.find(t => t[0] === k) || [null, k])[1], vet)
 
 // 25MB. Large enough for a scanned contract, small enough that a phone upload
 // on a community centre connection does not silently stall.
 const MAX_BYTES = 25 * 1024 * 1024
 
 export default function StaffDocuments({ org, staff, primary, canEdit, sensitiveView }) {
+  const vet = useVetting()
   const [rows, setRows] = useState(null)
   const [error, setError] = useState('')
   const [adding, setAdding] = useState(false)
@@ -132,7 +134,7 @@ export default function StaffDocuments({ org, staff, primary, canEdit, sensitive
               <div style={{ minWidth: 0, flex: 1 }}>
                 <div style={{ fontSize: 14.5, fontWeight: 800, color: 'var(--text)' }}>{d.title}</div>
                 <div style={{ fontSize: 12.5, color: 'var(--text3)', marginTop: 2 }}>
-                  {typeLabel(d.document_type)} · added {ukDate(d.uploaded_at)}
+                  {typeLabel(d.document_type, vet)} · added {ukDate(d.uploaded_at)}
                   {d.expiry_date ? ` · ${days < 0 ? 'expired' : 'expires'} ${ukDate(d.expiry_date)}` : ''}
                 </div>
                 {d.notes && <div style={{ fontSize: 12.5, color: 'var(--text-faint)', marginTop: 4 }}>{d.notes}</div>}
@@ -167,6 +169,7 @@ export default function StaffDocuments({ org, staff, primary, canEdit, sensitive
 }
 
 function UploadForm({ org, staff, primary, sensitiveView, onCancel, onSaved }) {
+  const vet = useVetting()
   const [file, setFile] = useState(null)
   const [title, setTitle] = useState('')
   const [docType, setDocType] = useState('contract')
@@ -224,7 +227,7 @@ function UploadForm({ org, staff, primary, sensitiveView, onCancel, onSaved }) {
 
     await supabase.rpc('hr_audit', {
       p_entity_type: 'staff_documents', p_entity_id: data?.id, p_staff_id: staff.id,
-      p_action: 'uploaded', p_summary: `Document uploaded: ${typeLabel(docType)}`,
+      p_action: 'uploaded', p_summary: `Document uploaded: ${typeLabel(docType, vet)}`,
       p_metadata: null,
     })
     setBusy(false)
@@ -250,7 +253,7 @@ function UploadForm({ org, staff, primary, sensitiveView, onCancel, onSaved }) {
       <div style={{ marginBottom: 12 }}>
         <label style={lbl}>Type</label>
         <select value={docType} onChange={e => setDocType(e.target.value)} style={{ ...field, minHeight: 44 }}>
-          {DOCUMENT_TYPES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+          {DOCUMENT_TYPES.map(([k, l]) => <option key={k} value={k}>{localiseVetting(l, vet)}</option>)}
         </select>
       </div>
 

@@ -10,6 +10,7 @@ import { buildProjectAttention } from './projectAttentionModel'
 import { orgBrand, OrgLogo } from '../shared/OrgPageHero'
 import { withAlpha } from '../../lib/withAlpha'
 import { DayRibbon } from './ProjectsList'
+import ProjectFundingStrip from './ProjectFundingStrip'
 
 const todayISO = londonDate
 
@@ -313,6 +314,8 @@ export default function ProjectOverview({ org, session, projectId, onNavigate, o
           )}
         </div>
       </div>
+
+      <ProjectFundingStrip org={org} projectId={projectId} onNavigate={onNavigate} />
 
       {/* ── Tabs ── */}
       <div style={{

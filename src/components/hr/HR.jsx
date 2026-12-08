@@ -5,6 +5,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import MemberAccess from './MemberAccess'
 import * as XLSX from 'xlsx'
 import { useIsMobile } from '../../hooks/useIsMobile'
+import { useVetting, localiseVetting } from '../../lib/jurisdiction'
 import Icon from '../../lib/icons'
 
 const ROLES = ['Programme Lead', 'Coach', 'Coordinator', 'Administrator', 'Volunteer Lead', 'Safeguarding Lead', 'Finance Manager', 'Outreach Worker', 'Youth Worker', 'Other']
@@ -104,6 +105,8 @@ function KpiCard({ icon, label: lbl, value, color, sub, onClick, active }) {
 // Staff profile slide-over
 // ─────────────────────────────────────────────────────────────────────────
 function StaffPanel({ staff, org, accountStatus, accountProfile, onClose, onUpdate, onInviteSent, showToast, viewerRole }) {
+  const vet = useVetting()
+  const L = t => localiseVetting(t, vet)
   const isMobile = useIsMobile()
   const [activeTab, setActiveTab] = useState('profile')
   const [leaveLog, setLeaveLog] = useState([])
@@ -177,7 +180,7 @@ function StaffPanel({ staff, org, accountStatus, accountProfile, onClose, onUpda
   const [deleting, setDeleting] = useState(false)
   const deleteAccount = async () => {
     if (!accountProfile?.id) return
-    if (!window.confirm(`Permanently delete ${staff.full_name}'s LaunchSession login? This completely removes their account row from the database and cannot be undone. Their HR record (DBS, leave history, notes) is kept.`)) return
+    if (!window.confirm(`Permanently delete ${staff.full_name}'s LaunchSession login? This completely removes their account row from the database and cannot be undone. Their HR record (${vet.scheme}, leave history, notes) is kept.`)) return
     setDeleting(true)
     try {
       const { data: { session: liveSession } } = await supabase.auth.getSession()
@@ -227,7 +230,7 @@ function StaffPanel({ staff, org, accountStatus, accountProfile, onClose, onUpda
                 <div style={{ fontSize: 19, fontWeight: 900 }}>{staff.full_name}</div>
                 <div style={{ fontSize: 13, color: 'var(--text3)', marginTop: 2 }}>{staff.role} · {staff.contract_type}</div>
                 <div style={{ display: 'flex', gap: 6, marginTop: 6, flexWrap: 'wrap' }}>
-                  <span style={{ background: dbs.bg, color: dbs.color, borderRadius: 8, padding: '3px 9px', fontSize: 11, fontWeight: 800 }}><Icon name="🔍" /> DBS: {dbs.label}</span>
+                  <span style={{ background: dbs.bg, color: dbs.color, borderRadius: 8, padding: '3px 9px', fontSize: 11, fontWeight: 800 }}><Icon name="🔍" /> {vet.scheme}: {dbs.label}</span>
                   {staff.is_active === false && <span style={{ background: 'var(--danger-bg)', color: 'var(--danger-text)', borderRadius: 8, padding: '3px 9px', fontSize: 11, fontWeight: 800 }}>Inactive</span>}
                   <AccountBadge status={accountStatus} />
                 </div>
@@ -252,8 +255,8 @@ function StaffPanel({ staff, org, accountStatus, accountProfile, onClose, onUpda
               <div><label style={label}>Email</label><input value={editForm.email || ''} onChange={e => setEditForm(f => ({ ...f, email: e.target.value }))} style={inp} /></div>
               <div><label style={label}>Phone</label><input value={editForm.phone || ''} onChange={e => setEditForm(f => ({ ...f, phone: e.target.value }))} style={inp} /></div>
               <div><label style={label}>Contract Type</label><select value={editForm.contract_type || ''} onChange={e => setEditForm(f => ({ ...f, contract_type: e.target.value }))} style={inp}>{CONTRACT_TYPES.map(c => <option key={c}>{c}</option>)}</select></div>
-              <div><label style={label}>DBS Status</label><select value={editForm.dbs_status || 'none'} onChange={e => setEditForm(f => ({ ...f, dbs_status: e.target.value }))} style={inp}>{Object.entries(DBS_STATUS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select></div>
-              <div><label style={label}>DBS Expiry</label><input type="date" value={editForm.dbs_expiry || ''} onChange={e => setEditForm(f => ({ ...f, dbs_expiry: e.target.value }))} style={inp} /></div>
+              <div><label style={label}>{L('DBS Status')}</label><select value={editForm.dbs_status || 'none'} onChange={e => setEditForm(f => ({ ...f, dbs_status: e.target.value }))} style={inp}>{Object.entries(DBS_STATUS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select></div>
+              <div><label style={label}>{L('DBS Expiry')}</label><input type="date" value={editForm.dbs_expiry || ''} onChange={e => setEditForm(f => ({ ...f, dbs_expiry: e.target.value }))} style={inp} /></div>
               <div><label style={label}>Start Date</label><input type="date" value={editForm.start_date || ''} onChange={e => setEditForm(f => ({ ...f, start_date: e.target.value }))} style={inp} /></div>
               <div><label style={label}>Annual Leave Allowance (days)</label><input type="number" value={editForm.leave_allowance || 28} onChange={e => setEditForm(f => ({ ...f, leave_allowance: e.target.value }))} style={inp} /></div>
               <div><label style={label}>Notes</label><textarea value={editForm.notes || ''} onChange={e => setEditForm(f => ({ ...f, notes: e.target.value }))} rows={3} style={{ ...inp, resize: 'vertical' }} /></div>
@@ -286,8 +289,8 @@ function StaffPanel({ staff, org, accountStatus, accountProfile, onClose, onUpda
             <div style={{ background: 'var(--surface2)', borderRadius: 14, padding: 16 }}>
               <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 10 }}>Compliance</div>
               {[
-                ['DBS Status', <span style={{ color: dbs.color, fontWeight: 800 }}>{dbs.label}</span>],
-                ['DBS Expiry', staff.dbs_expiry ? format(new Date(staff.dbs_expiry), 'd MMM yyyy') : '—'],
+                [L('DBS Status'), <span style={{ color: dbs.color, fontWeight: 800 }}>{dbs.label}</span>],
+                [L('DBS Expiry'), staff.dbs_expiry ? format(new Date(staff.dbs_expiry), 'd MMM yyyy') : '—'],
                 ['Start Date', staff.start_date ? format(new Date(staff.start_date), 'd MMM yyyy') : '—'],
                 ['Leave Allowance', `${staff.leave_allowance || 28} days`],
                 ['Annual Used', `${annualLeave} days`],
@@ -373,7 +376,7 @@ function StaffPanel({ staff, org, accountStatus, accountProfile, onClose, onUpda
               <div style={{ fontSize: 13, color: 'var(--text3)', lineHeight: 1.6, marginBottom: 14 }}>
                 {accountStatus === 'active' && 'This person already has an active LaunchSession account and can sign in.'}
                 {accountStatus === 'pending' && 'An invite has been sent — they haven\'t set their password yet.'}
-                {accountStatus === 'none' && 'This person has no LaunchSession login yet. Send them an invite so they can sign in, view their sessions and record their own DBS/training documents.'}
+                {accountStatus === 'none' && 'This person has no LaunchSession login yet. Send them an invite so they can sign in, view their sessions and record their own ' + vet.scheme + '/training documents.'}
               </div>
               {accountStatus === 'active' && accountProfile && (
                 <div style={{ marginTop: 4 }}>
@@ -409,7 +412,7 @@ function StaffPanel({ staff, org, accountStatus, accountProfile, onClose, onUpda
               <div style={{ background: 'var(--danger-bg)', border: '1px solid var(--danger-border)', borderRadius: 14, padding: 18 }}>
                 <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--danger-text)', marginBottom: 6 }}><Icon name="⚠️" /> Danger Zone</div>
                 <div style={{ fontSize: 12, color: 'var(--danger-text)', lineHeight: 1.6, marginBottom: 14 }}>
-                  Permanently deletes {staff.full_name}'s LaunchSession login — completely removing their account row from the database. This cannot be undone. Their HR record (DBS, leave history, notes) is kept.
+                  Permanently deletes {staff.full_name}'s LaunchSession login — completely removing their account row from the database. This cannot be undone. Their HR record ({vet.scheme}, leave history, notes) is kept.
                 </div>
                 <button onClick={deleteAccount} disabled={deleting} style={{ padding: '9px 18px', borderRadius: 10, border: 'none', background: '#DC2626', color: '#fff', fontWeight: 800, fontSize: 12.5, cursor: deleting ? 'default' : 'pointer', opacity: deleting ? 0.6 : 1 }}>
                   {deleting ? 'Deleting…' : '🗑️ Delete Account'}
@@ -427,6 +430,8 @@ function StaffPanel({ staff, org, accountStatus, accountProfile, onClose, onUpda
 // Add / Invite staff modal
 // ─────────────────────────────────────────────────────────────────────────
 function AddStaffModal({ org, onClose, onAdded, showToast }) {
+  const vet = useVetting()
+  const L = t => localiseVetting(t, vet)
   const isMobile = useIsMobile()
   const [form, setForm] = useState({ full_name: '', role: 'Coach', email: '', phone: '', contract_type: 'Permanent', dbs_status: 'none', start_date: '', leave_allowance: 28 })
   const [sendInvite, setSendInvite] = useState(true)
@@ -484,7 +489,7 @@ function AddStaffModal({ org, onClose, onAdded, showToast }) {
           <div><label style={label}>EMAIL</label><input value={form.email} onChange={e => setForm(f => ({ ...f, email: e.target.value }))} style={inp} /></div>
           <div><label style={label}>PHONE</label><input value={form.phone} onChange={e => setForm(f => ({ ...f, phone: e.target.value }))} style={inp} /></div>
           <div><label style={label}>CONTRACT TYPE</label><select value={form.contract_type} onChange={e => setForm(f => ({ ...f, contract_type: e.target.value }))} style={inp}>{CONTRACT_TYPES.map(c => <option key={c}>{c}</option>)}</select></div>
-          <div><label style={label}>DBS STATUS</label><select value={form.dbs_status} onChange={e => setForm(f => ({ ...f, dbs_status: e.target.value }))} style={inp}>{Object.entries(DBS_STATUS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select></div>
+          <div><label style={label}>{L('DBS STATUS')}</label><select value={form.dbs_status} onChange={e => setForm(f => ({ ...f, dbs_status: e.target.value }))} style={inp}>{Object.entries(DBS_STATUS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select></div>
           <div><label style={label}>START DATE</label><input type="date" value={form.start_date} onChange={e => setForm(f => ({ ...f, start_date: e.target.value }))} style={inp} /></div>
           <div><label style={label}>LEAVE ALLOWANCE (days)</label><input type="number" value={form.leave_allowance} onChange={e => setForm(f => ({ ...f, leave_allowance: e.target.value }))} style={inp} /></div>
         </div>
@@ -518,6 +523,8 @@ function AddStaffModal({ org, onClose, onAdded, showToast }) {
 // Main HR Centre
 // ─────────────────────────────────────────────────────────────────────────
 export default function HR({ org, session, userProfile }) {
+  const vet = useVetting()
+  const L = t => localiseVetting(t, vet)
   const isMobile = useIsMobile()
   const [staff, setStaff] = useState([])
   const [profiles, setProfiles] = useState([])
@@ -587,7 +594,7 @@ export default function HR({ org, session, userProfile }) {
     staff.forEach(s => {
       if (s.dbs_expiry && s.is_active !== false) {
         const days = differenceInDays(new Date(s.dbs_expiry), today)
-        if (days >= 0 && days <= 90) items.push({ key: `dbs-${s.id}`, date: s.dbs_expiry, days, label: `${s.full_name} — DBS renewal`, chip: 'DBS', color: 'var(--danger-text)' })
+        if (days >= 0 && days <= 90) items.push({ key: `dbs-${s.id}`, date: s.dbs_expiry, days, label: `${s.full_name} — ${vet.scheme} renewal`, chip: vet.scheme, color: 'var(--danger-text)' })
       }
     })
     allLeave.forEach(l => {
@@ -618,7 +625,7 @@ export default function HR({ org, session, userProfile }) {
     const rows = filtered.map(s => ({
       'Full Name': s.full_name, Role: s.role, Email: s.email, Phone: s.phone,
       'Contract Type': s.contract_type, Status: s.is_active === false ? 'Inactive' : 'Active',
-      'DBS Status': DBS_STATUS[s.dbs_status || 'none'].label, 'DBS Expiry': s.dbs_expiry || '',
+      [L('DBS Status')]: DBS_STATUS[s.dbs_status || 'none'].label, [L('DBS Expiry')]: s.dbs_expiry || '',
       'Start Date': s.start_date || '', 'Login Status': getAccountStatus(s),
     }))
     const ws = XLSX.utils.json_to_sheet(rows)
@@ -650,12 +657,12 @@ export default function HR({ org, session, userProfile }) {
   const donutSegments = [
     { label: 'Active', value: activeCount - onLeaveTodayIds.size, color: 'var(--org-ink)' },
     { label: 'On Leave', value: [...onLeaveTodayIds].filter(id => staff.find(s => s.id === id)?.is_active !== false).length, color: '#F59E0B' },
-    { label: 'DBS Expiring', value: dbsExpiringCount, color: 'var(--danger-text)' },
+    { label: L('DBS Expiring'), value: dbsExpiringCount, color: 'var(--danger-text)' },
     { label: 'Inactive', value: staff.length - activeCount, color: 'var(--text-faint)' },
   ].filter(s => s.value > 0)
 
   const filterChips = [
-    ['active', 'Active'], ['inactive', 'Inactive'], ['dbs_expiring', 'DBS Expiring'],
+    ['active', 'Active'], ['inactive', 'Inactive'], ['dbs_expiring', L('DBS Expiring')],
     ['on_leave', 'On Leave'], ['pending_invite', 'Pending Invite'], ['not_invited', 'Not Invited'], ['all', 'All'],
   ]
 
@@ -695,8 +702,8 @@ export default function HR({ org, session, userProfile }) {
       <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'repeat(2,1fr)' : 'repeat(6,1fr)', gap: 10, marginBottom: 20 }}>
         <KpiCard icon="👥" label="Total Staff" value={staff.length} onClick={() => setFilter('all')} active={filter === 'all'} />
         <KpiCard icon="✅" label="Active" value={activeCount} color="#16A34A" onClick={() => setFilter('active')} active={filter === 'active'} />
-        <KpiCard icon="🔍" label="DBS Clear" value={dbsClearCount} color="#3B82F6" />
-        <KpiCard icon="⚠️" label="DBS Expiring" value={dbsExpiringCount} color={dbsExpiringCount > 0 ? '#DC2626' : 'var(--text-faint)'} onClick={() => setFilter('dbs_expiring')} active={filter === 'dbs_expiring'} />
+        <KpiCard icon="🔍" label={L('DBS Clear')} value={dbsClearCount} color="#3B82F6" />
+        <KpiCard icon="⚠️" label={L('DBS Expiring')} value={dbsExpiringCount} color={dbsExpiringCount > 0 ? '#DC2626' : 'var(--text-faint)'} onClick={() => setFilter('dbs_expiring')} active={filter === 'dbs_expiring'} />
         <KpiCard icon="🏖️" label="On Leave Today" value={onLeaveTodayIds.size} color="#F59E0B" onClick={() => setFilter('on_leave')} active={filter === 'on_leave'} />
         <KpiCard icon="✉️" label="Pending Invites" value={pendingInvites.length} color={pendingInvites.length > 0 ? '#D97706' : 'var(--text-faint)'} onClick={() => setFilter('pending_invite')} active={filter === 'pending_invite'} />
       </div>
@@ -752,7 +759,7 @@ export default function HR({ org, session, userProfile }) {
 
         <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 16, padding: 18 }}>
           <div style={{ fontSize: 14, fontWeight: 800, marginBottom: 2 }}><Icon name="📅" /> Upcoming</div>
-          <div style={{ fontSize: 12, color: 'var(--text-faint)', marginBottom: 14 }}>DBS renewals &amp; leave, next 90 days</div>
+          <div style={{ fontSize: 12, color: 'var(--text-faint)', marginBottom: 14 }}>{vet.scheme} renewals &amp; leave, next 90 days</div>
           {upcoming.length === 0 ? (
             <div style={{ color: 'var(--text-faint)', fontSize: 13, textAlign: 'center', padding: '20px 0' }}>Nothing coming up</div>
           ) : (
@@ -808,7 +815,7 @@ export default function HR({ org, session, userProfile }) {
       ) : (
         <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 16, overflow: 'hidden' }}>
           <div style={{ display: 'grid', gridTemplateColumns: '2fr 1.2fr 1fr 0.9fr 0.9fr 1.2fr', gap: 8, padding: '12px 18px', background: 'var(--surface2)', borderBottom: '1px solid var(--border)', fontSize: 11, fontWeight: 800, color: 'var(--text-faint)', textTransform: 'uppercase', letterSpacing: 0.3, position: 'sticky', top: 0, zIndex: 1 }}>
-            <div>Staff Member</div><div>Role</div><div>Contract</div><div>DBS</div><div>Status</div><div>Login</div>
+            <div>Staff Member</div><div>Role</div><div>Contract</div><div>{vet.scheme}</div><div>Status</div><div>Login</div>
           </div>
           {filtered.map(member => {
             const dbs = DBS_STATUS[member.dbs_status || 'none']

@@ -46,6 +46,10 @@ The organisation becomes **read-only**, it is not deleted and not suspended:
   `src/server/orgLock.js` first.** Done for import-children, invite-volunteer
   (not accept/cancel), send-volunteer-broadcast, send-form-email (birthday,
   registration and form emails) and Stripe connect/forget.
+- `org_legal_acceptances` is exempt too (20261207150000): an organisation
+  whose trial has ended must still be able to accept the Terms and DPA before
+  it pays, and only `create_trial_signup` / `accept_org_legal` write it. If you
+  rerun the read-only DO block, add it to `v_exempt` first.
 - **A new org-scoped table needs the trigger.** Rerun the DO block at the end
   of the read-only migration, or add the trigger in your own migration.
   `supabase/tests/trial_read_only/run.sh` fails if a table with `org_id` has

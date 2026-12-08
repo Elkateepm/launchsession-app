@@ -55,3 +55,26 @@ export function sessionIcon(session) {
   const type = session?.session_type
   return type && !GENERAL.has(type) && TYPE_ICON[type] ? TYPE_ICON[type] : NEUTRAL_ICON
 }
+
+// Where the session's picture can be an Orbit icon instead of an emoji:
+// journeys, celebrations and study sessions have a prop that says it better
+// (a map, a trophy, a book). Everything else keeps its emoji — Orbit icons
+// are a garnish on a few session kinds, not a replacement set. Returns null
+// when the emoji should stay; renderers pass the emoji as the fallback, so
+// organisations with Orbit turned off keep today's look.
+const ORBIT_FROM_TITLE = [
+  [/\bchristmas\b|\bxmas\b|\bsanta\b|\bfestive\b/, 'christmas'],
+  [/\btrip\b|\bouting\b|\bexcursion\b|\bcamp\b|\bresidential\b/, 'travel'],
+  [/\bawards?\b/, 'trophy'],
+  [/\bparty\b|\bcelebrat/, 'celebrating'],
+  [/\bhomework\b|\bstudy\b|\btutor/, 'learning'],
+  [/\brevision\b|\breading\b|\bbook club\b/, 'learning'],
+]
+
+const ORBIT_FROM_TYPE = { trip: 'travel', residential: 'travel', competition: 'trophy', celebration: 'celebrating', training: 'learning' }
+
+export function orbitIconForSession(session) {
+  const title = String(session?.title || '').toLowerCase()
+  for (const [pattern, icon] of ORBIT_FROM_TITLE) if (pattern.test(title)) return icon
+  return ORBIT_FROM_TYPE[session?.session_type] || null
+}

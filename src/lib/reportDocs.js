@@ -620,7 +620,8 @@ function impactSpec(m, terms) {
 
 // ─────────────────────────────────────────────────────────── workforce
 
-function workforceSpec(m, terms) {
+function workforceSpec(m, terms, vetting) {
+  const scheme = vetting?.scheme || 'DBS'
   const coverage = pct(n(m.sessions_covered), n(m.sessions_total))
   const slots = m.volunteer_slots || {}
   const dbs = m.dbs || {}
@@ -669,9 +670,9 @@ function workforceSpec(m, terms) {
         title: 'Safer recruitment',
         hint: 'Counts only. A report is not the place to list who is out of date.',
         figures: [
-          { value: n(dbs.volunteers_expired), label: 'active volunteers with an expired DBS' },
+          { value: n(dbs.volunteers_expired), label: `active volunteers with an expired ${scheme}` },
           { value: n(dbs.volunteers_expiring_90d), label: 'expiring within 90 days' },
-          { value: n(dbs.volunteers_missing), label: 'with no DBS number recorded' },
+          { value: n(dbs.volunteers_missing), label: `with no ${scheme} number recorded` },
         ],
       },
       {
@@ -821,10 +822,12 @@ const BUILDERS = {
   safeguarding: safeguardingSpec,
 }
 
-export function buildSpec(key, m, terms) {
+// vetting: the organisation's scheme (jurisdiction.js), so a Scottish report
+// counts PVG records, not "DBS". Omitted means DBS.
+export function buildSpec(key, m, terms, vetting) {
   const fn = BUILDERS[key]
   if (!fn || !m) return null
-  const spec = fn(m, terms)
+  const spec = fn(m, terms, vetting)
   // Drop sections with nothing in them, so a young organisation gets a short
   // honest report rather than a long one full of zeroes.
   spec.sections = spec.sections.filter(s => {

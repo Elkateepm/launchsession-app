@@ -1,6 +1,7 @@
 import Stripe from 'stripe'
 import { createClient } from '@supabase/supabase-js'
 import { FEE_ACTIONS, handleFeeAction, keyMode } from '../src/server/feePayments.js'
+import { DONATION_ACTIONS, handleDonationAction } from '../src/server/donationPayments.js'
 
 // Price IDs are found by convention rather than a lookup table, so that
 // stripe-webhook.js can invert the same rule to turn a price back into a plan
@@ -49,6 +50,18 @@ export default async function handler(req, res) {
     if (!url || !anonKey || !serviceKey) return res.status(500).json({ error: 'Server misconfiguration: missing required credentials' })
     const mode = keyMode(key)
     return handleFeeAction(req, res, {
+      admin: createClient(url, serviceKey), anon: createClient(url, anonKey),
+      stripe: mode ? new Stripe(key) : null, mode,
+    })
+  }
+
+  // Online giving (Fundraising) shares this function the same way. See
+  // src/server/donationPayments.js.
+  if (DONATION_ACTIONS.has(req.body?.action)) {
+    const { REACT_APP_SUPABASE_URL: url, REACT_APP_SUPABASE_ANON_KEY: anonKey, REACT_APP_SUPABASE_SERVICE_KEY: serviceKey, STRIPE_SECRET_KEY: key } = process.env
+    if (!url || !anonKey || !serviceKey) return res.status(500).json({ error: 'Server misconfiguration: missing required credentials' })
+    const mode = keyMode(key)
+    return handleDonationAction(req, res, {
       admin: createClient(url, serviceKey), anon: createClient(url, anonKey),
       stripe: mode ? new Stripe(key) : null, mode,
     })
