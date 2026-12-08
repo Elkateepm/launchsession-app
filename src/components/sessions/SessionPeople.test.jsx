@@ -38,7 +38,7 @@ jest.mock('../../lib/supabase', () => {
   const rpc = name => Promise.resolve(name === 'session_assignable_staff'
     ? { data: [{ user_id: 'lead', full_name: 'Sam Taylor', job_title: 'Session lead', is_active: true }, { user_id: 's2', full_name: 'Aisha Rahman', job_title: 'Youth worker', is_active: true }, { user_id: null, full_name: 'No Login', is_active: true }], error: null }
     : { data: null, error: null })
-  return { supabase: { from, rpc } }
+  return { supabase: { from, rpc, auth: { getSession: () => Promise.resolve({ data: { session: { access_token: 'tok' } } }) } } }
 })
 jest.mock('../../context/ModuleAccessContext', () => ({ useModuleAccess: () => ({ levels: null }) }))
 
@@ -46,7 +46,10 @@ const org = { id: 'o1' }
 const session = { id: 's1', org_id: 'o1', title: 'After-School Football', session_date: '2026-12-08', start_time: '16:00:00', end_time: '17:30:00', lead_staff_id: 'lead', volunteer_limit: 2 }
 const access = { team: true, young: true }
 
+let posts
 beforeEach(() => {
+  posts = []
+  global.fetch = jest.fn((url, init) => { posts.push([url, JSON.parse(init.body)]); return Promise.resolve({ ok: true }) })
   mockWrites.length = 0
   mockFail.insert = null
   mockDb.children = [
@@ -153,4 +156,45 @@ test('the card strip opens the sheet at the kind tapped', () => {
   fireEvent.click(screen.getByRole('button', { name: /^3 young people expected/ }))
   expect(onOpen).toHaveBeenCalledWith('young')
   expect(within(screen.getByRole('button', { name: /^1 Staff/ })).getByText('Staff')).toBeInTheDocument()
+})
+
+test('volunteers added are emailed and pushed, unless that is switched off', async () => {
+  open({ kind: 'volunteers' })
+  fireEvent.click(await screen.findByRole('button', { name: /Jordan Lee/ }))
+  expect(screen.getByRole('checkbox', { name: 'Email them and send a push notice' })).toBeChecked()
+  fireEvent.click(screen.getByRole('button', { name: 'Add 1 volunteer' }))
+  expect(await screen.findByText(/emailed them with a push notice/)).toBeInTheDocument()
+  expect(posts.map(p => p[0]).sort()).toEqual(['/api/send-form-email', '/api/send-volunteer-broadcast'])
+  const push = posts.find(p => p[0] === '/api/send-form-email')[1]
+  expect(push).toMatchObject({ type: 'push', event_type: 'STAFF_ADDED_TO_SESSION', target_user_ids: ['v2'], session_id: 's1' })
+  const email = posts.find(p => p[0] === '/api/send-volunteer-broadcast')[1]
+  expect(email).toMatchObject({ org_id: 'o1', channel: 'email', audience: { volunteer_ids: ['v2'] }, subject: "You've been added to After-School Football" })
+})
+
+test('switching the notice off sends nothing', async () => {
+  open({ kind: 'volunteers' })
+  fireEvent.click(await screen.findByRole('button', { name: /Jordan Lee/ }))
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Email them and send a push notice' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Add 1 volunteer' }))
+  await waitFor(() => expect(mockWrites).toHaveLength(1))
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Remove Jordan Lee' })).toBeInTheDocument())
+  expect(posts).toEqual([])
+})
+
+test('a failed email is said plainly; the booking stays', async () => {
+  global.fetch = jest.fn(url => Promise.resolve({ ok: url !== '/api/send-volunteer-broadcast' }))
+  open({ kind: 'volunteers' })
+  fireEvent.click(await screen.findByRole('button', { name: /Jordan Lee/ }))
+  fireEvent.click(screen.getByRole('button', { name: 'Add 1 volunteer' }))
+  expect(await screen.findByText(/email could not be sent/)).toBeInTheDocument()
+  expect(mockDb.session_staff.some(r => r.user_id === 'v2')).toBe(true)
+})
+
+test('young people and staff are added without any notice', async () => {
+  open({ kind: 'staff' })
+  fireEvent.click(await screen.findByRole('button', { name: /Aisha Rahman/ }))
+  expect(screen.queryByRole('checkbox')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Add 1 staff' }))
+  await waitFor(() => expect(mockWrites).toHaveLength(1))
+  expect(posts).toEqual([])
 })

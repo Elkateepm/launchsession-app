@@ -54,3 +54,11 @@ test('search and what is left to add', () => {
   expect(matches({ name: 'Mia Ogundimu' }, 'kai')).toBe(false)
   expect(available([{ id: 'a' }, { id: 'b' }], [{ id: 'a' }]).map(o => o.id)).toEqual(['b'])
 })
+
+test('the volunteer email escapes what staff typed', () => {
+  const { volunteerAddedEmail } = require('./sessionPeople')
+  const m = volunteerAddedEmail({ title: 'Art <b>& craft</b>', session_date: '2026-12-09', start_time: '10:00:00', location: 'Hall "B"' })
+  expect(m.subject).toBe("You've been added to Art <b>& craft</b>")
+  expect(m.body_html).toContain('Art &lt;b&gt;&amp; craft&lt;/b&gt;')
+  expect(m.body_html).toContain('Wednesday 9 December at 10:00 at Hall &quot;B&quot;')
+})

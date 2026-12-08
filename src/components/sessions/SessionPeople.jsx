@@ -4,7 +4,7 @@ import SessionSheet, { flowButton, flowInput } from './SessionSheet'
 import { useTerms } from '../../context/OrgContext'
 import { useModuleAccess } from '../../context/ModuleAccessContext'
 import { makeModuleLevel } from '../../lib/moduleAccess'
-import { addPeople, available, buildRoster, loadOptions, loadRoster, matches, removePerson } from '../../lib/sessionPeople'
+import { addPeople, available, buildRoster, loadOptions, loadRoster, matches, notifyVolunteersAdded, removePerson } from '../../lib/sessionPeople'
 
 // Who is coming to a session, from its card: a strip of three counts on the
 // card, and a sheet to see everyone and add or take people off. Storage and
@@ -87,6 +87,8 @@ export function SessionPeopleSheet({ org, session, kind: startKind = 'young', ac
   const [busy, setBusy] = useState(null)
   const [picked, setPicked] = useState(() => new Set())
   const [search, setSearch] = useState('')
+  const [tell, setTell] = useState(true)
+  const [note, setNote] = useState('')
   const changed = useRef(false)
   const alive = useRef(true)
   useEffect(() => () => { alive.current = false }, [])
@@ -107,7 +109,7 @@ export function SessionPeopleSheet({ org, session, kind: startKind = 'young', ac
       .catch(() => { if (alive.current) setOptions({ young: [], staff: [], volunteers: [], failed: true }) })
   }, [org, refresh])
 
-  useEffect(() => { setPicked(new Set()); setSearch(''); setProblem('') }, [kind])
+  useEffect(() => { setPicked(new Set()); setSearch(''); setProblem(''); setNote('') }, [kind])
 
   const roster = useMemo(() => {
     if (!rows) return null
@@ -129,12 +131,17 @@ export function SessionPeopleSheet({ org, session, kind: startKind = 'young', ac
   }, [choices, kind])
 
   const add = async ids => {
-    setBusy('add'); setProblem('')
+    setBusy('add'); setProblem(''); setNote('')
     const { error } = await addPeople(org, session, kind, ids)
     if (!alive.current) return
-    if (error) setProblem(error.message || 'That did not save. Try again.')
-    else { changed.current = true; setPicked(new Set()); await refresh() }
-    setBusy(null)
+    if (error) { setProblem(error.message || 'That did not save. Try again.'); setBusy(null); return }
+    changed.current = true; setPicked(new Set())
+    await refresh()
+    if (kind === 'volunteers' && tell) {
+      const { emailed } = await notifyVolunteersAdded(org, session, ids)
+      if (alive.current) setNote(emailed ? `Added, and emailed ${ids.length === 1 ? 'them' : `all ${ids.length}`} with a push notice.` : 'Added. The email could not be sent, so let them know yourself.')
+    }
+    if (alive.current) setBusy(null)
   }
   const remove = async person => {
     setBusy(person.rowId); setProblem('')
@@ -154,12 +161,17 @@ export function SessionPeopleSheet({ org, session, kind: startKind = 'young', ac
   const cap = kind === 'young' ? session.max_capacity : kind === 'volunteers' ? session.volunteer_limit : null
   const over = cap && list.length + picked.size > cap
 
-  const footer = canEdit && picked.size > 0 ? <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+  const footer = canEdit && picked.size > 0 ? <div style={{ display: 'grid', gap: 10 }}>
+    {kind === 'volunteers' && <label style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 44, fontSize: 13.5, fontWeight: 700, cursor: 'pointer' }}>
+      <input type="checkbox" checked={tell} onChange={e => setTell(e.target.checked)} style={{ width: 20, height: 20, accentColor: 'var(--org-primary, #1B9AAA)' }} />
+      Email them and send a push notice
+    </label>}
+    <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
     <button onClick={() => setPicked(new Set())} disabled={busy === 'add'} style={flowButton}>Clear</button>
     <button onClick={() => add([...picked])} disabled={busy === 'add'} style={{ ...flowButton, flex: 1, border: 0, background: 'var(--org-primary, #1B9AAA)', color: 'var(--org-on-primary, #fff)', fontWeight: 900 }}>
       {busy === 'add' ? 'Adding…' : `Add ${picked.size} ${nouns[kind](picked.size)}`}
     </button>
-  </div> : null
+  </div></div> : null
 
   return <SessionSheet title="Who’s coming" subtitle={`${session.title}${date ? ` · ${date}${time}` : ''}`} onClose={close} busy={!!busy} footer={footer} width={560}>
     <div role="tablist" aria-label="Kind of person" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4, padding: 4, borderRadius: 12, background: 'var(--surface2)', marginBottom: 16 }}>
@@ -170,6 +182,7 @@ export function SessionPeopleSheet({ org, session, kind: startKind = 'young', ac
     </div>
 
     {loadError && <p role="alert" style={{ padding: 12, borderRadius: 10, background: 'var(--danger-bg)', color: 'var(--danger-text)', fontSize: 13 }}>{loadError} <button onClick={refresh} style={{ ...flowButton, minHeight: 36, padding: '4px 10px', marginLeft: 6 }}>Retry</button></p>}
+    {note && <p role="status" style={{ padding: 12, borderRadius: 10, background: note.startsWith('Added, and') ? 'var(--ok-bg)' : 'var(--warn-bg)', color: note.startsWith('Added, and') ? 'var(--ok-text)' : 'var(--warn-text)', fontSize: 13, margin: '0 0 12px' }}>{note}</p>}
     {problem && <p role="alert" style={{ padding: 12, borderRadius: 10, background: 'var(--danger-bg)', color: 'var(--danger-text)', fontSize: 13, margin: '0 0 12px' }}>{problem}</p>}
 
     <section aria-label={`${labels[kind]} on this ${terms.session}`}>

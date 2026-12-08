@@ -138,3 +138,38 @@ export async function removePerson(org, session, kind, person) {
   if (!data?.length) return { error: { message: noRows } }
   return {}
 }
+
+// ─── Telling volunteers ──────────────────────────────────────────
+
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
+
+/** The email the volunteers added to a session are sent. */
+export function volunteerAddedEmail(session) {
+  const date = session.session_date ? new Date(`${session.session_date}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Europe/London' }) : ''
+  const time = session.start_time ? ` at ${session.start_time.slice(0, 5)}` : ''
+  const where = session.location ? ` at ${esc(session.location)}` : ''
+  return {
+    subject: `You've been added to ${session.title}`,
+    body_html: `<p>Hi {{FirstName}},</p><p>You've been added as a volunteer for <strong>${esc(session.title)}</strong>${date ? ` on ${esc(date)}${time}` : ''}${where}.</p><p>See you there!</p>`,
+  }
+}
+
+/**
+ * Email and push the volunteers just added, the same two messages the
+ * Volunteers page sends. Best effort: the booking has already saved, so a
+ * failed notice is reported back rather than undoing anything. Both
+ * endpoints check the sender's role and re-filter the ids by organisation.
+ */
+export async function notifyVolunteersAdded(org, session, ids) {
+  if (!ids.length) return { sent: false }
+  const { data } = await supabase.auth.getSession()
+  const token = data?.session?.access_token
+  if (!token) return { sent: false }
+  const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body) })
+    .then(r => r.ok).catch(() => false)
+  const results = await Promise.all([
+    post('/api/send-form-email', { type: 'push', event_type: 'STAFF_ADDED_TO_SESSION', target_user_ids: ids, session_id: session.id }),
+    post('/api/send-volunteer-broadcast', { org_id: org.id, channel: 'email', ...volunteerAddedEmail(session), audience: { volunteer_ids: ids }, audience_label: `${session.title} volunteers` }),
+  ])
+  return { sent: results.some(Boolean), emailed: results[1] }
+}
