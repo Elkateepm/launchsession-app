@@ -3405,10 +3405,10 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
     // Weather took Risk assessments' place: risk has its own side-bar link,
     // and the forecast is what people check before heading out.
     // Hidden only when no town is set and this person can't set one.
-    if (!weatherError || ['owner', 'admin'].includes(userProfile?.role)) list.push({ key: 'weather', icon: 'weather', orbitIcon: 'weather', hue: '#0284C7', label: 'Weather', onClick: () => setWeatherOpen(true) })
+    if (!weatherError || ['owner', 'admin'].includes(userProfile?.role)) list.push({ key: 'weather', icon: 'weather', hue: '#0284C7', label: 'Weather', onClick: () => setWeatherOpen(true) })
     if (canEdit('messaging')) list.push({ key: 'message', icon: 'messaging', hue: '#0369A1', label: 'Send a message', onClick: () => go('messaging') })
     if (canEdit('forms')) list.push({ key: 'forms', icon: 'forms', hue: '#B45309', label: 'Send a form', onClick: () => go('forms') })
-    if (hasModule('planner') || hasModule('calendar')) list.push({ key: 'calendar', icon: 'calendar', orbitIcon: 'calendar', hue: '#4338CA', label: 'Calendar', onClick: () => go('calendar') })
+    if (hasModule('planner') || hasModule('calendar')) list.push({ key: 'calendar', icon: 'calendar', hue: '#4338CA', label: 'Calendar', onClick: () => go('calendar') })
     if (canRaiseConcern && !heroHasReports) list.push({ key: 'concern', icon: '🚨', label: 'Report a concern', tone: 'alert', onClick: () => raiseConcern(null) })
     // The accident book lives in the Safeguarding Hub, three clicks from Home.
     // Asked for on the spot by an inspector or a parent, it should be one.

@@ -477,7 +477,7 @@ export function QuickJump({ actions, isMobile, primary, wide = false, columns = 
             transition: 'transform .2s ease, border-color .2s ease, background .2s ease',
           }}
         >
-          <span className="ls-q-ico" aria-hidden="true" style={{ width: 40, height: 40, borderRadius: 12, display: 'grid', placeItems: 'center', fontSize: 19, background: a.tone === 'alert' ? 'var(--danger-bg, #FEE2E2)' : a.hue ? `linear-gradient(135deg, ${withAlpha(a.hue, '24')}, ${withAlpha(a.hue, '10')})` : 'var(--org-a10)', color: a.tone === 'alert' ? 'var(--danger-text, #B91C1C)' : a.hue || 'var(--org-ink)', transition: 'transform .2s ease' }}>{a.orbitIcon ? <OrbitIcon name={a.orbitIcon} size={30} fallback={<Icon name={a.icon} />} /> : <Icon name={a.icon} />}</span>
+          <span className="ls-q-ico" aria-hidden="true" style={{ width: 40, height: 40, borderRadius: 12, display: 'grid', placeItems: 'center', fontSize: 19, background: a.tone === 'alert' ? 'var(--danger-bg, #FEE2E2)' : a.hue ? `linear-gradient(135deg, ${withAlpha(a.hue, '24')}, ${withAlpha(a.hue, '10')})` : 'var(--org-a10)', color: a.tone === 'alert' ? 'var(--danger-text, #B91C1C)' : a.hue || 'var(--org-ink)', transition: 'transform .2s ease' }}><Icon name={a.icon} /></span>
           <span style={{ fontSize: 12, fontWeight: 750, lineHeight: 1.25, color: 'var(--text, #141A2E)' }}>{a.label}</span>
         </button>
   ))
