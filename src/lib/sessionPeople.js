@@ -1,0 +1,175 @@
+// Who is booked on one session, and the edits the session card makes to it.
+//
+// The card writes to the same rows as the session form (lib/sessionSave.js)
+// and the volunteer portal, so the register sees the same people:
+//   young people → attendance, status 'expected'
+//   staff        → session_staff, role 'support' (the lead is set on the form)
+//   volunteers   → session_staff, user_id + role 'volunteer', as the portal books them
+// Older volunteer rows carry volunteer_id instead of user_id; they are read
+// and removed, never written.
+//
+// The same rule as the form: anyone signed in, signed out or marked absent is
+// a record of what happened, so only people who are still just "expected"
+// come off.
+
+import { supabase } from './supabase'
+
+export const KINDS = ['young', 'staff', 'volunteers']
+
+export const isVolunteerRow = row => row.role === 'volunteer' || (!row.user_id && !!row.volunteer_id)
+export const personId = row => row.user_id || row.volunteer_id || null
+
+/** Can this register row come off without losing a record? */
+export const childRemovable = row => !row.status || row.status === 'expected'
+/** Can this team row come off? Not once they have been signed in, and not the lead. */
+export const teamRemovable = (row, session) =>
+  !row.signed_in_at && row.attended !== true && !(row.user_id && row.user_id === session?.lead_staff_id && !isVolunteerRow(row))
+
+/** Per-session staff and volunteer counts from bare session_staff rows. */
+export function teamCounts(rows) {
+  const out = {}
+  for (const r of rows || []) {
+    const c = out[r.session_id] || (out[r.session_id] = { staff: 0, volunteers: 0, staffIds: [], volunteerIds: [] })
+    if (isVolunteerRow(r)) { c.volunteers += 1; if (personId(r)) c.volunteerIds.push(personId(r)) }
+    else { c.staff += 1; if (personId(r)) c.staffIds.push(personId(r)) }
+  }
+  return out
+}
+
+const fullName = c => [c.first_name, c.last_name].filter(Boolean).join(' ').trim()
+
+/**
+ * The roster in display shape. `register` is attendance rows with child_id;
+ * `team` is session_staff rows; `children` and `people` are id → record maps.
+ */
+export function buildRoster({ session, register = [], team = [], children = {}, people = {} }) {
+  const young = register.map(r => {
+    const c = children[r.child_id]
+    return { rowId: r.id, id: r.child_id, name: c ? fullName(c) || 'Unnamed' : 'Not found', sub: c?.group_name || '', status: r.status || 'expected', removable: childRemovable(r) }
+  }).sort((a, b) => a.name.localeCompare(b.name))
+  const teamRows = kind => team.filter(r => (kind === 'volunteers') === isVolunteerRow(r)).map(r => {
+    const id = personId(r), p = people[id]
+    const lead = !isVolunteerRow(r) && !!r.user_id && r.user_id === session?.lead_staff_id
+    return { rowId: r.id, id, name: p?.full_name || (kind === 'volunteers' ? 'Volunteer' : 'Team member'), sub: lead ? 'Lead' : p?.job_title || '', lead, signedIn: !!r.signed_in_at, removable: teamRemovable(r, session) }
+  }).sort((a, b) => (b.lead - a.lead) || a.name.localeCompare(b.name))
+  return { young, staff: teamRows('staff'), volunteers: teamRows('volunteers') }
+}
+
+/** Search across names and the extra line. */
+export function matches(person, query) {
+  const q = (query || '').trim().toLowerCase()
+  if (!q) return true
+  return `${person.name} ${person.sub || ''}`.toLowerCase().includes(q)
+}
+
+/** Everyone who can still be added: not already booked. */
+export function available(options, roster) {
+  const on = new Set(roster.map(p => p.id))
+  return options.filter(o => !on.has(o.id))
+}
+
+// ─── Reading ─────────────────────────────────────────────────────
+
+/** Who is on the session now. Throws if either part cannot be read. */
+export async function loadRoster(org, session) {
+  const [reg, team] = await Promise.all([
+    supabase.from('attendance').select('id, child_id, status').eq('org_id', org.id).eq('session_id', session.id),
+    supabase.from('session_staff').select('id, user_id, volunteer_id, role, attended, signed_in_at').eq('org_id', org.id).eq('session_id', session.id),
+  ])
+  if (reg.error) throw reg.error
+  if (team.error) throw team.error
+  return { register: reg.data || [], team: team.data || [] }
+}
+
+/**
+ * The people who can be picked, from the org's own records: active young
+ * people (with their group), assignable staff (the same list the session form
+ * offers), and active volunteers with an account.
+ */
+export async function loadOptions(org) {
+  const [kids, staff, vols] = await Promise.all([
+    supabase.from('children').select('id, first_name, last_name, group_name').eq('org_id', org.id).eq('active', true).order('first_name'),
+    supabase.rpc('session_assignable_staff'),
+    supabase.from('user_profiles').select('id, full_name, status').eq('org_id', org.id).eq('role', 'volunteer').order('full_name'),
+  ])
+  if (kids.error) throw kids.error
+  let staffList
+  if (staff.error) {
+    // Managers are not allowed the HR-backed list; fall back to the logins.
+    const { data, error } = await supabase.from('user_profiles').select('id, full_name, role, status').eq('org_id', org.id).in('role', ['owner', 'admin', 'manager', 'staff']).order('full_name')
+    if (error) throw error
+    staffList = (data || []).filter(p => p.status !== 'inactive' && p.status !== 'suspended').map(p => ({ id: p.id, name: p.full_name || 'Unnamed', sub: '' }))
+  } else {
+    staffList = (staff.data || []).filter(s => s.is_active && s.user_id).map(s => ({ id: s.user_id, name: s.full_name || 'Unnamed', sub: [s.job_title, s.on_leave_today ? 'On leave today' : ''].filter(Boolean).join(' · '), compliance: s.compliance }))
+  }
+  return {
+    young: (kids.data || []).map(c => ({ id: c.id, name: fullName(c) || 'Unnamed', sub: c.group_name || '', group: c.group_name || '' })),
+    staff: staffList.sort((a, b) => a.name.localeCompare(b.name)),
+    volunteers: (vols.data || []).filter(v => !v.status || v.status === 'active').map(v => ({ id: v.id, name: v.full_name || 'Unnamed volunteer', sub: '' })),
+  }
+}
+
+// ─── Writing ─────────────────────────────────────────────────────
+
+const noRows = 'That did not save. You may not have permission to change who is on this session.'
+
+/** Book people of one kind. Returns { error } on failure. */
+export async function addPeople(org, session, kind, ids) {
+  if (!ids.length) return {}
+  const base = { org_id: org.id, session_id: session.id }
+  const query = kind === 'young'
+    ? supabase.from('attendance').insert(ids.map(child_id => ({ ...base, child_id, status: 'expected' })))
+    : supabase.from('session_staff').insert(ids.map(user_id => ({ ...base, user_id, role: kind === 'volunteers' ? 'volunteer' : 'support' })))
+  const { data, error } = await query.select('id')
+  if (error) return { error }
+  if (!data?.length) return { error: { message: noRows } }
+  return {}
+}
+
+/** Take one person off. Refuses anyone who has a record on the register. */
+export async function removePerson(org, session, kind, person) {
+  if (!person.removable) return { error: { message: kind === 'young' ? 'They are already marked on the register, so they stay as a record.' : 'They have already been signed in, so they stay as a record.' } }
+  const table = kind === 'young' ? 'attendance' : 'session_staff'
+  let query = supabase.from(table).delete().eq('org_id', org.id).eq('session_id', session.id).eq('id', person.rowId)
+  // Checked again in the delete itself, in case they were signed in meanwhile.
+  query = kind === 'young' ? query.or('status.is.null,status.eq.expected') : query.is('signed_in_at', null)
+  const { data, error } = await query.select('id')
+  if (error) return { error }
+  if (!data?.length) return { error: { message: noRows } }
+  return {}
+}
+
+// ─── Telling volunteers ──────────────────────────────────────────
+
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
+
+/** The email the volunteers added to a session are sent. */
+export function volunteerAddedEmail(session) {
+  const date = session.session_date ? new Date(`${session.session_date}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Europe/London' }) : ''
+  const time = session.start_time ? ` at ${session.start_time.slice(0, 5)}` : ''
+  const where = session.location ? ` at ${esc(session.location)}` : ''
+  return {
+    subject: `You've been added to ${session.title}`,
+    body_html: `<p>Hi {{FirstName}},</p><p>You've been added as a volunteer for <strong>${esc(session.title)}</strong>${date ? ` on ${esc(date)}${time}` : ''}${where}.</p><p>See you there!</p>`,
+  }
+}
+
+/**
+ * Email and push the volunteers just added, the same two messages the
+ * Volunteers page sends. Best effort: the booking has already saved, so a
+ * failed notice is reported back rather than undoing anything. Both
+ * endpoints check the sender's role and re-filter the ids by organisation.
+ */
+export async function notifyVolunteersAdded(org, session, ids) {
+  if (!ids.length) return { sent: false }
+  const { data } = await supabase.auth.getSession()
+  const token = data?.session?.access_token
+  if (!token) return { sent: false }
+  const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body) })
+    .then(r => r.ok).catch(() => false)
+  const results = await Promise.all([
+    post('/api/send-form-email', { type: 'push', event_type: 'STAFF_ADDED_TO_SESSION', target_user_ids: ids, session_id: session.id }),
+    post('/api/send-volunteer-broadcast', { org_id: org.id, channel: 'email', ...volunteerAddedEmail(session), audience: { volunteer_ids: ids }, audience_label: `${session.title} volunteers` }),
+  ])
+  return { sent: results.some(Boolean), emailed: results[1] }
+}

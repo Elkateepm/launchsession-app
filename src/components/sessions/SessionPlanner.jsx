@@ -23,6 +23,8 @@ import Hint from '../shared/Hint'
 import ActivityLibrary from './builder/ActivityLibrary'
 import { planSummary } from '../../lib/sessionPlan'
 import { useScrollFade } from '../../hooks/useScrollFade'
+import { PeopleStrip, SessionPeopleSheet, usePeopleAccess } from './SessionPeople'
+import { teamCounts } from '../../lib/sessionPeople'
 
 const SESSION_TYPES = [
   { key: 'activity',  label: 'Activity',  icon: '🏃', color: '#1B9AAA' },
@@ -429,105 +431,6 @@ function SessionForm({ initial, onSave, onCancel, saving, bubbleDefs, org, sessi
     </div>
   )
 }
-
-// ─── VOLUNTEER PANEL ──────────────────────────────────────────
-function VolunteerPanel({ session, org, onClose }) {
-  const [assigned, setAssigned] = useState([])
-  const [allVolunteers, setAllVolunteers] = useState([])
-  const [loading, setLoading] = useState(true)
-  const [saving, setSaving] = useState(null)
-  const [error, setError] = useState('')
-  const [query, setQuery] = useState('')
-  const primary = org?.primary_color || '#1B9AAA'
-  const needed = session.volunteer_limit || 0
-
-  useEffect(() => {
-    if (!session?.id || !org?.id) return
-    Promise.all([
-      supabase.from('session_staff').select('*, volunteer:user_profiles(id,full_name,photo_url,phone)').eq('session_id', session.id).eq('org_id', org.id),
-      supabase.from('user_profiles').select('id,full_name,photo_url,phone').eq('org_id', org.id).eq('role', 'volunteer').eq('status', 'active').order('full_name'),
-    ]).then(([{ data: staff }, { data: vols }]) => {
-      setAssigned(staff || [])
-      setAllVolunteers(vols || [])
-      setLoading(false)
-    })
-  }, [session?.id, org?.id])
-
-  const assignedIds = new Set(assigned.map(a => a.user_id))
-  const unassigned = allVolunteers.filter(v => !assignedIds.has(v.id) && (v.full_name || '').toLowerCase().includes(query.trim().toLowerCase()))
-  const covered = needed === 0 || assigned.length >= needed
-
-  async function saveAssignment(userId, operation, update) {
-    setSaving(userId); setError('')
-    try { const { error: saveError } = await operation(); if (saveError) throw saveError; setAssigned(update) }
-    catch (err) { setError(err.message || 'Could not save. Please try again.') }
-    finally { setSaving(null) }
-  }
-  const addVolunteer = vol => saveAssignment(vol.id, () => supabase.from('session_staff').insert({ session_id: session.id, user_id: vol.id, org_id: org.id, role: 'volunteer', status: 'confirmed' }), prev => [...prev, { user_id: vol.id, status: 'confirmed', volunteer: vol }])
-  const removeVolunteer = row => saveAssignment(row.user_id, () => supabase.from('session_staff').delete().eq('session_id', session.id).eq('user_id', row.user_id).eq('org_id', org.id), prev => prev.filter(a => a.user_id !== row.user_id))
-  const updateStatus = (row, status) => saveAssignment(row.user_id, () => supabase.from('session_staff').update({ status }).eq('session_id', session.id).eq('user_id', row.user_id).eq('org_id', org.id), prev => prev.map(a => a.user_id === row.user_id ? { ...a, status } : a))
-  return <SessionSheet title="Volunteer cover" subtitle={session.title} onClose={onClose} busy={!!saving} width={560} footer={<button onClick={onClose} disabled={!!saving} style={{ ...flowButton, width: '100%', background: primary, borderColor: primary, color: '#fff' }}>Done</button>}>
-    {error && <p role="alert" style={{ padding: 14, background: 'var(--danger-bg)', color: 'var(--danger-text)', borderRadius: 10 }}>{error}</p>}
-    <div style={{ padding: 16, background: covered ? 'var(--ok-bg)' : 'var(--warn-bg)', borderRadius: 12, marginBottom: 20 }}><strong>{assigned.length}{needed ? ` / ${needed}` : ''} volunteers assigned</strong><div style={{ marginTop: 6, fontSize: 13 }}>{covered ? 'Volunteer cover in place' : `${needed - assigned.length} more needed`}</div></div>
-    <input type="search" aria-label="Search volunteers" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search available volunteers…" style={{ ...flowInput, marginBottom: 20 }} />
-          {loading ? (
-            <div style={{ textAlign: 'center', padding: 40, color: 'var(--text-faint)' }}>Loading...</div>
-          ) : (
-            <>
-              <div style={{ marginBottom: 24 }}>
-                <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text, #111)', marginBottom: 12 }}>Assigned ({assigned.length})</div>
-                {assigned.length === 0 ? (
-                  <div style={{ background: 'var(--warn-bg)', borderRadius: 12, padding: 16, textAlign: 'center', border: '1.5px dashed #F5D000' }}>
-                    <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--warn-text)' }}>No volunteers assigned yet</div>
-                    <div style={{ fontSize: 12, color: 'var(--warn-text)', opacity: 0.7, marginTop: 4 }}>Add from the list below</div>
-                  </div>
-                ) : assigned.map(a => (
-                  <div key={a.user_id} style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', padding: '10px 12px', background: a.status === 'confirmed' ? 'var(--ok-bg)' : 'var(--warn-bg)', borderRadius: 12, border: `1.5px solid ${a.status === 'confirmed' ? 'var(--ok-border)' : 'var(--warn-border)'}`, marginBottom: 8 }}>
-                    <div style={{ width: 36, height: 36, borderRadius: 10, background: primary + '22', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', flexShrink: 0 }}>
-                      {a.volunteer?.photo_url ? <SignedImg bucket="staff-photos" src={a.volunteer.photo_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : <span style={{ fontSize: 14, fontWeight: 900, color: 'var(--org-ink)' }}>{(a.volunteer?.full_name || '?')[0]}</span>}
-                    </div>
-                    <div style={{ flex: '1 1 110px', minWidth: 0 }}>
-                      <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text, #111)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{a.volunteer?.full_name || 'Volunteer'}</div>
-                      {a.volunteer?.phone && <div style={{ fontSize: 11, color: 'var(--text3)' }}>{a.volunteer.phone}</div>}
-                    </div>
-                    <select aria-label={`Status for ${a.volunteer?.full_name || 'volunteer'}`} value={a.status || 'pending'} onChange={e => updateStatus(a, e.target.value)} disabled={!!saving}
-                      style={{ minHeight: 44, fontSize: 16, fontWeight: 700, padding: '4px 8px', borderRadius: 8, border: '1.5px solid var(--border)', background: 'var(--surface)', cursor: 'pointer', color: a.status === 'confirmed' ? '#16A34A' : 'var(--warn-text)' }}>
-                      <option value="pending">Pending</option>
-                      <option value="confirmed">Confirmed</option>
-                    </select>
-                    <button aria-label={`Remove ${a.volunteer?.full_name || 'volunteer'}`} onClick={() => removeVolunteer(a)} disabled={!!saving} style={{ width: 44, height: 44, borderRadius: 8, border: '1px solid #FFE5E5', background: 'var(--danger-bg)', cursor: 'pointer', fontSize: 14, color: '#C00', flexShrink: 0 }}>×</button>
-                  </div>
-                ))}
-              </div>
-
-              {unassigned.length > 0 && (
-                <div>
-                  <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text, #111)', marginBottom: 12 }}>Add Volunteers ({unassigned.length} available)</div>
-                  {unassigned.map(v => (
-                    <div key={v.id} style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', padding: '10px 12px', background: 'var(--surface2, #F9FAFB)', borderRadius: 12, border: '1.5px solid var(--border)', marginBottom: 8 }}>
-                      <div style={{ width: 36, height: 36, borderRadius: 10, background: 'var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', flexShrink: 0 }}>
-                        {v.photo_url ? <SignedImg bucket="staff-photos" src={v.photo_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : <span style={{ fontSize: 14, fontWeight: 900, color: 'var(--text3)' }}>{(v.full_name || '?')[0]}</span>}
-                      </div>
-                      <div style={{ flex: 1, fontSize: 13, fontWeight: 700, color: 'var(--text, #111)' }}>{v.full_name}</div>
-                      <button onClick={() => addVolunteer(v)} disabled={!!saving} style={{ minHeight: 44, padding: '6px 14px', borderRadius: 8, border: 'none', background: primary, color: '#fff', fontSize: 12, fontWeight: 800, cursor: 'pointer', flexShrink: 0 }}>
-                        {saving === v.id ? '...' : '+ Add'}
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {allVolunteers.length === 0 && (
-                <div style={{ background: 'var(--info-bg)', borderRadius: 12, padding: 16, textAlign: 'center', border: '1.5px solid var(--info-border)' }}>
-                  <div style={{ fontSize: 13, fontWeight: 700, color: '#0369A1' }}>No volunteers in your workspace yet</div>
-                  <div style={{ fontSize: 12, color: '#0369A1', opacity: 0.7, marginTop: 4 }}>Manage your team in People & HR</div>
-                </div>
-              )}
-            </>
-          )}
-    </SessionSheet>
-}
-
 
 // ── Dual rings, matching the Hub's live session cards ────────────
 // Same geometry, colour semantics and fill language as Hub.jsx's rings so
@@ -1055,7 +958,7 @@ function CardMenu({ status, onView, onEdit, onDuplicate, onDelete, onSaveTemplat
   )
 }
 
-function SessionRowCard({ s, status, counts, volCount, hasReflection, issues, project, onOpenProject, isMobile, onView, onEdit, onDelete, onDuplicate, onSaveTemplate, onVolunteers, onReflect, onOpenRegister, primary, brandGradient, hasRiskAssessment, requests, names, userId, onRequestsChanged, onPlan, onAskFeedback, onReport }) {
+function SessionRowCard({ s, status, counts, volCount, hasReflection, issues, project, onOpenProject, isMobile, onView, onEdit, onDelete, onDuplicate, onSaveTemplate, onVolunteers, onReflect, onOpenRegister, primary, brandGradient, hasRiskAssessment, requests, names, userId, onRequestsChanged, onPlan, onAskFeedback, onReport, staffNames = [], volunteerNames = [], canEditPeople, onPeople }) {
   const [menuOpen, setMenuOpen] = useState(false)
   const terms = useTerms()
   const past = status === 'completed' || status === 'review'
@@ -1082,7 +985,12 @@ function SessionRowCard({ s, status, counts, volCount, hasReflection, issues, pr
       </div>
       <div style={{ position: 'relative', flexShrink: 0 }}><button aria-label={`Actions for ${s.title}`} aria-expanded={menuOpen} onClick={() => setMenuOpen(v => !v)} style={{ ...flowButton, width: 44, padding: 0, border: 0, fontSize: 18 }}>•••</button>{menuOpen && <CardMenu status={status} onClose={() => setMenuOpen(false)} onView={onView} onEdit={onEdit} onDuplicate={onDuplicate} onDelete={onDelete} onSaveTemplate={onSaveTemplate} onAskFeedback={onAskFeedback} onReport={onReport} />}</div>
     </div>
-    <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', padding: '14px 0', marginTop: 10, borderTop: '1px solid var(--border-soft)' }}><MetaStat value={status === 'live' || past ? counts?.signedIn || 0 : counts?.total || 0} label={status === 'live' ? 'signed in' : past ? 'attended' : 'expected'} />{status === 'live' && <MetaStat value={counts?.expected || 0} label="to arrive" />}<MetaStat value={volCount} label={volCount === 1 ? 'volunteer' : 'volunteers'} />{past && <MetaStat value={counts?.absent || 0} label="absent" />}</div>
+    {onPeople ? <PeopleStrip isMobile={isMobile} canEdit={canEditPeople && !past && status !== 'cancelled'} onOpen={onPeople}
+      youngCount={status === 'live' || past ? counts?.signedIn || 0 : counts?.total || 0}
+      youngLabel={status === 'live' ? `of ${counts?.total || 0} signed in` : past ? 'attended' : `${terms.people} expected`}
+      staffNames={staffNames} volunteerNames={volunteerNames} volunteerLimit={s.volunteer_limit || null}
+      extra={past && counts?.absent ? <MetaStat value={counts.absent} label="absent" /> : null} />
+      : <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', padding: '14px 0', marginTop: 10, borderTop: '1px solid var(--border-soft)' }}><MetaStat value={status === 'live' || past ? counts?.signedIn || 0 : counts?.total || 0} label={status === 'live' ? 'signed in' : past ? 'attended' : 'expected'} />{status === 'live' && <MetaStat value={counts?.expected || 0} label="to arrive" />}<MetaStat value={volCount} label={volCount === 1 ? 'volunteer' : 'volunteers'} />{past && <MetaStat value={counts?.absent || 0} label="absent" />}</div>}
     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: issues?.length || needsVols || s.risk_assessment_required ? 12 : 0 }}>{(issues || []).map((issue, i) => <span key={i} style={{ fontSize: 12, color: (REVIEW_TONES[issue.kind] || REVIEW_TONES.admin).color, background: (REVIEW_TONES[issue.kind] || REVIEW_TONES.admin).bg, padding: '5px 8px', borderRadius: 6 }}>{issue.label}</span>)}{!past && needsVols && <StatusPill tone="amber">{s.volunteer_limit - volCount} {s.volunteer_limit - volCount === 1 ? 'volunteer' : 'volunteers'} needed</StatusPill>}{!past && s.risk_assessment_required && !hasRiskAssessment && <StatusPill tone="amber">Risk assessment needed</StatusPill>}</div>
     {!past && status !== 'cancelled' && <VolunteerRequestStrip session={s} requests={requests} names={names} userId={userId} onChanged={onRequestsChanged} full={!!s.volunteer_limit && volCount >= s.volunteer_limit} />}
     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{status !== 'cancelled' && <button onClick={action} style={{ ...flowButton, flex: isMobile ? '1 1 auto' : undefined, background: brandGradient || primary, borderColor: 'transparent', color: '#fff' }}>{actionLabel} →</button>}{onPlan && status !== 'cancelled' && (() => { const p = planSummary(s); return (p.count || !past) ? <button onClick={onPlan} aria-label={p.count ? `Session plan for ${s.title}: ${p.count} activities` : `Build a plan for ${s.title}`} style={flowButton}><Icon name="📋" /> {p.count ? `Plan · ${p.count}` : 'Build plan'}</button> : null })()}{past && onAskFeedback && status !== 'cancelled' && <button onClick={onAskFeedback} aria-label={`Ask the people at ${s.title} how it went`} style={flowButton}><Icon name="📤" /> Ask how it went</button>}<button onClick={onView} aria-label={`View ${terms.session} details for ${s.title}`} style={flowButton}>Details</button>{!isMobile && !past && needsVols && <button onClick={onVolunteers} style={flowButton}>Assign volunteers</button>}</div>
@@ -1138,6 +1046,9 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
 
   const [sessions, setSessions] = useState([])
   const [volCounts, setVolCounts] = useState({})
+  const [teamBySession, setTeamBySession] = useState({}) // session id -> { staffIds, volunteerIds }
+  const [peopleSheet, setPeopleSheet] = useState(null) // { session, kind }
+  const peopleAccess = usePeopleAccess(org, userRole)
   // Volunteers who asked to help from the portal, by session.
   const [volRequests, setVolRequests] = useState({})
   const [attendanceCounts, setAttendanceCounts] = useState({})
@@ -1188,7 +1099,6 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
     return () => clearTimeout(timer)
   }, [savedNote])
   const [saving, setSaving] = useState(false)
-  const [selectedSession, setSelectedSession] = useState(null)
   const [viewingSession, setViewingSession] = useState(null)
   const [templates, setTemplates] = useState([])
   const [templatesLoading, setTemplatesLoading] = useState(true)
@@ -1208,7 +1118,7 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
     if (!orgId) return
     const [{ data: sess }, { data: staff }, { data: refl }, { data: concerns }, { data: raLinks }, { data: projs }, { data: outcomes }, { data: actions }, { data: team }, { data: asks }] = await Promise.all([
       supabase.from('sessions').select('*').eq('org_id', orgId).order('session_date').order('start_time'),
-      supabase.from('session_staff').select('session_id').eq('org_id', orgId),
+      supabase.from('session_staff').select('session_id, user_id, volunteer_id, role').eq('org_id', orgId),
       supabase.from('session_reflections').select('*').eq('org_id', orgId),
       supabase.from('cause_for_concern').select('session_id, status, resolved_at').eq('org_id', orgId),
       supabase.from('risk_assessment_sessions').select('session_id, assessment_id').eq('org_id', orgId),
@@ -1219,9 +1129,11 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
       supabase.from('session_volunteer_requests').select('id, session_id, user_id, created_at').eq('org_id', orgId).eq('status', 'requested').order('created_at'),
     ])
     setSessions(sess || [])
-    const counts = {}
-    ;(staff || []).forEach(r => { counts[r.session_id] = (counts[r.session_id] || 0) + 1 })
-    setVolCounts(counts)
+    // Volunteers and staff counted apart: "volunteers needed" used to count
+    // the lead and support staff as volunteers.
+    const perSession = teamCounts(staff)
+    setTeamBySession(perSession)
+    setVolCounts(Object.fromEntries(Object.entries(perSession).map(([id, c]) => [id, c.volunteers])))
     const askMap = {}
     ;(asks || []).forEach(r => { askMap[r.session_id] = [...(askMap[r.session_id] || []), r] })
     setVolRequests(askMap)
@@ -1860,6 +1772,10 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
                     status={tab === 'needs_review' ? 'review' : sessionPhase(s, clock)} primary={primary} brandGradient={brand.gradient} hasRiskAssessment={!!raSessions[s.id]}
                     counts={attendanceCounts[s.id]}
                     volCount={volCounts[s.id] || 0}
+                    staffNames={(teamBySession[s.id]?.staffIds || []).map(id => memberNames[id] || 'Team member')}
+                    volunteerNames={(teamBySession[s.id]?.volunteerIds || []).map(id => memberNames[id] || 'Volunteer')}
+                    canEditPeople={peopleAccess.team || peopleAccess.young}
+                    onPeople={kind => setPeopleSheet({ session: s, kind })}
                     hasReflection={!!reflections[s.id]}
                     issues={tab === 'needs_review' ? reviewIssuesFor(s) : undefined}
                     project={s.project_id ? projects[s.project_id] : null}
@@ -1870,7 +1786,7 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
                     onDelete={() => handleDelete(s.id)}
                     onDuplicate={() => handleDuplicateSession(s)}
                     onSaveTemplate={() => handleSaveSessionAsTemplate(s)}
-                    onVolunteers={() => setSelectedSession(s)}
+                    onVolunteers={() => setPeopleSheet({ session: s, kind: 'volunteers' })}
                     onReflect={() => setReflectingSession(s)}
                     onOpenRegister={() => onNavigate && onNavigate('registers', { sessionId: s.id, closed: !!s.closed_at, returnTo: 'planner' })}
                     requests={volRequests[s.id]} names={memberNames} userId={session?.user?.id} onRequestsChanged={loadData}
@@ -2033,7 +1949,6 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
       {savedNote && createPortal(<div role="status" style={{ position: 'fixed', zIndex: 10600, left: 16, right: 16, bottom: isMobile ? 'calc(92px + env(safe-area-inset-bottom, 0px))' : 28, display: 'flex', justifyContent: 'center', pointerEvents: 'none' }}>
         <span style={{ maxWidth: 480, padding: '13px 18px', borderRadius: 13, background: 'var(--org-solid)', color: 'var(--org-on-solid)', fontSize: 14, fontWeight: 700, lineHeight: 1.4, boxShadow: '0 12px 34px rgba(15,23,42,.28)' }}>{savedNote}</span>
       </div>, document.body)}
-      {selectedSession && <VolunteerPanel session={selectedSession} org={org} onClose={() => { setSelectedSession(null); loadData() }} />}
       <AnimatePresence>
         {viewingSession && (
           <SessionDetailDrawer
@@ -2044,7 +1959,7 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
             onRisk={() => { setViewingSession(null); if (typeof raSessions[viewingSession.id] === 'string') { onNavigate && onNavigate('risk_assessments', { openAssessmentId: raSessions[viewingSession.id] }) } else { openWizard({ edit: viewingSession, step: 'risk' }) } }}
             onClose={() => setViewingSession(null)}
             onEdit={s => { openWizard({ edit: s }) }}
-            onVolunteers={setSelectedSession}
+            onVolunteers={s => setPeopleSheet({ session: s, kind: 'volunteers' })}
             volCount={volCounts[viewingSession.id] || 0}
             attendanceCounts={attendanceCounts}
             hasReflection={!!reflections[viewingSession.id]}
@@ -2077,6 +1992,11 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
         />
       )}
       </AnimatePresence>
+      {peopleSheet && (
+        <SessionPeopleSheet org={org} session={peopleSheet.session} kind={peopleSheet.kind} access={peopleAccess}
+          past={['completed', 'review'].includes(sessionPhase(peopleSheet.session, clock)) || !!peopleSheet.session.closed_at}
+          onClose={() => setPeopleSheet(null)} onChanged={loadData} />
+      )}
       {reportingSession && (
         <SessionReport
           org={org}

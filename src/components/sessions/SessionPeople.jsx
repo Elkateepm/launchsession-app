@@ -1,0 +1,241 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { format, parseISO } from 'date-fns'
+import SessionSheet, { flowButton, flowInput } from './SessionSheet'
+import { useTerms } from '../../context/OrgContext'
+import { useModuleAccess } from '../../context/ModuleAccessContext'
+import { makeModuleLevel } from '../../lib/moduleAccess'
+import { addPeople, available, buildRoster, loadOptions, loadRoster, matches, notifyVolunteersAdded, removePerson } from '../../lib/sessionPeople'
+
+// Who is coming to a session, from its card: a strip of three counts on the
+// card, and a sheet to see everyone and add or take people off. Storage and
+// the rules on what may come off live in lib/sessionPeople.js.
+
+const STAFF_ROLES = ['owner', 'admin', 'manager', 'staff']
+const initials = name => (name || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase() || '?'
+
+/** What the signed-in person may change, per kind. The database checks again. */
+export function usePeopleAccess(org, userRole) {
+  const { levels } = useModuleAccess()
+  return useMemo(() => {
+    const level = makeModuleLevel(org, levels)
+    const team = STAFF_ROLES.includes(userRole) && level('planner') === 'edit'
+    return { team, young: team && level('registers') === 'edit' }
+  }, [org, levels, userRole])
+}
+
+function Avatars({ names }) {
+  if (!names.length) return null
+  const shown = names.slice(0, 3)
+  return <span aria-hidden="true" style={{ display: 'inline-flex', marginRight: 2 }}>
+    {shown.map((n, i) => <span key={i} title={n} style={{ width: 24, height: 24, borderRadius: 99, marginLeft: i ? -7 : 0, background: 'var(--org-a10)', color: 'var(--org-ink)', border: '2px solid var(--surface)', display: 'grid', placeItems: 'center', fontSize: 9.5, fontWeight: 900 }}>{initials(n)}</span>)}
+    {names.length > 3 && <span style={{ width: 24, height: 24, borderRadius: 99, marginLeft: -7, background: 'var(--surface2)', color: 'var(--text2)', border: '2px solid var(--surface)', display: 'grid', placeItems: 'center', fontSize: 9.5, fontWeight: 900 }}>+{names.length - 3}</span>}
+  </span>
+}
+
+/**
+ * The card's row of people: young people, staff and volunteers, each a
+ * button that opens the sheet at that list.
+ */
+export function PeopleStrip({ youngCount, youngLabel, staffNames = [], volunteerNames = [], volunteerLimit, canEdit, isMobile, onOpen, extra }) {
+  const terms = useTerms()
+  const tile = (kind, value, label, names, need) => (
+    <button key={kind} onClick={() => onOpen(kind)} aria-label={`${value} ${label}. ${canEdit ? 'See, add or remove' : 'See who'}`}
+      style={{ flex: isMobile ? '1 1 0' : '0 1 auto', minWidth: isMobile ? 0 : 150, position: 'relative', minHeight: 56, display: 'flex', alignItems: isMobile ? 'flex-start' : 'center', gap: isMobile ? 4 : 8, padding: isMobile ? '8px 8px 8px 10px' : '8px 12px', borderRadius: 12, border: `1px solid ${need ? 'var(--warn-text)' : 'var(--border)'}`, background: need ? 'var(--warn-bg)' : 'var(--surface2)', color: 'var(--text)', cursor: 'pointer', textAlign: 'left', fontFamily: 'inherit', boxSizing: 'border-box' }}>
+      {!isMobile && <Avatars names={names} />}
+      <span style={{ minWidth: 0, flex: 1 }}>
+        <strong style={{ display: 'block', fontSize: 17, lineHeight: 1.1 }}>{value}</strong>
+        <span style={{ display: 'block', fontSize: 11.5, lineHeight: 1.25, color: 'var(--text3)', fontWeight: 700, ...(isMobile ? {} : { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }) }}>{label}</span>
+      </span>
+      {canEdit && <span aria-hidden="true" style={{ ...(isMobile ? { position: 'absolute', top: 6, right: 6 } : {}), width: 22, height: 22, flexShrink: 0, borderRadius: 99, background: 'var(--org-a10)', color: 'var(--org-ink)', display: 'grid', placeItems: 'center', fontSize: 15, fontWeight: 900 }}>+</span>}
+    </button>
+  )
+  const vols = volunteerNames.length
+  return <div style={{ display: 'flex', gap: 8, flexWrap: isMobile ? 'nowrap' : 'wrap', alignItems: 'stretch', padding: '14px 0', marginTop: 10, borderTop: '1px solid var(--border-soft)' }}>
+    {tile('young', youngCount, youngLabel || `${terms.people} expected`, [], false)}
+    {tile('staff', staffNames.length, terms.Staff, staffNames, false)}
+    {tile('volunteers', volunteerLimit ? `${vols}/${volunteerLimit}` : vols, vols === 1 && !volunteerLimit ? 'Volunteer' : 'Volunteers', volunteerNames, !!volunteerLimit && vols < volunteerLimit && canEdit)}
+    {extra}
+  </div>
+}
+
+function Row({ person, action, busy }) {
+  return <li style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 0', borderBottom: '1px solid var(--border-soft)' }}>
+    <span aria-hidden="true" style={{ width: 36, height: 36, borderRadius: 11, background: 'var(--org-a10)', color: 'var(--org-ink)', display: 'grid', placeItems: 'center', fontSize: 12.5, fontWeight: 900, flexShrink: 0 }}>{initials(person.name)}</span>
+    <span style={{ flex: 1, minWidth: 0 }}>
+      <span style={{ display: 'block', fontSize: 14, fontWeight: 800, overflowWrap: 'anywhere' }}>{person.name}</span>
+      {person.sub && <span style={{ display: 'block', fontSize: 12, color: 'var(--text3)' }}>{person.sub}</span>}
+    </span>
+    {action}
+    {busy && <span className="sr-only">Saving</span>}
+  </li>
+}
+
+const STATUS_WORDS = { signed_in: 'Signed in', signed_out: 'Signed out', absent: 'Absent' }
+
+/**
+ * Everyone on one session, by kind, with add and remove. `onChanged` is
+ * called once, when the sheet closes, if anything changed: the planner's
+ * reload is org-wide and must not run on every tap.
+ */
+export function SessionPeopleSheet({ org, session, kind: startKind = 'young', access, past, onClose, onChanged }) {
+  const terms = useTerms()
+  const [kind, setKind] = useState(startKind)
+  const [rows, setRows] = useState(null)
+  const [options, setOptions] = useState(null)
+  const [loadError, setLoadError] = useState('')
+  const [problem, setProblem] = useState('')
+  const [busy, setBusy] = useState(null)
+  const [picked, setPicked] = useState(() => new Set())
+  const [search, setSearch] = useState('')
+  const [tell, setTell] = useState(true)
+  const [note, setNote] = useState('')
+  const changed = useRef(false)
+  const alive = useRef(true)
+  useEffect(() => () => { alive.current = false }, [])
+
+  const readOnly = past || session.status === 'cancelled'
+  const canEdit = !readOnly && (kind === 'young' ? access.young : access.team)
+
+  const refresh = useCallback(async () => {
+    try {
+      const r = await loadRoster(org, session)
+      if (alive.current) { setRows(r); setLoadError('') }
+    } catch { if (alive.current) setLoadError('Could not load who is on this session. Check your connection and try again.') }
+  }, [org, session])
+
+  useEffect(() => {
+    refresh()
+    loadOptions(org).then(o => { if (alive.current) setOptions(o) })
+      .catch(() => { if (alive.current) setOptions({ young: [], staff: [], volunteers: [], failed: true }) })
+  }, [org, refresh])
+
+  useEffect(() => { setPicked(new Set()); setSearch(''); setProblem(''); setNote('') }, [kind])
+
+  const roster = useMemo(() => {
+    if (!rows) return null
+    const children = Object.fromEntries((options?.young || []).map(o => [o.id, { first_name: o.name, group_name: o.group }]))
+    const people = Object.fromEntries([...(options?.staff || []), ...(options?.volunteers || [])].map(o => [o.id, { full_name: o.name, job_title: o.sub }]))
+    return buildRoster({ session, register: rows.register, team: rows.team, children, people })
+  }, [rows, options, session])
+
+  const close = () => { if (busy) return; if (changed.current) onChanged?.(); onClose() }
+
+  const list = roster?.[kind] || []
+  const choices = useMemo(() => options && roster ? available(options[kind] || [], roster[kind]) : [], [options, roster, kind])
+  const shown = choices.filter(o => matches(o, search))
+  const groups = useMemo(() => {
+    if (kind !== 'young') return []
+    const by = {}
+    for (const c of choices) if (c.group) (by[c.group] = by[c.group] || []).push(c.id)
+    return Object.entries(by).sort(([a], [b]) => a.localeCompare(b))
+  }, [choices, kind])
+
+  const add = async ids => {
+    setBusy('add'); setProblem(''); setNote('')
+    const { error } = await addPeople(org, session, kind, ids)
+    if (!alive.current) return
+    if (error) { setProblem(error.message || 'That did not save. Try again.'); setBusy(null); return }
+    changed.current = true; setPicked(new Set())
+    await refresh()
+    if (kind === 'volunteers' && tell) {
+      const { emailed } = await notifyVolunteersAdded(org, session, ids)
+      if (alive.current) setNote(emailed ? `Added, and emailed ${ids.length === 1 ? 'them' : `all ${ids.length}`} with a push notice.` : 'Added. The email could not be sent, so let them know yourself.')
+    }
+    if (alive.current) setBusy(null)
+  }
+  const remove = async person => {
+    setBusy(person.rowId); setProblem('')
+    const { error } = await removePerson(org, session, kind, person)
+    if (!alive.current) return
+    if (error) setProblem(error.message || 'That did not save. Try again.')
+    else { changed.current = true; await refresh() }
+    setBusy(null)
+  }
+  const toggle = id => setPicked(prev => { const next = new Set(prev); next.has(id) ? next.delete(id) : next.add(id); return next })
+
+  const labels = { young: terms.People, staff: terms.Staff, volunteers: 'Volunteers' }
+  const counts = { young: roster?.young.length ?? '…', staff: roster?.staff.length ?? '…', volunteers: roster?.volunteers.length ?? '…' }
+  const nouns = { young: n => n === 1 ? terms.person : terms.people, staff: () => terms.Staff.toLowerCase(), volunteers: n => n === 1 ? 'volunteer' : 'volunteers' }
+  const date = session.session_date ? format(parseISO(session.session_date), 'EEE d MMM') : ''
+  const time = session.start_time ? ` · ${session.start_time.slice(0, 5)}${session.end_time ? `–${session.end_time.slice(0, 5)}` : ''}` : ''
+  const cap = kind === 'young' ? session.max_capacity : kind === 'volunteers' ? session.volunteer_limit : null
+  const over = cap && list.length + picked.size > cap
+
+  const footer = canEdit && picked.size > 0 ? <div style={{ display: 'grid', gap: 10 }}>
+    {kind === 'volunteers' && <label style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 44, fontSize: 13.5, fontWeight: 700, cursor: 'pointer' }}>
+      <input type="checkbox" checked={tell} onChange={e => setTell(e.target.checked)} style={{ width: 20, height: 20, accentColor: 'var(--org-primary, #1B9AAA)' }} />
+      Email them and send a push notice
+    </label>}
+    <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+    <button onClick={() => setPicked(new Set())} disabled={busy === 'add'} style={flowButton}>Clear</button>
+    <button onClick={() => add([...picked])} disabled={busy === 'add'} style={{ ...flowButton, flex: 1, border: 0, background: 'var(--org-primary, #1B9AAA)', color: 'var(--org-on-primary, #fff)', fontWeight: 900 }}>
+      {busy === 'add' ? 'Adding…' : `Add ${picked.size} ${nouns[kind](picked.size)}`}
+    </button>
+  </div></div> : null
+
+  return <SessionSheet title="Who’s coming" subtitle={`${session.title}${date ? ` · ${date}${time}` : ''}`} onClose={close} busy={!!busy} footer={footer} width={560}>
+    <div role="tablist" aria-label="Kind of person" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4, padding: 4, borderRadius: 12, background: 'var(--surface2)', marginBottom: 16 }}>
+      {['young', 'staff', 'volunteers'].map(k => <button key={k} role="tab" aria-selected={kind === k} onClick={() => setKind(k)}
+        style={{ minHeight: 44, borderRadius: 9, border: 0, cursor: 'pointer', fontFamily: 'inherit', fontSize: 13, fontWeight: 800, padding: '6px 4px', background: kind === k ? 'var(--surface)' : 'transparent', color: kind === k ? 'var(--text)' : 'var(--text3)', boxShadow: kind === k ? '0 1px 3px #0F172A1f' : 'none' }}>
+        {labels[k]} <span style={{ color: 'var(--text3)' }}>{counts[k]}</span>
+      </button>)}
+    </div>
+
+    {loadError && <p role="alert" style={{ padding: 12, borderRadius: 10, background: 'var(--danger-bg)', color: 'var(--danger-text)', fontSize: 13 }}>{loadError} <button onClick={refresh} style={{ ...flowButton, minHeight: 36, padding: '4px 10px', marginLeft: 6 }}>Retry</button></p>}
+    {note && <p role="status" style={{ padding: 12, borderRadius: 10, background: note.startsWith('Added, and') ? 'var(--ok-bg)' : 'var(--warn-bg)', color: note.startsWith('Added, and') ? 'var(--ok-text)' : 'var(--warn-text)', fontSize: 13, margin: '0 0 12px' }}>{note}</p>}
+    {problem && <p role="alert" style={{ padding: 12, borderRadius: 10, background: 'var(--danger-bg)', color: 'var(--danger-text)', fontSize: 13, margin: '0 0 12px' }}>{problem}</p>}
+
+    <section aria-label={`${labels[kind]} on this ${terms.session}`}>
+      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
+        <h3 style={{ fontSize: 14, margin: '0 0 4px' }}>On this {terms.session}{cap ? <span style={{ color: over ? 'var(--warn-text)' : 'var(--text3)', fontWeight: 700 }}> · {list.length} of {cap}{kind === 'volunteers' ? ' places' : ''}</span> : null}</h3>
+      </div>
+      {!roster ? <p style={{ color: 'var(--text3)', fontSize: 13 }}>Loading…</p>
+        : list.length === 0 ? <p style={{ color: 'var(--text3)', fontSize: 13, margin: '6px 0 0' }}>No {labels[kind].toLowerCase()} on this {terms.session} yet.</p>
+        : <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+          {list.map(p => {
+            const person = kind === 'young' ? { ...p, sub: [p.sub, STATUS_WORDS[p.status]].filter(Boolean).join(' · ') } : { ...p, sub: [p.sub, p.signedIn ? 'Signed in' : ''].filter(Boolean).join(' · ') }
+            const action = !canEdit ? null
+              : p.removable ? <button onClick={() => remove(p)} disabled={!!busy} aria-label={`Remove ${p.name}`} style={{ ...flowButton, minWidth: 44, padding: '8px 12px', fontSize: 13, color: 'var(--danger-text)' }}>{busy === p.rowId ? '…' : 'Remove'}</button>
+              : <span style={{ fontSize: 11.5, color: 'var(--text3)', fontWeight: 700, textAlign: 'right', maxWidth: 110 }}>{p.lead ? 'Change on Edit' : 'On the register'}</span>
+            return <Row key={p.rowId} person={person} action={action} busy={busy === p.rowId} />
+          })}
+        </ul>}
+    </section>
+
+    {readOnly && <p style={{ marginTop: 16, fontSize: 12.5, color: 'var(--text3)' }}>{session.status === 'cancelled' ? `This ${terms.session} is cancelled.` : `This ${terms.session} has finished, so who came is a record and stays as it is.`}</p>}
+    {!readOnly && !canEdit && <p style={{ marginTop: 16, fontSize: 12.5, color: 'var(--text3)' }}>You can see who is coming, but your access does not let you change it.</p>}
+
+    {canEdit && <section aria-label={`Add ${labels[kind].toLowerCase()}`} style={{ marginTop: 22 }}>
+      <h3 style={{ fontSize: 14, margin: '0 0 8px' }}>Add {labels[kind].toLowerCase()}</h3>
+      {!options ? <p style={{ color: 'var(--text3)', fontSize: 13 }}>Loading your records…</p> : <>
+        {options.failed && <p role="alert" style={{ fontSize: 13, color: 'var(--danger-text)' }}>Could not load your records. Close this and try again.</p>}
+        {groups.length > 0 && <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
+          {groups.map(([g, ids]) => <button key={g} onClick={() => add(ids)} disabled={!!busy} style={{ ...flowButton, minHeight: 40, padding: '6px 12px', fontSize: 12.5, borderRadius: 99, color: 'var(--org-ink)', background: 'var(--org-a10)', borderColor: 'var(--org-a20)' }}>+ All of {g} · {ids.length}</button>)}
+        </div>}
+        {choices.length > 6 && <input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder={`Search ${labels[kind].toLowerCase()}…`} aria-label={`Search ${labels[kind].toLowerCase()}`} style={{ ...flowInput, marginBottom: 8 }} />}
+        {over && <p role="status" style={{ fontSize: 12.5, color: 'var(--warn-text)', margin: '0 0 8px' }}>That is more than the {cap} {kind === 'volunteers' ? 'volunteer places' : 'places'} set for this {terms.session}.</p>}
+        {choices.length === 0 ? <p style={{ color: 'var(--text3)', fontSize: 13 }}>
+          {kind === 'young' ? `Everyone on your ${terms.people} list is already on this ${terms.session}, or you have none yet.`
+            : kind === 'staff' ? `All your ${terms.Staff.toLowerCase()} with a login are on this ${terms.session}.`
+            : 'All your volunteers with an account are on this session. Approved volunteers without an account are invited from Volunteers first.'}
+        </p> : <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+          {shown.map(o => {
+            const on = picked.has(o.id)
+            return <li key={o.id}>
+              <button onClick={() => toggle(o.id)} aria-pressed={on} disabled={busy === 'add'}
+                style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, minHeight: 52, padding: '6px 8px', margin: '2px 0', borderRadius: 10, border: `1px solid ${on ? 'var(--org-a20)' : 'transparent'}`, background: on ? 'var(--org-a10)' : 'transparent', color: 'var(--text)', cursor: 'pointer', textAlign: 'left', fontFamily: 'inherit' }}>
+                <span aria-hidden="true" style={{ width: 34, height: 34, borderRadius: 10, background: 'var(--surface2)', color: 'var(--text2)', display: 'grid', placeItems: 'center', fontSize: 12, fontWeight: 900, flexShrink: 0 }}>{initials(o.name)}</span>
+                <span style={{ flex: 1, minWidth: 0 }}>
+                  <span style={{ display: 'block', fontSize: 14, fontWeight: 700 }}>{o.name}</span>
+                  {(o.sub || o.compliance === 'expired') && <span style={{ display: 'block', fontSize: 12, color: o.compliance === 'expired' ? 'var(--warn-text)' : 'var(--text3)' }}>{[o.sub, o.compliance === 'expired' ? 'Checks out of date' : ''].filter(Boolean).join(' · ')}</span>}
+                </span>
+                <span aria-hidden="true" style={{ width: 24, height: 24, borderRadius: 7, flexShrink: 0, border: `2px solid ${on ? 'var(--org-primary, #1B9AAA)' : 'var(--border2)'}`, background: on ? 'var(--org-primary, #1B9AAA)' : 'transparent', color: 'var(--org-on-primary, #fff)', display: 'grid', placeItems: 'center', fontSize: 13, fontWeight: 900 }}>{on ? '✓' : ''}</span>
+              </button>
+            </li>
+          })}
+          {shown.length === 0 && <li style={{ color: 'var(--text3)', fontSize: 13, padding: '8px 0' }}>No one matches that search.</li>}
+        </ul>}
+      </>}
+    </section>}
+  </SessionSheet>
+}
