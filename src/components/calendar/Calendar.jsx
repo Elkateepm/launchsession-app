@@ -10,8 +10,10 @@ import { useTerms } from '../../context/OrgContext'
 import SessionSheet, { flowButton } from '../sessions/SessionSheet'
 import OrgPageHero, { orgBrand, heroButtons } from '../shared/OrgPageHero'
 import Orbit from '../orbit/Orbit'
-import OrbitNote from '../orbit/OrbitNote'
 import OrbitIcon from '../orbit/OrbitIcon'
+import { LaunchCard, LaunchChecklist, fixTarget, useLeadName } from './LaunchCheck'
+import { launchChecks, launchSummary, upcomingSessions } from '../../lib/launchCheck'
+import { useSessionRisk, SESSION_RISK_SELECT } from '../riskassessments/SessionRiskRow'
 import {
   KINDS, addDaysIso, addMonthsIso, monthWeeks, weekDays, startOfMonthIso,
   sessionEntries, bookingEntries, deadlineEntries, byDay, staffGap, sessionsToIcs,
@@ -29,7 +31,7 @@ const longDay = (iso) => fmt(iso, { weekday: 'long', day: 'numeric', month: 'lon
 const shortDay = (iso) => fmt(iso, { weekday: 'short', day: 'numeric', month: 'short' })
 const monthTitle = (iso) => fmt(iso, { month: 'long', year: 'numeric' })
 
-const SESSION_COLUMNS = 'id, title, session_date, end_date, start_time, end_time, location, session_type, status, cancelled_at, archived_at, closed_at, max_capacity, volunteer_limit, venue_id, project_id, risk_assessment_required, description'
+const SESSION_COLUMNS = 'id, title, session_date, end_date, start_time, end_time, location, session_type, status, cancelled_at, archived_at, closed_at, max_capacity, volunteer_limit, venue_id, project_id, risk_assessment_required, description, lead_staff_id, min_staff, allow_walk_ins, bubbles'
 
 const ALL_KINDS = Object.keys(KINDS)
 const card = { background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 18, boxShadow: '0 1px 2px #0F172A0d' }
@@ -88,6 +90,7 @@ export default function Calendar({ org, onNavigate, access: accessProp, initialD
   const [sessions, setSessions] = useState([])
   const [loading, setLoading] = useState(true)
   const [staffCounts, setStaffCounts] = useState({})
+  const [staffRows, setStaffRows] = useState({})
   const [riskLinks, setRiskLinks] = useState({})
   const [projects, setProjects] = useState({})
   const [venues, setVenues] = useState([])
@@ -114,14 +117,18 @@ export default function Calendar({ org, onNavigate, access: accessProp, initialD
     if (!background) setLoading(true)
     const [{ data: sess }, { data: staff }, { data: links }, { data: projs }] = await Promise.all([
       supabase.from('sessions').select(SESSION_COLUMNS).eq('org_id', org.id).is('archived_at', null).order('session_date', { ascending: true }),
-      supabase.from('session_staff').select('session_id').eq('org_id', org.id),
+      supabase.from('session_staff').select('session_id, user_id').eq('org_id', org.id),
       supabase.from('risk_assessment_sessions').select('session_id, assessment_id').eq('org_id', org.id),
       supabase.from('projects').select('id, name').eq('org_id', org.id),
     ])
     setSessions(sess || [])
-    const counts = {}
-    ;(staff || []).forEach(r => { counts[r.session_id] = (counts[r.session_id] || 0) + 1 })
+    const counts = {}, rows = {}
+    ;(staff || []).forEach(r => {
+      counts[r.session_id] = (counts[r.session_id] || 0) + 1
+      ;(rows[r.session_id] = rows[r.session_id] || []).push(r)
+    })
     setStaffCounts(counts)
+    setStaffRows(rows)
     const ra = {}
     ;(links || []).forEach(r => { ra[r.session_id] = r.assessment_id })
     setRiskLinks(ra)
@@ -140,19 +147,26 @@ export default function Calendar({ org, onNavigate, access: accessProp, initialD
       .then(({ data }) => setVenues(data || []))
   }, [org?.id])
 
-  // Young people booked on the sessions in view.
-  const idsInView = useMemo(() => sessions
-    .filter(s => s.session_date && s.session_date <= range.to && sessionEndDate(s) >= range.from)
-    .map(s => s.id), [sessions, range])
+  // Orbit's launch check walks through the next few sessions to run.
+  const upcomingList = useMemo(() => upcomingSessions(sessions, { today, isOpen: isOpenPlan, phaseOf: sessionPhase }), [sessions, today])
+
+  // Young people booked on the sessions in view, and on the upcoming ones
+  // Orbit checks, which may be in another month.
+  const idsInView = useMemo(() => [...new Set([
+    ...sessions.filter(s => s.session_date && s.session_date <= range.to && sessionEndDate(s) >= range.from).map(s => s.id),
+    ...upcomingList.map(s => s.id),
+  ])], [sessions, range, upcomingList])
   const idsKey = idsInView.join(',')
+  const [bookedKey, setBookedKey] = useState(null)
   useEffect(() => {
-    if (!org?.id || !idsInView.length) { setBooked({}); return }
+    if (!org?.id || !idsInView.length) { setBooked({}); setBookedKey(idsKey); return }
     let cancelled = false
     supabase.from('attendance').select('session_id').eq('org_id', org.id).in('session_id', idsInView).then(({ data }) => {
       if (cancelled) return
       const counts = {}
       ;(data || []).forEach(r => { counts[r.session_id] = (counts[r.session_id] || 0) + 1 })
       setBooked(counts)
+      setBookedKey(idsKey)
     })
     return () => { cancelled = true }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -224,8 +238,60 @@ export default function Calendar({ org, onNavigate, access: accessProp, initialD
     return c
   }, [sessions, bookings, resourceNames, applications, range])
 
-  // Orbit's reminder: the next session that hasn't started yet.
-  const upcoming = useMemo(() => sessions.find(s => isOpenPlan(s) && s.session_date >= today && sessionPhase(s) === 'upcoming') || null, [sessions, today])
+  // For the upcoming sessions: their risk assessments in full (a draft is not
+  // ready) and their leaders' names. One request each, for at most five.
+  const upcomingKey = upcomingList.map(s => `${s.id}:${s.lead_staff_id || ''}`).join(',')
+  const [launchRisk, setLaunchRisk] = useState({})
+  const [leadNames, setLeadNames] = useState({})
+  const [launchKey, setLaunchKey] = useState(null)
+  useEffect(() => {
+    if (!org?.id || !upcomingList.length) { setLaunchRisk({}); setLeadNames({}); setLaunchKey(upcomingKey); return }
+    let cancelled = false
+    const leads = [...new Set(upcomingList.map(s => s.lead_staff_id).filter(Boolean))]
+    Promise.all([
+      supabase.from('risk_assessment_sessions').select(`session_id, ${SESSION_RISK_SELECT}`).eq('org_id', org.id).in('session_id', upcomingList.map(s => s.id)),
+      leads.length ? supabase.from('user_profiles').select('id, full_name').in('id', leads) : Promise.resolve({ data: [] }),
+    ]).then(([{ data: links }, { data: people }]) => {
+      if (cancelled) return
+      // As useSessionRisk: a live assessment wins, and a session whose only
+      // links are archived counts as having none (null, not missing).
+      const ra = {}
+      ;(links || []).forEach(r => {
+        const a = r.risk_assessments
+        if (!(r.session_id in ra)) ra[r.session_id] = null
+        if (a && !a.archived) ra[r.session_id] = a
+      })
+      setLaunchRisk(ra)
+      const names = {}
+      ;(people || []).forEach(p => { names[p.id] = p.full_name })
+      setLeadNames(names)
+      setLaunchKey(upcomingKey)
+    }).catch(() => { if (!cancelled) setLaunchKey(upcomingKey) })
+    return () => { cancelled = true }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [org?.id, upcomingKey])
+
+  const riskFor = useCallback(id => (id in launchRisk ? launchRisk[id] : riskLinks[id] ? true : null), [launchRisk, riskLinks])
+  const launchItems = useMemo(() => upcomingList.map(s => {
+    const checks = launchChecks(s, { staffRows: staffRows[s.id] || [], expected: booked[s.id] || 0, assessment: riskFor(s.id), leadName: leadNames[s.lead_staff_id] || '', people: terms.people })
+    return { session: s, checks, summary: launchSummary(checks) }
+  }), [upcomingList, staffRows, booked, riskFor, leadNames, terms.people])
+  // Shown once its counts are in, so it never says "nobody's coming" for the
+  // half second before the bookings arrive.
+  const launchLoaded = bookedKey === idsKey && launchKey === upcomingKey
+  const [launchIndex, setLaunchIndex] = useState(0)
+  const launchShown = Math.min(launchIndex, Math.max(0, launchItems.length - 1))
+
+  const fixFor = useCallback((check, s) => {
+    const a = riskFor(s.id)
+    return fixTarget(check, s, { canPlan: access.plan, canRisk: access.risk, assessment: a === true ? { id: riskLinks[s.id] } : a })
+  }, [riskFor, riskLinks, access.plan, access.risk])
+  const fixCheck = (check, s) => {
+    const target = fixFor(check, s)
+    if (!target) return
+    setOpenSession(null)
+    onNavigate?.(target[0], target[1])
+  }
 
   const nextUp = useMemo(() => {
     const live = sessions.find(s => isOpenPlan(s) && sessionPhase(s) === 'live')
@@ -377,13 +443,9 @@ export default function Calendar({ org, onNavigate, access: accessProp, initialD
           )}
         </div>
 
-        {upcoming && !focus && (
-          <div style={{ ...card, padding: isMobile ? 12 : 14, marginBottom: 14 }}>
-            <OrbitNote mood="excited" size={isMobile ? 48 : 56} compact={isMobile}
-              title={`Your next ${terms.session} is ready for launch!`}
-              text={`${upcoming.title} · ${longDay(upcoming.session_date)}${upcoming.start_time ? ` at ${upcoming.start_time.slice(0, 5)}` : ''}`}
-              action="Open it" onAction={() => setOpenSession(upcoming)} />
-          </div>
+        {launchItems.length > 0 && launchLoaded && !focus && (
+          <LaunchCard items={launchItems} index={launchShown} onStep={setLaunchIndex} today={today} terms={terms} mobile={isMobile}
+            onOpen={setOpenSession} onFix={fixCheck} canFix={(c, s) => !!fixFor(c, s)} />
         )}
 
         <div style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', gap: 14, alignItems: 'flex-start' }}>
@@ -405,6 +467,8 @@ export default function Calendar({ org, onNavigate, access: accessProp, initialD
         <SessionDetails
           session={openSession} org={org} today={today} access={access}
           staffCount={staffCounts[openSession.id] || 0} bookedCount={booked[openSession.id] || 0}
+          staffRows={staffRows[openSession.id] || []} leadName={leadNames[openSession.lead_staff_id] || ''}
+          fixFor={check => fixFor(check, openSession)} onFix={check => fixCheck(check, openSession)}
           assessmentId={riskLinks[openSession.id] || null} project={openSession.project_id ? projects[openSession.project_id] : null}
           bookings={bookings.filter(b => b.session_id === openSession.id && !['cancelled', 'rejected', 'declined'].includes(b.status))}
           onClose={() => setOpenSession(null)}
@@ -672,9 +736,15 @@ function PlanChooser({ date, access, onClose, onChoose }) {
 }
 
 // ── One session, and where to go with it ────────────────────────────────────
-function SessionDetails({ session: s, today, access, staffCount, bookedCount, assessmentId, project, bookings, onClose, onNavigate }) {
+function SessionDetails({ session: s, org, today, access, staffCount, bookedCount, staffRows = [], leadName, assessmentId, project, bookings, fixFor, onFix, onClose, onNavigate }) {
   const terms = useTerms()
   const phase = sessionPhase(s)
+  // Orbit's pre-launch check, for anything still to run: the same checks as
+  // the Calendar card, with the risk assessment loaded in full.
+  const launching = phase === 'upcoming' || phase === 'live'
+  const [assessment] = useSessionRisk(launching ? s.id : null, org?.id)
+  const lead = useLeadName(launching ? s.lead_staff_id : null, leadName)
+  const checks = launching ? launchChecks(s, { staffRows, expected: bookedCount, assessment: assessment === undefined ? (assessmentId ? true : null) : assessment, leadName: lead, people: terms.people }) : []
   const meta = sessionTypeMeta(s.session_type)
   const end = sessionEndDate(s)
   const onTheDay = s.session_date <= today && end >= today
@@ -696,7 +766,7 @@ function SessionDetails({ session: s, today, access, staffCount, bookedCount, as
     project && { label: 'Project', value: project.name, go: () => onNavigate('projects', { projectId: project.id }) },
     access.risk && (assessmentId
       ? { label: 'Risk assessment', value: 'Linked', go: () => onNavigate('risk_assessments', { openAssessmentId: assessmentId }) }
-      : s.risk_assessment_required && stillToRun && { label: 'Risk assessment', value: 'Needed, none linked yet', tone: 'warn', go: () => onNavigate('planner', { editSessionId: s.id }) }),
+      : s.risk_assessment_required && stillToRun && !launching && { label: 'Risk assessment', value: 'Needed, none linked yet', tone: 'warn', go: () => onNavigate('planner', { editSessionId: s.id }) }),
     access.bookings && bookings.length > 0 && { label: 'Room & kit', value: `${bookings.length} booking${bookings.length === 1 ? '' : 's'}`, go: () => onNavigate('resource_booking') },
     access.planner && { label: 'Staff, reflection and more', value: `Open in ${terms.Sessions}`, go: () => onNavigate('planner', { viewSessionId: s.id }) },
   ].filter(Boolean)
@@ -708,6 +778,7 @@ function SessionDetails({ session: s, today, access, staffCount, bookedCount, as
         {primaryAction && <button onClick={primaryAction.go} style={{ ...flowButton, flex: 2, background: 'var(--org-solid, var(--org-primary))', borderColor: 'transparent', color: 'var(--org-on-solid, #fff)' }}>{primaryAction.label} →</button>}
         {!primaryAction && !access.plan && <button onClick={onClose} style={{ ...flowButton, flex: 1 }}>Close</button>}
       </div>}>
+      {launching && <LaunchChecklist checks={checks} summary={launchSummary(checks)} terms={terms} onFix={onFix} canFix={c => !!fixFor?.(c)} />}
       <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) minmax(0,1fr)', gap: 10, marginBottom: 16 }}>
         <Fact label="When" value={when} />
         <Fact label="Time" value={timeRange(s.start_time, s.end_time) || 'To be confirmed'} />
