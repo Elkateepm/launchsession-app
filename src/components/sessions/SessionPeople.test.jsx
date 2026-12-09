@@ -29,6 +29,7 @@ jest.mock('../../lib/supabase', () => {
     const state = { filters: [], op: 'select' }
     const q = {
       select: () => q, order: () => q,
+      maybeSingle: () => Promise.resolve(run(table, state)).then(r => ({ ...r, data: (r.data || [])[0] || null })),
       eq: (k, v) => { state.filters.push(r => r[k] === v); return q },
       in: (k, v) => { state.filters.push(r => v.includes(r[k])); return q },
       is: (k, v) => { state.filters.push(r => (r[k] ?? null) === v); return q },
@@ -40,7 +41,15 @@ jest.mock('../../lib/supabase', () => {
     }
     return q
   }
-  const rpc = (name, args) => name === 'save_paper_register'
+  const rpc = (name, args) => name === 'correct_session_headcount'
+    ? Promise.resolve((() => {
+      if (mockFail.rpc) return { data: null, error: mockFail.rpc }
+      mockWrites.push(['rpc', name, args])
+      const row = { session_id: args.p_session, org_id: 'o1', new_count: args.p_new, returning_count: args.p_returning, corrected_at: '2026-12-09T10:00:00Z' }
+      mockDb.session_headcounts = [row]
+      return { data: row, error: null }
+    })())
+    : name === 'save_paper_register'
     ? Promise.resolve(mockFail.rpc ? { data: null, error: mockFail.rpc } : (mockWrites.push(['rpc', name, args]), { data: { rows: args.p_entries.map(e => ({ child_id: e.child_id, status: e.status })) }, error: null }))
     : Promise.resolve(name === 'session_assignable_staff'
     ? { data: [{ user_id: 'lead', full_name: 'Sam Taylor', job_title: 'Session lead', is_active: true }, { user_id: 's2', full_name: 'Aisha Rahman', job_title: 'Youth worker', is_active: true }, { user_id: null, full_name: 'No Login', is_active: true }], error: null }
@@ -62,6 +71,7 @@ beforeEach(() => {
   mockFail.update = null
   mockFail.rpc = null
   mockDb.sessions = [{ id: 's1', org_id: 'o1', allow_walk_ins: false }]
+  mockDb.session_headcounts = []
   mockDb.children = [
     { id: 'c1', org_id: 'o1', first_name: 'Mia', last_name: 'Ogundimu', group_name: 'Scouts', active: true },
     { id: 'c2', org_id: 'o1', first_name: 'Kai', last_name: 'Nakamura', group_name: 'Scouts', active: true },
@@ -326,4 +336,55 @@ test('managers (no after-session access) and cancelled sessions cannot correct',
   open({ past: true, access: afterAccess, session: { ...session, status: 'cancelled' } })
   expect(await screen.findByText(/is cancelled/)).toBeInTheDocument()
   expect(screen.queryByText('Correcting after the session')).toBeNull()
+})
+
+// ─── Headcounts at the door ──────────────────────────────────────
+
+test('a headcount shows on the young people list, without names', async () => {
+  mockDb.session_headcounts = [{ session_id: 's1', org_id: 'o1', new_count: 15, returning_count: 27 }]
+  open()
+  expect(await screen.findByText('42 counted at the door')).toBeInTheDocument()
+  expect(screen.getByText(/15 new · 27 returning, without names/)).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Correct' })).toBeNull()
+})
+
+test('after the session, a headcount can be added as a correction', async () => {
+  open({ past: true, access: afterAccess, session: { ...session, allow_walk_ins: true, closed_at: '2026-12-08T18:00:00Z' } })
+  expect(await screen.findByText(/Nobody was counted at the door/)).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Add a headcount' }))
+  fireEvent.change(screen.getByLabelText('New'), { target: { value: '15' } })
+  fireEvent.change(screen.getByLabelText('Returning'), { target: { value: '27' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save headcount' }))
+  await waitFor(() => expect(mockWrites).toContainEqual(['rpc', 'correct_session_headcount', { p_session: 's1', p_new: 15, p_returning: 27, p_was_new: 0, p_was_returning: 0 }]))
+  expect(await screen.findByText('42 counted at the door')).toBeInTheDocument()
+  expect(screen.getByText(/Corrected after the session/)).toBeInTheDocument()
+  expect(screen.getByText('Headcount saved: 42 counted at the door.')).toBeInTheDocument()
+})
+
+test('a correction sends the counts it was shown, and a bad number is refused', async () => {
+  mockDb.session_headcounts = [{ session_id: 's1', org_id: 'o1', new_count: 15, returning_count: 27 }]
+  open({ past: true, access: afterAccess })
+  fireEvent.click(await screen.findByRole('button', { name: 'Correct' }))
+  fireEvent.change(screen.getByLabelText('New'), { target: { value: '-2' } })
+  expect(screen.getByRole('button', { name: 'Save headcount' })).toBeDisabled()
+  expect(screen.getByRole('alert')).toHaveTextContent(/whole number/)
+  fireEvent.change(screen.getByLabelText('New'), { target: { value: '16' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save headcount' }))
+  await waitFor(() => expect(mockWrites).toContainEqual(['rpc', 'correct_session_headcount', { p_session: 's1', p_new: 16, p_returning: 27, p_was_new: 15, p_was_returning: 27 }]))
+})
+
+test('a headcount changed on another device is reported, not overwritten', async () => {
+  mockDb.session_headcounts = [{ session_id: 's1', org_id: 'o1', new_count: 1, returning_count: 0 }]
+  mockFail.rpc = { code: '40001', message: 'Headcount changed' }
+  open({ past: true, access: afterAccess })
+  fireEvent.click(await screen.findByRole('button', { name: 'Correct' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Save headcount' }))
+  expect(await screen.findByText(/changed on another device/)).toBeInTheDocument()
+})
+
+test('without after-session access a headcount is shown, not changeable', async () => {
+  mockDb.session_headcounts = [{ session_id: 's1', org_id: 'o1', new_count: 2, returning_count: 3 }]
+  open({ past: true, access: { team: true, young: true, afterTeam: false, afterYoung: false } })
+  expect(await screen.findByText('5 counted at the door')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Correct' })).toBeNull()
 })

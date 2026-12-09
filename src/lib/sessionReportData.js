@@ -1,4 +1,5 @@
 import { supabase } from './supabase'
+import { loadHeadcount } from './headcount'
 
 // Reads everything the one-session report needs. Each read is scoped to the
 // organisation as well as the session, and RLS still decides what comes back:
@@ -25,7 +26,7 @@ export async function loadSessionReport(orgId, sessionId) {
   if (att.error) throw new Error('The register for this session could not be read.')
   const session = sess.data
 
-  const [staff, refl, actions, outcomes, subs, injuries, concerns, project] = await Promise.all([
+  const [staff, refl, actions, outcomes, subs, injuries, concerns, project, headcount] = await Promise.all([
     optional(supabase.from('session_staff').select('user_id, volunteer_id, role, attended').eq('org_id', orgId).eq('session_id', sessionId)),
     optional(supabase.from('session_reflections').select('*').eq('org_id', orgId).eq('session_id', sessionId).maybeSingle()),
     optional(supabase.from('session_follow_up_actions').select('*').eq('org_id', orgId).eq('session_id', sessionId).order('due_date')),
@@ -36,6 +37,7 @@ export async function loadSessionReport(orgId, sessionId) {
     session.project_id
       ? optional(supabase.from('projects').select('id, name').eq('org_id', orgId).eq('id', session.project_id).maybeSingle())
       : { data: null },
+    loadHeadcount(orgId, sessionId),
   ])
 
   const staffRows = staff.data || []
@@ -54,6 +56,7 @@ export async function loadSessionReport(orgId, sessionId) {
     session,
     project: project.data || null,
     attendance: att.data || [],
+    headcount,
     staff: staffRows,
     people: people.data || [],
     volunteers: volunteers.data || [],

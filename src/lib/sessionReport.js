@@ -11,6 +11,7 @@
 //   incidents and no safeguarding flag, so it can go to a funder or partner;
 // - the internal copy adds names, follow-up owners and incident counts.
 
+import { headcountTotal, headcountWords } from './headcountRules'
 import { normalisePlan, withTimes, kindOf } from './sessionPlan'
 import { londonDate } from './sessionPhase'
 
@@ -136,6 +137,7 @@ export function buildSessionReport(data, { terms = {}, includeNames = false, tod
   const t = { session: 'session', Session: 'Session', people: 'young people', People: 'Young People', ...terms }
   const { session = {}, project = null, attendance = [], reflection = null, actions = [], outcomes = [], submissions = [], forms = [], injuries = 0, concerns = 0 } = data || {}
   const att = attendanceSummary(attendance)
+  const counted = headcountTotal(data?.headcount)
   const team = teamList(data || {})
   const owners = data?.people || []
   const plan = withTimes(normalisePlan(session.plan), session.start_time)
@@ -149,9 +151,10 @@ export function buildSessionReport(data, { terms = {}, includeNames = false, tod
   glance.push(`${t.Session} held ${when}${where ? ` at ${where}` : ''}${project?.name ? `, part of ${project.name}` : ''}.`)
   if (att.booked) {
     glance.push(`${plural(att.present, t.person || 'person', t.people)} attended out of ${att.booked} expected${att.rate != null ? ` (${att.rate}%)` : ''}.`)
-  } else {
+  } else if (!counted) {
     glance.push(`No register was taken for this ${t.session}.`)
   }
+  if (counted) glance.push(`${counted} counted at the door without names (${data.headcount.new} new, ${data.headcount.returning} returning)${att.present ? `, as well as the ${att.present} signed in by name` : ''}.${data.headcount.correctedAt ? ' The headcount was corrected after the session.' : ''}`)
   if (reflection?.overall_rating) glance.push(`The ${t.session} lead rated it ${reflection.overall_rating} out of 5 (${SCORE[reflection.overall_rating]}).`)
   else glance.push(`The ${t.session} lead has not written a reflection yet.`)
   const replyCount = feedback.reduce((s, f) => s + f.replies, 0)
@@ -161,7 +164,8 @@ export function buildSessionReport(data, { terms = {}, includeNames = false, tod
     title: 'At a glance',
     prose: glance,
     figures: [
-      { label: `${t.People} attended`, value: String(att.present) },
+      { label: `${t.People} attended`, value: String(att.present + counted), note: counted ? `${counted} counted at the door` : undefined },
+      counted > 0 && { label: 'New at the door', value: String(data.headcount.new), note: `${data.headcount.returning} returning` },
       att.rate != null && { label: 'Attendance', value: `${att.rate}%`, note: `${att.booked} expected` },
       team.length > 0 && { label: 'Team on the day', value: String(team.length) },
       reflection?.overall_rating ? { label: 'Lead rating', value: `${reflection.overall_rating}/5` } : null,
@@ -308,6 +312,7 @@ export function sessionReportText(data, { terms = {} } = {}) {
   const att = attendanceSummary(data?.attendance || [])
   const lines = [`${clean(session.title) || `${t.Session} report`} · ${longDate(session.session_date)}`]
   if (att.booked) lines.push(`Attendance: ${att.present} of ${att.booked} ${t.people}${att.rate != null ? ` (${att.rate}%)` : ''}`)
+  if (headcountTotal(data?.headcount)) lines.push(`Counted at the door: ${headcountTotal(data.headcount)} (${headcountWords(data.headcount)})`)
   if (reflection?.overall_rating) lines.push(`Lead rating: ${reflection.overall_rating}/5`)
   if (clean(reflection?.what_went_well)) lines.push(`Went well: ${clean(reflection.what_went_well)}`)
   if (clean(reflection?.what_could_improve)) lines.push(`To change: ${clean(reflection.what_could_improve)}`)

@@ -25,6 +25,7 @@ import { planSummary } from '../../lib/sessionPlan'
 import { useScrollFade } from '../../hooks/useScrollFade'
 import { PeopleStrip, SessionPeopleSheet, usePeopleAccess } from './SessionPeople'
 import { teamCounts, youngTile } from '../../lib/sessionPeople'
+import { headcountTotal, loadHeadcounts } from '../../lib/headcount'
 
 const SESSION_TYPES = [
   { key: 'activity',  label: 'Activity',  icon: '🏃', color: '#1B9AAA' },
@@ -478,7 +479,7 @@ function SessionDetailDrawer({ session, org, onClose, onEdit, onVolunteers, volC
   const timeLabel = session.start_time ? `${session.start_time.slice(0, 5)}${session.end_time ? ` – ${session.end_time.slice(0, 5)}` : ''}` : 'Time to be confirmed'
   return <SessionSheet title={session.title} subtitle={`${phase === 'live' ? 'Live now' : phase.charAt(0).toUpperCase() + phase.slice(1)} · ${dateLabel}`} onClose={onClose}
     footer={<div style={{ display: 'flex', gap: 8 }}><button onClick={() => { onEdit(session); onClose() }} style={{ ...flowButton, flex: 1 }}>Edit details</button>{phase !== 'cancelled' && <button onClick={() => { if (phase === 'draft') onEdit(session); else onOpenRegister(session); onClose() }} style={{ ...flowButton, flex: 2, background: primary, color: '#fff', borderColor: primary }}>{phase === 'draft' ? 'Continue planning' : isPast ? 'View register' : 'Open register →'}</button>}</div>}>
-    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: 16, background: 'var(--surface2)', border: '1px solid var(--border)', borderRadius: 12, marginBottom: 20 }}><div><div style={{ color: 'var(--text3)', fontSize: 12, marginBottom: 5 }}>Attendance</div><strong style={{ fontSize: 22 }}>{phase === 'live' || isPast ? ac.signedIn : ac.total}</strong><span style={{ color: 'var(--text3)', fontSize: 13 }}> {phase === 'live' ? 'signed in' : isPast ? 'attended' : 'expected'}</span></div><span style={{ fontSize: 13, color: 'var(--text3)' }}>{ac.total ? `${ac.total} on the register` : 'No one added yet'}</span></div>
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: 16, background: 'var(--surface2)', border: '1px solid var(--border)', borderRadius: 12, marginBottom: 20 }}><div><div style={{ color: 'var(--text3)', fontSize: 12, marginBottom: 5 }}>Attendance</div><strong style={{ fontSize: 22 }}>{phase === 'live' || isPast ? ac.signedIn + (ac.counted || 0) : ac.total}</strong><span style={{ color: 'var(--text3)', fontSize: 13 }}> {phase === 'live' ? 'signed in' : isPast ? 'attended' : 'expected'}</span></div><span style={{ fontSize: 13, color: 'var(--text3)' }}>{[ac.total ? `${ac.total} on the register` : ac.counted ? '' : 'No one added yet', ac.counted ? `${ac.counted} counted at the door` : ''].filter(Boolean).join(' · ')}</span></div>
     {project && <button onClick={() => onOpenProject(project)} style={{ ...flowButton, width: '100%', textAlign: 'left', marginBottom: 14 }}>Project: {project.name} →</button>}
           {/* Key facts as a compact 2-up grid rather than one row each */}
           <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) minmax(0,1fr)', gap: 10, marginBottom: 14 }}>
@@ -986,11 +987,11 @@ function SessionRowCard({ s, status, counts, volCount, hasReflection, issues, pr
       <div style={{ position: 'relative', flexShrink: 0 }}><button aria-label={`Actions for ${s.title}`} aria-expanded={menuOpen} onClick={() => setMenuOpen(v => !v)} style={{ ...flowButton, width: 44, padding: 0, border: 0, fontSize: 18 }}>•••</button>{menuOpen && <CardMenu status={status} onClose={() => setMenuOpen(false)} onView={onView} onEdit={onEdit} onDuplicate={onDuplicate} onDelete={onDelete} onSaveTemplate={onSaveTemplate} onAskFeedback={onAskFeedback} onReport={onReport} />}</div>
     </div>
     {onPeople ? <PeopleStrip isMobile={isMobile} canEdit={status !== 'cancelled' && (past ? canEditAfter : canEditPeople)} past={past} onOpen={onPeople}
-      {...(() => { const t = youngTile({ count: { total: counts?.total || 0, signedIn: counts?.signedIn || 0 }, walkIn: !!s.allow_walk_ins, phase: status === 'live' ? 'live' : past ? 'past' : 'upcoming', terms }); return { youngCount: t.value, youngLabel: t.label } })()}
+      {...(() => { const t = youngTile({ count: { total: counts?.total || 0, signedIn: counts?.signedIn || 0, counted: counts?.counted || 0 }, walkIn: !!s.allow_walk_ins, phase: status === 'live' ? 'live' : past ? 'past' : 'upcoming', terms }); return { youngCount: t.value, youngLabel: t.label } })()}
       walkIn={!!s.allow_walk_ins && !past}
       staffNames={staffNames} volunteerNames={volunteerNames} volunteerLimit={s.volunteer_limit || null}
       extra={past && counts?.absent ? <MetaStat value={counts.absent} label="absent" /> : null} />
-      : <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', padding: '14px 0', marginTop: 10, borderTop: '1px solid var(--border-soft)' }}><MetaStat value={status === 'live' || past ? counts?.signedIn || 0 : counts?.total || 0} label={status === 'live' ? 'signed in' : past ? 'attended' : 'expected'} />{status === 'live' && <MetaStat value={counts?.expected || 0} label="to arrive" />}<MetaStat value={volCount} label={volCount === 1 ? 'volunteer' : 'volunteers'} />{past && <MetaStat value={counts?.absent || 0} label="absent" />}</div>}
+      : <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', padding: '14px 0', marginTop: 10, borderTop: '1px solid var(--border-soft)' }}><MetaStat value={status === 'live' || past ? (counts?.signedIn || 0) + (counts?.counted || 0) : counts?.total || 0} label={status === 'live' ? 'signed in' : past ? 'attended' : 'expected'} />{status === 'live' && <MetaStat value={counts?.expected || 0} label="to arrive" />}<MetaStat value={volCount} label={volCount === 1 ? 'volunteer' : 'volunteers'} />{past && <MetaStat value={counts?.absent || 0} label="absent" />}</div>}
     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: issues?.length || needsVols || s.risk_assessment_required ? 12 : 0 }}>{(issues || []).map((issue, i) => <span key={i} style={{ fontSize: 12, color: (REVIEW_TONES[issue.kind] || REVIEW_TONES.admin).color, background: (REVIEW_TONES[issue.kind] || REVIEW_TONES.admin).bg, padding: '5px 8px', borderRadius: 6 }}>{issue.label}</span>)}{!past && needsVols && <StatusPill tone="amber">{s.volunteer_limit - volCount} {s.volunteer_limit - volCount === 1 ? 'volunteer' : 'volunteers'} needed</StatusPill>}{!past && s.risk_assessment_required && !hasRiskAssessment && <StatusPill tone="amber">Risk assessment needed</StatusPill>}</div>
     {!past && status !== 'cancelled' && <VolunteerRequestStrip session={s} requests={requests} names={names} userId={userId} onChanged={onRequestsChanged} full={!!s.volunteer_limit && volCount >= s.volunteer_limit} />}
     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{status !== 'cancelled' && <button onClick={action} style={{ ...flowButton, flex: isMobile ? '1 1 auto' : undefined, background: brandGradient || primary, borderColor: 'transparent', color: '#fff' }}>{actionLabel} →</button>}{onPlan && status !== 'cancelled' && (() => { const p = planSummary(s); return (p.count || !past) ? <button onClick={onPlan} aria-label={p.count ? `Session plan for ${s.title}: ${p.count} activities` : `Build a plan for ${s.title}`} style={flowButton}><Icon name="📋" /> {p.count ? `Plan · ${p.count}` : 'Build plan'}</button> : null })()}{past && onAskFeedback && status !== 'cancelled' && <button onClick={onAskFeedback} aria-label={`Ask the people at ${s.title} how it went`} style={flowButton}><Icon name="📤" /> Ask how it went</button>}<button onClick={onView} aria-label={`View ${terms.session} details for ${s.title}`} style={flowButton}>Details</button>{!isMobile && !past && needsVols && <button onClick={onVolunteers} style={flowButton}>Assign volunteers</button>}</div>
@@ -1170,7 +1171,10 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
     // Attendance counts per session (for progress bars + Children Expected stat)
     const sessionIds = (sess || []).map(s => s.id)
     if (sessionIds.length > 0) {
-      const { data: att } = await supabase.from('attendance').select('session_id, status').in('session_id', sessionIds)
+      const [{ data: att }, heads] = await Promise.all([
+        supabase.from('attendance').select('session_id, status').in('session_id', sessionIds),
+        loadHeadcounts(orgId, sessionIds),
+      ])
       const acMap = {}
       ;(att || []).forEach(a => {
         if (!acMap[a.session_id]) acMap[a.session_id] = { total: 0, signedIn: 0, absent: 0, expected: 0 }
@@ -1178,6 +1182,13 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
         if (a.status === 'signed_in' || a.status === 'signed_out') acMap[a.session_id].signedIn += 1
         else if (a.status === 'absent') acMap[a.session_id].absent += 1
         else acMap[a.session_id].expected += 1
+      })
+      // Counted at the door without names (headcounts): kept apart from the
+      // register so the attendance rate stays about the people expected.
+      Object.entries(heads).forEach(([id, h]) => {
+        if (!acMap[id]) acMap[id] = { total: 0, signedIn: 0, absent: 0, expected: 0 }
+        acMap[id].counted = headcountTotal(h)
+        acMap[id].headcount = h
       })
       setAttendanceCounts(acMap)
     } else {
@@ -1523,11 +1534,12 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
 
   // ── Last-7-days summary, from data already loaded ──
   const summary7 = React.useMemo(() => {
-    let attended = 0, noShows = 0, expectedTotal = 0
+    let attended = 0, counted = 0, noShows = 0, expectedTotal = 0
     past7DaysSessions.forEach(s => {
       const c = attendanceCounts[s.id]
       if (!c) return
       attended += c.signedIn
+      counted += c.counted || 0
       noShows += c.absent
       expectedTotal += c.total
     })
@@ -1535,7 +1547,7 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
       completed: past7DaysSessions.length,
       attendancePct: expectedTotal > 0 ? Math.round((attended / expectedTotal) * 100) : 0,
       noShows,
-      reached: attended,
+      reached: attended + counted,
     }
   }, [past7DaysSessions, attendanceCounts])
   // ── PLANNING OR EDITING A SESSION ──

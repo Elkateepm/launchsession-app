@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { format, parseISO } from 'date-fns'
 import SessionSheet, { flowButton, flowInput } from './SessionSheet'
 import { useTerms } from '../../context/OrgContext'
+import { correctHeadcount, countProblem, headcountTotal, headcountWords, loadHeadcount, showTally } from '../../lib/headcount'
 import { useModuleAccess } from '../../context/ModuleAccessContext'
 import { makeModuleLevel } from '../../lib/moduleAccess'
 import { AFTER_ROLES, addAfter, addPeople, afterDefaults, afterTimesProblem, available, buildRoster, childMarkable, loadOptions, loadRoster, matches, notifyVolunteersAdded, removePerson, setWalkIn, teamMarkable } from '../../lib/sessionPeople'
@@ -92,6 +93,59 @@ function WalkInCard({ on, canEdit, busy, onToggle, terms }) {
   </button>
 }
 
+/**
+ * People counted at the door without names (lib/headcount.js). Before or
+ * during the session it only shows the numbers: the tally is on the register.
+ * After it, someone allowed to correct can set them, as a correction.
+ */
+function HeadcountCard({ session, headcount, canCorrect, onSaved, terms }) {
+  const [open, setOpen] = useState(false)
+  const [draft, setDraft] = useState(null)
+  const [saving, setSaving] = useState(false)
+  const [problem, setProblem] = useState('')
+  if (!headcount) return null
+  const total = headcountTotal(headcount)
+  const shown = showTally(session, headcount)
+  if (!canCorrect && !total) return null
+  const box = { padding: '12px 14px', marginBottom: 16, borderRadius: 12, border: '1px solid var(--border)', background: 'var(--surface2)' }
+  if (!canCorrect || (!open && !draft)) {
+    return <div style={box}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+        <span style={{ minWidth: 0 }}>
+          <span style={{ display: 'block', fontSize: 14, fontWeight: 800 }}>{total ? `${total} counted at the door` : shown ? 'Headcount at the door' : `Counted heads instead of names?`}</span>
+          <span style={{ display: 'block', fontSize: 12.5, color: 'var(--text3)', marginTop: 2 }}>
+            {total ? `${headcountWords(headcount)}, without names.${headcount.correctedAt ? ' Corrected after the session.' : ''}` : shown ? `Nobody was counted at the door for this ${terms.session}.` : `Add how many came, new and returning, if the door counted rather than signed in.`}
+          </span>
+        </span>
+        {canCorrect && <button onClick={() => { setDraft({ new: String(headcount.new), returning: String(headcount.returning) }); setOpen(true) }} style={{ ...flowButton, minHeight: 40, padding: '6px 12px', fontSize: 12.5 }}>{total ? 'Correct' : 'Add a headcount'}</button>}
+      </div>
+    </div>
+  }
+  const bad = countProblem(draft.new) || countProblem(draft.returning)
+  const save = async () => {
+    if (bad || saving) return
+    setSaving(true); setProblem('')
+    const { headcount: next, error } = await correctHeadcount(session.id, { new: Number(draft.new), returning: Number(draft.returning) }, headcount)
+    setSaving(false)
+    if (error) { setProblem(error.message); return }
+    setDraft(null); setOpen(false); onSaved(next)
+  }
+  const field = (key, label) => <label style={{ fontSize: 11, fontWeight: 800, color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: 0.5 }}>{label}<br />
+    <input type="number" inputMode="numeric" min="0" step="1" value={draft[key]} onChange={e => setDraft(d => ({ ...d, [key]: e.target.value }))} style={{ ...flowInput, width: 110, minHeight: 44, fontSize: 16 }} />
+  </label>
+  return <div style={box} role="group" aria-label="Correct the headcount">
+    <span style={{ display: 'block', fontSize: 14, fontWeight: 800 }}>Headcount at the door</span>
+    <span style={{ display: 'block', fontSize: 12.5, color: 'var(--text3)', marginTop: 2 }}>People counted without names. Don’t include anyone on the list below: they are counted already. Saved as a correction made after the {terms.session}.</span>
+    <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end', marginTop: 10 }}>
+      {field('new', 'New')}
+      {field('returning', 'Returning')}
+      <button onClick={save} disabled={!!bad || saving} style={{ ...flowButton, border: 0, background: 'var(--org-primary, #1B9AAA)', color: 'var(--org-on-primary, #fff)', fontWeight: 900, opacity: bad ? 0.5 : 1 }}>{saving ? 'Saving…' : 'Save headcount'}</button>
+      <button onClick={() => { setDraft(null); setOpen(false); setProblem('') }} disabled={saving} style={flowButton}>Cancel</button>
+    </div>
+    {(bad || problem) && <p role="alert" style={{ margin: '8px 0 0', fontSize: 12.5, fontWeight: 700, color: 'var(--danger-text)' }}>{problem || bad}</p>}
+  </div>
+}
+
 const STATUS_WORDS = { signed_in: 'Signed in', signed_out: 'Signed out', absent: 'Absent' }
 
 /** A person to tick: someone to add, or (after a session) someone to mark as there. */
@@ -143,6 +197,7 @@ export function SessionPeopleSheet({ org, session, kind: startKind = 'young', ac
   const [tell, setTell] = useState(true)
   const [note, setNote] = useState('')
   const [walkIn, setWalkInState] = useState(!!session.allow_walk_ins)
+  const [headcount, setHeadcount] = useState(null)
   const changed = useRef(false)
   const alive = useRef(true)
   useEffect(() => () => { alive.current = false }, [])
@@ -160,6 +215,10 @@ export function SessionPeopleSheet({ org, session, kind: startKind = 'young', ac
       if (alive.current) { setRows(r); setLoadError('') }
     } catch { if (alive.current) setLoadError('Could not load who is on this session. Check your connection and try again.') }
   }, [org, session])
+
+  useEffect(() => {
+    loadHeadcount(org.id, session.id).then(h => { if (alive.current) setHeadcount(h) })
+  }, [org.id, session.id])
 
   useEffect(() => {
     refresh()
@@ -255,10 +314,13 @@ export function SessionPeopleSheet({ org, session, kind: startKind = 'young', ac
     </div>
 
     {loadError && <p role="alert" style={{ padding: 12, borderRadius: 10, background: 'var(--danger-bg)', color: 'var(--danger-text)', fontSize: 13 }}>{loadError} <button onClick={refresh} style={{ ...flowButton, minHeight: 36, padding: '4px 10px', marginLeft: 6 }}>Retry</button></p>}
-    {note && <p role="status" style={{ padding: 12, borderRadius: 10, background: (note.startsWith('Added, and') || note.startsWith('Recorded')) ? 'var(--ok-bg)' : 'var(--warn-bg)', color: (note.startsWith('Added, and') || note.startsWith('Recorded')) ? 'var(--ok-text)' : 'var(--warn-text)', fontSize: 13, margin: '0 0 12px' }}>{note}</p>}
+    {note && <p role="status" style={{ padding: 12, borderRadius: 10, background: (note.startsWith('Added, and') || note.startsWith('Recorded') || note.startsWith('Headcount saved')) ? 'var(--ok-bg)' : 'var(--warn-bg)', color: (note.startsWith('Added, and') || note.startsWith('Recorded') || note.startsWith('Headcount saved')) ? 'var(--ok-text)' : 'var(--warn-text)', fontSize: 13, margin: '0 0 12px' }}>{note}</p>}
     {problem && <p role="alert" style={{ padding: 12, borderRadius: 10, background: 'var(--danger-bg)', color: 'var(--danger-text)', fontSize: 13, margin: '0 0 12px' }}>{problem}</p>}
 
     {after && <AfterCard times={times} onTimes={setTimes} problem={timesProblem} closed={!!session.closed_at} canEdit={canEdit} terms={terms} young={kind === 'young'} />}
+
+    {kind === 'young' && <HeadcountCard session={session} headcount={headcount} canCorrect={after && canEdit} terms={terms}
+      onSaved={h => { changed.current = true; setHeadcount(h); setNote(`Headcount saved: ${headcountTotal(h)} counted at the door.`) }} />}
 
     {kind === 'young' && !after && <WalkInCard on={walkIn} canEdit={!readOnly && access.team} busy={busy === 'walkin'} onToggle={flipWalkIn} terms={terms} />}
 
