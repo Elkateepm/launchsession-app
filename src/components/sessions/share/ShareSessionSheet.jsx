@@ -6,6 +6,7 @@ import { orgBrand } from '../../shared/OrgPageHero'
 import SessionSheet, { flowButton, flowInput } from '../SessionSheet'
 import { initialOptions, scenes, sessionCard } from './sessionCard'
 import { animationFile, LOOP_MS, paintCard, posterFile } from './cardCanvas'
+import { sendToWhatsApp, whatsappLink, whatsappRoute } from './whatsappSend'
 
 const button = {
   ...flowButton,
@@ -17,6 +18,8 @@ const button = {
 }
 const label = { display: 'grid', gap: 6, fontSize: 13, fontWeight: 750 }
 const hint = { color: 'var(--text3)', fontSize: 13, lineHeight: 1.5 }
+// WhatsApp's own green, dark enough for white text.
+const whatsappButton = { ...button, flex: 1, color: '#fff', background: '#0B7A5A', borderColor: '#0B7A5A' }
 const active = { background: 'var(--org-a10)', color: 'var(--org-ink)', borderColor: 'var(--org-ink)' }
 
 function useLogo(url) {
@@ -147,6 +150,21 @@ export default function ShareSessionSheet({ org, session, phase, onClose }) {
   )
   const { card, brand } = model
   const { file, failed } = useExport(model, format)
+  // WhatsApp always gets the still picture, made ready before the tap.
+  const { file: picture } = useExport(model, 'png')
+  const whatsappWay = whatsappRoute(picture, card.message)
+  const sendWhatsApp = async () => {
+    const result = await sendToWhatsApp({ file: picture, text: card.message })
+    setFeedback(
+      result === 'pasted'
+        ? `Picture copied. WhatsApp is open with the details typed: pick the chat, then paste the picture (${/Mac|iPhone|iPad/.test(navigator.platform || '') ? '⌘V' : 'Ctrl+V'}) and send.`
+        : result === 'text'
+          ? 'WhatsApp is open with the details. Download the card to attach the picture.'
+          : result === 'shared'
+            ? 'Sent to the share sheet.'
+            : '',
+    )
+  }
   const canShare = !!file && !!navigator.share && !!navigator.canShare?.({ files: [file] })
   const change = (key, value) => {
     setOptions((prev) => ({ ...prev, [key]: value }))
@@ -180,7 +198,6 @@ export default function ShareSessionSheet({ org, session, phase, onClose }) {
         [session.packed_lunch && 'Packed lunch', session.consent_required && 'Consent'].filter(Boolean).join(' · '),
       ],
   ].filter(Boolean)
-  const primary = { ...button, flex: 1, color: '#fff', background: brand.ink, borderColor: brand.ink }
   return (
     <SessionSheet
       title={`Share ${terms.session}`}
@@ -200,9 +217,19 @@ export default function ShareSessionSheet({ org, session, phase, onClose }) {
                     ? 'Ready to share or download.'
                     : 'Download the card to attach it to a message or post.')}
           </div>
-          <div style={{ display: 'flex', gap: 9 }}>
+          <div style={{ display: 'flex', gap: 9, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              disabled={!picture}
+              style={{ ...whatsappButton, opacity: picture ? 1 : 0.55, cursor: picture ? 'pointer' : 'default' }}
+              onClick={sendWhatsApp}
+              title={whatsappWay === 'share' ? 'Opens the share sheet: pick WhatsApp' : 'Copies the picture and opens WhatsApp with the details'}
+            >
+              <MessageCircle size={18} />
+              Send on WhatsApp
+            </button>
             {canShare && (
-              <button type="button" style={primary} onClick={share}>
+              <button type="button" style={{ ...button, flex: 1 }} onClick={share}>
                 <Share2 size={18} />
                 Share {format.toUpperCase()}
               </button>
@@ -211,7 +238,8 @@ export default function ShareSessionSheet({ org, session, phase, onClose }) {
               type="button"
               disabled={!file}
               style={{
-                ...(canShare ? button : primary),
+                ...button,
+                flex: canShare ? undefined : 1,
                 opacity: file ? 1 : 0.55,
                 cursor: file ? 'pointer' : 'default',
               }}
@@ -357,12 +385,12 @@ export default function ShareSessionSheet({ org, session, phase, onClose }) {
               </button>
               <a
                 style={{ ...button, textDecoration: 'none' }}
-                href={`https://wa.me/?text=${encodeURIComponent(card.message)}`}
+                href={whatsappLink(card.message)}
                 target="_blank"
                 rel="noopener noreferrer"
               >
                 <MessageCircle size={17} />
-                WhatsApp text
+                WhatsApp text only
               </a>
             </div>
             <button
