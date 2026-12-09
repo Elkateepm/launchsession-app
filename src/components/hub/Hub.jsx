@@ -52,6 +52,7 @@ import OrbitIcon from '../orbit/OrbitIcon'
 import RegisterNameSearch from './RegisterNameSearch'
 import WalkInComposer from './WalkInComposer'
 import { exactNameMatches, walkInRecord } from '../../lib/walkIn'
+import HeadcountTally from '../registers/HeadcountTally'
 import { weekStrip, birthdaysSoon, comingUp, weeklyArrivals } from './homeWidgetData'
 import { monthAttendance as calcMonthAttendance, reachedThisMonth as calcReachedThisMonth } from './glanceStats'
 import { useTerms } from '../../context/OrgContext'
@@ -1266,7 +1267,7 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
           expanded={showDetailsForClosed} onToggleExpanded={() => setShowDetailsForClosed(v => !v)}
           onNavigate={onNavigate}
         >
-          <RegisterAndStaffContent
+          <RegisterAndStaffContent orgId={orgId}
             regTab={regTab} setRegTab={setRegTab} regSearch={regSearch} setRegSearch={setRegSearch}
             regGrouped={regGrouped} regSearchFiltered={regSearchFiltered} stats={stats}
               bubbleGroups={bubbleGroups} bubbleFilter={bubbleFilter} setBubbleFilter={setBubbleFilter}
@@ -1299,7 +1300,7 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
             />
           )}
           {registerOpen && (
-            <RegisterAndStaffContent
+            <RegisterAndStaffContent orgId={orgId}
               regTab={regTab} setRegTab={setRegTab} regSearch={regSearch} setRegSearch={setRegSearch}
               regGrouped={regGrouped} regSearchFiltered={regSearchFiltered} stats={stats}
               bubbleGroups={bubbleGroups} bubbleFilter={bubbleFilter} setBubbleFilter={setBubbleFilter}
@@ -1546,7 +1547,7 @@ function RegisterAndStaffContent({
   searchAll, findWalkInMatches, onSearchPick, walkIn, onAddPeople, onOpenProfile, terms, pendingIds, onBulkSignIn, onBulkSignOut, onPaperRegister,
   sessionStaff, staffProfiles, onStaffSignIn, onStaffSignOut,
   sessionNotes, onOpenNotes, canCloseRegister, onOpenClosure,
-  showStatBar = true, processedCount, totalCount, hideHeading,
+  showStatBar = true, processedCount, totalCount, hideHeading, orgId,
 }) {
   const closed = !!activeSession?.closed_at
   const rosterSize = Object.values(regGrouped).reduce((n, rows) => n + rows.length, 0)
@@ -1620,6 +1621,7 @@ function RegisterAndStaffContent({
         {bubbleGroups.length > 1 && <select aria-label="Filter register by group" value={bubbleFilter} onChange={e => setBubbleFilter(e.target.value)} style={{ minHeight: 44, width: '100%', marginBottom: 10, padding: 10, borderRadius: 9, color: 'var(--rg-text)', background: 'var(--rg-menu)', border: '1px solid var(--rg-line2)' }}>
           <option value="all">All groups</option>{bubbleGroups.map(group => <option key={group} value={group}>{group}</option>)}
         </select>}
+        <HeadcountTally orgId={orgId || activeSession?.org_id} session={activeSession} isMobile={isMobile} />
         <RegisterNameSearch key={activeSession?.id}
           value={regSearch} onChange={setRegSearch} rosterMatches={searching ? list : searchAll('')}
           findWalkInMatches={findWalkInMatches} onPick={onSearchPick}

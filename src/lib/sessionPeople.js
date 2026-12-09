@@ -154,8 +154,13 @@ export async function setWalkIn(org, session, on) {
 
 /** The young people button on the card: what number and words to show. */
 export function youngTile({ count, walkIn, phase, terms }) {
-  if (phase === 'live') return { value: count.signedIn, label: walkIn && !count.total ? 'signed in · walk-in' : `of ${count.total} signed in` }
-  if (phase === 'past') return { value: count.signedIn, label: 'attended' }
+  // People counted at the door without names (headcounts) are there too.
+  const counted = count.counted || 0
+  if (phase === 'live') {
+    if (counted) return { value: count.signedIn + counted, label: count.signedIn ? `here · ${counted} counted at the door` : 'counted at the door' }
+    return { value: count.signedIn, label: walkIn && !count.total ? 'signed in · walk-in' : `of ${count.total} signed in` }
+  }
+  if (phase === 'past') return { value: count.signedIn + counted, label: counted ? `attended · ${counted} counted` : 'attended' }
   if (walkIn && !count.total) return { value: 'Walk-in', label: 'no list needed' }
   return { value: count.total, label: walkIn ? `expected + walk-ins` : `${terms.people} expected` }
 }
