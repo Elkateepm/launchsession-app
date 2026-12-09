@@ -47,6 +47,8 @@ import { MobileShortcutsBar, BackToTopPill, Reveal, usePrefersReducedMotion } fr
 import ActivityShuffle from './ActivityShuffle'
 import OrbitPlayCorner from './OrbitPlayCorner'
 import WeatherSheet from './WeatherSheet'
+import DaySnapshot from './DaySnapshot'
+import { usePeopleAccess } from '../sessions/SessionPeople'
 import Orbit from '../orbit/Orbit'
 import OrbitIcon from '../orbit/OrbitIcon'
 import RegisterNameSearch from './RegisterNameSearch'
@@ -3488,6 +3490,9 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
   // Home's widgets, worked out from what is already loaded above. Hooks, so
   // they stay above the early return below.
   const widgetWeek = useMemo(() => weekStrip(sessions, today), [sessions, today]);
+  // Tapping a day in This week opens its snapshot (DaySnapshot).
+  const [snapshotDay, setSnapshotDay] = useState(null);
+  const snapshotPeopleAccess = usePeopleAccess(org, userProfile?.role);
   const widgetBirthdays = useMemo(() => hasModule('people') ? birthdaysSoon(children, today) : [], [children, today]); // eslint-disable-line react-hooks/exhaustive-deps
   const widgetComingUp = useMemo(() => comingUp(today), [today]);
   // Post session review: recent finished sessions, and how many questionnaires
@@ -4077,7 +4082,17 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
           first thing after the day summary, before anything that needs doing. */}
       <Reveal enabled={isMobile}>
       <div {...rise(1)} style={{ ...rise(1).style, padding: `${pad}px ${pad}px 0` }}>
-        <WeekStrip days={widgetWeek} terms={terms} isMobile={isMobile} onPick={date => go('calendar', { date })} />
+        <WeekStrip days={widgetWeek} terms={terms} isMobile={isMobile} onPick={setSnapshotDay} />
+        {snapshotDay && (
+          <DaySnapshot org={org} date={snapshotDay} today={today} sessions={sessions} terms={terms}
+            can={{ registers: hasModule('registers'), report: hasModule('planner'), people: hasModule('planner') || hasModule('registers') }}
+            canPlan={canEdit('planner')} peopleAccess={snapshotPeopleAccess}
+            onOpenRegister={s => openRegisterForSession(s.id)}
+            onReport={s => setReportSession(s)}
+            onPlan={date => go('planner', { autoOpenWizard: true, planDate: date })}
+            onCalendar={date => go('calendar', { date })}
+            onClose={() => setSnapshotDay(null)} />
+        )}
       </div>
       </Reveal>
 
