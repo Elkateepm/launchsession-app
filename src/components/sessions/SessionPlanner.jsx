@@ -31,6 +31,8 @@ import { headcountTotal, loadHeadcounts } from '../../lib/headcount'
 import { Share2 } from 'lucide-react'
 import ShareSessionSheet from './share/ShareSessionSheet'
 import SessionCardPreview, { useCardLogo } from './share/SessionCardPreview'
+import { reflectionMarkedDone, canMarkReflectionsDone, withReflectionsMarked } from '../../lib/reflectionsDone'
+import MarkReflectionsDone from '../shared/MarkReflectionsDone'
 
 const SESSION_TYPES = [
   { key: 'activity',  label: 'Activity',  icon: '🏃', color: '#1B9AAA' },
@@ -848,7 +850,7 @@ function getReviewIssues(s, { hasReflection, counts, openConcerns = 0, hasRiskAs
   }
 
   if (!s.closed_at) issues.push({ kind: 'admin', label: 'Session not closed' })
-  if (!hasReflection) issues.push({ kind: 'admin', label: 'Reflection outstanding' })
+  if (!hasReflection && s.reflection_required !== false && !reflectionMarkedDone(s)) issues.push({ kind: 'admin', label: 'Reflection outstanding' })
   if (openActions > 0) issues.push({ kind: 'admin', label: `${openActions} learning action${openActions === 1 ? '' : 's'} open` })
 
   return issues.sort((a, b) => REVIEW_SEVERITY[a.kind] - REVIEW_SEVERITY[b.kind])
@@ -1478,6 +1480,8 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
     openActions: (followUpActions[s.id] || []).filter(a => a.status === 'open').length,
   }), [reflections, attendanceCounts, openConcerns, raSessions, followUpActions])
 
+  // Finished sessions still owed a reflection: what "Mark all as done" clears.
+  const reflectionsOwed = React.useMemo(() => pastSessionsAll.filter(s => !s.cancelled_at && !reflections[s.id] && s.reflection_required !== false && !reflectionMarkedDone(s)), [pastSessionsAll, reflections])
   const needsReviewSessions = React.useMemo(() =>
     pastSessionsAll
       .map(s => ({ s, issues: reviewIssuesFor(s) }))
@@ -1753,6 +1757,13 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
           <Hint id="sessions-how-it-works" title={`How a ${terms.session} runs`} style={{ marginBottom: 14 }}>
             Plan it here. On the day, open its register from Home and sign people in. When everyone has gone, close the register; it then waits under Follow-up to be reviewed.
           </Hint>
+        )}
+        {tab === 'needs_review' && canMarkReflectionsDone(userRole) && reflectionsOwed.length > 0 && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
+            <span style={{ flex: '1 1 220px', fontSize: 13, color: 'var(--text3)' }}>{reflectionsOwed.length} finished {reflectionsOwed.length === 1 ? terms.session : terms.sessions} still {reflectionsOwed.length === 1 ? 'waits' : 'wait'} for a reflection.</span>
+            <MarkReflectionsDone orgId={orgId} count={reflectionsOwed.length} style={{ flex: '0 1 auto' }}
+              onDone={({ markedAt }) => setSessions(prev => withReflectionsMarked(prev, reflectionsOwed.map(s => s.id), markedAt))} />
+          </div>
         )}
 
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 16 }}>

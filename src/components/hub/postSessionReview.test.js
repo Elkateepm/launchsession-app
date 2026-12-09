@@ -104,3 +104,8 @@ test('age labels: full for the hero, header beside "oldest", short for rows', ()
   expect(reviewAgeShort(1)).toBe('1d')
   expect(reviewAgeShort(15)).toBe('15d')
 })
+
+test('a reflection marked done is no longer due, and is not shown as written', () => {
+  const [item] = postSessionReviewItems([s('marked', '2026-12-01', { reflection_marked_done_at: '2026-12-02T09:00:00Z' })], { today, now })
+  expect(item).toMatchObject({ reflectionDue: false, hasReflection: false })
+})

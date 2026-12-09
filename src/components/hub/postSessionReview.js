@@ -6,6 +6,7 @@
 
 import { sessionPhase } from '../../lib/sessionPhase'
 import { displayTitle } from '../../lib/sessionForm'
+import { reflectionMarkedDone } from '../../lib/reflectionsDone'
 
 export const REVIEW_WINDOW_DAYS = 14
 export const REVIEW_LIMIT = 5
@@ -31,7 +32,7 @@ export function postSessionReviewItems(sessions = [], { reflections = [], asked 
       const hasReflection = reflected.has(s.id)
       const sent = asked[s.id] || 0
       const answers = replies[s.id] || 0
-      const reflectionDue = !hasReflection && s.reflection_required !== false
+      const reflectionDue = !hasReflection && s.reflection_required !== false && !reflectionMarkedDone(s)
       return { session: s, hasReflection, reflectionDue, sent, replies: answers, todo: (reflectionDue ? 1 : 0) + (sent ? 0 : 1) }
     })
     .sort((a, b) => (b.todo > 0) - (a.todo > 0)
