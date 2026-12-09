@@ -39,10 +39,10 @@ function Avatars({ names }) {
  * The card's row of people: young people, staff and volunteers, each a
  * button that opens the sheet at that list.
  */
-export function PeopleStrip({ youngCount, youngLabel, walkIn, staffNames = [], volunteerNames = [], volunteerLimit, canEdit, isMobile, onOpen, extra }) {
+export function PeopleStrip({ youngCount, youngLabel, walkIn, staffNames = [], volunteerNames = [], volunteerLimit, canEdit, past, isMobile, onOpen, extra }) {
   const terms = useTerms()
   const tile = (kind, value, label, names, need, open) => (
-    <button key={kind} onClick={() => onOpen(kind)} aria-label={`${value} ${label}. ${canEdit ? 'See, add or remove' : 'See who'}`}
+    <button key={kind} onClick={() => onOpen(kind)} aria-label={`${value} ${label}. ${canEdit ? (past ? 'See, or add who was there' : 'See, add or remove') : 'See who'}`}
       style={{ flex: isMobile ? '1 1 0' : '0 1 auto', minWidth: isMobile ? 0 : 150, position: 'relative', minHeight: 56, display: 'flex', alignItems: isMobile ? 'flex-start' : 'center', gap: isMobile ? 4 : 8, padding: isMobile ? '8px 8px 8px 10px' : '8px 12px', borderRadius: 12, border: `1px solid ${need ? 'var(--warn-text)' : open ? 'var(--org-a20)' : 'var(--border)'}`, background: need ? 'var(--warn-bg)' : open ? 'var(--org-a10)' : 'var(--surface2)', color: 'var(--text)', cursor: 'pointer', textAlign: 'left', fontFamily: 'inherit', boxSizing: 'border-box' }}>
       {!isMobile && <Avatars names={names} />}
       <span style={{ minWidth: 0, flex: 1 }}>
@@ -108,13 +108,13 @@ function PickRow({ o, on, onToggle, disabled }) {
 }
 
 /** The notice and times shown when correcting a finished session. */
-function AfterCard({ times, onTimes, problem, closed, canEdit, terms }) {
+function AfterCard({ times, onTimes, problem, closed, canEdit, terms, young }) {
   const input = { ...flowInput, width: 110, minHeight: 44, fontSize: 16 }
   return <div role="note" style={{ padding: '12px 14px', marginBottom: 16, borderRadius: 12, border: '1px solid var(--warn-text)', background: 'var(--warn-bg)', color: 'var(--text)' }}>
     <strong style={{ display: 'block', fontSize: 14, color: 'var(--warn-text)' }}>Correcting after the {terms.session}</strong>
     <span style={{ display: 'block', fontSize: 12.5, lineHeight: 1.5, marginTop: 3, color: 'var(--text2)' }}>
       {canEdit
-        ? <>This {terms.session} has finished. Anyone you add or mark here is recorded as <strong>there</strong>, so they count as attended in reports.{closed ? ' The register is closed, so each one is also logged as a correction made after the session.' : ''}</>
+        ? <>This {terms.session} has finished. Anyone you add or mark here is recorded as <strong>there</strong>, so they count as attended in reports.{closed && young ? ' The register is closed, so each one is also logged as a correction made after the session.' : ''}</>
         : `This ${terms.session} has finished. Only owners, admins and staff with edit access can correct who was there.`}
     </span>
     {canEdit && <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end', marginTop: 10 }}>
@@ -258,7 +258,7 @@ export function SessionPeopleSheet({ org, session, kind: startKind = 'young', ac
     {note && <p role="status" style={{ padding: 12, borderRadius: 10, background: (note.startsWith('Added, and') || note.startsWith('Recorded')) ? 'var(--ok-bg)' : 'var(--warn-bg)', color: (note.startsWith('Added, and') || note.startsWith('Recorded')) ? 'var(--ok-text)' : 'var(--warn-text)', fontSize: 13, margin: '0 0 12px' }}>{note}</p>}
     {problem && <p role="alert" style={{ padding: 12, borderRadius: 10, background: 'var(--danger-bg)', color: 'var(--danger-text)', fontSize: 13, margin: '0 0 12px' }}>{problem}</p>}
 
-    {after && <AfterCard times={times} onTimes={setTimes} problem={timesProblem} closed={!!session.closed_at} canEdit={canEdit} terms={terms} />}
+    {after && <AfterCard times={times} onTimes={setTimes} problem={timesProblem} closed={!!session.closed_at} canEdit={canEdit} terms={terms} young={kind === 'young'} />}
 
     {kind === 'young' && !after && <WalkInCard on={walkIn} canEdit={!readOnly && access.team} busy={busy === 'walkin'} onToggle={flipWalkIn} terms={terms} />}
 

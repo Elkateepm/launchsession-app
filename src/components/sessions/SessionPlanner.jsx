@@ -985,7 +985,7 @@ function SessionRowCard({ s, status, counts, volCount, hasReflection, issues, pr
       </div>
       <div style={{ position: 'relative', flexShrink: 0 }}><button aria-label={`Actions for ${s.title}`} aria-expanded={menuOpen} onClick={() => setMenuOpen(v => !v)} style={{ ...flowButton, width: 44, padding: 0, border: 0, fontSize: 18 }}>•••</button>{menuOpen && <CardMenu status={status} onClose={() => setMenuOpen(false)} onView={onView} onEdit={onEdit} onDuplicate={onDuplicate} onDelete={onDelete} onSaveTemplate={onSaveTemplate} onAskFeedback={onAskFeedback} onReport={onReport} />}</div>
     </div>
-    {onPeople ? <PeopleStrip isMobile={isMobile} canEdit={status !== 'cancelled' && (past ? canEditAfter : canEditPeople)} onOpen={onPeople}
+    {onPeople ? <PeopleStrip isMobile={isMobile} canEdit={status !== 'cancelled' && (past ? canEditAfter : canEditPeople)} past={past} onOpen={onPeople}
       {...(() => { const t = youngTile({ count: { total: counts?.total || 0, signedIn: counts?.signedIn || 0 }, walkIn: !!s.allow_walk_ins, phase: status === 'live' ? 'live' : past ? 'past' : 'upcoming', terms }); return { youngCount: t.value, youngLabel: t.label } })()}
       walkIn={!!s.allow_walk_ins && !past}
       staffNames={staffNames} volunteerNames={volunteerNames} volunteerLimit={s.volunteer_limit || null}
