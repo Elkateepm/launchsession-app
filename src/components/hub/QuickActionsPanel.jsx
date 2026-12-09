@@ -96,6 +96,7 @@ export default function QuickActionsPanel(props) {
   const {
     org, userProfile, people, terms, today, isMobile,
     todaySessions, sessionStaffList, openRegisters, signedInBySession, signedInStill,
+    liveRegisters = [], liveSignedIn = 0,
     oldestReflection, reflectionsDue, reviewCount,
     canCloseRegisters, canAssignStaff, canReflect, canRaiseConcern, canLogInjury, canShare,
     canPlanSession, canAddPerson, defaultSession,
@@ -121,7 +122,7 @@ export default function QuickActionsPanel(props) {
     (canAssignStaff && unstaffed.length > 0 ? 1 : 0) +
     (canReflect && oldestReflection ? 1 : 0)
   const jobsDone =
-    (canCloseRegisters && openToday.length > 0 && openRegisters.length === 0) ||
+    (canCloseRegisters && openToday.length > 0 && openRegisters.length === 0 && liveRegisters.length === 0) ||
     (canAssignStaff && openToday.length > 0 && unstaffed.length === 0) ||
     (canReflect && reviewCount > 0 && !oldestReflection)
 
@@ -207,7 +208,15 @@ export default function QuickActionsPanel(props) {
               <span aria-hidden="true" style={{ color: 'var(--text3)' }}>›</span>
             </button>
           )}
-          {canCloseRegisters && openToday.length > 0 && openRegisters.length === 0 && (
+          {/* A register that is running is open, not closed: it says so,
+              with the same signed-in count as its card. */}
+          {canCloseRegisters && openRegisters.length === 0 && liveRegisters.length > 0 && (
+            <div style={doneRow}>
+              <span aria-hidden="true" style={{ color: 'var(--org-ink)', fontSize: 16 }}><Icon name="registers" /></span>
+              <span style={{ fontSize: 13, fontWeight: 700 }}>{liveRegisters.length === 1 ? '1 register open now' : `${liveRegisters.length} registers open now`} · {liveSignedIn} signed in</span>
+            </div>
+          )}
+          {canCloseRegisters && openToday.length > 0 && openRegisters.length === 0 && liveRegisters.length === 0 && (
             <div style={doneRow}>
               <span aria-hidden="true" style={{ color: 'var(--org-ink)', fontSize: 16 }}><Icon name="check" /></span>
               <span style={{ fontSize: 13, fontWeight: 700 }}>All registers closed</span>

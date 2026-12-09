@@ -209,3 +209,13 @@ describe('assignProblem', () => {
     expect(assignProblem({ code: 'PGRST204' }, member)).toBe('Edviges was not added. Try again, or add them from the session\'s Who\'s coming.')
   })
 })
+
+test('a register that is running is open, not "All registers closed"', () => {
+  const props = baseProps({
+    openRegisters: [], signedInBySession: {}, signedInStill: 0,
+    sessionStaffList: { s1: [{ id: 'u1', name: 'Sam', type: 'staff' }], s2: [{ id: 'u1', name: 'Sam', type: 'staff' }], s3: [{ id: 'u1', name: 'Sam', type: 'staff' }] },
+  })
+  render(<QuickActionsPanel {...props} liveRegisters={[props.todaySessions[0]]} liveSignedIn={20} />)
+  expect(screen.getByText('1 register open now · 20 signed in')).toBeInTheDocument()
+  expect(screen.queryByText('All registers closed')).not.toBeInTheDocument()
+})

@@ -25,6 +25,7 @@ import { planSummary } from '../../lib/sessionPlan'
 import { useScrollFade } from '../../hooks/useScrollFade'
 import { PeopleStrip, SessionPeopleSheet, usePeopleAccess } from './SessionPeople'
 import { teamCounts, youngTile } from '../../lib/sessionPeople'
+import { countRegister, countsBySession, loadRegisterRows } from '../../lib/sessionCounts'
 import { headcountTotal, loadHeadcounts } from '../../lib/headcount'
 import { Share2 } from 'lucide-react'
 import ShareSessionSheet from './share/ShareSessionSheet'
@@ -1189,22 +1190,17 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
     // Attendance counts per session (for progress bars + Children Expected stat)
     const sessionIds = (sess || []).map(s => s.id)
     if (sessionIds.length > 0) {
+      // Read in pages (lib/sessionCounts): one request stopped at 1,000 rows
+      // and cut today's register short, so this page disagreed with Home.
       const [{ data: att }, heads] = await Promise.all([
-        supabase.from('attendance').select('session_id, status').in('session_id', sessionIds),
+        loadRegisterRows(supabase, orgId, sessionIds, 'session_id, status'),
         loadHeadcounts(orgId, sessionIds),
       ])
-      const acMap = {}
-      ;(att || []).forEach(a => {
-        if (!acMap[a.session_id]) acMap[a.session_id] = { total: 0, signedIn: 0, absent: 0, expected: 0 }
-        acMap[a.session_id].total += 1
-        if (a.status === 'signed_in' || a.status === 'signed_out') acMap[a.session_id].signedIn += 1
-        else if (a.status === 'absent') acMap[a.session_id].absent += 1
-        else acMap[a.session_id].expected += 1
-      })
+      const acMap = countsBySession(att)
       // Counted at the door without names (headcounts): kept apart from the
       // register so the attendance rate stays about the people expected.
       Object.entries(heads).forEach(([id, h]) => {
-        if (!acMap[id]) acMap[id] = { total: 0, signedIn: 0, absent: 0, expected: 0 }
+        if (!acMap[id]) acMap[id] = countRegister([])
         acMap[id].counted = headcountTotal(h)
         acMap[id].headcount = h
       })

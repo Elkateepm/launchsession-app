@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import { loadHeadcounts } from '../../lib/headcount'
+import { loadRegisterRows } from '../../lib/sessionCounts'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { useNow } from '../../hooks/useNow'
 import Icon from '../../lib/icons'
@@ -45,7 +46,7 @@ const FOCUSABLE = 'button:not([disabled]), a[href], [tabindex="0"]'
 async function loadDayPeople(orgId, ids) {
   if (!ids.length) return { attendance: [], staff: [], heads: {} }
   const [att, staff, heads] = await Promise.all([
-    supabase.from('attendance').select('session_id, status').in('session_id', ids),
+    loadRegisterRows(supabase, null, ids, 'session_id, status'),
     supabase.from('session_staff').select('session_id, user_id, volunteer_id, role').in('session_id', ids),
     loadHeadcounts(orgId, ids),
   ])

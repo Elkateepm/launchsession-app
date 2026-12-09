@@ -67,6 +67,7 @@ import Icon from '../../lib/icons'
 import { carryAssessmentToSession } from '../../lib/sessionRiskAssessment'
 import { withAlpha } from '../../lib/withAlpha'
 import { todayInLondon } from '../../lib/today'
+import { countRegister, loadRegisterRows, registerStates } from '../../lib/sessionCounts'
 import { printSheetHtml } from '../../lib/paperRegister'
 import { registerIsOpen, startsOnSignIn, openedSession, startSessionOnFirstSignIn, searchRegister, rowAction, undoPatch, bulkSignOutAllowed, collectorCheck } from '../../lib/registerOpening'
 import { openRequests, requestUrgency, requestHeadline, requestDetail } from '../../lib/volunteerRequests'
@@ -303,26 +304,14 @@ function TimeRing({ kind, target, totalSeconds, isClosed, onClick }) {
 // grace at drop-off doesn't flag everyone as late.
 const LATE_ARRIVAL_GRACE_MINUTES = 10
 
-// One definition of "expected", used by every count in this file.
-//
-// Session creation writes rows with status 'expected', but a row can also
-// legitimately end up with no status at all -- an attendance correction back to
-// "unmarked" sets it to null, and rows created by other paths don't always set
-// it. The register lists anything that isn't signed in / signed out / absent as
-// Expected, so the counts have to use the same rule or the tab disagrees with
-// the list under it.
-function isExpectedStatus(status) {
-  return !status || status === 'expected'
-}
+// "Expected" (not marked yet, including no status) comes from
+// lib/sessionCounts, the one rule Home and the Sessions page share.
 
 function AttendanceBreakdownModal({ session, attendance, onClose }) {
   const records = attendance.filter(a => a.session_id === session.id)
-  const signedIn = records.filter(r => r.status === 'signed_in' || r.status === 'signed_out').length
-  const absent = records.filter(r => r.status === 'absent').length
-  // A row with no status is still someone who hasn't been marked yet, so it
-  // belongs in Expected. The register lists it that way; counting only the
-  // literal 'expected' made the tally disagree with the list beneath it.
-  const expected = records.filter(r => isExpectedStatus(r.status)).length
+  // The shared count (lib/sessionCounts): signed in = attended, and a row
+  // with no status is Expected, as the register lists it.
+  const { attended: signedIn, absent, expected } = countRegister(records)
   const startDT = session.start_time ? new Date(`${session.session_date}T${session.start_time}`) : null
   const late = startDT ? records.filter(r => {
     if (r.status !== 'signed_in' && r.status !== 'signed_out') return false
@@ -774,12 +763,8 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
   // not something to re-derive from bubbles on the client.
   const stats = React.useMemo(() => {
     if (!activeSession) return { signedIn: 0, expected: 0, absent: 0, signedOut: 0, percent: 0 }
-    const si = sessionAttendance.filter(a => a.status === 'signed_in').length
-    const so = sessionAttendance.filter(a => a.status === 'signed_out').length
-    const absent = sessionAttendance.filter(a => a.status === 'absent').length
-    const expected = sessionAttendance.filter(a => isExpectedStatus(a.status)).length
-    const total = sessionAttendance.length
-    return { signedIn: si, absent, signedOut: so, expected, percent: total > 0 ? Math.round((si / total) * 100) : 0 }
+    const c = countRegister(sessionAttendance)
+    return { signedIn: c.onSite, absent: c.absent, signedOut: c.signedOut, expected: c.expected, percent: c.total > 0 ? Math.round((c.onSite / c.total) * 100) : 0 }
   }, [activeSession, sessionAttendance])
 
   const { groups: orgGroups } = useOrgSettings(orgId)
@@ -2872,24 +2857,18 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
       supabase.from("session_volunteer_requests").select("id, session_id, user_id, created_at").eq("org_id", orgId).eq("status", "requested"),
       supabase.from("user_profiles").select("id, full_name, preferred_name").eq("org_id", orgId).eq("role", "volunteer"),
     ]);
-    // Large organisations can hit the API row cap before today's registers.
-    // Complete just the visible rosters so a paper sheet never starts from
-    // an arbitrary slice of older attendance.
+    // Large organisations hit the API's 1,000-row cap before today's
+    // registers. Today's are always read whole, in pages, by the same loader
+    // the Sessions page uses, so the two pages count the same rows.
     let homeAttendance = attendanceData || []
-    if (homeAttendance.length >= 1000) {
+    {
       const day = todayInLondon()
       const ids = (sessionData || []).filter(s => s.session_date === day && !s.cancelled_at).map(s => s.id)
       if (ids.length) {
-        const current = []
-        for (let start = 0; ; start += 1000) {
-          const { data, error } = await supabase.from('attendance').select('*').eq('org_id', orgId)
-            .in('session_id', ids).order('id').range(start, start + 999)
-          if (error || !data) break
-          current.push(...data)
-          if (data.length < 1000) {
-            homeAttendance = [...homeAttendance.filter(a => !ids.includes(a.session_id)), ...current]
-            break
-          }
+        const { data, error } = await loadRegisterRows(supabase, orgId, ids, '*')
+        if (!error) {
+          const idSet = new Set(ids)
+          homeAttendance = [...homeAttendance.filter(a => !idSet.has(a.session_id)), ...data]
         }
       }
     }
@@ -3157,13 +3136,10 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
   }
 
   const getLiveSessionStats = (item) => {
-    const records = attendance.filter(a => a.session_id === item.id);
-    const si = records.filter(a => a.status === "signed_in").length;
-    const absent = records.filter(a => a.status === "absent").length;
-    const so = records.filter(a => a.status === "signed_out").length;
-    const expected = records.filter(a => isExpectedStatus(a.status)).length;
-    const total = records.length;
-    return { signedIn: si, absent, signedOut: so, expected, percent: total > 0 ? Math.round((si / total) * 100) : 0 };
+    // signedIn here is who is still on site; the cards add signedOut to it
+    // for "signed in", the same attended count the Sessions page shows.
+    const c = countRegister(attendance.filter(a => a.session_id === item.id));
+    return { signedIn: c.onSite, absent: c.absent, signedOut: c.signedOut, expected: c.expected, percent: c.total > 0 ? Math.round((c.onSite / c.total) * 100) : 0 };
   };
 
   // Staff/volunteer names per session, for the compact live-session launcher cards' avatar stack
@@ -3271,11 +3247,14 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
   // closed, sessions with nobody on them, the oldest reflection still due.
   // An ended session counts as still open until its register is closed
   // (closed_at set), the same rule the Today's sessions list uses.
-  const openRegisters = useMemo(() => todaySessions.filter(s => {
-    if (s.closed_at || s.cancelled_at) return false
-    const end = sessionEndsAt(s)
-    return !!end && end <= cardNow
+  // Live ones (started, or opened by a first sign-in, and not ended) are
+  // open too: Quick actions said "All registers closed" while one ran.
+  const registersToday = useMemo(() => registerStates(todaySessions, cardNow, {
+    endsAt: sessionEndsAt,
+    startsAt: s => s.opened_at ? new Date(s.opened_at) : londonInstant(s.session_date, s.start_time || '00:00:00'),
   }), [todaySessions, cardNow])
+  const openRegisters = registersToday.overdue
+  const liveRegisters = registersToday.live
   const signedInBySession = useMemo(() => {
     const map = {}
     openRegisters.forEach(s => { map[s.id] = getLiveSessionStats(s).signedIn })
@@ -3378,6 +3357,8 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
     return items
   })()
 
+  // The sum of today's session cards (lib/sessionCounts), so the totals
+  // always add up to the cards and match the Sessions page.
   const dayOverview = todayOverview(sessions, attendance, sessionStaffList, today);
   // Today's numbers for the side rail: the same four counts the hero used
   // to show as frosted pills. Hidden when they would all read 0.
@@ -4139,6 +4120,7 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
                   org={org} userProfile={userProfile} people={children} terms={terms} today={today} isMobile={isMobile}
                   todaySessions={todaySessions} sessionStaffList={sessionStaffList}
                   openRegisters={openRegisters} signedInBySession={signedInBySession} signedInStill={signedInStill}
+                  liveRegisters={liveRegisters} liveSignedIn={liveRegisters.reduce((n, s) => { const c = getLiveSessionStats(s); return n + c.signedIn + c.signedOut }, 0)}
                   oldestReflection={oldestReflection} reflectionsDue={reflectionsDue} reviewCount={reviewItems.length}
                   canCloseRegisters={canCloseRegisters} canAssignStaff={canEdit('planner')} canReflect={canEdit('planner')}
                   canRaiseConcern={canRaiseConcern} canLogInjury={['owner', 'admin', 'manager', 'staff'].includes(userProfile?.role)}

@@ -19,7 +19,7 @@ function serve(sessions) {
   supabase.from.mockImplementation(table => {
     const result = { data: table === 'sessions' ? sessions : [], error: null }
     const query = { then: (resolve, reject) => Promise.resolve(result).then(resolve, reject) }
-    for (const method of ['select', 'eq', 'in', 'gte', 'lte', 'order', 'limit', 'not', 'is', 'single', 'maybeSingle']) query[method] = jest.fn(() => query)
+    for (const method of ['select', 'eq', 'in', 'gte', 'lte', 'order', 'range', 'limit', 'not', 'is', 'single', 'maybeSingle']) query[method] = jest.fn(() => query)
     return query
   })
 }
@@ -111,7 +111,7 @@ test('a template saves with no capacity, and the field says it is optional', asy
   supabase.from.mockImplementation(table => {
     const result = { data: [], error: null }
     const query = { then: (resolve, reject) => Promise.resolve(result).then(resolve, reject) }
-    for (const method of ['select', 'eq', 'in', 'gte', 'lte', 'order', 'limit', 'not', 'is', 'single', 'maybeSingle']) query[method] = jest.fn(() => query)
+    for (const method of ['select', 'eq', 'in', 'gte', 'lte', 'order', 'range', 'limit', 'not', 'is', 'single', 'maybeSingle']) query[method] = jest.fn(() => query)
     query.insert = jest.fn(payload => { inserts.push([table, payload]); return query })
     query.update = jest.fn(() => query)
     return query
