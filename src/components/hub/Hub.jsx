@@ -72,6 +72,8 @@ import { countRegister, loadRegisterRows, registerStates } from '../../lib/sessi
 import { printSheetHtml } from '../../lib/paperRegister'
 import { registerIsOpen, startsOnSignIn, openedSession, startSessionOnFirstSignIn, searchRegister, rowAction, undoPatch, bulkSignOutAllowed, collectorCheck } from '../../lib/registerOpening'
 import { openRequests, requestUrgency, requestHeadline, requestDetail } from '../../lib/volunteerRequests'
+import { reflectionMarkedDone, canMarkReflectionsDone, withReflectionsMarked } from '../../lib/reflectionsDone'
+import MarkReflectionsDone from '../shared/MarkReflectionsDone'
 
 // Participants first: the card is mainly for asking the people who came.
 const REVIEW_AUDIENCES = ['young', 'parents', 'volunteers', 'staff'].map(k => AUDIENCES.find(a => a.key === k)).filter(Boolean)
@@ -2955,7 +2957,7 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
     const now = new Date();
     return sessions.filter(s => {
       const end = new Date(`${s.session_date}T${s.end_time || "23:59"}`);
-      return !s.cancelled_at && s.reflection_required !== false && (s.closed_at || end < now) && !reflections.some(r => r.session_id === s.id);
+      return !s.cancelled_at && s.reflection_required !== false && !reflectionMarkedDone(s) && (s.closed_at || end < now) && !reflections.some(r => r.session_id === s.id);
     }).sort((a, b) => new Date(b.session_date) - new Date(a.session_date));
   }, [sessions, reflections]);
 
@@ -4345,6 +4347,12 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
               </div>
               <button onClick={() => setShowReflectionsModal(false)} style={{ background: 'none', border: 'none', fontSize: 20, color: 'var(--text-faint)', cursor: 'pointer', lineHeight: 1, padding: 4 }}>×</button>
             </div>
+            {canMarkReflectionsDone(userProfile?.role) && completedWithoutReflection.length > 0 && (
+              <div style={{ padding: '12px 14px 0' }}>
+                <MarkReflectionsDone orgId={orgId} count={completedWithoutReflection.length} style={{ width: '100%' }}
+                  onDone={({ markedAt }) => setSessions(prev => withReflectionsMarked(prev, completedWithoutReflection.map(s => s.id), markedAt))} />
+              </div>
+            )}
             <div style={{ overflowY: 'auto', padding: 14, flex: 1 }}>
               {completedWithoutReflection.length === 0 ? (
                 <div style={{ textAlign: 'center', padding: '32px 16px', color: 'var(--text-faint)', fontSize: 13 }}>
