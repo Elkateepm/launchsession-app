@@ -5,7 +5,8 @@ import { useIsMobile } from '../../../hooks/useIsMobile'
 import { orgBrand } from '../../shared/OrgPageHero'
 import SessionSheet, { flowButton, flowInput } from '../SessionSheet'
 import { initialOptions, scenes, sessionCard } from './sessionCard'
-import { animationFile, LOOP_MS, paintCard, posterFile } from './cardCanvas'
+import { animationFile, posterFile } from './cardCanvas'
+import { useCardCanvas } from './SessionCardPreview'
 import { sendToWhatsApp, whatsappLink, whatsappRoute } from './whatsappSend'
 
 const button = {
@@ -22,51 +23,9 @@ const hint = { color: 'var(--text3)', fontSize: 13, lineHeight: 1.5 }
 const whatsappButton = { ...button, flex: 1, color: '#fff', background: '#0B7A5A', borderColor: '#0B7A5A' }
 const active = { background: 'var(--org-a10)', color: 'var(--org-ink)', borderColor: 'var(--org-ink)' }
 
-function useLogo(url) {
-  const [loaded, setLoaded] = useState(null)
-  useEffect(() => {
-    if (!url) return
-    const image = new Image()
-    // Only use images that the browser permits in downloadable canvases.
-    image.crossOrigin = 'anonymous'
-    image.onload = () => setLoaded({ url, image })
-    image.src = url
-    return () => {
-      image.onload = null
-    }
-  }, [url])
-  return loaded?.url === url ? loaded?.image : null
-}
-
 function Preview({ model, animated }) {
-  const canvas = useRef(null)
-  const phase = useRef(0)
   const [playing, setPlaying] = useState(() => !window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches)
-  const [failed, setFailed] = useState(false)
-  useEffect(() => {
-    let frame
-    try {
-      const draw = paintCard(canvas.current, model, 720)
-      setFailed(false)
-      if (!animated) return
-      draw(phase.current)
-      if (!playing) return
-      const start = performance.now() - phase.current * LOOP_MS
-      let last = -Infinity
-      const tick = (now) => {
-        if (now - last >= 1000 / 30) {
-          phase.current = (Math.max(0, now - start) % LOOP_MS) / LOOP_MS
-          draw(phase.current)
-          last = now
-        }
-        frame = requestAnimationFrame(tick)
-      }
-      frame = requestAnimationFrame(tick)
-    } catch {
-      setFailed(true)
-    }
-    return () => cancelAnimationFrame(frame)
-  }, [model, animated, playing])
+  const { canvas, failed } = useCardCanvas(model, 720, animated, playing)
   return (
     <div style={{ display: 'grid', justifyItems: 'center', gap: 10 }}>
       <canvas
@@ -131,7 +90,7 @@ function download(file) {
   setTimeout(() => URL.revokeObjectURL(url), 30000)
 }
 
-export default function ShareSessionSheet({ org, session, phase, onClose }) {
+export default function ShareSessionSheet({ org, logo, session, phase, onClose }) {
   const terms = useTerms()
   const mobile = useIsMobile(800)
   const preview = useRef(null)
@@ -139,7 +98,6 @@ export default function ShareSessionSheet({ org, session, phase, onClose }) {
   const [format, setFormat] = useState('gif')
   const [feedback, setFeedback] = useState('')
   const [showText, setShowText] = useState(false)
-  const logo = useLogo(org.logo_url || org.icon_url)
   const model = useMemo(
     () => ({
       card: sessionCard(org, session, phase, options, terms.Session),
