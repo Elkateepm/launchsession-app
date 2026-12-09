@@ -99,3 +99,16 @@ test('hiding a kind takes it off the calendar', async () => {
   expect(within(panel).queryByText('Lake District')).toBeNull()
   expect(within(panel).getByText('Football')).toBeInTheDocument()
 })
+
+test('a day sent while the calendar is open is shown, every time it is sent', async () => {
+  serve({ sessions: [] })
+  const { rerender } = render(<Calendar org={org} onNavigate={jest.fn()} initialDate="2027-03-10" />)
+  expect(await screen.findByRole('region', { name: /10 March.* in detail/ })).toBeInTheDocument()
+  rerender(<Calendar org={org} onNavigate={jest.fn()} initialDate="2027-03-10" jump={{ date: '2027-04-14', token: 1 }} />)
+  expect(await screen.findByRole('region', { name: /14 April.* in detail/ })).toBeInTheDocument()
+  // Moved away, then sent the same day again: back to it.
+  fireEvent.click(screen.getByRole('button', { name: 'Next month' }))
+  expect(await screen.findByRole('region', { name: /May.* in detail/ })).toBeInTheDocument()
+  rerender(<Calendar org={org} onNavigate={jest.fn()} initialDate="2027-03-10" jump={{ date: '2027-04-14', token: 2 }} />)
+  expect(await screen.findByRole('region', { name: /14 April.* in detail/ })).toBeInTheDocument()
+})

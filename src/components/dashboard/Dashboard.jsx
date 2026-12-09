@@ -59,7 +59,7 @@ import {
 import {
   SidebarItem, SidebarSection, SidebarCollapsibleGroup, SidebarParentItem, CreateMenu, ProfileMenu,
 } from './sidebar/SidebarParts'
-import { makeHasModule, isTrialActive, isPlanEnded, trialDaysRemaining } from '../../lib/moduleAccess'
+import { makeHasModule, isTrialActive, isPlanEnded } from '../../lib/moduleAccess'
 import { useTrialClock } from '../../hooks/useTrialClock'
 import { useMobileBottomNav } from '../../hooks/useMobileBottomNav'
 import { TrialBanner, ReadOnlyBanner, PlanEndedWall } from '../billing/TrialStatus'
@@ -73,6 +73,11 @@ import { withAlpha } from '../../lib/withAlpha'
 import { todayInLondon } from '../../lib/today'
 import InstallAppPrompt, { StatusBarStrip } from '../shared/InstallAppPrompt'
 import { orgBrand } from '../shared/OrgPageHero'
+import AppHeader from '../header/AppHeader'
+import NotificationBell from '../header/NotificationBell'
+import { useHeaderSearchData } from '../header/useHeaderSearchData'
+import { appPages, pageInfo, pageFocus, nearbyPages, orderActions } from '../header/headerSearch'
+import { snapshotPhase } from '../hub/daySnapshotRules'
 
 // Shown wherever the org logo would go, whenever the org hasn't set one (or has removed one)
 const FALLBACK_LOGO_URL = 'https://ssahcqeqrxawmwtjpwvh.supabase.co/storage/v1/object/public/org-logos/email-assets/launchsession-fallback-badge.png'
@@ -261,233 +266,6 @@ function ComingSoonModule({ icon, label, desc }) {
 // back. One value, one system removes the conflict outright.
 const NavVisibleContext = React.createContext(true)
 
-function LiveClock() {
-  const [now, setNow] = useState(new Date())
-  useEffect(() => {
-    const t = setInterval(() => setNow(new Date()), 1000)
-    return () => clearInterval(t)
-  }, [])
-  return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '9px 14px', borderRadius: 14, background: 'rgba(255,255,255,0.5)', border: '1px solid rgba(255,255,255,0.6)', whiteSpace: 'nowrap' }}>
-      <span style={{ fontSize: 14 }}><Icon name="📅" /></span>
-      <span style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text2)' }}>{now.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}</span>
-      <span style={{ width: 1, height: 12, background: 'rgba(51,65,85,0.2)' }} />
-      <span style={{ fontSize: 12.5, fontWeight: 700, color: '#6D5DF6', fontVariantNumeric: 'tabular-nums', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' }}>
-        {now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
-      </span>
-    </div>
-  )
-}
-
-function HeaderIconButton({ icon, label, onClick, badge, primary, isMobile }) {
-  return (
-    <motion.button
-      onClick={onClick}
-      title={label}
-      whileHover={{ y: -3, scale: 1.05, boxShadow: `0 8px 20px -6px var(--org-a35)` }}
-      whileTap={{ scale: 0.94 }}
-      style={{ position: 'relative', width: isMobile ? 38 : 44, height: isMobile ? 38 : 44, borderRadius: isMobile ? 12 : 14, border: '1px solid rgba(255,255,255,0.6)', background: 'rgba(255,255,255,0.5)', cursor: 'pointer', fontSize: isMobile ? 15 : 17, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}
-    >
-      <motion.span whileHover={{ rotate: 5 }}>{icon}</motion.span>
-      {badge && (
-        <motion.span
-          animate={{ scale: [1, 1.25, 1] }}
-          transition={{ duration: 1.4, repeat: Infinity, repeatDelay: 3.6 }}
-          style={{ position: 'absolute', top: 6, right: 6, width: 8, height: 8, borderRadius: '50%', background: '#F16063', border: '1.5px solid #fff' }}
-        />
-      )}
-    </motion.button>
-  )
-}
-
-function timeAgo(dateStr) {
-  const diffMs = Date.now() - new Date(dateStr).getTime()
-  const mins = Math.floor(diffMs / 60000)
-  if (mins < 1) return 'just now'
-  if (mins < 60) return `${mins}m ago`
-  const hrs = Math.floor(mins / 60)
-  if (hrs < 24) return `${hrs}h ago`
-  const days = Math.floor(hrs / 24)
-  return `${days}d ago`
-}
-
-function FloatingHeader({ org, orgName, primary, tab, ALL_MODULES, userName, userProfile, onProfileClick, onNavigate, hasModule, unreadSubs = [] }) {
-  const isMobile = useIsMobile()
-  const terms = useTerms()
-  const [search, setSearch] = useState('')
-  const [searchFocused, setSearchFocused] = useState(false)
-  const [scrolled, setScrolled] = useState(false)
-  const [showNotifs, setShowNotifs] = useState(false)
-  const trialNow = useTrialClock(org)
-
-  useEffect(() => {
-    const el = document.getElementById('ls-main-scroll')
-    if (!el) return
-    const onScroll = (e) => setScrolled((e.target.scrollTop || 0) > 4)
-    el.addEventListener('scroll', onScroll, true) // capture phase — catches scroll on descendant pages too
-    return () => el.removeEventListener('scroll', onScroll, true)
-  }, [])
-
-  const moduleLabel = tab === 'children' ? terms.People : tab === 'team' ? 'Team & Staff' : tab === 'settings' ? 'Settings' : tab === 'branding' ? 'Branding' : tab === 'office' ? 'Office' : tab === 'today' ? 'Today' : (tab === 'projects' || tab === 'projects_list') ? 'Projects' : ALL_MODULES.find(m => m.key === tab)?.label
-    // Never the raw key: "projects_list" showed in the header as it was.
-    || (tab ? tab.charAt(0).toUpperCase() + tab.slice(1).replace(/_/g, ' ') : '')
-
-  // Was gated on plan === 'starter', a paid plan, so a trial never saw it.
-  const daysLeft = trialDaysRemaining(org, trialNow)
-  const isTrial = daysLeft !== null && daysLeft > 0
-
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: -18 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ type: 'spring', stiffness: 260, damping: 26 }}
-      style={{
-        margin: isMobile ? '10px 12px 0' : '16px 20px 0', borderRadius: isMobile ? 18 : 24, padding: isMobile ? '10px 14px' : '16px 24px',
-        background: 'linear-gradient(110deg, var(--org-soft), var(--surface, #fff) 60%, var(--org-secondary-soft))', borderTop: '3px solid var(--org-primary)', backdropFilter: 'blur(28px)', WebkitBackdropFilter: 'blur(28px)',
-        border: '1px solid var(--org-border)', borderTopWidth: 3,
-        boxShadow: scrolled ? '0 14px 46px rgba(15,23,42,0.14), inset 0 1px rgba(255,255,255,0.7)' : '0 10px 40px rgba(15,23,42,0.08), inset 0 1px rgba(255,255,255,0.7)',
-        display: 'flex', alignItems: 'center', gap: isMobile ? 10 : 20, justifyContent: 'space-between', flexShrink: 0, transition: 'box-shadow 0.25s ease', position: 'relative', zIndex: 50,
-      }}
-    >
-      {/* LEFT — org card */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flexShrink: 0 }}>
-        <motion.div animate={{ y: [0, -3, 0] }} transition={{ duration: 3.2, repeat: Infinity, ease: 'easeInOut' }} style={{ flexShrink: 0 }}>
-          <img src={org?.logo_url || FALLBACK_LOGO_URL} alt={orgName} style={{ width: isMobile ? 34 : 40, height: isMobile ? 34 : 40, borderRadius: 12, objectFit: 'contain', background: 'var(--logo-backdrop)', padding: 3, border: `1.5px solid var(--org-a20)` }} />
-        </motion.div>
-        <div style={{ minWidth: 0, display: isMobile ? 'none' : 'block' }} className="ls-header-org-text">
-          <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--text)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 180 }}>{orgName}</div>
-          {isTrial ? (
-            <motion.div whileHover={{ scale: 1.05 }} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, marginTop: 2, background: 'var(--org-a10)', borderRadius: 99, padding: '1.5px 8px', border: `1px solid var(--org-a10)` }}>
-              <span style={{ fontSize: 10 }}><Icon name="🚀" /></span>
-              <span style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--org-ink)' }}>Trial · {daysLeft}d left</span>
-            </motion.div>
-          ) : (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: 2 }}>
-              <span style={{ width: 5, height: 5, borderRadius: '50%', background: '#22C55E' }} />
-              <span style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--org-ink)', maxWidth: 170, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{org?.slogan || 'Your organisation workspace'}</span>
-            </div>
-          )}
-        </div>
-        <div style={{ width: 1, height: 26, background: 'rgba(15,23,42,0.08)', flexShrink: 0 }} className="ls-header-divider" />
-        <div style={{ minWidth: 0 }}>
-          <div style={{ fontSize: 13.5, fontWeight: 800, color: 'var(--text)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{moduleLabel}</div>
-        </div>
-      </div>
-
-      {/* CENTRE — search (desktop/tablet only; on mobile there's no room and Home has its own quick actions) */}
-      {!isMobile && (
-      <div style={{ flex: 1, display: 'flex', justifyContent: 'center', minWidth: 0 }} className="ls-header-search">
-        <motion.div
-          animate={{ width: searchFocused ? 500 : 440 }}
-          transition={{ type: 'spring', stiffness: 300, damping: 28 }}
-          style={{ position: 'relative', maxWidth: '100%' }}
-        >
-          <span style={{ position: 'absolute', left: 16, top: '50%', transform: 'translateY(-50%)', fontSize: 14, color: 'var(--text-faint)' }}><Icon name="🔍" /></span>
-          <input
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-            onFocus={() => setSearchFocused(true)}
-            onBlur={() => setSearchFocused(false)}
-            placeholder="Search children, sessions, volunteers..."
-            style={{
-              width: '100%', padding: '10px 40px', borderRadius: 18, border: '1px solid rgba(255,255,255,0.6)',
-              background: 'rgba(255,255,255,0.55)', fontSize: 13.5, color: 'var(--text)', outline: 'none', boxSizing: 'border-box',
-              boxShadow: searchFocused ? `0 0 0 3px var(--org-a10)` : 'none', transition: 'box-shadow 0.2s',
-            }}
-          />
-          <AnimatePresence>
-            {search ? (
-              <motion.button key="clear" initial={{ opacity: 0, scale: 0.7 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.7 }}
-                onClick={() => setSearch('')}
-                style={{ position: 'absolute', right: 14, top: '50%', transform: 'translateY(-50%)', border: 'none', background: 'var(--surface-hover)', borderRadius: '50%', width: 20, height: 20, cursor: 'pointer', fontSize: 11, color: 'var(--text3)' }}>×</motion.button>
-            ) : (
-              <motion.span key="kbd" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-                style={{ position: 'absolute', right: 14, top: '50%', transform: 'translateY(-50%)', fontSize: 10.5, fontWeight: 700, color: 'var(--text-faint)', background: 'rgba(148,163,184,0.14)', borderRadius: 6, padding: '2px 6px' }}>⌘K</motion.span>
-            )}
-          </AnimatePresence>
-        </motion.div>
-      </div>
-      )}
-
-      {/* RIGHT — quick actions + clock + profile */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
-        <div style={{ display: 'flex', gap: 8 }} className="ls-header-actions">
-          <div style={{ position: 'relative' }}>
-            <HeaderIconButton icon="🔔" label="Notifications" primary={primary} badge={unreadSubs.length > 0} onClick={() => setShowNotifs(v => !v)} isMobile={isMobile} />
-            <AnimatePresence>
-              {showNotifs && (
-                <motion.div initial={{ opacity: 0, y: -8, scale: 0.96 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -8, scale: 0.96 }}
-                  style={{ position: 'absolute', top: 52, right: 0, width: 280, maxWidth: 'calc(100vw - 24px)', boxSizing: 'border-box', background: 'var(--surface)', borderRadius: 16, boxShadow: '0 20px 50px rgba(15,23,42,0.18)', border: '1px solid rgba(0,0,0,0.06)', padding: 16, zIndex: 60, maxHeight: 360, overflowY: 'auto' }}>
-                  <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text)', marginBottom: unreadSubs.length ? 10 : 4 }}>Notifications</div>
-                  {unreadSubs.length === 0 ? (
-                    <div style={{ fontSize: 12, color: 'var(--text-faint)' }}>You're all caught up 🎉</div>
-                  ) : (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                      {unreadSubs.map(sub => (
-                        <button key={sub.id} onClick={() => { setShowNotifs(false); onNavigate('forms') }}
-                          style={{ display: 'flex', alignItems: 'flex-start', gap: 8, padding: '8px 10px', borderRadius: 10, border: 'none', background: 'var(--surface2)', textAlign: 'left', cursor: 'pointer' }}
-                          onMouseEnter={e => e.currentTarget.style.background = 'var(--border-soft)'}
-                          onMouseLeave={e => e.currentTarget.style.background = 'var(--surface2)'}>
-                          <span style={{ fontSize: 14, flexShrink: 0 }}><Icon name="📬" /></span>
-                          <div style={{ minWidth: 0 }}>
-                            <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                              New submission — {sub.org_forms?.name || 'Form'}
-                            </div>
-                            <div style={{ fontSize: 10.5, color: 'var(--text-faint)', marginTop: 1 }}>{timeAgo(sub.created_at)}</div>
-                          </div>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
-          <HeaderIconButton icon="💬" label="Messages" primary={primary} onClick={() => onNavigate(hasModule('messaging') ? 'messaging' : 'messaging')} isMobile={isMobile} />
-          {!isMobile && (
-            <>
-              <HeaderIconButton icon="➕" label="Quick Add" primary={primary} onClick={() => onNavigate('planner')} />
-              <HeaderIconButton icon="❓" label="Help" primary={primary} onClick={() => onNavigate('help')} />
-            </>
-          )}
-        </div>
-
-        <div className="ls-header-clock"><LiveClock /></div>
-
-        <motion.button
-          onClick={onProfileClick}
-          aria-label="Your profile, settings and sign out"
-          whileHover={{ y: -2, backgroundColor: 'rgba(255,255,255,0.75)' }}
-          whileTap={{ scale: 0.97 }}
-          style={{ display: 'flex', alignItems: 'center', gap: 8, padding: isMobile ? '4px' : '6px 12px 6px 6px', borderRadius: 16, border: '1px solid rgba(255,255,255,0.6)', background: 'rgba(255,255,255,0.5)', cursor: 'pointer', flexShrink: 0 }}
-        >
-          <div style={{ position: 'relative', flexShrink: 0 }}>
-            <div style={{ width: isMobile ? 30 : 32, height: isMobile ? 30 : 32, borderRadius: '50%', background: `linear-gradient(135deg, var(--org-hero-start), var(--org-hero-end))`, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 800, color: '#fff', overflow: 'hidden' }}>
-              {userProfile?.photo_url ? <SignedImg bucket="staff-photos" src={userProfile.photo_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : (userName[0]?.toUpperCase() || '?')}
-            </div>
-            <motion.div animate={{ opacity: [1, 0.4, 1] }} transition={{ duration: 2, repeat: Infinity }}
-              style={{ position: 'absolute', bottom: -1, right: -1, width: 9, height: 9, borderRadius: '50%', background: '#22C55E', border: '2px solid #fff' }} />
-          </div>
-          <div className="ls-header-profile-text" style={{ textAlign: 'left', minWidth: 0 }}>
-            <div style={{ fontSize: 12.5, fontWeight: 800, color: 'var(--text)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 110 }}>{userName}</div>
-            <div style={{ fontSize: 10, color: 'var(--text-faint)', fontWeight: 600, textTransform: 'capitalize' }}>{userProfile?.role || 'Member'}</div>
-          </div>
-          {!isMobile && <span style={{ fontSize: 11, color: 'var(--text-faint)' }}>▾</span>}
-        </motion.button>
-      </div>
-
-      <style>{`
-        @media (min-width: 1201px) { .ls-header-org-text { display: block !important; } }
-        @media (max-width: 1200px) { .ls-header-org-text { display: none !important; } }
-        @media (max-width: 767px) {
-          .ls-header-org-text, .ls-header-divider, .ls-header-clock, .ls-header-profile-text { display: none !important; }
-          .ls-header-actions { gap: 6px !important; }
-        }
-      `}</style>
-    </motion.div>
-  )
-}
-
 // Create actions reuse the existing flows rather than duplicating any form --
 // each entry is the payload the destination already understands.
 const CREATE_PAYLOADS = {
@@ -628,6 +406,9 @@ export default function Dashboard({ session, org }) {
   const [helpFrom, setHelpFrom] = useState(null)
   const [helpKey, setHelpKey] = useState(0)
   const [calendarDate, setCalendarDate] = useState(null)
+  // The same, sent while the Calendar is already open (the header's search
+  // picks a session there): a new object each time, so it moves every time.
+  const [calendarJump, setCalendarJump] = useState(null)
   const [openProjectId, setOpenProjectId] = useState(null)
   const [autoOpenAddChild, setAutoOpenAddChild] = useState(false)
   const [openRegRequestsTab, setOpenRegRequestsTab] = useState(false)
@@ -752,6 +533,7 @@ export default function Dashboard({ session, org }) {
     setOpenDuplicate(t === 'planner' && !!payload?.openDuplicate)
     setOpenReportKey(t === 'reports' && payload?.openReport ? payload.openReport : null)
     setCalendarDate(t === 'calendar' && payload?.date ? payload.date : null)
+    setCalendarJump(t === 'calendar' && payload?.date ? { date: payload.date, token: Date.now() } : null)
     setOpenProjectId(t === 'projects' && payload?.projectId ? payload.projectId : null)
     setAutoOpenAddChild(t === 'registers' && !!payload?.autoOpenAdd)
     setOpenRegRequestsTab(t === 'children' && !!payload?.openRegistrationRequests)
@@ -1020,6 +802,55 @@ export default function Dashboard({ session, org }) {
     if (target.kind === 'plan' && moduleLevel('planner') === 'edit' && !planEnded) return handleSetTab('planner', { autoOpenWizard: true, planDate: target.date })
     return handleSetTab('registers')
   }
+
+  // ── The header on every page but Home (which draws its own, from what it
+  // has already loaded) and a register. Its search leans towards what the
+  // page is about: young people first on theirs, sessions on the session
+  // pages, each page's own actions ahead of the rest, and the pages beside
+  // it in the side bar. Young people and sessions are read the first time
+  // the box opens, and only for those who may open them.
+  const headerIsMobile = useIsMobile()
+  const headerToday = todayInLondon()
+  const canOpen = k => hasModule(k) && moduleLevel(k) !== 'none' && !hiddenItems.includes(k)
+  const searchSeesPeople = moduleLevel('people') !== 'none' && !hiddenItems.includes('children')
+  const searchSeesSessions = ['planner', 'calendar', 'registers'].some(canOpen)
+  const headerData = useHeaderSearchData({ orgId: org?.id, userId: session?.user?.id, people: searchSeesPeople, sessions: searchSeesSessions, today: headerToday })
+  const headerBrand = React.useMemo(() => orgBrand(org), [org])
+  const headerPage = React.useMemo(() => pageInfo(tab, terms), [tab, terms])
+  const headerPages = React.useMemo(
+    () => appPages({ hasModule, isAdmin, isManager, moduleLevel, hiddenItems }, terms),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [org?.id, org?.modules, isAdmin, isManager, terms, accessLevels, hiddenItems]
+  )
+  const headerActions = React.useMemo(
+    () => orderActions(createActions.map(a => ({ key: a.id, label: a.label, icon: a.icon })), effectiveTab),
+    [createActions, effectiveTab]
+  )
+  const headerSearch = React.useMemo(() => ({
+    children: headerData.children, sessions: headerData.sessions, loading: headerData.loading, onOpen: headerData.load,
+    today: headerToday, terms, focus: pageFocus(effectiveTab), pages: headerPages, actions: headerActions,
+    nearby: nearbyPages(headerPage, headerPages), nearbyLabel: headerPage.section ? `Also in ${headerPage.section.label}` : 'Nearby',
+  }), [headerData.children, headerData.sessions, headerData.loading, headerData.load, headerToday, terms, effectiveTab, headerPages, headerActions, headerPage])
+  const pickHeaderResult = item => {
+    if (item.kind === 'child') {
+      // On the Safeguarding Hub a young person opens on their safeguarding
+      // record; everywhere else, on their profile.
+      handleSetTab(effectiveTab === 'safeguarding' ? 'safeguarding' : 'children', { openChildId: item.refId })
+    } else if (item.kind === 'session') {
+      // The Calendar moves to the session's day; elsewhere the session
+      // opens in Sessions.
+      if (effectiveTab !== 'calendar' && canOpen('planner')) handleSetTab('planner', { viewSessionId: item.refId })
+      else if (canOpen('calendar')) handleSetTab('calendar', { date: item.date })
+      else handleSetTab('registers')
+    } else if (item.kind === 'page') {
+      handleSetTab(item.tab)
+    } else if (item.kind === 'action') {
+      const a = createActions.find(x => x.id === item.key)
+      if (a) (a.id === 'register' ? takeRegister() : handleSetTab(a.tab, CREATE_PAYLOADS[a.id] || undefined))
+    }
+  }
+  // A session on now: the header says so, and opens its register.
+  const liveNow = (todaySessions || []).find(s => snapshotPhase(s, new Date()) === 'live') || null
 
   const mobileBadges = React.useMemo(
     () => ({ ...navBadges, forms: unreadSubs.length }),
@@ -1300,13 +1131,16 @@ export default function Dashboard({ session, org }) {
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', minWidth: 0, paddingTop: isMobileBottomNav ? 'env(safe-area-inset-top, 0px)' : 0, paddingBottom: isMobileBottomNav ? 'calc(76px + env(safe-area-inset-bottom, 0px))' : 0 }}>
         <div id="ls-main-scroll" style={{ flex: 1, overflowY: 'auto', overflowX: 'hidden', display: 'flex', flexDirection: 'column', WebkitOverflowScrolling: 'touch' }}>
           {tab !== 'registers' && tab !== 'home' && (
-            <FloatingHeader
-              org={org} orgName={orgName} primary={primary} tab={tab} ALL_MODULES={ALL_MODULES}
-              userName={userName} userProfile={userProfile}
-              onProfileClick={() => setShowProfile(true)}
-              onNavigate={handleSetTab}
-              hasModule={hasModule}
-              unreadSubs={unreadSubs}
+            <AppHeader
+              org={org} brand={headerBrand} orgName={orgName} page={headerPage}
+              live={!!liveNow} liveTitle={liveNow?.title}
+              onLive={liveNow && canOpenRegisters ? () => handleSetTab('registers', { sessionId: liveNow.id }) : undefined}
+              isMobile={headerIsMobile} still={!!prefersReducedMotion} pad={headerIsMobile ? 16 : 22}
+              userId={session?.user?.id} userProfile={userProfile} userName={userName}
+              avatar={userProfile?.photo_url ? <SignedImg bucket="staff-photos" src={userProfile.photo_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : null}
+              onAvatarClick={() => setShowProfile(true)}
+              bell={<NotificationBell userId={session?.user?.id} orgId={org?.id} primary={primary} onNavigate={handleSetTab} />}
+              search={headerSearch} onPick={pickHeaderResult}
             />
           )}
           <SupportBanner
@@ -1354,7 +1188,7 @@ export default function Dashboard({ session, org }) {
           {effectiveTab === 'planner'    && <SessionPlanner org={org} session={session} onSessionSaved={bumpSessions} initialReflectSessionId={reflectSessionId} autoOpenWizard={autoOpenWizard} initialEditSessionId={editSessionId} initialEditStep={editStep} initialPlanDate={planPreset?.date} initialPlanType={planPreset?.type} initialViewSessionId={viewSessionId} autoOpenDuplicate={openDuplicate} onNavigate={handleSetTab} userRole={userProfile?.role} />}
           {effectiveTab === 'projects'   && <ProjectOverview org={org} session={session} projectId={openProjectId} onNavigate={handleSetTab} onBack={() => handleSetTab('projects_list')} />}
           {effectiveTab === 'projects_list' && <ProjectsList org={org} session={session} onNavigate={handleSetTab} />}
-          {effectiveTab === 'calendar'   && <Calendar key={sessionVersion} org={org} session={session} onNavigate={handleSetTab} initialDate={calendarDate}
+          {effectiveTab === 'calendar'   && <Calendar key={sessionVersion} org={org} session={session} onNavigate={handleSetTab} initialDate={calendarDate} jump={calendarJump}
                 access={{
                   plan: moduleLevel('planner') === 'edit' && moduleLevel('calendar') === 'edit' && !hiddenItems.includes('planner') && !planEnded,
                   planner: moduleLevel('planner') !== 'none' && !hiddenItems.includes('planner'),
