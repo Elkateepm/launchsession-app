@@ -2,6 +2,7 @@ import React, { useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import { Card, SectionTitle, Avatar } from './vh_shared'
 import { callInviteApi } from './VolunteerInvites'
+import VolunteerProfileWindow from './VolunteerProfileWindow'
 
 // Volunteers the organisation already has -- brought over from another
 // system, or approved by staff -- who do not have a LaunchSession account yet.
@@ -15,7 +16,7 @@ const fullName = a => `${a.first_name || ''} ${a.last_name || ''}`.trim()
 export const inviteFromRecord = (org, a) =>
   callInviteApi({ email: a.email, name: fullName(a) || a.email, org_id: org.id, org_slug: org.slug, role: 'volunteer', application_id: a.id })
 
-export default function VolunteersToInvite({ org, people, onChanged }) {
+export default function VolunteersToInvite({ org, people, onChanged, personalLocked = false }) {
   const [busy, setBusy] = useState(null)
   const [note, setNote] = useState(null)
   const [open, setOpen] = useState(null)
@@ -54,13 +55,15 @@ export default function VolunteersToInvite({ org, people, onChanged }) {
   }
 
   const remove = async a => {
-    if (!window.confirm(`Take ${fullName(a)} off this list? They won't be invited, and nothing is sent to them.`)) return
+    if (!window.confirm(`Take ${fullName(a)} off this list? They won't be invited, and nothing is sent to them.`)) return false
     setBusy(a.id); setNote(null)
     const { error } = await supabase.from('volunteer_applications')
       .update({ status: 'rejected', rejection_reason: 'Taken off the to-invite list' }).eq('id', a.id)
     setBusy(null)
-    if (error) setNote({ ok: false, text: 'Only an admin can change this list.' })
-    else onChanged?.()
+    if (error) { setNote({ ok: false, text: 'Only an admin can change this list.' }); throw new Error('Only an admin can change this list.') }
+    setOpen(null)
+    onChanged?.()
+    return true
   }
 
   const btn = { minHeight: 44, padding: '0 12px', borderRadius: 10, fontSize: 12, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit', whiteSpace: 'nowrap' }
@@ -77,7 +80,6 @@ export default function VolunteersToInvite({ org, people, onChanged }) {
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         {people.map(a => {
           const name = fullName(a)
-          const isOpen = open === a.id
           return (
             <div key={a.id} style={{ borderTop: '1px solid var(--border-soft, var(--border))', paddingTop: 12 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
@@ -104,31 +106,22 @@ export default function VolunteersToInvite({ org, people, onChanged }) {
                   ) : (
                     <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-faint)', alignSelf: 'center' }}>Needs an email</span>
                   )}
-                  <button type="button" onClick={() => setOpen(isOpen ? null : a.id)} aria-expanded={isOpen}
+                  <button type="button" onClick={() => setOpen(a.id)} aria-haspopup="dialog"
                     style={{ ...btn, border: '1.5px solid var(--border)', background: 'var(--surface)', color: 'var(--text2)' }}>
-                    {isOpen ? 'Hide' : 'Details'}
+                    Details
                   </button>
                 </div>
               </div>
-              {isOpen && (
-                <div style={{ marginTop: 10, marginLeft: 42, fontSize: 12, color: 'var(--text2)', lineHeight: 1.55 }}>
-                  {a.dob && <div>Born {new Date(a.dob).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</div>}
-                  {(a.address || a.postcode) && <div>Address: {[a.address, a.postcode].filter(Boolean).join(', ')}</div>}
-                  {(a.availability || []).length > 0 && <div>Available: {a.availability.join(', ')}</div>}
-                  {(a.emergency_contact_name || a.emergency_contact_phone) && (
-                    <div>Emergency contact: {[a.emergency_contact_name, a.emergency_contact_phone].filter(Boolean).join(', ')}</div>
-                  )}
-                  {a.notes && <div style={{ whiteSpace: 'pre-line', marginTop: 4 }}>{a.notes}</div>}
-                  <button type="button" onClick={() => remove(a)} disabled={!!busy}
-                    style={{ marginTop: 8, padding: 0, border: 'none', background: 'none', color: 'var(--danger-text)', fontSize: 12, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>
-                    Take off this list
-                  </button>
-                </div>
-              )}
             </div>
           )
         })}
       </div>
+      {open && people.find(a => a.id === open) && (
+        <VolunteerProfileWindow org={org} kind="application" record={people.find(a => a.id === open)} personalLocked={personalLocked}
+          onClose={() => setOpen(null)}
+          onInvite={async a => { await inviteFromRecord(org, a); setNote({ ok: true, text: `Invite sent to ${a.email}.` }); onChanged?.() }}
+          onRemove={remove} />
+      )}
       {note && (
         <div role="status" style={{ marginTop: 12, fontSize: 12.5, fontWeight: 700, borderRadius: 10, padding: '8px 12px',
           color: note.ok ? 'var(--ok-text)' : 'var(--danger-text)', background: note.ok ? 'var(--ok-bg)' : 'var(--danger-bg)' }}>{note.text}</div>

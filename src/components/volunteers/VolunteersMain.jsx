@@ -491,7 +491,7 @@ export default function VolunteersMain({ org, autoOpenInvite, addToSession }) {
                     </Card>
                   )}
 
-                  <VolunteersToInvite org={org} people={toInvite} onChanged={loadAll} />
+                  <VolunteersToInvite org={org} people={toInvite} onChanged={loadAll} personalLocked={personalLocked} />
 
                   <VolunteerInvites org={org} invited={invited} onChanged={loadAll} />
 
@@ -552,15 +552,15 @@ export default function VolunteersMain({ org, autoOpenInvite, addToSession }) {
           )}
 
           {tab === 'directory' && (<>
-            <VolunteersToInvite org={org} people={toInvite} onChanged={loadAll} />
+            <VolunteersToInvite org={org} people={toInvite} onChanged={loadAll} personalLocked={personalLocked} />
             <VolunteerDirectory org={org} volunteers={volunteers} sessionStaff={sessionStaff} sessions={sessions}
-              training={training} recognition={recognition} onMessageVolunteer={openComposerFor} onDataChange={loadAll} />
+              training={training} recognition={recognition} onMessageVolunteer={openComposerFor} onDataChange={loadAll} personalLocked={personalLocked} />
           </>)}
           {tab === 'applications' && personalLocked && (
             <AskAdminLock title="Volunteer applications are personal details" style={{ marginBottom: 16 }}>{lockMessage({ details: true })}</AskAdminLock>
           )}
           {tab === 'applications' && (<>
-            <VolunteersToInvite org={org} people={toInvite} onChanged={loadAll} />
+            <VolunteersToInvite org={org} people={toInvite} onChanged={loadAll} personalLocked={personalLocked} />
             {invited.length > 0 && <div style={{ marginBottom: 20 }}><VolunteerInvites org={org} invited={invited} onChanged={loadAll} /></div>}
             <VolunteersApplications org={org} applicants={applicants} onDataChange={loadAll}
               publicApplications={publicApplications} onApprovePublic={approvePublicApplication} onRejectPublic={rejectPublicApplication} />

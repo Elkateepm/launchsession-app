@@ -247,7 +247,7 @@ export function PeopleRoster({
   )
 }
 
-export function PeopleProfileDrawer({ name, onClose, children }) {
+export function PeopleProfileDrawer({ name, onClose, children, heading = 'Profile & support' }) {
   const mobile = useIsMobile()
   const dialog = useRef(null)
   const close = useRef(null)
@@ -277,7 +277,7 @@ export function PeopleProfileDrawer({ name, onClose, children }) {
     <div onClick={event => { if (event.target === event.currentTarget) onClose() }} style={{ position: 'fixed', inset: 0, zIndex: 1400, background: 'rgba(15,23,42,.4)', display: 'flex', justifyContent: 'flex-end' }}>
       <section ref={dialog} role="dialog" aria-modal="true" aria-label={`${name} profile`} style={{ width: mobile ? '100%' : 'min(860px, 90vw)', height: '100%', background: UI.soft, boxShadow: '-12px 0 48px rgba(15,23,42,.12)', display: 'flex', flexDirection: 'column' }}>
         <div style={{ padding: '12px 20px', borderBottom: `1px solid ${UI.border}`, background: UI.surface, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
-          <span style={{ fontSize: 13, fontWeight: 700, color: UI.text }}>Profile & support</span>
+          <span style={{ fontSize: 13, fontWeight: 700, color: UI.text }}>{heading}</span>
           <button ref={close} style={button} onClick={onClose} aria-label="Close profile">Close <span aria-hidden="true">×</span></button>
         </div>
         <div style={{ padding: mobile ? 12 : 20, overflowY: 'auto', overscrollBehavior: 'contain', flex: 1 }}>{children}</div>
