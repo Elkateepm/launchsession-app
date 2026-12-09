@@ -279,8 +279,14 @@ function Sparkles() {
  * @param bob         two stronger floats after he appears, on top of the idle motion
  * @param interactive tap delight (hop + mood flash + sparkles); set false where
  *                    a tap would clash with a surrounding control
+ * @param accessory   optional dressing worn by Orbit (e.g. a seasonal hat in
+ *                    the Play Corner): a node, or a function of
+ *                    (displayMood, isPlaceholder) so it can sit correctly on
+ *                    each mood's artwork. Rendered inside Orbit's transformed
+ *                    layers, above the artwork, so it moves with him --
+ *                    entrance, idle, glances, hops and tap reactions alike.
  */
-export default function Orbit({ mood = 'happy', size = 72, label = '', bob = false, interactive = true, style }) {
+export default function Orbit({ mood = 'happy', size = 72, label = '', bob = false, interactive = true, accessory = null, style }) {
   const [failed, setFailed] = useState(() => new Set())
   const [flash, setFlash] = useState(null)
   const [reacting, setReacting] = useState(0)
@@ -353,6 +359,9 @@ export default function Orbit({ mood = 'happy', size = 72, label = '', bob = fal
             <span key={reacting} className={`ls-orbit-react ${reactCls}`} style={{ display: 'block', position: 'relative', width: '100%', height: '100%', willChange: reacting ? 'transform' : undefined }}>
               {layers.previous && layer(layers.previous, 'ls-orbit-layer-out')}
               {layer(layers.current, layers.previous ? 'ls-orbit-layer-in' : '')}
+              {accessory ? (typeof accessory === 'function'
+                ? accessory(displayMood, !ORBIT_ART[displayMood] || failed.has(displayMood))
+                : accessory) : null}
               {reacting > 0 && <Sparkles key={reacting} />}
             </span>
           </span>
