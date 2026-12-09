@@ -78,7 +78,7 @@ const daysAgo = n => {
   return d.toISOString().slice(0, 10)
 }
 
-test('post-session review: progress, oldest first, hero on the oldest session owed a reflection', () => {
+test('post-session review: progress, newest first, hero on the newest session owed a reflection', () => {
   const items = [
     reviewItem('alpha', daysAgo(9), { session: { title: 'Alpha Session' } }),
     reviewItem('beta', daysAgo(2), { session: { title: 'Beta Session' } }),
@@ -89,32 +89,32 @@ test('post-session review: progress, oldest first, hero on the oldest session ow
   expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '1')
   expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuetext', '1 of 3 reflections done')
   expect(screen.getByText(/2 waiting · oldest/)).toBeInTheDocument()
-  expect(screen.getByText('9 days')).toBeInTheDocument() // header age chip
+  expect(screen.getByText('9 days')).toBeInTheDocument() // header age chip: still the oldest
   expect(screen.getAllByText('Start here')).toHaveLength(1)
-  expect(screen.getByText('9 days waiting')).toBeInTheDocument() // hero age chip
+  expect(screen.getByText('2 days waiting')).toBeInTheDocument() // hero age chip
   const html = container.innerHTML
-  expect(html.indexOf('Alpha Session')).toBeLessThan(html.indexOf('Beta Session'))
   expect(html.indexOf('Beta Session')).toBeLessThan(html.indexOf('Gamma Session'))
+  expect(html.indexOf('Gamma Session')).toBeLessThan(html.indexOf('Alpha Session'))
 })
 
-test('post-session review: the hero promotes the next oldest once reflected', () => {
+test('post-session review: the hero moves to the next session once reflected', () => {
   const onReflect = jest.fn()
   const items = [
     reviewItem('old', daysAgo(9), { session: { title: 'Old Session' } }),
     reviewItem('new', daysAgo(2), { session: { title: 'New Session' } }),
   ]
   const { rerender } = render(<PostSessionReviewCard {...reviewProps(items, { onReflect })} />)
-  expect(screen.getByText('9 days waiting')).toBeInTheDocument()
+  expect(screen.getByText('2 days waiting')).toBeInTheDocument()
   // The hero's Reflect is the first of the two on the card.
   fireEvent.click(screen.getAllByRole('button', { name: 'Reflect' })[0])
-  expect(onReflect).toHaveBeenCalledWith(items[0].session)
+  expect(onReflect).toHaveBeenCalledWith(items[1].session)
   // Reflected, questionnaire still to send: the hero still moves on.
-  const updated = [{ ...items[0], hasReflection: true, reflectionDue: false, todo: 1 }, items[1]]
+  const updated = [items[0], { ...items[1], hasReflection: true, reflectionDue: false, todo: 1 }]
   rerender(<PostSessionReviewCard {...reviewProps(updated, { onReflect })} />)
-  expect(screen.getByText('2 days waiting')).toBeInTheDocument()
+  expect(screen.getByText('9 days waiting')).toBeInTheDocument()
   expect(screen.getByText('Reflected')).toBeInTheDocument()
   // Both sessions still wait on a questionnaire, so the header still
-  // counts two waiting, the oldest being the reflected one.
+  // counts two waiting, the oldest 9 days.
   expect(screen.getByText(/2 waiting · oldest/)).toBeInTheDocument()
   expect(screen.getByText('9 days')).toBeInTheDocument()
 })
@@ -138,13 +138,14 @@ test('post-session review: age chips by waiting time, questionnaire as quiet tex
     reviewItem('noref', daysAgo(1), { session: { title: 'No Reflection Session' }, reflectionDue: false, sent: 1, todo: 0 }),
   ]
   render(<PostSessionReviewCard {...reviewProps(items)} />)
-  expect(screen.getByText('10 days waiting')).toBeInTheDocument() // hero, overdue
-  expect(screen.getByText('5d')).toBeInTheDocument() // row, drifting
+  expect(screen.getByText('5 days waiting')).toBeInTheDocument() // hero, drifting
   expect(screen.getByText('Reflected')).toBeInTheDocument()
+  expect(screen.getByText('No reflection needed')).toBeInTheDocument()
   expect(screen.getAllByText(/No questionnaire sent yet/).length).toBeGreaterThan(0)
   expect(screen.getByText(/Questionnaire sent · 3 replies/)).toBeInTheDocument()
+  // The oldest is last, behind Show more.
   fireEvent.click(screen.getByRole('button', { name: 'Show 1 more sessions' }))
-  expect(screen.getByText('No reflection needed')).toBeInTheDocument()
+  expect(screen.getByText('10d')).toBeInTheDocument() // row, overdue
 })
 
 test('post-session review: Reflect opens the reflection, reflected sessions offer an update', () => {
@@ -196,15 +197,16 @@ test('post-session review: hero plus two rows show until Show more is tapped', (
   ]
   render(<PostSessionReviewCard {...reviewProps(items)} />)
   expect(screen.getByText('Start here')).toBeInTheDocument()
-  expect(screen.getByText('One Session')).toBeInTheDocument()
-  expect(screen.getByText('Three Session')).toBeInTheDocument()
-  expect(screen.queryByText('Four Session')).not.toBeInTheDocument()
-  expect(screen.queryByText('Five Session')).not.toBeInTheDocument()
-  fireEvent.click(screen.getByRole('button', { name: 'Show 2 more sessions' }))
-  expect(screen.getByText('Four Session')).toBeInTheDocument()
+  // Newest first: Five is the hero, then Four and Three.
   expect(screen.getByText('Five Session')).toBeInTheDocument()
+  expect(screen.getByText('Three Session')).toBeInTheDocument()
+  expect(screen.queryByText('Two Session')).not.toBeInTheDocument()
+  expect(screen.queryByText('One Session')).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Show 2 more sessions' }))
+  expect(screen.getByText('Two Session')).toBeInTheDocument()
+  expect(screen.getByText('One Session')).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: 'Show less' }))
-  expect(screen.queryByText('Four Session')).not.toBeInTheDocument()
+  expect(screen.queryByText('One Session')).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Show 2 more sessions' })).toBeInTheDocument()
 })
 
