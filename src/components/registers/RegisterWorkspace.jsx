@@ -6,7 +6,7 @@ import Icon from '../../lib/icons'
 import SignedImg from '../shared/SignedImg'
 import OrgPageHero, { orgBrand, heroButtons } from '../shared/OrgPageHero'
 import Hint from '../shared/Hint'
-import { ageOnDate, groupFor, registerView, UNGROUPED } from './registerView'
+import { ageOnDate, groupFor, isDirectoryScope, registerView, UNGROUPED } from './registerView'
 import { displayTitle } from '../../lib/sessionForm'
 import Orbit from '../orbit/Orbit'
 import OrbitIcon from '../orbit/OrbitIcon'
@@ -15,20 +15,24 @@ const button = { minHeight: 44, minWidth: 44, borderRadius: 12, padding: '10px 1
 const statusLabels = { signed_in: 'On site', signed_out: 'Signed out', absent: 'Absent', expected: 'Expected', unmarked: 'Not marked' }
 const statusColours = { signed_in: 'var(--ok-text)', signed_out: 'var(--info-text)', absent: 'var(--danger-text)', expected: 'var(--text3)', unmarked: 'var(--text3)' }
 
-export default function RegisterWorkspace({ org, terms, people, sessions, session, onSessionChange, attendance, loading, sessionsLoading, sessionsError, onRetrySessions, attendanceLoading, attendanceError, onRetryAttendance, offline, groups, selectedIds, selectMode, onSelectMode, onToggleSelect, onSelectVisible, onClearSelection, onAssign, assigning, onPerson, onOpenRegister, onPlan, onToday, onAdd, onImport, onTemplates, onGroups, onMedical, onPrint, onHistory, onArchive }) {
+export default function RegisterWorkspace({ org, terms, people, sessions, session, onSessionChange, attendance, todayAttendance = [], loading, sessionsLoading, sessionsError, onRetrySessions, attendanceLoading, attendanceError, onRetryAttendance, offline, groups, selectedIds, selectMode, onSelectMode, onToggleSelect, onSelectVisible, onClearSelection, onAssign, assigning, onPerson, onOpenRegister, onPlan, onToday, onAdd, onImport, onTemplates, onGroups, onMedical, onPrint, onHistory, onArchive }) {
   const mobile = useIsMobile()
   const brand = orgBrand(org)
   const { primary, secondary, gradient: brandGradient } = brand
   const onHero = heroButtons(brand, button)
-  const [directory, setDirectory] = useState(!session)
+  const [scope, setScope] = useState(session ? 'register' : 'everyone')
   const [search, setSearch] = useState('')
   const [group, setGroup] = useState('all')
   const [filter, setFilter] = useState('all')
   const [toolsOpen, setToolsOpen] = useState(false)
   const toolsRef = useRef(null)
-  const effectiveDirectory = directory || !session
-  const view = useMemo(() => registerView({ people, attendance, sessionId: session?.id, directory: effectiveDirectory, groups, search, group, filter }), [people, attendance, session?.id, effectiveDirectory, groups, search, group, filter])
-  useEffect(() => { setDirectory(!session?.id); setFilter('all'); setGroup('all') }, [session?.id])
+  // Today's registers needs a session today; This register needs the chosen one.
+  const effectiveScope = !session && (scope === 'register' || scope === 'today') ? 'everyone' : scope
+  const effectiveDirectory = isDirectoryScope(effectiveScope)
+  const todaySessionIds = useMemo(() => sessions.map(item => item.id), [sessions])
+  const view = useMemo(() => registerView({ people, attendance, sessionId: session?.id, scope: effectiveScope, todayAttendance, todaySessionIds, groups, search, group, filter }), [people, attendance, session?.id, effectiveScope, todayAttendance, todaySessionIds, groups, search, group, filter])
+  const sessionTitle = useMemo(() => new Map(sessions.map(item => [item.id, displayTitle(item)])), [sessions])
+  useEffect(() => { setScope(session?.id ? 'register' : 'everyone'); setFilter('all'); setGroup('all') }, [session?.id])
   useEffect(() => {
     if (!toolsOpen) return
     const close = event => { if (!toolsRef.current?.contains(event.target)) setToolsOpen(false) }
@@ -37,8 +41,8 @@ export default function RegisterWorkspace({ org, terms, people, sessions, sessio
     document.addEventListener('keydown', escape)
     return () => { document.removeEventListener('pointerdown', close); document.removeEventListener('keydown', escape) }
   }, [toolsOpen])
-  const chooseView = value => { setDirectory(value); setFilter('all'); setGroup('all'); onClearSelection() }
-  const filterStatus = value => { setDirectory(false); setFilter(value); setGroup('all'); setSearch(''); onClearSelection() }
+  const chooseView = value => { setScope(value); setFilter('all'); setGroup('all'); onClearSelection() }
+  const filterStatus = value => { setScope('register'); setFilter(value); setGroup('all'); setSearch(''); onClearSelection() }
   const busy = loading || (!effectiveDirectory && attendanceLoading)
   const attendanceUnavailable = attendanceLoading || !!attendanceError
   const today = londonDate()
@@ -128,16 +132,24 @@ export default function RegisterWorkspace({ org, terms, people, sessions, sessio
       )}
       {attendanceError && <div role="alert" style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', padding: 12, borderRadius: 12, background: 'var(--warn-bg)', color: 'var(--warn-text)', marginBottom: 12 }}><span style={{ flex: 1, fontSize: 13 }}>{attendanceError}</span><button onClick={onRetryAttendance} style={button}>Retry attendance</button></div>}
       {offline && <p role="status" style={{ background: 'var(--warn-bg)', color: 'var(--warn-text)', borderRadius: 12, padding: 12, fontSize: 13, display: 'flex', alignItems: 'center', gap: 10 }}><OrbitIcon name="maintenance" size={26} /><span>Showing saved data. Attendance totals may be out of date until your connection returns.</span></p>}
-      <nav aria-label="Register views" style={{ borderBottom: '1px solid var(--border)', display: 'flex', gap: mobile ? 14 : 20, alignItems: 'center', flexWrap: 'nowrap' }}>
-        {session && <button onClick={() => chooseView(false)} aria-pressed={!effectiveDirectory} style={{ ...button, border: 0, borderRadius: 0, borderBottom: `3px solid ${!effectiveDirectory ? primary : 'transparent'}`, background: 'transparent', padding: '12px 0', color: !effectiveDirectory ? 'var(--org-ink)' : 'var(--text3)' }}>This register <span style={{ fontSize: 11 }}>{attendanceUnavailable ? '—' : view.counts.total}</span></button>}
-        <button onClick={() => chooseView(true)} aria-pressed={effectiveDirectory} style={{ ...button, border: 0, borderRadius: 0, borderBottom: `3px solid ${effectiveDirectory ? primary : 'transparent'}`, background: 'transparent', padding: '12px 0', color: effectiveDirectory ? 'var(--org-ink)' : 'var(--text3)' }}>Everyone <span style={{ fontSize: 11 }}>{people.length}</span></button>
-        <button onClick={onHistory} style={{ ...button, border: 0, background: 'transparent', marginLeft: 'auto', padding: '12px 0', color: 'var(--text3)' }}><Icon name="📜" />{mobile ? 'History' : 'Past registers'}</button>
+      <nav aria-label="Register views" style={{ borderBottom: '1px solid var(--border)', display: 'flex', gap: mobile ? 14 : 20, alignItems: 'center', flexWrap: 'nowrap', overflowX: 'auto' }}>
+        {[
+          session && ['register', 'This register', attendanceUnavailable ? '—' : view.scopeCounts.register],
+          session && sessions.length > 1 && ['today', "Today's registers", view.scopeCounts.today],
+          ['everyone', 'Everyone', view.scopeCounts.everyone],
+          ['adults', 'Over 18', view.scopeCounts.adults],
+          ['under18', 'Under 18', view.scopeCounts.under18],
+        ].filter(Boolean).map(([key, label, count]) => {
+          const on = effectiveScope === key
+          return <button key={key} onClick={() => chooseView(key)} aria-pressed={on} style={{ ...button, flexShrink: 0, whiteSpace: 'nowrap', border: 0, borderRadius: 0, borderBottom: `3px solid ${on ? primary : 'transparent'}`, background: 'transparent', padding: '12px 0', color: on ? 'var(--org-ink)' : 'var(--text3)' }}>{label} <span style={{ fontSize: 11 }}>{count}</span></button>
+        })}
+        <button onClick={onHistory} style={{ ...button, flexShrink: 0, whiteSpace: 'nowrap', border: 0, background: 'transparent', marginLeft: 'auto', padding: '12px 0', color: 'var(--text3)' }}><Icon name="📜" />{mobile ? 'History' : 'Past registers'}</button>
       </nav>
     </header>
 
     <main style={{ padding: mobile ? '18px 0' : '24px 0', minWidth: 0 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 14 }}>
-        <div><h2 style={{ fontSize: 18, margin: '0 0 4px', letterSpacing: -.3 }}>{effectiveDirectory ? terms.People : 'Attendance overview'}</h2>{!mobile && <p style={{ margin: 0, fontSize: 12, color: 'var(--text3)' }}>{effectiveDirectory ? 'Your full directory. Open a profile to see details.' : `Use “Take attendance” to sign ${terms.people} in and out.`}</p>}</div>
+        <div><h2 style={{ fontSize: 18, margin: '0 0 4px', letterSpacing: -.3 }}>{effectiveScope === 'today' ? `Today's registers` : effectiveScope === 'adults' ? `${terms.People} 18 and over` : effectiveScope === 'under18' ? `${terms.People} under 18` : effectiveDirectory ? terms.People : 'Attendance overview'}</h2>{!mobile && <p style={{ margin: 0, fontSize: 12, color: 'var(--text3)' }}>{effectiveScope === 'today' ? `Everyone on any of today's ${sessions.length} registers, once each.` : effectiveScope === 'adults' || effectiveScope === 'under18' ? 'By age today. Anyone without a date of birth is under Everyone only.' : effectiveDirectory ? 'Your full directory. Open a profile to see details.' : `Use “Take attendance” to sign ${terms.people} in and out.`}</p>}</div>
         <button onClick={onSelectMode} aria-pressed={selectMode} style={button}>{selectMode ? 'Done' : 'Select'}</button>
       </div>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
@@ -153,7 +165,7 @@ export default function RegisterWorkspace({ org, terms, people, sessions, sessio
       </div>}
       <div aria-live="polite" style={{ color: 'var(--text3)', fontSize: 12, margin: '4px 0 12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}><span>{busy ? 'Loading…' : `${view.visible.length} of ${view.source.length} ${terms.people}`}</span>{(search || group !== 'all' || filter !== 'all') && <button onClick={() => { setSearch(''); setGroup('all'); setFilter('all') }} style={{ ...button, padding: '4px 10px', background: 'transparent', border: 0, color: 'var(--org-ink)' }}>Clear filters</button>}</div>
       <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 16, overflow: 'hidden' }}>
-        {!mobile && <div aria-hidden="true" style={{ display: 'grid', gridTemplateColumns: effectiveDirectory ? 'minmax(0, 1fr) 180px 90px' : 'minmax(0, 1fr) 180px 110px', gap: 12, padding: '12px 18px', fontSize: 10, fontWeight: 800, textTransform: 'uppercase', letterSpacing: .9, color: 'var(--text3)', borderBottom: '1px solid var(--border)', background: withAlpha(primary, '0B') }}><span>{terms.Person} & care information</span><span>{terms.Group}</span><span style={{ textAlign: 'right' }}>{effectiveDirectory ? 'Age' : 'Attendance'}</span></div>}
+        {!mobile && <div aria-hidden="true" style={{ display: 'grid', gridTemplateColumns: effectiveDirectory ? 'minmax(0, 1fr) 180px 90px' : 'minmax(0, 1fr) 180px 110px', gap: 12, padding: '12px 18px', fontSize: 10, fontWeight: 800, textTransform: 'uppercase', letterSpacing: .9, color: 'var(--text3)', borderBottom: '1px solid var(--border)', background: withAlpha(primary, '0B') }}><span>{terms.Person} & care information</span><span>{effectiveScope === 'today' ? terms.Session : terms.Group}</span><span style={{ textAlign: 'right' }}>{effectiveDirectory ? 'Age' : 'Attendance'}</span></div>}
         {attendanceError && !effectiveDirectory ? <div style={{ padding: 32, textAlign: 'center', color: 'var(--text3)', fontSize: 14 }}>Retry attendance above, or open Everyone to browse your directory.</div> : busy ? <div role="status" style={{ padding: 40, textAlign: 'center', color: 'var(--text3)' }}>Loading {terms.people}…</div> : view.visible.length === 0 ? <div style={{ padding: '40px 20px', textAlign: 'center' }}>{view.source.length ? <div style={{ marginBottom: 12 }}><OrbitIcon name="searching" size={52} float fallback={<span style={{ fontSize: 30, color: primary }}><Icon name="📋" /></span>} /></div> : <div style={{ marginBottom: 8 }}><OrbitIcon name="checklist" size={64} float fallback={<Orbit mood="working" size={72} bob />} /></div>}<h3 style={{ fontSize: 18, margin: '0 0 8px' }}>{view.source.length ? 'No matches just yet' : effectiveDirectory ? `Add your first ${terms.person}` : 'Build this register'}</h3><p style={{ color: 'var(--text3)', fontSize: 13, lineHeight: 1.6, margin: '0 0 16px' }}>{view.source.length ? 'Try a different name or clear the filters.' : effectiveDirectory ? 'Import a spreadsheet or add someone individually.' : `Open attendance to add the ${terms.people} joining this ${terms.session}.`}</p><button onClick={view.source.length ? () => { setSearch(''); setGroup('all'); setFilter('all') } : effectiveDirectory ? onImport : () => onOpenRegister(session)} style={actionStyle}>{view.source.length ? 'Clear filters' : effectiveDirectory ? 'Import register' : 'Take attendance'}</button></div> : <ul aria-label={effectiveDirectory ? terms.People : 'Attendance overview'} style={{ listStyle: 'none', padding: 0, margin: 0 }}>
           {view.visible.map(person => {
             const itemGroup = groupFor(person, groups)
@@ -175,7 +187,7 @@ export default function RegisterWorkspace({ org, terms, people, sessions, sessio
                     </span>
                   </span>
                 </span>
-                {!mobile && <span style={{ fontSize: 12, color: 'var(--text3)', display: 'flex', alignItems: 'center', gap: 7 }}><span style={{ height: 7, width: 7, flexShrink: 0, borderRadius: '50%', background: colour }} />{itemGroup?.label || 'Ungrouped'}</span>}
+                {!mobile && <span style={{ fontSize: 12, color: 'var(--text3)', display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}><span style={{ height: 7, width: 7, flexShrink: 0, borderRadius: '50%', background: colour }} /><span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{effectiveScope === 'today' ? sessionTitle.get(view.sessionOf(person.id)) || itemGroup?.label || 'Ungrouped' : itemGroup?.label || 'Ungrouped'}</span></span>}
                 <span style={{ textAlign: 'right', fontSize: 12, fontWeight: 600, color: effectiveDirectory ? 'var(--text3)' : statusColours[status], whiteSpace: 'nowrap' }}>{effectiveDirectory ? mobile ? '›' : age === null ? '—' : `${age} yrs` : statusLabels[status] || 'Not marked'}</span>
               </button>
             </li>

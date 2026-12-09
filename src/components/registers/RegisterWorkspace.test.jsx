@@ -135,3 +135,55 @@ test('recurring sessions show without their stored Day number; a residential kee
   expect(screen.getByRole('option', { name: '09:00 · PGL Summer Residential — Day 2' })).toBeInTheDocument()
   expect(screen.getByRole('heading', { name: 'Running Group' })).toBeInTheDocument()
 })
+
+// ── Today's registers, Everyone, Over 18, Under 18 ───────────────────────────
+
+const aged = [
+  { id: 'kid', first_name: 'Kid', last_name: 'A', date_of_birth: '2012-05-01' },
+  { id: 'adult', first_name: 'Adult', last_name: 'B', date_of_birth: '2000-01-01' },
+  { id: 'turns', first_name: 'Turns', last_name: 'C', date_of_birth: '2008-12-09' },
+  { id: 'nodob', first_name: 'Nodob', last_name: 'D' },
+]
+
+test('Over 18 and Under 18 sort by age today; no date of birth is in neither', () => {
+  const base = { people: aged, attendance: [], sessionId: null, groups, today: '2026-12-09' }
+  expect(registerView({ ...base, scope: 'adults' }).visible.map(p => p.id)).toEqual(['adult', 'turns'])
+  expect(registerView({ ...base, scope: 'under18' }).visible.map(p => p.id)).toEqual(['kid'])
+  expect(registerView({ ...base, scope: 'everyone' }).visible).toHaveLength(4)
+  expect(registerView({ ...base, scope: 'everyone' }).scopeCounts).toMatchObject({ everyone: 4, adults: 2, under18: 1 })
+})
+
+test("Today's registers lists everyone on any of today's sessions once, with their liveliest status", () => {
+  const todayAttendance = [
+    { session_id: 's1', child_id: 'a', status: 'expected' },
+    { session_id: 's1', child_id: 'b', status: 'absent' },
+    { session_id: 's2', child_id: 'b', status: 'signed_in' },
+    { session_id: 's2', child_id: 'c', status: 'signed_out' },
+    { session_id: 'old', child_id: 'c', status: 'signed_in' },
+  ]
+  const result = registerView({ people, attendance, sessionId: 's1', scope: 'today', todayAttendance, todaySessionIds: ['s1', 's2'], groups })
+  expect(result.visible.map(p => p.id)).toEqual(['a', 'c', 'b'])
+  expect(result.statusOf('b')).toBe('signed_in')
+  expect(result.statusOf('c')).toBe('signed_out')
+  expect(result.sessionOf('b')).toBe('s2')
+  // The hero's totals still count only the chosen register.
+  expect(result.counts).toMatchObject({ total: 2, signed_in: 1 })
+  expect(result.scopeCounts.today).toBe(3)
+})
+
+test('the page offers This register, Today’s registers, Everyone, Over 18 and Under 18', () => {
+  const todayAttendance = [...attendance]
+  render(<RegisterWorkspace {...props()} people={[...people, ...aged]} todayAttendance={todayAttendance} />)
+  const nav = screen.getByRole('navigation', { name: 'Register views' })
+  for (const name of [/This register/, /Today's registers 3/, /Everyone 7/, /Over 18/, /Under 18/]) expect(within(nav).getByRole('button', { name })).toBeInTheDocument()
+  fireEvent.click(within(nav).getByRole('button', { name: /Today's registers/ }))
+  expect(screen.getByRole('heading', { name: "Today's registers" })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Open River Example' })).toBeInTheDocument()
+  expect(screen.getByText('Football')).toBeInTheDocument()
+  fireEvent.click(within(nav).getByRole('button', { name: /Over 18/ }))
+  expect(screen.getByRole('button', { name: 'Open Adult B' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Open Kid A' })).not.toBeInTheDocument()
+  fireEvent.click(within(nav).getByRole('button', { name: /Under 18/ }))
+  expect(screen.getByRole('button', { name: 'Open Kid A' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Open Adult B' })).not.toBeInTheDocument()
+})

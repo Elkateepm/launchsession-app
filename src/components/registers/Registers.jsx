@@ -1444,6 +1444,20 @@ export default function Registers({ org, onNavigate, autoOpenAdd, canOpenRegiste
   const { children, setChildren, loading, fromCache: childrenFromCache } = useChildren(orgId)
   const { attendance: loadedAttendance, loading: attendanceLoading, fromCache: attendanceFromCache, error: attendanceError, refetch: refetchAttendance } = useAttendance(session?.id, orgId)
   const attendance = loadedAttendance.filter(row => row.session_id === session?.id)
+  // Who is on each of today's registers, for the Today's registers view. The
+  // chosen register's own rows come live from useAttendance; the others are
+  // read when the day's sessions change and whenever the chosen one does.
+  const todaySessionKey = availableSessions.map(item => item.id).join(',')
+  const [otherTodayRows, setOtherTodayRows] = useState([])
+  useEffect(() => {
+    const ids = todaySessionKey ? todaySessionKey.split(',') : []
+    if (!orgId || ids.length < 2) { setOtherTodayRows([]); return }
+    let live = true
+    supabase.from('attendance').select('child_id, session_id, status').eq('org_id', orgId).in('session_id', ids)
+      .then(({ data, error }) => { if (live && !error) setOtherTodayRows(data || []) })
+    return () => { live = false }
+  }, [orgId, todaySessionKey, loadedAttendance])
+  const todayAttendance = useMemo(() => [...otherTodayRows.filter(row => row.session_id !== session?.id), ...attendance], [otherTodayRows, attendance, session?.id])
   const isOnline = useOnlineStatus()
   const showOfflineBanner = !isOnline || childrenFromCache || sessionFromCache || (!!session && attendanceFromCache)
 
@@ -1608,7 +1622,7 @@ export default function Registers({ org, onNavigate, autoOpenAdd, canOpenRegiste
 
       <RegisterWorkspace
         org={org} terms={terms} people={children} sessions={availableSessions} session={session}
-        onSessionChange={setChosenSessionId} attendance={attendance} loading={loading}
+        onSessionChange={setChosenSessionId} attendance={attendance} todayAttendance={todayAttendance} loading={loading}
         sessionsLoading={sessionsLoading} sessionsError={sessionsError} onRetrySessions={refetchSessions} attendanceLoading={attendanceLoading} attendanceError={attendanceError} onRetryAttendance={refetchAttendance} offline={showOfflineBanner}
         groups={bubbles} selectedIds={selectedIds} selectMode={selectMode} assigning={bulkAssigning}
         onSelectMode={() => { clearSelection(); setSelectMode(value => !value) }}
