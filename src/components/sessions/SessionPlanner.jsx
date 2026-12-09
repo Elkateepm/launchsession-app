@@ -958,7 +958,7 @@ function CardMenu({ status, onView, onEdit, onDuplicate, onDelete, onSaveTemplat
   )
 }
 
-function SessionRowCard({ s, status, counts, volCount, hasReflection, issues, project, onOpenProject, isMobile, onView, onEdit, onDelete, onDuplicate, onSaveTemplate, onVolunteers, onReflect, onOpenRegister, primary, brandGradient, hasRiskAssessment, requests, names, userId, onRequestsChanged, onPlan, onAskFeedback, onReport, staffNames = [], volunteerNames = [], canEditPeople, onPeople }) {
+function SessionRowCard({ s, status, counts, volCount, hasReflection, issues, project, onOpenProject, isMobile, onView, onEdit, onDelete, onDuplicate, onSaveTemplate, onVolunteers, onReflect, onOpenRegister, primary, brandGradient, hasRiskAssessment, requests, names, userId, onRequestsChanged, onPlan, onAskFeedback, onReport, staffNames = [], volunteerNames = [], canEditPeople, canEditAfter, onPeople }) {
   const [menuOpen, setMenuOpen] = useState(false)
   const terms = useTerms()
   const past = status === 'completed' || status === 'review'
@@ -985,7 +985,7 @@ function SessionRowCard({ s, status, counts, volCount, hasReflection, issues, pr
       </div>
       <div style={{ position: 'relative', flexShrink: 0 }}><button aria-label={`Actions for ${s.title}`} aria-expanded={menuOpen} onClick={() => setMenuOpen(v => !v)} style={{ ...flowButton, width: 44, padding: 0, border: 0, fontSize: 18 }}>•••</button>{menuOpen && <CardMenu status={status} onClose={() => setMenuOpen(false)} onView={onView} onEdit={onEdit} onDuplicate={onDuplicate} onDelete={onDelete} onSaveTemplate={onSaveTemplate} onAskFeedback={onAskFeedback} onReport={onReport} />}</div>
     </div>
-    {onPeople ? <PeopleStrip isMobile={isMobile} canEdit={canEditPeople && !past && status !== 'cancelled'} onOpen={onPeople}
+    {onPeople ? <PeopleStrip isMobile={isMobile} canEdit={status !== 'cancelled' && (past ? canEditAfter : canEditPeople)} onOpen={onPeople}
       {...(() => { const t = youngTile({ count: { total: counts?.total || 0, signedIn: counts?.signedIn || 0 }, walkIn: !!s.allow_walk_ins, phase: status === 'live' ? 'live' : past ? 'past' : 'upcoming', terms }); return { youngCount: t.value, youngLabel: t.label } })()}
       walkIn={!!s.allow_walk_ins && !past}
       staffNames={staffNames} volunteerNames={volunteerNames} volunteerLimit={s.volunteer_limit || null}
@@ -1775,6 +1775,7 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
                     staffNames={(teamBySession[s.id]?.staffIds || []).map(id => memberNames[id] || 'Team member')}
                     volunteerNames={(teamBySession[s.id]?.volunteerIds || []).map(id => memberNames[id] || 'Volunteer')}
                     canEditPeople={peopleAccess.team || peopleAccess.young}
+                    canEditAfter={peopleAccess.afterTeam}
                     onPeople={kind => setPeopleSheet({ session: s, kind })}
                     hasReflection={!!reflections[s.id]}
                     issues={tab === 'needs_review' ? reviewIssuesFor(s) : undefined}

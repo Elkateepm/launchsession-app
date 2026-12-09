@@ -1,4 +1,4 @@
-import { available, buildRoster, childRemovable, isVolunteerRow, matches, teamCounts, teamRemovable } from './sessionPeople'
+import { afterEntries, afterInstants, afterTimesProblem, childMarkable, teamMarkable, available, buildRoster, childRemovable, isVolunteerRow, matches, teamCounts, teamRemovable } from './sessionPeople'
 
 jest.mock('./supabase', () => ({ supabase: {} }))
 
@@ -71,4 +71,48 @@ test('the card says Walk-in instead of 0 expected', () => {
   expect(youngTile({ count: { total: 3, signedIn: 0 }, walkIn: false, phase: 'upcoming', terms })).toEqual({ value: 3, label: 'young people expected' })
   expect(youngTile({ count: { total: 0, signedIn: 4 }, walkIn: true, phase: 'live', terms })).toEqual({ value: 4, label: 'signed in · walk-in' })
   expect(youngTile({ count: { total: 5, signedIn: 4 }, walkIn: true, phase: 'past', terms })).toEqual({ value: 4, label: 'attended' })
+})
+
+describe('correcting after the session', () => {
+  const winter = { session_date: '2026-12-08', start_time: '17:15:00', end_time: '19:15:00' }
+  const summer = { session_date: '2026-07-08', start_time: '17:15:00', end_time: '19:15:00' }
+  const overnight = { session_date: '2026-12-08', start_time: '22:00:00', end_time: '02:00:00' }
+
+  test('times are London wall-clock times on the session day, across GMT and BST', () => {
+    expect(afterInstants({ in: '17:15', out: '19:15' }, winter)).toEqual({ arrived: '2026-12-08T17:15:00.000Z', departed: '2026-12-08T19:15:00.000Z' })
+    expect(afterInstants({ in: '17:15', out: '19:15' }, summer)).toEqual({ arrived: '2026-07-08T16:15:00.000Z', departed: '2026-07-08T18:15:00.000Z' })
+  })
+
+  test('an overnight session takes its departure on the next day', () => {
+    expect(afterInstants({ in: '22:00', out: '02:00' }, overnight)).toEqual({ arrived: '2026-12-08T22:00:00.000Z', departed: '2026-12-09T02:00:00.000Z' })
+  })
+
+  test('missing or backwards times are refused', () => {
+    expect(afterTimesProblem({ in: '', out: '19:15' }, winter)).toBe('Add the time they arrived.')
+    expect(afterTimesProblem({ in: '17:15', out: '' }, winter)).toBe('Add the time they left.')
+    expect(afterTimesProblem({ in: '19:00', out: '18:00' }, winter)).toBe('They left before they arrived.')
+    expect(afterInstants({ in: '19:00', out: '18:00' }, winter)).toBeNull()
+  })
+
+  test('only unmarked people can be marked as there; a sign-in on the register is never overwritten', () => {
+    expect(childMarkable({ status: 'expected' })).toBe(true)
+    expect(childMarkable({ status: 'absent' })).toBe(true)
+    expect(childMarkable({})).toBe(true)
+    expect(childMarkable({ status: 'signed_in' })).toBe(false)
+    expect(childMarkable({ status: 'signed_out' })).toBe(false)
+    expect(teamMarkable({ signed_in_at: null })).toBe(true)
+    expect(teamMarkable({ signed_in_at: '2026-12-08T17:00:00Z' })).toBe(false)
+    expect(teamMarkable({ attended: true })).toBe(false)
+  })
+
+  test('entries carry the previous marks so a change elsewhere refuses the batch', () => {
+    const at = { arrived: 'A', departed: 'D' }
+    expect(afterEntries([
+      { id: 'c1', att: { id: 'a1', status: 'absent', signed_in_at: null, signed_out_at: null } },
+      { id: 'c2', att: null },
+    ], at)).toEqual([
+      { child_id: 'c1', attendance_id: 'a1', previous_status: 'absent', previous_in: null, previous_out: null, status: 'signed_out', arrived: 'A', departed: 'D' },
+      { child_id: 'c2', attendance_id: null, previous_status: null, previous_in: null, previous_out: null, status: 'signed_out', arrived: 'A', departed: 'D' },
+    ])
+  })
 })
