@@ -10,12 +10,13 @@ import { ageOnDate, groupFor, isDirectoryScope, registerView, UNGROUPED } from '
 import { displayTitle } from '../../lib/sessionForm'
 import Orbit from '../orbit/Orbit'
 import OrbitIcon from '../orbit/OrbitIcon'
+import { dayRegisterCards } from './dayRegisters'
 
 const button = { minHeight: 44, minWidth: 44, borderRadius: 12, padding: '10px 15px', border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', font: 'inherit', fontSize: 13, fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8 }
 const statusLabels = { signed_in: 'On site', signed_out: 'Signed out', absent: 'Absent', expected: 'Expected', unmarked: 'Not marked' }
 const statusColours = { signed_in: 'var(--ok-text)', signed_out: 'var(--info-text)', absent: 'var(--danger-text)', expected: 'var(--text3)', unmarked: 'var(--text3)' }
 
-export default function RegisterWorkspace({ org, terms, people, sessions, session, onSessionChange, attendance, todayAttendance = [], loading, sessionsLoading, sessionsError, onRetrySessions, attendanceLoading, attendanceError, onRetryAttendance, offline, groups, selectedIds, selectMode, onSelectMode, onToggleSelect, onSelectVisible, onClearSelection, onAssign, assigning, onPerson, onOpenRegister, onPlan, onToday, onAdd, onImport, onTemplates, onGroups, onMedical, onPrint, onHistory, onArchive }) {
+export default function RegisterWorkspace({ org, terms, people, sessions, session, onSessionChange, attendance, todayAttendance = [], dayLoading = false, loading, sessionsLoading, sessionsError, onRetrySessions, attendanceLoading, attendanceError, onRetryAttendance, offline, groups, selectedIds, selectMode, onSelectMode, onToggleSelect, onSelectVisible, onClearSelection, onAssign, assigning, onPerson, onOpenRegister, onPlan, onToday, onAdd, onImport, onTemplates, onGroups, onMedical, onPrint, onHistory, onArchive }) {
   const mobile = useIsMobile()
   const brand = orgBrand(org)
   const { primary, secondary, gradient: brandGradient } = brand
@@ -42,14 +43,26 @@ export default function RegisterWorkspace({ org, terms, people, sessions, sessio
     return () => { document.removeEventListener('pointerdown', close); document.removeEventListener('keydown', escape) }
   }, [toolsOpen])
   const chooseView = value => { setScope(value); setFilter('all'); setGroup('all'); onClearSelection() }
-  const filterStatus = value => { setScope('register'); setFilter(value); setGroup('all'); setSearch(''); onClearSelection() }
   const busy = loading || (!effectiveDirectory && attendanceLoading)
   const attendanceUnavailable = attendanceLoading || !!attendanceError
   const today = londonDate()
   const dateLabel = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', weekday: 'long', day: 'numeric', month: 'long' }).format(new Date())
   const closed = !!session?.closed_at || session?.status === 'completed'
-  const started = !!session?.opened_at || view.counts.signed_in > 0 || view.counts.signed_out > 0
-  const phaseLabel = closed ? 'Register closed' : started ? 'Register open' : 'Ready to take attendance'
+  // One card per session today. The chosen register's rows are the live ones;
+  // the others come from the day's rows (todayAttendance).
+  const cards = useMemo(() => {
+    const list = session && !sessions.some(item => item.id === session.id) ? [session, ...sessions] : sessions
+    const rows = [...todayAttendance.filter(row => row.session_id !== session?.id), ...attendance.filter(row => row.session_id === session?.id)]
+    return dayRegisterCards(list, rows)
+  }, [sessions, session, todayAttendance, attendance])
+  // On a phone the cards swipe; start the row on the chosen register (the
+  // live one by default), not on the morning's closed one.
+  const dayRow = useRef(null)
+  useEffect(() => {
+    const row = dayRow.current
+    const card = row && session && row.querySelector(`[data-day-register="${session.id}"]`)
+    if (row && card && mobile && cards.length > 1) row.scrollLeft = card.offsetLeft - row.offsetLeft - 16
+  }, [session?.id, mobile, cards.length]) // eslint-disable-line react-hooks/exhaustive-deps
   const actionStyle = { ...button, background: brandGradient, color: '#fff', borderColor: 'transparent', boxShadow: `0 5px 14px ${withAlpha(primary, '26')}` }
   const tools = [
     ...(mobile ? [{ label: terms.Sessions, icon: '📅', action: onPlan }, { label: 'Today', icon: '⚡', action: onToday }] : []),
@@ -80,36 +93,23 @@ export default function RegisterWorkspace({ org, terms, people, sessions, sessio
           <button onClick={onToday} style={onHero.shortcut}><Icon name="⚡" />Today</button>
         </>} />
 
-      <section aria-label="Today's register overview" style={{ borderRadius: 22, border: `1px solid ${withAlpha(primary, '35')}`, background: `linear-gradient(115deg, ${withAlpha(primary, '12')}, var(--surface) 60%, ${withAlpha(secondary, '12')})`, marginBottom: mobile ? 16 : 22, boxShadow: `0 12px 35px -24px ${withAlpha(primary, '80')}` }}>
+      {!sessionsError && !sessionsLoading && session && cards.length > 0 ? <section aria-label="Today's registers" style={{ marginBottom: mobile ? 16 : 22 }}>
+        {cards.length > 1 && <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10, margin: '0 2px 10px' }}>
+          <h2 style={{ margin: 0, fontSize: 15, letterSpacing: -.2 }}>Today's {terms.sessions} <span style={{ color: 'var(--text3)', fontWeight: 700 }}>{cards.length}</span></h2>
+          <span style={{ fontSize: 12, color: 'var(--text3)' }}>{mobile ? 'Swipe for more' : `Tap a ${terms.session} to open its register`}</span>
+        </div>}
+        <div ref={dayRow} data-day-registers style={cards.length > 1 ? (mobile
+          ? { display: 'flex', gap: 12, overflowX: 'auto', scrollSnapType: 'x mandatory', margin: '0 -16px', padding: '2px 16px 10px', WebkitOverflowScrolling: 'touch' }
+          : { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))', gap: 16 }) : undefined}>
+          {cards.map(card => <DayRegisterCard key={card.session.id} card={card} wide={cards.length === 1} mobile={mobile} brand={brand} actionStyle={actionStyle}
+            selected={cards.length > 1 && card.session.id === session.id}
+            countsReady={card.session.id === session.id ? !attendanceUnavailable : !dayLoading}
+            onOpen={() => onOpenRegister(card.session)}
+            onShowList={cards.length > 1 ? () => { onClearSelection(); onSessionChange(card.session.id); setScope('register'); setFilter('all'); setGroup('all') } : null} />)}
+        </div>
+      </section> : <section aria-label="Today's register overview" style={{ borderRadius: 22, border: `1px solid ${withAlpha(primary, '35')}`, background: `linear-gradient(115deg, ${withAlpha(primary, '12')}, var(--surface) 60%, ${withAlpha(secondary, '12')})`, marginBottom: mobile ? 16 : 22, boxShadow: `0 12px 35px -24px ${withAlpha(primary, '80')}` }}>
         <div style={{ padding: mobile ? 14 : 24 }}>
-        {sessions.length > 1 && <label style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', fontSize: 12, fontWeight: 700, color: 'var(--text3)', marginBottom: 16 }}>
-          {!mobile && <>Today's {terms.sessions}</>}
-          <select aria-label={`Choose today's ${terms.session}`} value={session?.id || ''} onChange={event => { onClearSelection(); onSessionChange(event.target.value) }} style={{ ...button, flex: 1, minWidth: 0, maxWidth: mobile ? '100%' : 440 }}>
-            {sessions.map(item => <option key={item.id} value={item.id}>{item.start_time?.slice(0, 5) || 'Any time'} · {displayTitle(item)}</option>)}
-          </select>
-        </label>}
-        {sessionsError ? <div role="alert" style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}><p style={{ flex: 1, fontSize: 14, color: 'var(--warn-text)' }}>{sessionsError}</p><button onClick={onRetrySessions} style={button}>Retry {terms.sessions}</button></div> : sessionsLoading ? <div role="status" style={{ padding: 16 }}>Loading today's {terms.sessions}…</div> : session ? <div style={{ display: 'grid', gridTemplateColumns: mobile ? 'minmax(0, 1fr)' : 'minmax(0, 1.1fr) minmax(0, 1fr)', gap: mobile ? 14 : 32, alignItems: 'center' }}>
-          <div style={{ minWidth: 0 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 7, color: closed ? 'var(--text3)' : 'var(--ok-text)', fontSize: 12, fontWeight: 800, marginBottom: 8 }}><span style={{ width: 7, height: 7, borderRadius: '50%', background: 'currentColor' }} />{phaseLabel}</div>
-            {(!mobile || sessions.length < 2) && <h2 style={{ margin: '0 0 10px', fontSize: mobile ? 20 : 26, lineHeight: 1.25, letterSpacing: -.6, overflowWrap: 'anywhere' }}>{displayTitle(session)}</h2>}
-            <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', fontSize: 13, color: 'var(--text3)', lineHeight: 1.5 }}>
-              {session.start_time && <span><Icon name="🕐" /> {session.start_time.slice(0, 5)}{session.end_time ? ` – ${session.end_time.slice(0, 5)}` : ''}</span>}
-              {session.location && <span style={{ overflowWrap: 'anywhere' }}><Icon name="📍" /> {session.location}</span>}
-            </div>
-            {session.meeting_point && <p style={{ fontSize: 13, color: 'var(--text3)', margin: '8px 0' }}>Meeting point: {session.meeting_point}</p>}
-            <button onClick={() => onOpenRegister(session)} style={{ ...actionStyle, marginTop: mobile ? 12 : 18, width: mobile ? '100%' : undefined }}>{closed ? 'View register' : 'Take attendance'} <Icon name="→" /></button>
-          </div>
-          <div style={{ display: mobile ? 'grid' : 'block', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 6 }}>
-            <button aria-label={`${view.counts.signed_in} currently on site`} onClick={() => filterStatus('signed_in')} style={{ border: mobile ? `1px solid ${withAlpha(primary, '35')}` : 0, borderRadius: 12, padding: mobile ? 6 : 0, background: mobile ? withAlpha(primary, '10') : 'none', color: 'var(--text)', cursor: 'pointer', textAlign: mobile ? 'center' : 'left', minHeight: mobile ? 56 : 44, display: 'flex', flexDirection: mobile ? 'column' : 'row', alignItems: mobile ? 'center' : 'baseline', justifyContent: mobile ? 'center' : 'flex-start', flexWrap: 'wrap', gap: mobile ? 4 : 10 }}>
-              <span style={{ fontSize: mobile ? 18 : 46, lineHeight: 1, letterSpacing: mobile ? -.5 : -2, fontWeight: 850 }}>{attendanceUnavailable ? '—' : view.counts.signed_in}<span style={{ fontSize: mobile ? 11 : 22, color: 'var(--text3)', letterSpacing: -1 }}> / {attendanceUnavailable ? '—' : view.counts.total}</span></span>
-              <span style={{ fontSize: mobile ? 10 : 13, fontWeight: 700, color: 'var(--text3)' }}>{mobile ? 'On site' : 'on site now'}</span>
-            </button>
-            {!mobile && <div aria-hidden="true" style={{ height: 6, margin: '14px 0 16px', borderRadius: 10, background: 'var(--border-soft)', overflow: 'hidden' }}><div style={{ width: `${view.counts.total ? view.counts.signed_in / view.counts.total * 100 : 0}%`, height: '100%', background: brandGradient, borderRadius: 10 }} /></div>}
-            <div style={{ display: mobile ? 'contents' : 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 6 }}>
-              {[['expected', 'To arrive'], ['signed_out', 'Signed out'], ['absent', 'Absent']].map(([key, label]) => <button key={key} onClick={() => filterStatus(key)} aria-pressed={!effectiveDirectory && filter === key} style={{ ...button, padding: mobile ? '6px' : '10px 6px', flexDirection: 'column', gap: 4, background: !effectiveDirectory && filter === key ? withAlpha(primary, '1C') : 'var(--surface)', borderColor: !effectiveDirectory && filter === key ? primary : 'var(--border)' }}><b style={{ fontSize: 18 }}>{attendanceUnavailable ? '—' : view.counts[key]}</b><span style={{ fontSize: 11, color: 'var(--text3)' }}>{label}</span></button>)}
-            </div>
-          </div>
-        </div> : mobile ? (
+        {sessionsError ? <div role="alert" style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}><p style={{ flex: 1, fontSize: 14, color: 'var(--warn-text)' }}>{sessionsError}</p><button onClick={onRetrySessions} style={button}>Retry {terms.sessions}</button></div> : sessionsLoading ? <div role="status" style={{ padding: 16 }}>Loading today's {terms.sessions}…</div> : mobile ? (
           // On a phone the full card pushed the directory search to ~650px of
           // an 844px screen, so finding a child meant scrolling past a
           // planning prompt. One line keeps the prompt and puts search on the
@@ -123,7 +123,7 @@ export default function RegisterWorkspace({ org, terms, people, sessions, sessio
           <button onClick={onPlan} style={{ ...actionStyle, width: mobile ? '100%' : undefined }}><Icon name="📅" /> Open {terms.session} planner</button>
         </div>}
         </div>
-      </section>
+      </section>}
       {session && (
         <Hint id="registers-how-it-works" title="Taking the register" style={{ marginBottom: 14 }}>
           {closed ? `This register is closed. Open it to see who came, or correct a mark if something was missed.`
@@ -198,4 +198,54 @@ export default function RegisterWorkspace({ org, terms, people, sessions, sessio
     <footer style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, padding: '6px 0 16px', fontSize: 11, color: 'var(--text3)' }}><Icon name="🚀" />Powered by <span style={{ fontWeight: 800, color: 'var(--org-ink)' }}>LaunchSession</span></footer>
     </div>
   </div>
+}
+
+
+// One of today's sessions on the Registers page. The whole card opens its
+// register (RegisterSheet, through onOpen); "Show list" picks it for the list
+// under the cards when there is more than one.
+const phaseColours = { open: 'var(--ok-text)', ready: 'var(--ok-text)', upcoming: 'var(--info-text)', overdue: 'var(--warn-text)', closed: 'var(--text3)' }
+
+export function DayRegisterCard({ card, wide, mobile, brand, actionStyle, selected, countsReady, onOpen, onShowList }) {
+  const { session, counts, phase } = card
+  const { primary, secondary, gradient } = brand
+  const title = displayTitle(session)
+  const n = value => (countsReady ? value : '—')
+  const percent = countsReady && counts.total ? counts.onSite / counts.total * 100 : 0
+  const open = event => { event.stopPropagation(); onOpen() }
+  const showList = event => { event.stopPropagation(); onShowList() }
+  const time = session.start_time ? `${session.start_time.slice(0, 5)}${session.end_time ? ` – ${session.end_time.slice(0, 5)}` : ''}` : null
+  const tiles = [['expected', 'To arrive'], ['signedOut', 'Signed out'], ['absent', 'Absent']]
+  return <article data-day-register={session.id} aria-label={`${title}, ${phase.label}`} onClick={onOpen}
+    style={{ cursor: 'pointer', minWidth: 0, boxSizing: 'border-box', borderRadius: 22, border: `${selected ? 2 : 1}px solid ${selected ? primary : withAlpha(primary, '35')}`, background: `linear-gradient(115deg, ${withAlpha(primary, '12')}, var(--surface) 60%, ${withAlpha(secondary, '12')})`, boxShadow: `0 12px 35px -24px ${withAlpha(primary, '80')}`, padding: mobile ? 14 : wide ? 24 : 20, opacity: phase.key === 'closed' ? 0.92 : 1,
+      ...(mobile && !wide ? { flex: '0 0 86%', scrollSnapAlign: 'start' } : null),
+      display: wide && !mobile ? 'grid' : 'flex', flexDirection: 'column', gridTemplateColumns: 'minmax(0, 1.1fr) minmax(0, 1fr)', gap: wide && !mobile ? 32 : 14, alignItems: wide && !mobile ? 'center' : 'stretch' }}>
+    <div style={{ minWidth: 0 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap', color: phaseColours[phase.key], fontSize: 12, fontWeight: 800, marginBottom: 8 }}>
+        <span style={{ width: 7, height: 7, borderRadius: '50%', background: 'currentColor' }} />{phase.label}
+        {selected && <span style={{ marginLeft: 'auto', fontSize: 11, fontWeight: 800, color: 'var(--org-ink)', background: withAlpha(primary, '16'), borderRadius: 99, padding: '3px 8px' }}>Listed below</span>}
+      </div>
+      <h3 style={{ margin: '0 0 10px', fontSize: mobile ? 20 : wide ? 26 : 21, lineHeight: 1.25, letterSpacing: -.6, overflowWrap: 'anywhere' }}>{title}</h3>
+      <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', fontSize: 13, color: 'var(--text3)', lineHeight: 1.5 }}>
+        {time && <span><Icon name="🕐" /> {time}</span>}
+        {session.location && <span style={{ overflowWrap: 'anywhere' }}><Icon name="📍" /> {session.location}</span>}
+      </div>
+      {wide && session.meeting_point && <p style={{ fontSize: 13, color: 'var(--text3)', margin: '8px 0' }}>Meeting point: {session.meeting_point}</p>}
+      {wide && <button onClick={open} style={{ ...actionStyle, marginTop: mobile ? 12 : 18, width: mobile ? '100%' : undefined }}>{phase.action} <Icon name="→" /></button>}
+    </div>
+    <div style={{ minWidth: 0 }}>
+      <div style={{ display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', gap: 10 }} aria-label={countsReady ? `${counts.onSite} of ${counts.total} on site now` : 'Counts loading'}>
+        <span style={{ fontSize: wide && !mobile ? 46 : 34, lineHeight: 1, letterSpacing: -2, fontWeight: 850 }}>{n(counts.onSite)}<span style={{ fontSize: wide && !mobile ? 22 : 17, color: 'var(--text3)', letterSpacing: -1 }}> / {n(counts.total)}</span></span>
+        <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text3)' }}>on site now</span>
+      </div>
+      <div aria-hidden="true" style={{ height: 6, margin: '12px 0 14px', borderRadius: 10, background: 'var(--border-soft)', overflow: 'hidden' }}><div style={{ width: `${percent}%`, height: '100%', background: gradient, borderRadius: 10 }} /></div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 6 }}>
+        {tiles.map(([key, label]) => <div key={key} style={{ border: '1px solid var(--border)', background: 'var(--surface)', borderRadius: 12, padding: mobile ? '8px 4px' : '10px 6px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}><b style={{ fontSize: 18 }}>{n(counts[key])}</b><span style={{ fontSize: 11, color: 'var(--text3)' }}>{label}</span></div>)}
+      </div>
+      {!wide && <div style={{ display: 'flex', gap: 8, marginTop: 14 }}>
+        <button onClick={open} style={{ ...actionStyle, flex: 1 }}>{phase.action} <Icon name="→" /></button>
+        {onShowList && !selected && <button onClick={showList} style={{ ...button, flexShrink: 0 }} aria-label={`Show ${title} in the list below`}>Show list</button>}
+      </div>}
+    </div>
+  </article>
 }
