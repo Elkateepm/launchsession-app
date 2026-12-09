@@ -41,6 +41,7 @@ import { postSessionReviewItems, countBySession } from './postSessionReview'
 import { AUDIENCES } from '../forms/sessionFeedback'
 import QuickReviewSheet from '../forms/QuickReview'
 import ReflectionModal from '../sessions/ReflectionModal'
+import { DELETE_SESSION_WARNING } from '../../lib/sessionDelete'
 import SessionReport from '../reports/SessionReport'
 import AttentionList from './AttentionList'
 import { MobileShortcutsBar, BackToTopPill, Reveal, usePrefersReducedMotion } from './MobileHomeNav'
@@ -1173,9 +1174,8 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
 
   const handleCancelSession = async () => {
     if (!activeSession || cancelling) return
-    if (!window.confirm(`Cancel "${activeSession.title}"? This can't be undone.`)) return
+    if (!window.confirm(`Cancel "${activeSession.title}"?\n\n${DELETE_SESSION_WARNING}`)) return
     setCancelling(true)
-    await supabase.from('attendance').delete().eq('session_id', activeSession.id)
     const { error } = await supabase.from('sessions').delete().eq('id', activeSession.id)
     setCancelling(false)
     if (error) { showRegToast('Could not cancel session'); return }
