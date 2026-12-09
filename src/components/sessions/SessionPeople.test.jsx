@@ -6,7 +6,7 @@ import { SessionPeopleSheet, PeopleStrip } from './SessionPeople'
 // writes that stick, so a test sees what the next read would.
 const mockDb = {}
 const mockWrites = []
-const mockFail = { insert: null, update: null }
+const mockFail = { insert: null, update: null, rpc: null }
 jest.mock('../../lib/supabase', () => {
   const run = (table, state) => {
     const pass = r => state.filters.every(f => f(r))
@@ -40,7 +40,9 @@ jest.mock('../../lib/supabase', () => {
     }
     return q
   }
-  const rpc = name => Promise.resolve(name === 'session_assignable_staff'
+  const rpc = (name, args) => name === 'save_paper_register'
+    ? Promise.resolve(mockFail.rpc ? { data: null, error: mockFail.rpc } : (mockWrites.push(['rpc', name, args]), { data: { rows: args.p_entries.map(e => ({ child_id: e.child_id, status: e.status })) }, error: null }))
+    : Promise.resolve(name === 'session_assignable_staff'
     ? { data: [{ user_id: 'lead', full_name: 'Sam Taylor', job_title: 'Session lead', is_active: true }, { user_id: 's2', full_name: 'Aisha Rahman', job_title: 'Youth worker', is_active: true }, { user_id: null, full_name: 'No Login', is_active: true }], error: null }
     : { data: null, error: null })
   return { supabase: { from, rpc, auth: { getSession: () => Promise.resolve({ data: { session: { access_token: 'tok' } } }) } } }
@@ -58,6 +60,7 @@ beforeEach(() => {
   mockWrites.length = 0
   mockFail.insert = null
   mockFail.update = null
+  mockFail.rpc = null
   mockDb.sessions = [{ id: 's1', org_id: 'o1', allow_walk_ins: false }]
   mockDb.children = [
     { id: 'c1', org_id: 'o1', first_name: 'Mia', last_name: 'Ogundimu', group_name: 'Scouts', active: true },
@@ -234,4 +237,93 @@ test('without edit access a walk-in session is shown, not switchable', async () 
   open({ session: { ...session, allow_walk_ins: true }, access: { team: false, young: false } })
   expect(await screen.findByText(/This is a walk-in session/)).toBeInTheDocument()
   expect(screen.queryByRole('switch')).toBeNull()
+})
+
+// ─── Correcting after the session ────────────────────────────────
+
+const afterAccess = { team: true, young: true, afterTeam: true, afterYoung: true }
+
+test('after a session, young people ticked or added are recorded as there, through the paper register path', async () => {
+  const onChanged = jest.fn()
+  open({ past: true, access: afterAccess, onChanged })
+  expect(await screen.findByText('Correcting after the session')).toBeInTheDocument()
+  // Mia was expected and never signed in: she can be ticked. Amara is already a record.
+  fireEvent.click(await screen.findByRole('button', { name: /Mia Ogundimu/ }))
+  expect(screen.queryByRole('button', { name: /Amara Diallo/ })).toBeNull()
+  expect(screen.queryByRole('button', { name: /Remove/ })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: /Kai Nakamura/ }))
+  fireEvent.click(screen.getByRole('button', { name: 'Record 2 as there' }))
+  await waitFor(() => expect(mockWrites.find(w => w[0] === 'rpc')).toBeTruthy())
+  const [, name, args] = mockWrites.find(w => w[0] === 'rpc')
+  expect(name).toBe('save_paper_register')
+  expect(args).toMatchObject({ p_org: 'o1', p_session: 's1', p_date: '2026-12-08', p_closed: false })
+  // 16:00–17:30 London in December is GMT.
+  expect(args.p_entries).toEqual(expect.arrayContaining([
+    { child_id: 'c1', attendance_id: 'a1', previous_status: 'expected', previous_in: null, previous_out: null, status: 'signed_out', arrived: '2026-12-08T16:00:00.000Z', departed: '2026-12-08T17:30:00.000Z' },
+    { child_id: 'c2', attendance_id: null, previous_status: null, previous_in: null, previous_out: null, status: 'signed_out', arrived: '2026-12-08T16:00:00.000Z', departed: '2026-12-08T17:30:00.000Z' },
+  ]))
+  expect(await screen.findByText(/Recorded 2 young people as there, 16:00–17:30/)).toBeInTheDocument()
+  // Nothing went in as merely "expected".
+  expect(mockWrites.filter(w => w[0] === 'attendance')).toEqual([])
+  fireEvent.click(screen.getByRole('button', { name: 'Close panel' }))
+  expect(onChanged).toHaveBeenCalledTimes(1)
+})
+
+test('a closed register says the change is logged as a correction, and tells the database it is closed', async () => {
+  open({ past: true, access: afterAccess, session: { ...session, closed_at: '2026-12-08T18:00:00Z' } })
+  expect(await screen.findByText(/logged as a correction made after the session/)).toBeInTheDocument()
+  fireEvent.click(await screen.findByRole('button', { name: /Tom Reid/ }))
+  fireEvent.click(screen.getByRole('button', { name: 'Record 1 as there' }))
+  await waitFor(() => expect(mockWrites.find(w => w[0] === 'rpc')?.[2].p_closed).toBe(true))
+})
+
+test('other times can be given; a departure before the arrival is refused', async () => {
+  open({ past: true, access: afterAccess })
+  fireEvent.click(await screen.findByRole('button', { name: /Kai Nakamura/ }))
+  fireEvent.change(screen.getByLabelText('Left'), { target: { value: '15:00' } })
+  expect(screen.getByRole('alert')).toHaveTextContent('They left before they arrived.')
+  expect(screen.getByRole('button', { name: 'Record 1 as there' })).toBeDisabled()
+  fireEvent.change(screen.getByLabelText('Left'), { target: { value: '17:00' } })
+  fireEvent.change(screen.getByLabelText('Arrived'), { target: { value: '16:30' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Record 1 as there' }))
+  await waitFor(() => expect(mockWrites.find(w => w[0] === 'rpc')?.[2].p_entries[0]).toMatchObject({ arrived: '2026-12-08T16:30:00.000Z', departed: '2026-12-08T17:00:00.000Z' }))
+})
+
+test('a register changed elsewhere is reported and nothing is claimed', async () => {
+  mockFail.rpc = { code: '40001', message: 'Attendance changed' }
+  open({ past: true, access: afterAccess })
+  fireEvent.click(await screen.findByRole('button', { name: /Kai Nakamura/ }))
+  fireEvent.click(screen.getByRole('button', { name: 'Record 1 as there' }))
+  expect(await screen.findByText(/changed on another device/)).toBeInTheDocument()
+  expect(screen.queryByText(/Recorded/)).toBeNull()
+})
+
+test('after a session, staff are added as attended, and a booked lead who was never signed in can be marked', async () => {
+  open({ past: true, access: afterAccess, kind: 'staff' })
+  fireEvent.click(await screen.findByRole('button', { name: /Sam Taylor/ }))
+  fireEvent.click(await screen.findByRole('button', { name: /Aisha Rahman/ }))
+  fireEvent.click(screen.getByRole('button', { name: 'Record 2 as there' }))
+  const there = { attended: true, signed_in_at: '2026-12-08T16:00:00.000Z', signed_out_at: '2026-12-08T17:30:00.000Z' }
+  await waitFor(() => expect(mockWrites).toContainEqual(['session_staff', 'insert', [{ org_id: 'o1', session_id: 's1', user_id: 's2', role: 'support', ...there }]]))
+  await waitFor(() => expect(mockWrites).toContainEqual(['session_staff', 'update', there, ['t1']]))
+})
+
+test('after a session, volunteers are added as there without any email or push', async () => {
+  open({ past: true, access: afterAccess, kind: 'volunteers' })
+  fireEvent.click(await screen.findByRole('button', { name: /Jordan Lee/ }))
+  expect(screen.queryByText('Email them and send a push notice')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Record 1 as there' }))
+  await waitFor(() => expect(mockWrites).toContainEqual(['session_staff', 'insert', [expect.objectContaining({ user_id: 'v2', role: 'volunteer', attended: true })]]))
+  expect(posts).toEqual([])
+})
+
+test('managers (no after-session access) and cancelled sessions cannot correct', async () => {
+  const { unmount } = open({ past: true, access: { team: true, young: true, afterTeam: false, afterYoung: false } })
+  expect(await screen.findByText(/Only owners, admins and staff/)).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /Record/ })).toBeNull()
+  expect(screen.queryByText(/who were there/)).toBeNull()
+  unmount()
+  open({ past: true, access: afterAccess, session: { ...session, status: 'cancelled' } })
+  expect(await screen.findByText(/is cancelled/)).toBeInTheDocument()
+  expect(screen.queryByText('Correcting after the session')).toBeNull()
 })

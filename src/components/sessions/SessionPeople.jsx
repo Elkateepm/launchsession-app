@@ -4,7 +4,7 @@ import SessionSheet, { flowButton, flowInput } from './SessionSheet'
 import { useTerms } from '../../context/OrgContext'
 import { useModuleAccess } from '../../context/ModuleAccessContext'
 import { makeModuleLevel } from '../../lib/moduleAccess'
-import { addPeople, available, buildRoster, loadOptions, loadRoster, matches, notifyVolunteersAdded, removePerson, setWalkIn } from '../../lib/sessionPeople'
+import { AFTER_ROLES, addAfter, addPeople, afterDefaults, afterTimesProblem, available, buildRoster, childMarkable, loadOptions, loadRoster, matches, notifyVolunteersAdded, removePerson, setWalkIn, teamMarkable } from '../../lib/sessionPeople'
 
 // Who is coming to a session, from its card: a strip of three counts on the
 // card, and a sheet to see everyone and add or take people off. Storage and
@@ -19,7 +19,10 @@ export function usePeopleAccess(org, userRole) {
   return useMemo(() => {
     const level = makeModuleLevel(org, levels)
     const team = STAFF_ROLES.includes(userRole) && level('planner') === 'edit'
-    return { team, young: team && level('registers') === 'edit' }
+    // After a session has finished, only owners, admins and staff may correct
+    // who was there (the database draws the same line on closed registers).
+    const afterTeam = team && AFTER_ROLES.includes(userRole)
+    return { team, young: team && level('registers') === 'edit', afterTeam, afterYoung: afterTeam && level('registers') === 'edit' }
   }, [org, levels, userRole])
 }
 
@@ -36,10 +39,10 @@ function Avatars({ names }) {
  * The card's row of people: young people, staff and volunteers, each a
  * button that opens the sheet at that list.
  */
-export function PeopleStrip({ youngCount, youngLabel, walkIn, staffNames = [], volunteerNames = [], volunteerLimit, canEdit, isMobile, onOpen, extra }) {
+export function PeopleStrip({ youngCount, youngLabel, walkIn, staffNames = [], volunteerNames = [], volunteerLimit, canEdit, past, isMobile, onOpen, extra }) {
   const terms = useTerms()
   const tile = (kind, value, label, names, need, open) => (
-    <button key={kind} onClick={() => onOpen(kind)} aria-label={`${value} ${label}. ${canEdit ? 'See, add or remove' : 'See who'}`}
+    <button key={kind} onClick={() => onOpen(kind)} aria-label={`${value} ${label}. ${canEdit ? (past ? 'See, or add who was there' : 'See, add or remove') : 'See who'}`}
       style={{ flex: isMobile ? '1 1 0' : '0 1 auto', minWidth: isMobile ? 0 : 150, position: 'relative', minHeight: 56, display: 'flex', alignItems: isMobile ? 'flex-start' : 'center', gap: isMobile ? 4 : 8, padding: isMobile ? '8px 8px 8px 10px' : '8px 12px', borderRadius: 12, border: `1px solid ${need ? 'var(--warn-text)' : open ? 'var(--org-a20)' : 'var(--border)'}`, background: need ? 'var(--warn-bg)' : open ? 'var(--org-a10)' : 'var(--surface2)', color: 'var(--text)', cursor: 'pointer', textAlign: 'left', fontFamily: 'inherit', boxSizing: 'border-box' }}>
       {!isMobile && <Avatars names={names} />}
       <span style={{ minWidth: 0, flex: 1 }}>
@@ -91,6 +94,37 @@ function WalkInCard({ on, canEdit, busy, onToggle, terms }) {
 
 const STATUS_WORDS = { signed_in: 'Signed in', signed_out: 'Signed out', absent: 'Absent' }
 
+/** A person to tick: someone to add, or (after a session) someone to mark as there. */
+function PickRow({ o, on, onToggle, disabled }) {
+  return <button onClick={onToggle} aria-pressed={on} disabled={disabled}
+    style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, minHeight: 52, padding: '6px 8px', margin: '2px 0', borderRadius: 10, border: `1px solid ${on ? 'var(--org-a20)' : 'transparent'}`, background: on ? 'var(--org-a10)' : 'transparent', color: 'var(--text)', cursor: 'pointer', textAlign: 'left', fontFamily: 'inherit' }}>
+    <span aria-hidden="true" style={{ width: 34, height: 34, borderRadius: 10, background: 'var(--surface2)', color: 'var(--text2)', display: 'grid', placeItems: 'center', fontSize: 12, fontWeight: 900, flexShrink: 0 }}>{initials(o.name)}</span>
+    <span style={{ flex: 1, minWidth: 0 }}>
+      <span style={{ display: 'block', fontSize: 14, fontWeight: 700 }}>{o.name}</span>
+      {(o.sub || o.compliance === 'expired') && <span style={{ display: 'block', fontSize: 12, color: o.compliance === 'expired' ? 'var(--warn-text)' : 'var(--text3)' }}>{[o.sub, o.compliance === 'expired' ? 'Checks out of date' : ''].filter(Boolean).join(' · ')}</span>}
+    </span>
+    <span aria-hidden="true" style={{ width: 24, height: 24, borderRadius: 7, flexShrink: 0, border: `2px solid ${on ? 'var(--org-primary, #1B9AAA)' : 'var(--border2)'}`, background: on ? 'var(--org-primary, #1B9AAA)' : 'transparent', color: 'var(--org-on-primary, #fff)', display: 'grid', placeItems: 'center', fontSize: 13, fontWeight: 900 }}>{on ? '✓' : ''}</span>
+  </button>
+}
+
+/** The notice and times shown when correcting a finished session. */
+function AfterCard({ times, onTimes, problem, closed, canEdit, terms, young }) {
+  const input = { ...flowInput, width: 110, minHeight: 44, fontSize: 16 }
+  return <div role="note" style={{ padding: '12px 14px', marginBottom: 16, borderRadius: 12, border: '1px solid var(--warn-text)', background: 'var(--warn-bg)', color: 'var(--text)' }}>
+    <strong style={{ display: 'block', fontSize: 14, color: 'var(--warn-text)' }}>Correcting after the {terms.session}</strong>
+    <span style={{ display: 'block', fontSize: 12.5, lineHeight: 1.5, marginTop: 3, color: 'var(--text2)' }}>
+      {canEdit
+        ? <>This {terms.session} has finished. Anyone you add or mark here is recorded as <strong>there</strong>, so they count as attended in reports.{closed && young ? ' The register is closed, so each one is also logged as a correction made after the session.' : ''}</>
+        : `This ${terms.session} has finished. Only owners, admins and staff with edit access can correct who was there.`}
+    </span>
+    {canEdit && <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end', marginTop: 10 }}>
+      <label style={{ fontSize: 11, fontWeight: 800, color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: 0.5 }}>Arrived<br /><input type="time" value={times.in} onChange={e => onTimes({ ...times, in: e.target.value })} style={input} /></label>
+      <label style={{ fontSize: 11, fontWeight: 800, color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: 0.5 }}>Left<br /><input type="time" value={times.out} onChange={e => onTimes({ ...times, out: e.target.value })} style={input} /></label>
+      {problem && <span role="alert" style={{ fontSize: 12.5, color: 'var(--danger-text)', fontWeight: 700, paddingBottom: 12 }}>{problem}</span>}
+    </div>}
+  </div>
+}
+
 /**
  * Everyone on one session, by kind, with add and remove. `onChanged` is
  * called once, when the sheet closes, if anything changed: the planner's
@@ -113,8 +147,12 @@ export function SessionPeopleSheet({ org, session, kind: startKind = 'young', ac
   const alive = useRef(true)
   useEffect(() => () => { alive.current = false }, [])
 
-  const readOnly = past || session.status === 'cancelled'
-  const canEdit = !readOnly && (kind === 'young' ? access.young : access.team)
+  const cancelled = session.status === 'cancelled'
+  const after = !!past && !cancelled
+  const [times, setTimes] = useState(() => afterDefaults(session))
+  const timesProblem = after ? afterTimesProblem(times, session) : null
+  const canEdit = !cancelled && (after ? (kind === 'young' ? access.afterYoung : access.afterTeam) : (kind === 'young' ? access.young : access.team))
+  const readOnly = cancelled || (after && !canEdit)
 
   const refresh = useCallback(async () => {
     try {
@@ -142,6 +180,8 @@ export function SessionPeopleSheet({ org, session, kind: startKind = 'young', ac
 
   const list = roster?.[kind] || []
   const choices = useMemo(() => options && roster ? available(options[kind] || [], roster[kind]) : [], [options, roster, kind])
+  const markable = after && canEdit ? list.filter(p => kind === 'young' ? childMarkable(p.att || p) : teamMarkable({ signed_in_at: p.signedIn ? 'x' : null, attended: p.attended })) : []
+  const markableIds = new Set(markable.map(p => p.id))
   const shown = choices.filter(o => matches(o, search))
   const groups = useMemo(() => {
     if (kind !== 'young') return []
@@ -152,12 +192,16 @@ export function SessionPeopleSheet({ org, session, kind: startKind = 'young', ac
 
   const add = async ids => {
     setBusy('add'); setProblem(''); setNote('')
-    const { error } = await addPeople(org, session, kind, ids)
+    const onList = new Map((roster?.[kind] || []).map(p => [p.id, p]))
+    const { error } = after
+      ? await addAfter(org, session, kind, ids.map(id => ({ id, att: onList.get(id)?.att || null, rowId: kind === 'young' ? undefined : onList.get(id)?.rowId })), times)
+      : await addPeople(org, session, kind, ids)
     if (!alive.current) return
     if (error) { setProblem(error.message || 'That did not save. Try again.'); setBusy(null); return }
     changed.current = true; setPicked(new Set())
     await refresh()
-    if (kind === 'volunteers' && tell) {
+    if (after) { if (alive.current) setNote(`Recorded ${ids.length === 1 ? '1 ' + nouns[kind](1) : `${ids.length} ${nouns[kind](ids.length)}`} as there, ${times.in}–${times.out}.`) }
+    else if (kind === 'volunteers' && tell) {
       const { emailed } = await notifyVolunteersAdded(org, session, ids)
       if (alive.current) setNote(emailed ? `Added, and emailed ${ids.length === 1 ? 'them' : `all ${ids.length}`} with a push notice.` : 'Added. The email could not be sent, so let them know yourself.')
     }
@@ -191,14 +235,14 @@ export function SessionPeopleSheet({ org, session, kind: startKind = 'young', ac
   const over = cap && list.length + picked.size > cap
 
   const footer = canEdit && picked.size > 0 ? <div style={{ display: 'grid', gap: 10 }}>
-    {kind === 'volunteers' && <label style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 44, fontSize: 13.5, fontWeight: 700, cursor: 'pointer' }}>
+    {kind === 'volunteers' && !after && <label style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 44, fontSize: 13.5, fontWeight: 700, cursor: 'pointer' }}>
       <input type="checkbox" checked={tell} onChange={e => setTell(e.target.checked)} style={{ width: 20, height: 20, accentColor: 'var(--org-primary, #1B9AAA)' }} />
       Email them and send a push notice
     </label>}
     <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
     <button onClick={() => setPicked(new Set())} disabled={busy === 'add'} style={flowButton}>Clear</button>
-    <button onClick={() => add([...picked])} disabled={busy === 'add'} style={{ ...flowButton, flex: 1, border: 0, background: 'var(--org-primary, #1B9AAA)', color: 'var(--org-on-primary, #fff)', fontWeight: 900 }}>
-      {busy === 'add' ? 'Adding…' : `Add ${picked.size} ${nouns[kind](picked.size)}`}
+    <button onClick={() => add([...picked])} disabled={busy === 'add' || !!timesProblem} style={{ ...flowButton, flex: 1, border: 0, background: 'var(--org-primary, #1B9AAA)', color: 'var(--org-on-primary, #fff)', fontWeight: 900 }}>
+      {busy === 'add' ? (after ? 'Recording…' : 'Adding…') : after ? `Record ${picked.size} as there` : `Add ${picked.size} ${nouns[kind](picked.size)}`}
     </button>
   </div></div> : null
 
@@ -211,21 +255,27 @@ export function SessionPeopleSheet({ org, session, kind: startKind = 'young', ac
     </div>
 
     {loadError && <p role="alert" style={{ padding: 12, borderRadius: 10, background: 'var(--danger-bg)', color: 'var(--danger-text)', fontSize: 13 }}>{loadError} <button onClick={refresh} style={{ ...flowButton, minHeight: 36, padding: '4px 10px', marginLeft: 6 }}>Retry</button></p>}
-    {note && <p role="status" style={{ padding: 12, borderRadius: 10, background: note.startsWith('Added, and') ? 'var(--ok-bg)' : 'var(--warn-bg)', color: note.startsWith('Added, and') ? 'var(--ok-text)' : 'var(--warn-text)', fontSize: 13, margin: '0 0 12px' }}>{note}</p>}
+    {note && <p role="status" style={{ padding: 12, borderRadius: 10, background: (note.startsWith('Added, and') || note.startsWith('Recorded')) ? 'var(--ok-bg)' : 'var(--warn-bg)', color: (note.startsWith('Added, and') || note.startsWith('Recorded')) ? 'var(--ok-text)' : 'var(--warn-text)', fontSize: 13, margin: '0 0 12px' }}>{note}</p>}
     {problem && <p role="alert" style={{ padding: 12, borderRadius: 10, background: 'var(--danger-bg)', color: 'var(--danger-text)', fontSize: 13, margin: '0 0 12px' }}>{problem}</p>}
 
-    {kind === 'young' && <WalkInCard on={walkIn} canEdit={!readOnly && access.team} busy={busy === 'walkin'} onToggle={flipWalkIn} terms={terms} />}
+    {after && <AfterCard times={times} onTimes={setTimes} problem={timesProblem} closed={!!session.closed_at} canEdit={canEdit} terms={terms} young={kind === 'young'} />}
+
+    {kind === 'young' && !after && <WalkInCard on={walkIn} canEdit={!readOnly && access.team} busy={busy === 'walkin'} onToggle={flipWalkIn} terms={terms} />}
 
     <section aria-label={`${labels[kind]} on this ${terms.session}`}>
       <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
-        <h3 style={{ fontSize: 14, margin: '0 0 4px' }}>On this {terms.session}{cap ? <span style={{ color: over ? 'var(--warn-text)' : 'var(--text3)', fontWeight: 700 }}> · {list.length} of {cap}{kind === 'volunteers' ? ' places' : ''}</span> : null}</h3>
+        <h3 style={{ fontSize: 14, margin: '0 0 4px' }}>{after ? 'On the list' : `On this ${terms.session}`}{cap ? <span style={{ color: over ? 'var(--warn-text)' : 'var(--text3)', fontWeight: 700 }}> · {list.length} of {cap}{kind === 'volunteers' ? ' places' : ''}</span> : null}</h3>
+        {markable.length > 1 && <button onClick={() => setPicked(prev => new Set([...prev, ...markable.map(p => p.id)]))} disabled={busy === 'add'} style={{ ...flowButton, minHeight: 40, padding: '6px 12px', fontSize: 12.5 }}>Select all {markable.length} not marked</button>}
       </div>
+      {markable.length > 0 && <p style={{ fontSize: 12.5, color: 'var(--text3)', margin: '0 0 6px' }}>Tick anyone who was there but was never signed in.</p>}
       {!roster ? <p style={{ color: 'var(--text3)', fontSize: 13 }}>Loading…</p>
         : list.length === 0 ? <p style={{ color: 'var(--text3)', fontSize: 13, margin: '6px 0 0' }}>{kind === 'young' && walkIn ? `No list needed: anyone who turns up is signed in on the register. You can still add ${terms.people} you know are coming.` : `No ${labels[kind].toLowerCase()} on this ${terms.session} yet.`}</p>
         : <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
           {list.map(p => {
-            const person = kind === 'young' ? { ...p, sub: [p.sub, STATUS_WORDS[p.status]].filter(Boolean).join(' · ') } : { ...p, sub: [p.sub, p.signedIn ? 'Signed in' : ''].filter(Boolean).join(' · ') }
+            const person = kind === 'young' ? { ...p, sub: [p.sub, STATUS_WORDS[p.status]].filter(Boolean).join(' · ') } : { ...p, sub: [p.sub, p.signedIn ? 'Signed in' : after && !p.attended ? 'Not marked as there' : ''].filter(Boolean).join(' · ') }
+            if (markableIds.has(p.id)) return <li key={p.rowId}><PickRow o={{ ...person, sub: [person.sub, p.status === 'absent' ? '' : 'Not marked'].filter(Boolean).join(' · ') }} on={picked.has(p.id)} onToggle={() => toggle(p.id)} disabled={busy === 'add'} /></li>
             const action = !canEdit ? null
+              : after ? <span style={{ fontSize: 11.5, color: 'var(--ok-text)', fontWeight: 700, textAlign: 'right', maxWidth: 110 }}>{kind === 'young' ? (p.status === 'signed_in' || p.status === 'signed_out' ? 'Attended' : '') : 'Attended'}</span>
               : p.removable ? <button onClick={() => remove(p)} disabled={!!busy} aria-label={`Remove ${p.name}`} style={{ ...flowButton, minWidth: 44, padding: '8px 12px', fontSize: 13, color: 'var(--danger-text)' }}>{busy === p.rowId ? '…' : 'Remove'}</button>
               : <span style={{ fontSize: 11.5, color: 'var(--text3)', fontWeight: 700, textAlign: 'right', maxWidth: 110 }}>{p.lead ? 'Change on Edit' : 'On the register'}</span>
             return <Row key={p.rowId} person={person} action={action} busy={busy === p.rowId} />
@@ -233,15 +283,15 @@ export function SessionPeopleSheet({ org, session, kind: startKind = 'young', ac
         </ul>}
     </section>
 
-    {readOnly && <p style={{ marginTop: 16, fontSize: 12.5, color: 'var(--text3)' }}>{session.status === 'cancelled' ? `This ${terms.session} is cancelled.` : `This ${terms.session} has finished, so who came is a record and stays as it is.`}</p>}
+    {cancelled && <p style={{ marginTop: 16, fontSize: 12.5, color: 'var(--text3)' }}>This {terms.session} is cancelled.</p>}
     {!readOnly && !canEdit && <p style={{ marginTop: 16, fontSize: 12.5, color: 'var(--text3)' }}>You can see who is coming, but your access does not let you change it.</p>}
 
     {canEdit && <section aria-label={`Add ${labels[kind].toLowerCase()}`} style={{ marginTop: 22 }}>
-      <h3 style={{ fontSize: 14, margin: '0 0 8px' }}>Add {labels[kind].toLowerCase()}</h3>
+      <h3 style={{ fontSize: 14, margin: '0 0 8px' }}>{after ? `Add ${labels[kind].toLowerCase()} who were there` : `Add ${labels[kind].toLowerCase()}`}</h3>
       {!options ? <p style={{ color: 'var(--text3)', fontSize: 13 }}>Loading your records…</p> : <>
         {options.failed && <p role="alert" style={{ fontSize: 13, color: 'var(--danger-text)' }}>Could not load your records. Close this and try again.</p>}
         {groups.length > 0 && <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
-          {groups.map(([g, ids]) => <button key={g} onClick={() => add(ids)} disabled={!!busy} style={{ ...flowButton, minHeight: 40, padding: '6px 12px', fontSize: 12.5, borderRadius: 99, color: 'var(--org-ink)', background: 'var(--org-a10)', borderColor: 'var(--org-a20)' }}>+ All of {g} · {ids.length}</button>)}
+          {groups.map(([g, ids]) => <button key={g} onClick={() => after ? setPicked(prev => new Set([...prev, ...ids])) : add(ids)} disabled={!!busy} style={{ ...flowButton, minHeight: 40, padding: '6px 12px', fontSize: 12.5, borderRadius: 99, color: 'var(--org-ink)', background: 'var(--org-a10)', borderColor: 'var(--org-a20)' }}>+ All of {g} · {ids.length}</button>)}
         </div>}
         {choices.length > 6 && <input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder={`Search ${labels[kind].toLowerCase()}…`} aria-label={`Search ${labels[kind].toLowerCase()}`} style={{ ...flowInput, marginBottom: 8 }} />}
         {over && <p role="status" style={{ fontSize: 12.5, color: 'var(--warn-text)', margin: '0 0 8px' }}>That is more than the {cap} {kind === 'volunteers' ? 'volunteer places' : 'places'} set for this {terms.session}.</p>}
@@ -251,18 +301,7 @@ export function SessionPeopleSheet({ org, session, kind: startKind = 'young', ac
             : 'All your volunteers with an account are on this session. Approved volunteers without an account are invited from Volunteers first.'}
         </p> : <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
           {shown.map(o => {
-            const on = picked.has(o.id)
-            return <li key={o.id}>
-              <button onClick={() => toggle(o.id)} aria-pressed={on} disabled={busy === 'add'}
-                style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, minHeight: 52, padding: '6px 8px', margin: '2px 0', borderRadius: 10, border: `1px solid ${on ? 'var(--org-a20)' : 'transparent'}`, background: on ? 'var(--org-a10)' : 'transparent', color: 'var(--text)', cursor: 'pointer', textAlign: 'left', fontFamily: 'inherit' }}>
-                <span aria-hidden="true" style={{ width: 34, height: 34, borderRadius: 10, background: 'var(--surface2)', color: 'var(--text2)', display: 'grid', placeItems: 'center', fontSize: 12, fontWeight: 900, flexShrink: 0 }}>{initials(o.name)}</span>
-                <span style={{ flex: 1, minWidth: 0 }}>
-                  <span style={{ display: 'block', fontSize: 14, fontWeight: 700 }}>{o.name}</span>
-                  {(o.sub || o.compliance === 'expired') && <span style={{ display: 'block', fontSize: 12, color: o.compliance === 'expired' ? 'var(--warn-text)' : 'var(--text3)' }}>{[o.sub, o.compliance === 'expired' ? 'Checks out of date' : ''].filter(Boolean).join(' · ')}</span>}
-                </span>
-                <span aria-hidden="true" style={{ width: 24, height: 24, borderRadius: 7, flexShrink: 0, border: `2px solid ${on ? 'var(--org-primary, #1B9AAA)' : 'var(--border2)'}`, background: on ? 'var(--org-primary, #1B9AAA)' : 'transparent', color: 'var(--org-on-primary, #fff)', display: 'grid', placeItems: 'center', fontSize: 13, fontWeight: 900 }}>{on ? '✓' : ''}</span>
-              </button>
-            </li>
+            return <li key={o.id}><PickRow o={o} on={picked.has(o.id)} onToggle={() => toggle(o.id)} disabled={busy === 'add'} /></li>
           })}
           {shown.length === 0 && <li style={{ color: 'var(--text3)', fontSize: 13, padding: '8px 0' }}>No one matches that search.</li>}
         </ul>}
