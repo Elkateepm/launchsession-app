@@ -31,6 +31,7 @@ export default function PublicVolunteerRegistration() {
   const [error, setError] = useState('')
   const [form, setForm] = useState({
     first_name: '', last_name: '', date_of_birth: '', email: '', phone: '',
+    address: '', postcode: '',
     emergency_contact_name: '', emergency_contact_phone: '',
     skills: [], availability: [],
     dbs_number: '', dbs_expiry: '', notes: '',
@@ -66,6 +67,7 @@ export default function PublicVolunteerRegistration() {
       p_skills: form.skills.length ? form.skills : null, p_availability: form.availability.length ? form.availability : null,
       p_dbs_number: form.dbs_number || null, p_dbs_expiry: form.dbs_expiry || null,
       p_notes: form.notes || null,
+      p_address: form.address.trim() || null, p_postcode: form.postcode.trim() || null,
     })
     if (err) {
       setSubmitting(false)
@@ -143,7 +145,9 @@ export default function PublicVolunteerRegistration() {
             <Field><label style={label}>Date of birth</label><input type="date" style={inp} value={form.date_of_birth} onChange={e => set('date_of_birth', e.target.value)} /></Field>
             <Field><label style={label}>Phone</label><input type="tel" style={inp} value={form.phone} onChange={e => set('phone', e.target.value)} /></Field>
             <Field><label style={label}>Email</label><input type="email" style={inp} value={form.email} onChange={e => set('email', e.target.value)} /></Field>
-            <div style={{ fontSize: 11.5, color: 'var(--text-faint)' }}>Please provide at least a phone number or email so we can reach you.</div>
+            <div style={{ fontSize: 11.5, color: 'var(--text-faint)', marginBottom: 14 }}>Please provide at least a phone number or email so we can reach you.</div>
+            <Field><label style={label} htmlFor="vol-address">Home address</label><textarea id="vol-address" autoComplete="street-address" rows={2} style={{ ...inp, resize: 'vertical' }} value={form.address} onChange={e => set('address', e.target.value)} placeholder="House number, street, town" /></Field>
+            <Field><label style={label} htmlFor="vol-postcode">Postcode</label><input id="vol-postcode" autoComplete="postal-code" style={{ ...inp, maxWidth: 200, textTransform: 'uppercase' }} value={form.postcode} onChange={e => set('postcode', e.target.value)} /></Field>
           </div>
         )}
 
@@ -204,6 +208,7 @@ export default function PublicVolunteerRegistration() {
               ['Name', `${form.first_name} ${form.last_name}`.trim()],
               ['Date of birth', form.date_of_birth],
               ['Contact', [form.phone, form.email].filter(Boolean).join(' · ')],
+              ['Address', [form.address.trim(), form.postcode.trim().toUpperCase()].filter(Boolean).join(', ')],
               ['Emergency contact', form.emergency_contact_name],
               ['Skills', form.skills.join(', ') || 'None selected'],
               ['Availability', form.availability.join(', ') || 'None selected'],

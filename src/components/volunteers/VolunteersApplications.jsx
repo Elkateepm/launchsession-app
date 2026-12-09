@@ -41,6 +41,7 @@ export default function VolunteersApplications({ org, applicants, onDataChange, 
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: 13.5, fontWeight: 800, color: 'var(--text)' }}>{a.first_name} {a.last_name}</div>
                     <div style={{ fontSize: 11.5, color: 'var(--text3)', marginTop: 1 }}>{[a.phone, a.email].filter(Boolean).join(' · ') || 'No contact provided'}</div>
+                    {(a.address || a.postcode) && <div style={{ fontSize: 11.5, color: 'var(--text3)', marginTop: 1 }}>{[a.address, a.postcode].filter(Boolean).join(', ')}</div>}
                     {(a.skills || []).length > 0 && (
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 6 }}>
                         {a.skills.map(s => (

@@ -113,6 +113,7 @@ export default function VolunteersToInvite({ org, people, onChanged }) {
               {isOpen && (
                 <div style={{ marginTop: 10, marginLeft: 42, fontSize: 12, color: 'var(--text2)', lineHeight: 1.55 }}>
                   {a.dob && <div>Born {new Date(a.dob).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</div>}
+                  {(a.address || a.postcode) && <div>Address: {[a.address, a.postcode].filter(Boolean).join(', ')}</div>}
                   {(a.availability || []).length > 0 && <div>Available: {a.availability.join(', ')}</div>}
                   {(a.emergency_contact_name || a.emergency_contact_phone) && (
                     <div>Emergency contact: {[a.emergency_contact_name, a.emergency_contact_phone].filter(Boolean).join(', ')}</div>
