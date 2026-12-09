@@ -14,6 +14,7 @@ import { useTerms } from '../../context/OrgContext'
 import { londonDate, sessionPhase } from '../../lib/sessionPhase'
 import SessionSheet, { flowButton, flowInput } from './SessionSheet'
 import ReflectionModal from './ReflectionModal'
+import { DELETE_SESSION_WARNING } from '../../lib/sessionDelete'
 import { withAlpha } from '../../lib/withAlpha'
 import OrgPageHero, { orgBrand, heroButtons } from '../shared/OrgPageHero'
 import VolunteerRequestStrip from './VolunteerRequestStrip'
@@ -1388,10 +1389,13 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
     if (onSessionSaved) onSessionSaved()
   }
 
+  // Deleting a session takes its register, team, reflection, notes, tasks,
+  // outcomes and bookings with it (the database cascades). Injuries, form
+  // replies, payments, photos and messages stay, unlinked from the session.
   const handleDelete = async (id) => {
-    if (!window.confirm('Delete this session?')) return
-    await supabase.from('attendance').delete().eq('session_id', id).eq('org_id', orgId)
-    await supabase.from('sessions').delete().eq('id', id).eq('org_id', orgId)
+    if (!window.confirm(DELETE_SESSION_WARNING)) return
+    const { error } = await supabase.from('sessions').delete().eq('id', id).eq('org_id', orgId)
+    if (error) { alert(`Could not delete this session: ${error.message}`); return }
     setSessions(prev => prev.filter(s => s.id !== id))
     if (onSessionSaved) onSessionSaved()
   }
