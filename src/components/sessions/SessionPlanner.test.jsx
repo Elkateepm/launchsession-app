@@ -127,3 +127,31 @@ test('a template saves with no capacity, and the field says it is optional', asy
   expect(inserts[0][0]).toBe('session_templates')
   expect(inserts[0][1]).toMatchObject({ name: 'Friday club', max_capacity: null, volunteer_limit: null })
 })
+
+test('staff can share the selected card and adjust its public details without editing the session', async () => {
+  const row = { id: 'share1', org_id: org.id, title: 'Cook and Create', location: 'Club kitchen', session_date: tomorrow, status: 'scheduled', internal_notes: 'Staff only' }
+  serve([row, { ...row, id: 'share2', title: 'Football' }])
+  const canvas = jest.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
+  try {
+    render(<SessionPlanner org={org} userRole="staff" />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Share session · Cook and Create' }))
+    expect(screen.getByRole('dialog', { name: 'Share session' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Artwork')).toHaveValue('cooking')
+    fireEvent.click(screen.getByRole('button', { name: 'Preview message' }))
+    expect(screen.getByLabelText('Message to share').value).toContain('Club kitchen')
+    fireEvent.click(screen.getByLabelText('Venue'))
+    expect(screen.getByLabelText('Message to share').value).not.toMatch(/Club kitchen|Staff only|Football/)
+    fireEvent.click(screen.getByRole('button', { name: 'Close panel' }))
+    expect(screen.getAllByText(/Club kitchen/).length).toBeGreaterThan(0)
+    fireEvent.click(screen.getByRole('button', { name: 'Share session · Football' }))
+    expect(screen.getByLabelText('Artwork')).toHaveValue('football')
+    expect(screen.getByLabelText('Venue')).toBeChecked()
+  } finally { canvas.mockRestore() }
+})
+
+test('the external share action follows the staff roles used by Share today', async () => {
+  serve([{ id: 'private', org_id: org.id, title: 'Football', session_date: tomorrow, status: 'scheduled' }])
+  render(<SessionPlanner org={org} userRole="volunteer" />)
+  await screen.findByRole('button', { name: 'View session details for Football' })
+  expect(screen.queryByRole('button', { name: /Share session/ })).not.toBeInTheDocument()
+})
