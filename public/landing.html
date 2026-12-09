@@ -762,6 +762,9 @@ a, button, .faq-q, .step-card, .feature-card, .pricing-card {
 .orbit-stage:after{width:77%;border-style:dashed;opacity:.5;transform:translate(-50%,-50%) rotate(24deg) scaleY(.85)}
 .orbit-stage-art{display:block;width:min(100%,290px);height:auto;z-index:1;overflow:visible;filter:drop-shadow(0 14px 24px rgba(0,0,0,.42));animation:orbit-marketing-float 3.6s ease-in-out infinite}
 @keyframes orbit-marketing-float{0%,100%{transform:translateY(0) rotate(-1.2deg)}50%{transform:translateY(-7px) rotate(1.2deg)}}
+.orbit-tap{cursor:pointer}
+@keyframes orbit-tap-hop{0%{transform:translateY(0) rotate(0deg) scale(1,1)}35%{transform:translateY(-14px) rotate(-4deg) scale(.97,1.04)}65%{transform:translateY(0) rotate(2deg) scale(1.05,.93)}100%{transform:translateY(0) rotate(0deg) scale(1,1)}}
+.orbit-tapped{animation:orbit-tap-hop .7s cubic-bezier(.34,1.56,.64,1)!important}
 .orbit-stage:before{animation:orbit-ring-cw 46s linear infinite}
 .orbit-stage:after{animation:orbit-ring-ccw 60s linear infinite}
 @keyframes orbit-ring-cw{from{transform:translate(-50%,-50%) rotate(-18deg) scaleY(.7)}to{transform:translate(-50%,-50%) rotate(342deg) scaleY(.7)}}
@@ -779,7 +782,7 @@ a, button, .faq-q, .step-card, .feature-card, .pricing-card {
 .orbit-perks svg{width:22px;height:22px;flex:0 0 22px;color:#c4b5fd;margin-top:2px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .orbit-panel .btn-hero-cta{width:auto;justify-content:center}
 @media(max-width:720px){#meet-orbit{padding-top:12px;padding-bottom:30px}.orbit-panel{grid-template-columns:1fr;gap:18px;padding:22px;border-radius:22px}.orbit-stage{min-height:0;max-width:300px;width:100%;margin:0 auto}.orbit-stage-art{width:185px}.orbit-stage-label{bottom:1%;right:0}.orbit-panel .btn-hero-cta{width:100%}}
-@media(prefers-reduced-motion:reduce){.orbit-stage-art,.orbit-stage:before,.orbit-stage:after,.orbit-stage-star,.orbit-mini-art,.orbit-puzzled,.orbit-puzzled::after,.orbit-signin-peek,.orbit-final-art{animation:none!important}}
+@media(prefers-reduced-motion:reduce){.orbit-stage-art,.orbit-stage:before,.orbit-stage:after,.orbit-stage-star,.orbit-mini-art,.orbit-puzzled,.orbit-puzzled::after,.orbit-signin-peek,.orbit-final-art,.orbit-tapped{animation:none!important}}
 
 
 /* Public Orbit placements: the same official logo artwork in every full-body appearance. */
@@ -3174,6 +3177,23 @@ document.getElementById('demoAvatar').style.background = DEMO_ORGS.youth_club.hu
 .rv.rv-in{animation:rv-in .6s cubic-bezier(.2,.7,.2,1) backwards;animation-delay:var(--rv-d,0ms)}
 @keyframes rv-in{0%{opacity:0;transform:translateY(16px)}100%{opacity:1;transform:none}}
 </style>
+<script>
+// Tap Orbit and he hops, matching the app. Non-link artwork only, so the
+// mini-note links keep navigating. Reduced motion opts out entirely.
+(function () {
+  if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  document.querySelectorAll('.orbit-stage-art, .orbit-final-art, .orbit-puzzled img, .orbit-signin-art').forEach(function (el) {
+    el.classList.add('orbit-tap');
+    el.addEventListener('click', function () {
+      if (el.classList.contains('orbit-tapped')) return;
+      el.classList.add('orbit-tapped');
+    });
+    el.addEventListener('animationend', function (e) {
+      if (e.animationName === 'orbit-tap-hop') el.classList.remove('orbit-tapped');
+    });
+  });
+})();
+</script>
 </body>
 </html>
 

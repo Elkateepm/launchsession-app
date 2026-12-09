@@ -16,7 +16,9 @@ test('public pages (no organisation app around them) get a plain spinner, no Orb
 
 test('inside the app, Orbit shows unless the organisation switched him off', () => {
   useOrg.mockReturnValue({ org: { id: 'o1' } })
-  expect(orbitImg(render(<RouteLoading />).container)).not.toBeNull()
+  const { container } = render(<RouteLoading />)
+  expect(orbitImg(container)).not.toBeNull()
+  expect(container.querySelectorAll('.ls-route-dot')).toHaveLength(3)
 
   useOrg.mockReturnValue({ org: { id: 'o1', show_orbit: true } })
   expect(orbitImg(render(<RouteLoading />).container)).not.toBeNull()
