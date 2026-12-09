@@ -28,7 +28,8 @@ export const isDirectoryScope = scope => scope === 'everyone' || scope === 'adul
 const STATUS_RANK = { signed_in: 5, signed_out: 4, expected: 3, unmarked: 2, absent: 1 }
 
 export function ageBand(person, today = londonDate()) {
-  const age = ageOnDate(person.date_of_birth, today)
+  // Without access to the date of birth the database still gives the age.
+  const age = ageOnDate(person.date_of_birth, today) ?? (Number.isInteger(person.age_years) ? person.age_years : null)
   return age === null ? null : age >= 18 ? 'adults' : 'under18'
 }
 

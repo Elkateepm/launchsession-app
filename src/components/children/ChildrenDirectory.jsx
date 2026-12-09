@@ -17,6 +17,8 @@ import { uploadChildPhoto } from '../../lib/childPhoto'
 import AddYoungPeopleModal from './AddYoungPeopleModal'
 import { aboutLines } from '../../lib/youngPersonFields'
 import { useAreaFor } from '../../hooks/useAreaFor'
+import AskAdminLock from '../shared/AskAdminLock'
+import { anyHidden, ageOf, lockMessage } from '../../lib/sensitiveFields'
 
 const CONSENT_TYPES = [
   { key: 'photo', label: 'Photo consent' },
@@ -121,10 +123,15 @@ export default function ChildrenDirectory({ org, session, onNavigate, initialOpe
     return map
   }, [consents])
 
+  // Consents and registrations are personal details: someone without access
+  // reads none, which must not look like "everyone is missing consent".
+  const detailsHidden = anyHidden(children, 'details')
+  const medicalHidden = anyHidden(children, 'medical')
   const consentIssue = useCallback((childId) => {
+    if (detailsHidden) return false
     const rec = consentsByChild[childId] || {}
     return CONSENT_TYPES.some(t => rec[t.key]?.status !== 'granted')
-  }, [consentsByChild])
+  }, [consentsByChild, detailsHidden])
 
   const thirtyDaysAgo = Date.now() - 30 * 86400000
   const activeThisMonthIds = useMemo(() => new Set(attendance.filter(a => new Date(a.created_at).getTime() >= thirtyDaysAgo).map(a => a.child_id)), [attendance, thirtyDaysAgo])
@@ -241,13 +248,22 @@ export default function ChildrenDirectory({ org, session, onNavigate, initialOpe
         {mainTab === 'groups' && (
           <GroupsTab children={children} orgGroups={orgGroups} latestAttByChild={latestAttByChild} primary={primary} onSelectGroup={g => { setGroupFilter(g); setMainTab('directory') }} />
         )}
-        {mainTab === 'consents' && (
+        {mainTab === 'consents' && detailsHidden && (
+          <AskAdminLock title="Consents are personal details">{lockMessage({ details: true })}</AskAdminLock>
+        )}
+        {mainTab === 'consents' && !detailsHidden && (
           <ConsentsTab children={children.filter(c => consentIssue(c.id))} consentsByChild={consentsByChild} groupLabel={groupLabel} primary={primary} onOpenChild={setSelectedId} />
         )}
-        {mainTab === 'medical' && (
+        {mainTab === 'medical' && medicalHidden && (
+          <AskAdminLock title="Medical and support information is hidden">{lockMessage({ medical: true })}</AskAdminLock>
+        )}
+        {mainTab === 'medical' && !medicalHidden && (
           <MedicalTab children={children.filter(hasMedicalAlert)} groupLabel={groupLabel} primary={primary} onOpenChild={setSelectedId} />
         )}
-        {mainTab === 'requests' && (
+        {mainTab === 'requests' && detailsHidden && (
+          <AskAdminLock title="Registration requests are personal details">{lockMessage({ details: true })}</AskAdminLock>
+        )}
+        {mainTab === 'requests' && !detailsHidden && (
           <RegistrationRequestsTab registrations={registrations} org={org} authUserId={authUserId} primary={primary} onReload={load} />
         )}
       </div>
@@ -336,6 +352,10 @@ function ChildProfile({ child, siblings = [], onOpenChild, org, session, primary
     onConsentChanged()
   }
 
+  const medicalHidden = !!child.medical_hidden
+  const detailsHidden = !!child.details_hidden
+  const childAge = ageOf(child, age)
+
   const signedInCount = attendanceForChild.filter(a => a.status === 'signed_in' || a.status === 'signed_out').length
   const absenceCount = attendanceForChild.filter(a => a.status === 'absent').length
 
@@ -361,7 +381,7 @@ function ChildProfile({ child, siblings = [], onOpenChild, org, session, primary
         <div style={{ flex: 1, minWidth: 200 }}>
           <div style={{ fontSize: 19, fontWeight: 900, color: 'var(--text)' }}>{child.first_name} {child.last_name}</div>
           <div style={{ fontSize: 12, color: 'var(--text3)', marginTop: 2 }}>
-            {age(child.date_of_birth) != null && `Age ${age(child.date_of_birth)} · `}
+            {childAge != null && `Age ${childAge} · `}
             {child.date_of_birth && `DOB ${new Date(child.date_of_birth).toLocaleDateString('en-GB')} · `}
             {groupLabel || 'Ungrouped'}
           </div>
@@ -372,13 +392,19 @@ function ChildProfile({ child, siblings = [], onOpenChild, org, session, primary
         </span>
       </div>
 
+      {(medicalHidden || detailsHidden) && (
+        <AskAdminLock title="Some of this record is hidden from you" style={{ marginBottom: 14 }}>
+          {lockMessage({ medical: medicalHidden, details: detailsHidden })}
+        </AskAdminLock>
+      )}
+
       {photoError && <div role="alert" style={{ fontSize: 12.5, lineHeight: 1.45, color: 'var(--danger-text)', background: 'var(--danger-bg)', border: '1px solid var(--danger-border)', borderRadius: 10, padding: '8px 12px', marginBottom: 14 }}>{photoError}</div>}
 
       {/* Alert banners */}
       <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(3, 1fr)', gap: 10, marginBottom: 18 }}>
         <div style={{ background: 'var(--danger-bg)', border: '1px solid var(--danger-border)', borderRadius: 12, padding: 12 }}>
           <div style={{ fontSize: 11.5, fontWeight: 800, color: 'var(--danger-text)', marginBottom: 6 }}><Icon name="❤️" /> Medical alerts</div>
-          {medicalAlerts(child).length === 0 ? <div style={{ fontSize: 11.5, color: 'var(--text-faint)' }}>None recorded</div> : (
+          {medicalHidden ? <AskAdminLock compact /> : medicalAlerts(child).length === 0 ? <div style={{ fontSize: 11.5, color: 'var(--text-faint)' }}>None recorded</div> : (
             <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginBottom: 6 }}>
               {medicalAlerts(child).map(ch => <span key={ch.label} style={{ fontSize: 10.5, fontWeight: 800, color: ch.color, background: ch.bg, borderRadius: 99, padding: '2px 8px' }}>{ch.label}</span>)}
             </div>
@@ -387,7 +413,7 @@ function ChildProfile({ child, siblings = [], onOpenChild, org, session, primary
         </div>
         <div style={{ background: 'var(--warn-bg)', border: '1px solid var(--warn-border)', borderRadius: 12, padding: 12 }}>
           <div style={{ fontSize: 11.5, fontWeight: 800, color: 'var(--warn-text)', marginBottom: 6 }}><Icon name="🛡️" /> Safeguarding / Support</div>
-          <div style={{ fontSize: 11.5, color: child.has_behaviour_plan ? 'var(--warn-text)' : 'var(--text-faint)' }}>{child.has_behaviour_plan ? 'Support plan in place' : 'None recorded'}</div>
+          {medicalHidden ? <AskAdminLock compact /> : <div style={{ fontSize: 11.5, color: child.has_behaviour_plan ? 'var(--warn-text)' : 'var(--text-faint)' }}>{child.has_behaviour_plan ? 'Support plan in place' : 'None recorded'}</div>}
           {child.behaviour_plan_notes && <div style={{ fontSize: 11, color: 'var(--warn-text)', marginTop: 4 }}>{child.behaviour_plan_notes}</div>}
           {/* Concerns, cases, injuries and check-ins live in the Safeguarding
               Hub, which only some roles can open; the link shows for them. */}
@@ -400,8 +426,8 @@ function ChildProfile({ child, siblings = [], onOpenChild, org, session, primary
         </div>
         <div style={{ background: 'var(--ok-bg)', border: '1px solid var(--ok-border)', borderRadius: 12, padding: 12 }}>
           <div style={{ fontSize: 11.5, fontWeight: 800, color: 'var(--ok-text)', marginBottom: 6 }}><Icon name="🚗" /> Collection / Travel</div>
-          <div style={{ fontSize: 11.5, color: 'var(--ok-text)' }}>{child.travel_consent ? 'Can travel home' : 'Must be collected'}</div>
-          {child.collection_restricted && <div style={{ fontSize: 11, color: 'var(--danger-text)', marginTop: 4, fontWeight: 700 }}>⚠ Collection restricted{child.collection_restriction_note ? `: ${child.collection_restriction_note}` : ''}</div>}
+          {detailsHidden ? <AskAdminLock compact /> : <div style={{ fontSize: 11.5, color: 'var(--ok-text)' }}>{child.travel_consent ? 'Can travel home' : 'Must be collected'}</div>}
+          {child.collection_restricted && <div style={{ fontSize: 11, color: 'var(--danger-text)', marginTop: 4, fontWeight: 700 }}>⚠ Collection restricted{child.collection_restriction_note ? `: ${child.collection_restriction_note}` : detailsHidden ? ' — check with an admin before they leave' : ''}</div>}
         </div>
       </div>
 
@@ -409,6 +435,7 @@ function ChildProfile({ child, siblings = [], onOpenChild, org, session, primary
         {/* About */}
         <div style={{ background: 'var(--surface2)', borderRadius: 14, padding: 16 }}>
           <div style={{ fontSize: 12, fontWeight: 800, color: 'var(--text)', marginBottom: 4 }}><Icon name="👤" /> About</div>
+          {(detailsHidden || medicalHidden) && <div style={{ margin: '4px 0 6px' }}><AskAdminLock compact>{detailsHidden ? 'School, background and notes hidden' : 'SEND and disability hidden'}</AskAdminLock></div>}
           <Row label="School / Setting" value={child.school} />
           <Row label="SEN" value={child.sen} />
           {aboutLines(child).map(([l, v]) => <Row key={l} label={l} value={v} />)}
@@ -438,7 +465,7 @@ function ChildProfile({ child, siblings = [], onOpenChild, org, session, primary
                 <button key={s.id} type="button" onClick={() => onOpenChild?.(s.id)}
                   style={{ minHeight: 44, display: 'inline-flex', alignItems: 'center', gap: 8, padding: '0 14px 0 6px', borderRadius: 99, border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>
                   <Avatar name={`${s.first_name} ${s.last_name}`} photoUrl={s.photo_url} size={30} />
-                  {s.first_name}{age(s.date_of_birth) != null ? <span style={{ color: 'var(--text3)', fontWeight: 600 }}>{age(s.date_of_birth)}</span> : null}
+                  {s.first_name}{ageOf(s, age) != null ? <span style={{ color: 'var(--text3)', fontWeight: 600 }}>{ageOf(s, age)}</span> : null}
                 </button>
               ))}
             </div>
@@ -449,11 +476,11 @@ function ChildProfile({ child, siblings = [], onOpenChild, org, session, primary
         <div style={{ background: 'var(--surface2)', borderRadius: 14, padding: 16 }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
             <div style={{ fontSize: 12, fontWeight: 800, color: 'var(--text)' }}><Icon name="📞" /> Contacts</div>
-            {!editingContact && (
+            {!editingContact && !detailsHidden && (
               <button onClick={() => setEditingContact(true)} style={{ background: 'none', border: 'none', color: 'var(--org-ink)', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}><Icon name="✏️" /> Edit</button>
             )}
           </div>
-          {editingContact ? (
+          {detailsHidden ? <AskAdminLock compact /> : editingContact ? (
             <div>
               {[['parent_name', 'Parent / carer name', 'text'], ['parent_phone', 'Phone', 'text'], ['parent_email', 'Email', 'email']].map(([key, lbl, type]) => (
                 <div key={key} style={{ marginBottom: 8 }}>
@@ -487,7 +514,7 @@ function ChildProfile({ child, siblings = [], onOpenChild, org, session, primary
         {/* Consents */}
         <div style={{ background: 'var(--surface2)', borderRadius: 14, padding: 16 }}>
           <div style={{ fontSize: 12, fontWeight: 800, color: 'var(--text)', marginBottom: 8 }}><Icon name="✅" /> Permissions & Consents</div>
-          {CONSENT_TYPES.map(t => {
+          {detailsHidden ? <AskAdminLock compact /> : CONSENT_TYPES.map(t => {
             const rec = consentRec[t.key]
             const granted = rec?.status === 'granted'
             return (
@@ -505,6 +532,7 @@ function ChildProfile({ child, siblings = [], onOpenChild, org, session, primary
         {/* Medical & Safety */}
         <div style={{ background: 'var(--surface2)', borderRadius: 14, padding: 16 }}>
           <div style={{ fontSize: 12, fontWeight: 800, color: 'var(--text)', marginBottom: 4 }}><Icon name="🩹" /> Medical & Safety</div>
+          {medicalHidden && <AskAdminLock compact />}
           <Row label="Allergies" value={child.allergies} />
           <Row label="Medical notes" value={child.medical_notes} />
           <Row label="Medication" value={child.medication_details} />

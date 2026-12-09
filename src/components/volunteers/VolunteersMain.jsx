@@ -22,6 +22,10 @@ import VolunteersToInvite from './VolunteersToInvite'
 import VolunteerRequestsCard from './VolunteerRequestsCard'
 import { openRequests } from '../../lib/volunteerRequests'
 import AddVolunteersToSessionModal from './AddVolunteersToSessionModal'
+import AskAdminLock from '../shared/AskAdminLock'
+import { useModuleAccess } from '../../context/ModuleAccessContext'
+import { listWithPrivate } from '../../lib/memberPrivate'
+import { lockMessage, PERSONAL } from '../../lib/sensitiveFields'
 
 const TABS = [
   { key: 'dashboard', label: 'Overview', icon: '❤️' },
@@ -58,6 +62,9 @@ export default function VolunteersMain({ org, autoOpenInvite, addToSession }) {
   const [applicants, setApplicants] = useState([])
   const [invited, setInvited] = useState([])
   const [publicApplications, setPublicApplications] = useState([])
+  // Applications and their details need Personal details access (an admin opens it).
+  const { levels: accessLevels } = useModuleAccess()
+  const personalLocked = accessLevels?.[PERSONAL] === 'none'
   const [toInvite, setToInvite] = useState([])
   const [helpRequests, setHelpRequests] = useState([])
   const [myId, setMyId] = useState(null)
@@ -127,7 +134,8 @@ export default function VolunteersMain({ org, autoOpenInvite, addToSession }) {
       supabase.from('session_volunteer_requests').select('id, session_id, user_id, created_at').eq('org_id', org.id).eq('status', 'requested'),
       supabase.auth.getSession(),
     ])
-    const all = profiles || []
+    // Private details (DBS, emergency contact, ...) only for people allowed them.
+    const all = await listWithPrivate(profiles || [])
     setVolunteers(all.filter(v => v.status === 'active'))
     // Invited but not joined yet are not applicants: staff already chose them.
     setInvited(all.filter(v => v.status === 'pending_invite'))
@@ -548,6 +556,9 @@ export default function VolunteersMain({ org, autoOpenInvite, addToSession }) {
             <VolunteerDirectory org={org} volunteers={volunteers} sessionStaff={sessionStaff} sessions={sessions}
               training={training} recognition={recognition} onMessageVolunteer={openComposerFor} onDataChange={loadAll} />
           </>)}
+          {tab === 'applications' && personalLocked && (
+            <AskAdminLock title="Volunteer applications are personal details" style={{ marginBottom: 16 }}>{lockMessage({ details: true })}</AskAdminLock>
+          )}
           {tab === 'applications' && (<>
             <VolunteersToInvite org={org} people={toInvite} onChanged={loadAll} />
             {invited.length > 0 && <div style={{ marginBottom: 20 }}><VolunteerInvites org={org} invited={invited} onChanged={loadAll} /></div>}

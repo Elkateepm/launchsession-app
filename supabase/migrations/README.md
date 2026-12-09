@@ -217,3 +217,33 @@ reproduce) and after, with grants unchanged.
 Verified live after applying: the new policy and trigger are in place, table
 grants are unchanged, and in a block that always aborts the invited volunteer
 was refused `active`, allowed `pending`, and could not touch an admin's row.
+
+Staff see no sensitive information unless an admin opens it, written 9 Dec 2026
+(**not applied yet**):
+
+- `20261209170000_staff_sensitive_lockdown.sql`
+
+**The young people table moves.** It is now `private.children_records`, and
+`public.children` is a view over it that blanks medical fields (without
+`medical_alerts`) and personal fields (without the new `personal_details`
+permission) for the caller. It also returns `medical_hidden`, `details_hidden`
+and `age_years`. Writes go through INSTEAD OF triggers.
+
+**Other changes:**
+- Consents, registration requests and volunteer applications need
+  `personal_details`.
+- Colleagues' private details move from `user_profiles` to
+  `member_private_details`. A trigger files writes there, and a check
+  constraint keeps the old columns empty.
+- The legacy `volunteers` table's date of birth, DBS and emergency columns are
+  no longer granted to members.
+- Section password hashes move to `private.org_section_passwords`.
+
+**Tests:**
+- Rolled-back live dry runs: `supabase/tests/staff_sensitive/live_dry_run.sql.tmpl`
+  (one block). On 9 Dec it was run as two smaller blocks, because the SQL
+  connector timed out on the whole thing.
+- PostgREST through the view:
+  `supabase/tests/staff_sensitive/postgrest_smoke.sh`.
+
+Full list of paths and gates: `docs/security/staff-sensitive-access.md`.

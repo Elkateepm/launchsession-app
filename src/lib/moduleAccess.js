@@ -31,6 +31,8 @@ export const BASE_MODULE_KEYS = [
   // may open disciplinary material, so it is always available to grant and
   // must not be labelled "not on your plan".
   'hr_sensitive',
+  // Also a permission: who may read personal details on people's records.
+  'personal_details',
 ]
 
 /**
@@ -160,7 +162,10 @@ export const ACCESS_MODULES = [
   { key: 'calendar', label: 'Calendar', icon: '📅' },
   { key: 'safeguarding', label: 'Safeguarding Hub', icon: '🛡', hint: 'Concerns, cases and safeguarding documents' },
   { key: 'risk_assessments', label: 'Risk Assessments', icon: '⚠️' },
-  { key: 'medical_alerts', label: 'Medical Alerts', icon: '💊' },
+  { key: 'medical_alerts', label: 'Medical Alerts', icon: '💊', hint: 'Allergies, medication, EpiPens, SEND and behaviour plans on young people\'s records, and the Medical Alerts page' },
+  // A permission, not a page: without it a young person's record shows their
+  // name and group, and everything personal reads "Ask an admin for access".
+  { key: 'personal_details', label: 'Personal details', icon: '🔒', hint: 'Young people\'s dates of birth, addresses, family and emergency contacts, background and consents; volunteer applications; colleagues\' private details' },
   { key: 'forms', label: 'Forms', icon: '📝' },
   { key: 'volunteers', label: 'Volunteers', icon: '❤️' },
   { key: 'messaging', label: 'Messaging', icon: '💬', hint: 'Threads and announcements' },

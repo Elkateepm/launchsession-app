@@ -19,6 +19,7 @@ import { orgBrand } from '../shared/OrgPageHero'
 import RegisterTeam from './RegisterTeam'
 import { allergyLabel } from '../../lib/allergyLabel'
 import { medicalFlag } from '../../lib/medicalFlag'
+import AskAdminLock from '../shared/AskAdminLock'
 import { useScrollFade } from '../../hooks/useScrollFade'
 import SessionRiskRow from '../riskassessments/SessionRiskRow'
 import { useModuleAccess } from '../../context/ModuleAccessContext'
@@ -1034,7 +1035,9 @@ function ChildQuickInfo({ child, att, onClose, groupLabel }) {
     <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', zIndex: 10300, display: 'flex', alignItems: 'center', justifyContent: 'center' }} onClick={onClose}>
       <div style={{ background: 'var(--surface)', borderRadius: 16, padding: 20, width: 340, maxWidth: 'calc(100vw - 32px)', boxSizing: 'border-box' }} onClick={e => e.stopPropagation()}>
         <div style={{ fontSize: 16, fontWeight: 800, marginBottom: 4 }}>{child.first_name} {child.last_name}</div>
-        <div style={{ fontSize: 12.5, color: 'var(--text3)', marginBottom: 12 }}>{groupLabel(child.group_name)}{child.date_of_birth ? ` · ${new Date().getFullYear() - new Date(child.date_of_birth).getFullYear()} yrs` : ''}</div>
+        <div style={{ fontSize: 12.5, color: 'var(--text3)', marginBottom: 12 }}>{groupLabel(child.group_name)}{child.date_of_birth ? ` · ${new Date().getFullYear() - new Date(child.date_of_birth).getFullYear()} yrs` : Number.isInteger(child.age_years) ? ` · ${child.age_years} yrs` : ''}</div>
+        {child.medical_hidden && <div style={{ marginBottom: 10 }}><AskAdminLock compact>Medical information hidden: ask an admin for access</AskAdminLock></div>}
+        {child.details_hidden && <div style={{ marginBottom: 10 }}><AskAdminLock compact>Contacts hidden: ask an admin for access</AskAdminLock></div>}
         {child.allergies && <InfoLine label="Allergies" value={child.allergies} />}
         {child.medical_notes && <InfoLine label="Medical notes" value={child.medical_notes} />}
         {child.emergency_contact_name && <InfoLine label="Emergency contact" value={`${child.emergency_contact_name} · ${child.emergency_contact_phone || ''}`} />}

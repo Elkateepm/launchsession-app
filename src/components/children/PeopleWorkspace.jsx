@@ -208,7 +208,7 @@ export function PeopleRoster({
         </div>
       ) : <div>{records.map(person => {
         const name = `${person.first_name || ''} ${person.last_name || ''}`.trim()
-        const personAge = age(person.date_of_birth)
+        const personAge = age(person.date_of_birth) ?? (Number.isInteger(person.age_years) ? person.age_years : null)
         const att = latestAttByChild[person.id]
         const onSite = att?.status === 'signed_in'
         const alerts = medicalAlerts(person)

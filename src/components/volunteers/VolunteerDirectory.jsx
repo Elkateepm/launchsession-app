@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { supabase } from '../../lib/supabase'
+import { savePrivateDetails } from '../../lib/memberPrivate'
 import { Card, SectionTitle, Badge, Avatar, statusStyle, daysUntil, inputStyle, btnBrand, btnGhost, PURPLE } from './vh_shared'
 import { teamMinutes } from '../../lib/volunteerHours'
 import Icon from '../../lib/icons'
@@ -158,7 +159,7 @@ export function ProfileDrawer({ volunteer, org, stats, training, recognition, se
 
   async function saveNotes() {
     setSaving(true)
-    await supabase.from('user_profiles').update({ application_notes: notes }).eq('id', volunteer.id)
+    await savePrivateDetails(volunteer.id, { application_notes: notes })
     setSaving(false)
     onSaved?.()
   }
