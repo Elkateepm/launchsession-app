@@ -116,3 +116,13 @@ describe('correcting after the session', () => {
     ])
   })
 })
+
+test('people counted at the door add to the young people tile', () => {
+  const { youngTile } = require('./sessionPeople')
+  const terms = { people: 'young people' }
+  expect(youngTile({ count: { total: 0, signedIn: 0, counted: 42 }, walkIn: true, phase: 'past', terms })).toEqual({ value: 42, label: 'attended · 42 counted' })
+  expect(youngTile({ count: { total: 3, signedIn: 3, counted: 10 }, walkIn: true, phase: 'past', terms })).toEqual({ value: 13, label: 'attended · 10 counted' })
+  expect(youngTile({ count: { total: 0, signedIn: 0, counted: 7 }, walkIn: true, phase: 'live', terms })).toEqual({ value: 7, label: 'counted at the door' })
+  expect(youngTile({ count: { total: 2, signedIn: 2, counted: 7 }, walkIn: true, phase: 'live', terms })).toEqual({ value: 9, label: 'here · 7 counted at the door' })
+  expect(youngTile({ count: { total: 3, signedIn: 2 }, walkIn: false, phase: 'past', terms })).toEqual({ value: 2, label: 'attended' })
+})
