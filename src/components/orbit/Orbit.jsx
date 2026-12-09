@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { ORBIT_ART } from './orbitArt'
 import { useOrg } from '../../context/OrgContext'
 
@@ -65,7 +65,29 @@ const keyframes = `
 .ls-orbit-star{transform-box:fill-box;transform-origin:center;animation:lsOrbitStar 3s ease-in-out infinite}
 .ls-orbit-drop{transform-box:fill-box;transform-origin:center;animation:lsOrbitDrop 1.9s ease-in infinite}
 .ls-orbit-heart{transform-box:fill-box;transform-origin:center;animation:lsOrbitHeart 2.6s ease-in-out infinite}
-@media (prefers-reduced-motion:reduce){.ls-orbit,.ls-orbit-bob,.ls-orbit-idle,.ls-orbit-eye,.ls-orbit-q,.ls-orbit-zz,.ls-orbit-confetti,.ls-orbit-star,.ls-orbit-drop,.ls-orbit-heart{animation:none!important}}
+@keyframes lsOrbitMeltIn{0%{opacity:0;transform:scale(.94)}55%{opacity:1}100%{opacity:1;transform:scale(1)}}
+@keyframes lsOrbitMeltOut{0%{opacity:1;transform:scale(1)}45%{opacity:1}100%{opacity:0;transform:scale(1.04)}}
+@keyframes lsOrbitReactSpin{0%{transform:translateY(0) rotate(0deg) scale(1,1)}35%{transform:translateY(-16%) rotate(180deg) scale(.96,1.05)}70%{transform:translateY(0) rotate(360deg) scale(1.06,.92)}100%{transform:translateY(0) rotate(360deg) scale(1,1)}}
+@keyframes lsOrbitReactSquash{0%{transform:translateY(0) scale(1,1)}30%{transform:translateY(-10%) scale(.94,1.06)}60%{transform:translateY(0) scale(1.08,.9)}100%{transform:translateY(0) scale(1,1)}}
+@keyframes lsOrbitSpark{0%{opacity:0;transform:scale(.3)}40%{opacity:1;transform:scale(1.15)}100%{opacity:0;transform:scale(.6) translateY(-6px)}}
+@keyframes lsOrbitLifeGlanceL{0%,100%{transform:none}25%,70%{transform:rotate(-3.5deg) translateX(-3%)}}
+@keyframes lsOrbitLifeGlanceR{0%,100%{transform:none}25%,70%{transform:rotate(3.5deg) translateX(3%)}}
+@keyframes lsOrbitLifeHop{0%,100%{transform:none}30%{transform:translateY(-10%) scale(.98,1.03)}55%{transform:translateY(0) scale(1.03,.96)}75%{transform:translateY(-4%) scale(1,1)}}
+@keyframes lsOrbitLifeDroop{0%,100%{transform:none}40%,75%{transform:translateY(3%) rotate(2.5deg)}}
+@keyframes lsOrbitLifeTilt{0%,100%{transform:none}25%,75%{transform:rotate(-5deg)}}
+.ls-orbit-layer-in{animation:lsOrbitMeltIn .32s cubic-bezier(.22,1,.36,1) both}
+.ls-orbit-layer-out{animation:lsOrbitMeltOut .32s cubic-bezier(.22,1,.36,1) both}
+.ls-orbit-react{transform-origin:50% 88%}
+.ls-orbit-react-spin{animation:lsOrbitReactSpin .72s cubic-bezier(.34,1.56,.64,1) both}
+.ls-orbit-react-squash{animation:lsOrbitReactSquash .55s cubic-bezier(.34,1.56,.64,1) both}
+.ls-orbit-spark{transform-box:fill-box;transform-origin:center;opacity:0;animation:lsOrbitSpark .7s cubic-bezier(.22,1,.36,1) both}
+.ls-orbit-life{transform-origin:50% 88%}
+.ls-orbit-life-glance-l{animation:lsOrbitLifeGlanceL 1.6s ease-in-out both}
+.ls-orbit-life-glance-r{animation:lsOrbitLifeGlanceR 1.6s ease-in-out both}
+.ls-orbit-life-hop{animation:lsOrbitLifeHop .95s cubic-bezier(.34,1.3,.64,1) both}
+.ls-orbit-life-droop{animation:lsOrbitLifeDroop 2.4s ease-in-out both}
+.ls-orbit-life-tilt{animation:lsOrbitLifeTilt 2.2s ease-in-out both}
+@media (prefers-reduced-motion:reduce){.ls-orbit,.ls-orbit-bob,.ls-orbit-idle,.ls-orbit-eye,.ls-orbit-q,.ls-orbit-zz,.ls-orbit-confetti,.ls-orbit-star,.ls-orbit-drop,.ls-orbit-heart,.ls-orbit-layer-in,.ls-orbit-layer-out,.ls-orbit-react-spin,.ls-orbit-react-squash,.ls-orbit-spark,.ls-orbit-life-glance-l,.ls-orbit-life-glance-r,.ls-orbit-life-hop,.ls-orbit-life-droop,.ls-orbit-life-tilt{animation:none!important}}
 `
 
 // Which idle motion each mood gets. Calm moods barely move; the cheerful
@@ -164,28 +186,176 @@ function Placeholder({ mood }) {
 // org at all, as on the sign-in screens) keeps the default.
 export const orbitShown = (org) => org?.show_orbit !== false
 
-/**
- * @param mood   one of ORBIT_MOODS
- * @param size   px, square
- * @param label  read out to screen readers; leave empty when Orbit is decoration
- * @param bob    two stronger floats after he appears, on top of the idle motion
- */
-export default function Orbit({ mood = 'happy', size = 72, label = '', bob = false, style }) {
-  const [failed, setFailed] = useState(false)
-  const orgCtx = useOrg()
-  if (!orbitShown(orgCtx?.org)) return null
-  const art = failed ? null : ORBIT_ART[mood]
-  const a11y = label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true }
+// Local copy of the reduced-motion hook (same pattern as MobileHomeNav):
+// Orbit is imported by many lazy chunks, so he stays dependency-light rather
+// than pulling in a hub module for one media query.
+function usePrefersReducedMotion() {
+  const query = '(prefers-reduced-motion: reduce)'
+  const [reduced, setReduced] = useState(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia(query).matches
+      : false)
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
+    const mq = window.matchMedia(query)
+    const onChange = (e) => setReduced(e.matches)
+    setReduced(mq.matches)
+    if (mq.addEventListener) mq.addEventListener('change', onChange)
+    else if (mq.addListener) mq.addListener(onChange)
+    return () => {
+      if (mq.removeEventListener) mq.removeEventListener('change', onChange)
+      else if (mq.removeListener) mq.removeListener(onChange)
+    }
+  }, [])
+  return reduced
+}
+
+const CHEERFUL = ['excited', 'celebrating', 'celebrating-face', 'happy', 'love', 'wink', 'hero', 'onboarding', 'helpful', 'learning']
+
+// Living micro-behaviours layered over the idle loop: an occasional glance,
+// a happy hop for cheerful moods, a droop for sleepy, a held tilt for
+// thinking. One timer chain per instance with a randomised first delay, so
+// several Orbits on one screen never move in sync. Everything pauses while
+// the tab is hidden and nothing runs under reduced motion.
+function useOrbitLife(mood, active) {
+  const [behaviour, setBehaviour] = useState(null)
+  useEffect(() => {
+    if (!active) { setBehaviour(null); return }
+    let timer, clearTimer, cancelled = false
+    const pick = () => {
+      const r = Math.random()
+      if (mood === 'sleepy') return r < 0.6 ? ['ls-orbit-life-droop', 2400] : [r < 0.8 ? 'ls-orbit-life-glance-l' : 'ls-orbit-life-glance-r', 1800]
+      if (mood === 'thinking') return r < 0.6 ? ['ls-orbit-life-tilt', 2200] : ['ls-orbit-life-glance-l', 1600]
+      if (CHEERFUL.includes(mood) && r < 0.45) return ['ls-orbit-life-hop', 950]
+      return [r < 0.72 ? 'ls-orbit-life-glance-l' : 'ls-orbit-life-glance-r', 1600]
+    }
+    const gap = () => (mood === 'sleepy' ? 9000 : 6000) + Math.random() * 7000
+    const schedule = (delay) => { timer = setTimeout(fire, delay) }
+    const fire = () => {
+      if (cancelled) return
+      if (typeof document !== 'undefined' && document.hidden) { schedule(2500); return }
+      const [cls, dur] = pick()
+      setBehaviour(cls)
+      clearTimer = setTimeout(() => { if (!cancelled) { setBehaviour(null); schedule(gap()) } }, dur)
+    }
+    const onVis = () => {
+      if (document.hidden) { clearTimeout(timer); clearTimeout(clearTimer); setBehaviour(null) }
+      else if (!cancelled) { clearTimeout(timer); schedule(3000 + Math.random() * 5000) }
+    }
+    document.addEventListener('visibilitychange', onVis)
+    schedule(2500 + Math.random() * 7500)
+    return () => {
+      cancelled = true
+      clearTimeout(timer); clearTimeout(clearTimer)
+      document.removeEventListener('visibilitychange', onVis)
+    }
+  }, [mood, active])
+  return behaviour
+}
+
+const SPARKS = [
+  { x: 50, y: 6, s: 9, c: C.gold, d: 0 },
+  { x: 88, y: 26, s: 7, c: C.pink, d: 0.08 },
+  { x: 12, y: 26, s: 7, c: C.purple, d: 0.14 },
+  { x: 80, y: 66, s: 6, c: C.gold, d: 0.2 },
+  { x: 20, y: 66, s: 6, c: C.pink, d: 0.26 },
+]
+const star = (x, y, s) => `M${x} ${y - s} L${x + s * 0.28} ${y - s * 0.28} L${x + s} ${y} L${x + s * 0.28} ${y + s * 0.28} L${x} ${y + s} L${x - s * 0.28} ${y + s * 0.28} L${x - s} ${y} L${x - s * 0.28} ${y - s * 0.28} Z`
+
+function Sparkles() {
   return (
-    <span {...a11y} className="ls-orbit" data-orbit={mood} style={{ display: 'inline-block', width: size, height: size, flexShrink: 0, ...style }}>
+    <svg viewBox="0 0 100 100" aria-hidden="true" focusable="false" style={{ position: 'absolute', inset: '-22%', width: '144%', height: '144%', pointerEvents: 'none', overflow: 'visible' }}>
+      {SPARKS.map((p, i) => (
+        <path key={i} className="ls-orbit-spark" style={{ animationDelay: `${p.d}s` }} d={star(p.x, p.y, p.s)} fill={p.c} />
+      ))}
+    </svg>
+  )
+}
+
+/**
+ * @param mood        one of ORBIT_MOODS
+ * @param size        px, square
+ * @param label       read out to screen readers; leave empty when Orbit is decoration
+ * @param bob         two stronger floats after he appears, on top of the idle motion
+ * @param interactive tap delight (hop + mood flash + sparkles); set false where
+ *                    a tap would clash with a surrounding control
+ */
+export default function Orbit({ mood = 'happy', size = 72, label = '', bob = false, interactive = true, style }) {
+  const [failed, setFailed] = useState(() => new Set())
+  const [flash, setFlash] = useState(null)
+  const [reacting, setReacting] = useState(0)
+  const lastTap = useRef(0)
+  const tapTimers = useRef([])
+  const orgCtx = useOrg()
+  const reduced = usePrefersReducedMotion()
+  const displayMood = flash || mood
+
+  // Mood changes melt between artworks instead of hard-swapping: the old
+  // layer holds full opacity while the new one scales in over it, so there
+  // is never a grey halfway frame. Latest mood wins on rapid changes.
+  const [layers, setLayers] = useState({ current: displayMood, previous: null })
+  useEffect(() => {
+    setLayers(prev => (prev.current === displayMood ? prev : { current: displayMood, previous: reduced ? null : prev.current }))
+    if (reduced) return
+    const t = setTimeout(() => setLayers(prev => ({ current: prev.current, previous: null })), 340)
+    return () => clearTimeout(t)
+  }, [displayMood, reduced])
+
+  const behaviour = useOrbitLife(displayMood, !reduced)
+
+  useEffect(() => () => tapTimers.current.forEach(clearTimeout), [])
+  useEffect(() => {
+    // A tab hidden mid-reaction must not come back to a stuck flash.
+    const onVis = () => { if (document.hidden) { setFlash(null); setReacting(0) } }
+    document.addEventListener('visibilitychange', onVis)
+    return () => document.removeEventListener('visibilitychange', onVis)
+  }, [])
+
+  if (!orbitShown(orgCtx?.org)) return null
+
+  const onTap = () => {
+    if (!interactive || reduced) return
+    const now = Date.now()
+    if (now - lastTap.current < 1100) return
+    lastTap.current = now
+    setFlash('celebrating-face')
+    setReacting(c => c + 1)
+    tapTimers.current.forEach(clearTimeout)
+    tapTimers.current = [
+      setTimeout(() => setReacting(0), 780),
+      setTimeout(() => setFlash(null), 920),
+    ]
+  }
+
+  const layer = (m, cls) => {
+    const art = failed.has(m) ? null : ORBIT_ART[m]
+    return (
+      <span key={`${m}-${cls}`} className={cls} style={{ position: 'absolute', inset: 0, display: 'block' }}>
+        {art
+          ? <img src={art} alt="" width={size} height={size} decoding="async" onError={() => setFailed(prev => new Set(prev).add(m))} style={{ display: 'block', width: '100%', height: '100%', objectFit: 'contain' }} />
+          : <Placeholder mood={ORBIT_MOODS.includes(m) ? m : 'happy'} />}
+      </span>
+    )
+  }
+
+  const a11y = label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true }
+  const reactCls = reacting ? (size < 48 ? 'ls-orbit-react-squash' : 'ls-orbit-react-spin') : ''
+  return (
+    <span {...a11y} className="ls-orbit" data-orbit={mood} onClick={interactive ? onTap : undefined}
+      style={{ display: 'inline-block', position: 'relative', width: size, height: size, flexShrink: 0, cursor: interactive && !reduced ? 'pointer' : undefined, ...style }}>
       <style>{keyframes}</style>
-      {/* Nested so the transforms compose: entrance outside, the mood's
-          idle motion in the middle, the optional bob nearest the art. */}
-      <span className={`ls-orbit-idle ${IDLE[mood] || 'ls-orbit-float'}`} style={{ display: 'block', width: '100%', height: '100%' }}>
-        <span className={bob ? 'ls-orbit-bob' : undefined} style={{ display: 'block', width: '100%', height: '100%' }}>
-          {art
-            ? <img src={art} alt="" width={size} height={size} decoding="async" onError={() => setFailed(true)} style={{ display: 'block', width: '100%', height: '100%', objectFit: 'contain' }} />
-            : <Placeholder mood={ORBIT_MOODS.includes(mood) ? mood : 'happy'} />}
+      {/* Nested so the transforms compose: entrance outside, then the
+          mood's idle loop, the micro-behaviour, the optional bob, and the
+          tap reaction nearest the art. */}
+      <span className={`ls-orbit-idle ${IDLE[displayMood] || 'ls-orbit-float'}`} style={{ display: 'block', width: '100%', height: '100%' }}>
+        <span className={`ls-orbit-life ${behaviour || ''}`} style={{ display: 'block', width: '100%', height: '100%' }}>
+          <span className={bob ? 'ls-orbit-bob' : undefined} style={{ display: 'block', width: '100%', height: '100%' }}>
+            <span key={reacting} className={`ls-orbit-react ${reactCls}`} style={{ display: 'block', position: 'relative', width: '100%', height: '100%', willChange: reacting ? 'transform' : undefined }}>
+              {layers.previous && layer(layers.previous, 'ls-orbit-layer-out')}
+              {layer(layers.current, layers.previous ? 'ls-orbit-layer-in' : '')}
+              {reacting > 0 && <Sparkles key={reacting} />}
+            </span>
+          </span>
         </span>
       </span>
     </span>
