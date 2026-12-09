@@ -12,6 +12,8 @@ jest.mock('../../lib/supabase', () => {
       select: () => q,
       eq: (k, v) => { filters.push(r => r[k] === v); return q },
       in: (k, v) => { filters.push(r => v.includes(r[k])); return q },
+      order: () => q,
+      range: () => q,
       then: (res, rej) => Promise.resolve({ data: mockDb[table].filter(r => filters.every(f => f(r))), error: null }).then(res, rej),
     }
     return q

@@ -23,7 +23,7 @@ beforeEach(() => {
   useModuleAccess.mockReturnValue({ levels: {} })
   supabase.from.mockImplementation(() => {
     const query = { then: resolve => Promise.resolve({ data: [], error: null }).then(resolve) }
-    for (const method of ['select', 'eq', 'order', 'is', 'in', 'not', 'limit', 'gte', 'lte', 'single']) query[method] = () => query
+    for (const method of ['select', 'eq', 'order', 'range', 'is', 'in', 'not', 'limit', 'gte', 'lte', 'single']) query[method] = () => query
     return query
   })
 })
@@ -112,7 +112,7 @@ test('once sessions have run this month, impact and learning appear', async () =
   const delivered = { id: 'd1', org_id: org.id, title: 'Football', session_date: earlier, start_time: '10:00:00', end_time: '11:00:00', closed_at: `${earlier}T11:00:00Z`, status: 'completed' }
   supabase.from.mockImplementation(table => {
     const query = { then: resolve => Promise.resolve({ data: table === 'sessions' ? [delivered] : [], error: null }).then(resolve) }
-    for (const method of ['select', 'eq', 'order', 'is', 'in', 'not', 'limit', 'gte', 'lte', 'single']) query[method] = () => query
+    for (const method of ['select', 'eq', 'order', 'range', 'is', 'in', 'not', 'limit', 'gte', 'lte', 'single']) query[method] = () => query
     return query
   })
   render(<Hub org={org} userProfile={{ role: 'admin' }} onNavigate={jest.fn()} />)
@@ -183,7 +183,7 @@ test('an overrun row opens the original paper sheet directly, and still offers r
   supabase.storage = { from: () => ({ list: async () => ({ data: [] }) }) }
   supabase.from.mockImplementation(table => {
     const query = { then: resolve => Promise.resolve({ data: table === 'sessions' ? [item] : [], error: null }).then(resolve) }
-    for (const method of ['select', 'eq', 'order', 'is', 'in', 'not', 'limit', 'gte', 'lte', 'single']) query[method] = () => query
+    for (const method of ['select', 'eq', 'order', 'range', 'is', 'in', 'not', 'limit', 'gte', 'lte', 'single']) query[method] = () => query
     return query
   })
   render(<Hub org={org} userProfile={{ role: 'staff' }} onNavigate={jest.fn()} />)
@@ -232,7 +232,7 @@ test('quick actions follow the day: open registers, missing staff, oldest reflec
   supabase.from.mockImplementation(table => {
     const data = table === 'sessions' ? [ended] : table === 'attendance' ? attendanceRows : []
     const query = { then: resolve => Promise.resolve({ data, error: null }).then(resolve) }
-    for (const method of ['select', 'eq', 'order', 'is', 'in', 'not', 'limit', 'gte', 'lte', 'single']) query[method] = () => query
+    for (const method of ['select', 'eq', 'order', 'range', 'is', 'in', 'not', 'limit', 'gte', 'lte', 'single']) query[method] = () => query
     return query
   })
   const fullOrg = { ...org, modules: ['reports', 'registers', 'safeguarding', 'forms'] }
@@ -255,7 +255,7 @@ test('a volunteer gets the concern action but no register or injury actions', as
   supabase.from.mockImplementation(table => {
     const data = table === 'sessions' ? [ended] : []
     const query = { then: resolve => Promise.resolve({ data, error: null }).then(resolve) }
-    for (const method of ['select', 'eq', 'order', 'is', 'in', 'not', 'limit', 'gte', 'lte', 'single']) query[method] = () => query
+    for (const method of ['select', 'eq', 'order', 'range', 'is', 'in', 'not', 'limit', 'gte', 'lte', 'single']) query[method] = () => query
     return query
   })
   const fullOrg = { ...org, modules: ['reports', 'registers', 'safeguarding', 'forms'] }
@@ -333,7 +333,7 @@ describe('mobile Home shortcuts', () => {
     const delivered = { id: 'd1', org_id: org.id, title: 'Football', session_date: earlier, start_time: '10:00:00', end_time: '11:00:00', closed_at: `${earlier}T11:00:00Z`, status: 'completed' }
     supabase.from.mockImplementation(table => {
       const query = { then: resolve => Promise.resolve({ data: table === 'sessions' ? [delivered] : [], error: null }).then(resolve) }
-      for (const method of ['select', 'eq', 'order', 'is', 'in', 'not', 'limit', 'gte', 'lte', 'single']) query[method] = () => query
+      for (const method of ['select', 'eq', 'order', 'range', 'is', 'in', 'not', 'limit', 'gte', 'lte', 'single']) query[method] = () => query
       return query
     })
     render(<Hub org={org} userProfile={{ role: 'admin' }} onNavigate={jest.fn()} />)

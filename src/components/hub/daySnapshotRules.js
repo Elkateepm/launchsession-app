@@ -10,6 +10,7 @@ import { sessionEntries } from '../../lib/calendarItems'
 import { sessionPhase } from '../../lib/sessionPhase'
 import { sessionIcon } from '../../lib/sessionIcon'
 import { teamCounts, youngTile } from '../../lib/sessionPeople'
+import { countRegister, countsBySession } from '../../lib/sessionCounts'
 import { headcountTotal } from '../../lib/headcount'
 import { dayLanes } from './dayLanes'
 
@@ -39,16 +40,9 @@ export function daySessions(sessions, iso) {
 
 /** Register counts per session from bare attendance rows, plus door headcounts. */
 export function attendanceCounts(rows, heads = {}) {
-  const out = {}
-  const at = id => out[id] || (out[id] = { total: 0, signedIn: 0, absent: 0, expected: 0, counted: 0 })
-  for (const a of rows || []) {
-    const c = at(a.session_id)
-    c.total += 1
-    if (a.status === 'signed_in' || a.status === 'signed_out') c.signedIn += 1
-    else if (a.status === 'absent') c.absent += 1
-    else c.expected += 1
-  }
-  for (const [id, h] of Object.entries(heads || {})) at(id).counted = headcountTotal(h)
+  const out = countsBySession(rows)
+  for (const [id, h] of Object.entries(heads || {})) (out[id] || (out[id] = countRegister([]))).counted = headcountTotal(h)
+  for (const c of Object.values(out)) if (c.counted == null) c.counted = 0
   return out
 }
 

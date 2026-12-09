@@ -46,8 +46,8 @@ describe('attendanceCounts', () => {
       { session_id: 'a', status: 'absent' }, { session_id: 'a', status: 'expected' }, { session_id: 'a' },
     ]
     const c = attendanceCounts(rows, { a: { new: 2, returning: 3 }, b: { new: 1, returning: 0 } })
-    expect(c.a).toEqual({ total: 5, signedIn: 2, absent: 1, expected: 2, counted: 5 })
-    expect(c.b).toEqual({ total: 0, signedIn: 0, absent: 0, expected: 0, counted: 1 })
+    expect(c.a).toMatchObject({ total: 5, signedIn: 2, absent: 1, expected: 2, counted: 5 })
+    expect(c.b).toMatchObject({ total: 0, signedIn: 0, absent: 0, expected: 0, counted: 1 })
   })
 })
 
