@@ -239,6 +239,51 @@ function SidebarDisplayCard({ org, isAdmin }) {
   )
 }
 
+// ── CLOSE REGISTERS AUTOMATICALLY ─────────────────────────────────────────
+// A register left open after its session ends keeps saying young people are on
+// site. With this on (the default), each register closes itself at midnight
+// after its session ends (organisations.auto_close_registers, swept by
+// auto_close_registers() every 15 minutes). Nobody's mark changes: anyone
+// still signed in or not marked stays that way, and the register says it
+// closed automatically until someone checks it.
+export function AutoCloseRegistersCard({ org, canEdit }) {
+  const { refreshOrg } = useOrg()
+  const [on, setOn] = useState(org?.auto_close_registers !== false)
+  const [saving, setSaving] = useState(false)
+  const [msg, setMsg] = useState('')
+
+  useEffect(() => { setOn(org?.auto_close_registers !== false) }, [org?.auto_close_registers])
+
+  const flip = async () => {
+    const next = !on
+    setOn(next); setSaving(true); setMsg('')
+    const { error } = await supabase.from('organisations').update({ auto_close_registers: next }).eq('id', org?.id)
+    setSaving(false)
+    if (error) { setOn(!next); setMsg('Could not save: ' + error.message); return }
+    setMsg(next ? 'Registers will close themselves at midnight from now on.' : 'Registers now stay open until someone closes them.')
+    if (refreshOrg) refreshOrg()
+  }
+
+  return (
+    <SettingCard
+      title="Close registers automatically"
+      description="A register someone forgets to close keeps saying young people are on site. This closes it for you at midnight after the session ends."
+    >
+      <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text)' }}>Close at midnight</div>
+          <div style={{ fontSize: 12.5, color: 'var(--text3)', marginTop: 2, lineHeight: 1.5 }}>
+            {on ? 'On. ' : 'Off. '}Nobody is signed out or marked absent for you. Anyone still signed in or not marked stays that way, and the register is flagged on Home until someone checks it.
+          </div>
+        </div>
+        <SettingsSwitch value={on} disabled={saving || !canEdit} label="Close registers automatically at midnight" onChange={flip} />
+      </div>
+      {!canEdit && <div style={{ marginTop: 10, fontSize: 12, color: 'var(--text3)' }}>Only an owner or admin can change this.</div>}
+      {msg && <div role="status" style={{ marginTop: 12, fontSize: 12.5, fontWeight: 700, color: 'var(--text2)' }}>{msg}</div>}
+    </SettingCard>
+  )
+}
+
 // ── ORBIT ─────────────────────────────────────────────────────────────────
 // Orbit is LaunchSession's mascot. Organisations that brand the app as their
 // own may not want him, so an owner or admin can switch him off for everyone.
@@ -1868,7 +1913,7 @@ function ComingSoon({ label }) {
 }
 
 
-function GroupsSection({ org, refreshOrg }) {
+function GroupsSection({ org, refreshOrg, isAdmin = false }) {
   const [collectionRequired, setCollectionRequired] = useState(org?.collection_recording_required !== false)
   const [identityCheckRequired, setIdentityCheckRequired] = useState(org?.identity_check_required || false)
   const [staffRatio, setStaffRatio] = useState(org?.default_staff_ratio || 8)
@@ -1935,6 +1980,8 @@ function GroupsSection({ org, refreshOrg }) {
           {saving ? 'Saving...' : saved ? '✓ Saved' : 'Save Register Options'}
         </button>
       </SettingCard>
+
+      <AutoCloseRegistersCard org={org} canEdit={isAdmin} />
 
       <SettingCard title="Data Retention" description="Control how long closed registers stay in your main Past Registers list before moving to Archive, and whether they're eventually deleted for good.">
         <Field label="Archive registers after" hint="Closed registers older than this move from Past Registers into the Archive tab. They're still fully viewable there — this just keeps your main list to recent sessions.">
@@ -2466,7 +2513,7 @@ export default function Settings({ org, session, userProfile, initialSection, on
       case 'notifications':  return <NotificationsSection org={org} session={session} />
       case 'integrations':   return <IntegrationsSection isAdmin={isAdmin} />
       case 'billing':        return <><BillingSection org={org} session={session} isAdmin={isAdmin} refreshOrg={refreshOrg} />{isAdmin && <LegalRecordCard />}</>
-      case 'registers':      return <GroupsSection org={org} refreshOrg={refreshOrg} />
+      case 'registers':      return <GroupsSection org={org} refreshOrg={refreshOrg} isAdmin={isAdmin} />
       case 'sessions':       return <VenuesSection org={org} isAdmin={isAdmin} />
       case 'safeguarding':   return <SafeguardingSection org={org} onOpenPolicies={onOpenPolicies} />
       case 'help':           return <GoToHelp onOpen={onOpenHelp} />

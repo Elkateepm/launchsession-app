@@ -32,7 +32,7 @@ function times(session) {
 export function registerPhase(session, counts, now = new Date()) {
   const at = new Date(`${londonNow(now)}Z`)
   const { start, end } = times(session)
-  if (session.closed_at || session.status === 'completed') return { key: 'closed', label: 'Register closed', action: 'View register' }
+  if (session.closed_at || session.status === 'completed') return { key: 'closed', label: session.auto_closed_at ? 'Closed automatically' : 'Register closed', action: 'View register' }
   if (end && end <= at) return { key: 'overdue', label: `Ended ${hhmm(session.end_time)} · not closed`, action: 'Close register' }
   if (session.opened_at || (counts && counts.attended > 0)) return { key: 'open', label: 'Register open', action: 'Take attendance' }
   if (!start || start <= at) return { key: 'ready', label: 'Ready to take attendance', action: 'Take attendance' }

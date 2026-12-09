@@ -69,6 +69,7 @@ import { carryAssessmentToSession } from '../../lib/sessionRiskAssessment'
 import { withAlpha } from '../../lib/withAlpha'
 import { todayInLondon } from '../../lib/today'
 import { countRegister, loadRegisterRows, registerStates } from '../../lib/sessionCounts'
+import { autoCloseAttention } from '../registers/autoClose'
 import { printSheetHtml } from '../../lib/paperRegister'
 import { registerIsOpen, startsOnSignIn, openedSession, startSessionOnFirstSignIn, searchRegister, rowAction, undoPatch, bulkSignOutAllowed, collectorCheck } from '../../lib/registerOpening'
 import { openRequests, requestUrgency, requestHeadline, requestDetail } from '../../lib/volunteerRequests'
@@ -2729,6 +2730,19 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
   }, [org?.city]);
   const [reflections, setReflections] = useState([]);
   const [checkedOutCount, setCheckedOutCount] = useState(0);
+  // Registers that closed themselves at midnight with someone still signed
+  // in or unmarked, and nobody has checked yet (the last fortnight). Their
+  // own small query: the main sessions read can stop at the API's row cap.
+  const [autoClosed, setAutoClosed] = useState([]);
+  useEffect(() => {
+    if (!orgId) return undefined;
+    let live = true;
+    const since = new Date(Date.now() - 14 * 864e5).toISOString();
+    supabase.from('sessions').select('id, title, session_date, end_time, closed_at, auto_closed_at, auto_close_onsite, auto_close_unmarked, auto_close_reviewed_at')
+      .eq('org_id', orgId).not('auto_closed_at', 'is', null).is('auto_close_reviewed_at', null).gte('auto_closed_at', since)
+      .then(({ data, error }) => { if (live) setAutoClosed(error ? [] : (data || [])) }, () => {});
+    return () => { live = false };
+  }, [orgId]);
   const [pendingRegistrations, setPendingRegistrations] = useState(0);
   // Volunteers asking to help at a session, and their names for the one-liner.
   const [helpRequests, setHelpRequests] = useState([]);
@@ -3344,6 +3358,15 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
           title: `${plural(checkedOutCount, 'item', 'items')} still signed out`,
           detail: 'Kit or equipment that has not been marked as returned.',
           action: "See what's out", onAction: () => go('resource_booking'),
+        })
+      }
+      const autoLook = hasModule('registers') ? autoCloseAttention(autoClosed) : null
+      if (autoLook) {
+        items.push({
+          key: 'auto_closed_registers', icon: '📋', urgency: 'urgent',
+          title: autoLook.title,
+          detail: autoLook.detail,
+          action: 'Check it', onAction: () => go('registers', { sessionId: autoLook.first.id, closed: true }),
         })
       }
       if (hrAttention.show) {

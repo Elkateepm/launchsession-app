@@ -413,8 +413,8 @@ export default async function handler(req, res) {
         await adminClient.from('sessions').update({ starting_soon_notified_at: new Date().toISOString() }).eq('id', session.id)
       }
 
-      // ── REGISTER_LEFT_OPEN — deliberately never auto-closes a register;
-      // only alerts the people who can. Looks at today + yesterday (not
+      // ── REGISTER_LEFT_OPEN — never closes a register itself; only alerts
+      // the people who can (the database closes it overnight). Looks at today + yesterday (not
       // just today) so a session ending late at night still gets caught
       // once the 15-min grace period rolls past midnight before the next
       // tick, without needing real timezone-aware date math. ──
@@ -451,6 +451,16 @@ export default async function handler(req, res) {
       const openTemplate = EVENT_TEMPLATES.REGISTER_LEFT_OPEN
       let openSent = 0
 
+      // Organisations with "Close registers automatically" on (the default)
+      // hear that it will close overnight. Its own query, no embed; if the
+      // column is not there yet the reminder reads as it always did.
+      const autoCloseOrgs = new Set()
+      const overdueOrgIds = [...new Set(overdue.map(s => s.org_id))]
+      if (overdueOrgIds.length) {
+        const { data: orgRows, error: orgErr } = await adminClient.from('organisations').select('id, auto_close_registers').in('id', overdueOrgIds)
+        if (!orgErr) (orgRows || []).forEach(o => { if (o.auto_close_registers !== false) autoCloseOrgs.add(o.id) })
+      }
+
       for (const session of overdue) {
         const { data: staffRows } = await adminClient.from('session_staff').select('user_id').eq('session_id', session.id).not('user_id', 'is', null)
         const recipientIds = [session.lead_staff_id, ...(staffRows || []).map(r => r.user_id)]
@@ -460,14 +470,15 @@ export default async function handler(req, res) {
           event_type: 'REGISTER_LEFT_OPEN',
           category: openTemplate.category,
           title: openTemplate.title,
-          body: `"${session.title}" ended at ${session.end_time} but its register is still open.`,
+          body: `"${session.title}" ended at ${String(session.end_time).slice(0, 5)} but its register is still open.${autoCloseOrgs.has(session.org_id) ? " If nobody closes it, it will close itself overnight without changing anyone's marks." : ''}`,
           url: `/?tab=registers&session=${session.id}`,
           priority: openTemplate.priority,
           recipientIds,
         })
 
-        // Only marks the reminder as sent — never touches closed_at. Closing
-        // stays a deliberate human action; this sweep only ever alerts.
+        // Only marks the reminder as sent — never touches closed_at. This
+        // sweep only ever alerts; the overnight close is auto_close_registers()
+        // in the database, which changes no marks.
         await adminClient.from('sessions').update({ register_open_reminder_sent_at: new Date().toISOString() }).eq('id', session.id)
       }
 
