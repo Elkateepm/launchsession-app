@@ -12,8 +12,7 @@
 -- These four are now visible (and editable) to anyone with Personal details
 -- OR the Registers permission. Everything else stays as it was: medical needs
 -- Medical Alerts; dates of birth, addresses, parent phone and email, emergency
--- contacts,
--- demographics, school and notes need Personal details.
+-- contacts, demographics, school and notes need Personal details.
 --
 -- The view keeps its columns in place and adds collection_hidden at the end,
 -- so the app can tell a blank from "not shown".
