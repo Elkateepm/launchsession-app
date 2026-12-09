@@ -19,6 +19,10 @@ const PRINT_CSS = `
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }
+  /* The app pins html and body to one screen with overflow hidden (index.css),
+     which cut every printed document off after its first page (Livity's
+     funder report, 9 Dec 2026). Let the page grow to the document. */
+  html, body { height: auto !important; min-height: 0 !important; overflow: visible !important; background: #fff !important; }
   body > * { display: none !important; }
   body > #ls-med-print-root { display: block !important; }
   #ls-med-print-root { position: static !important; inset: auto !important;
