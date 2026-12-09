@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState, useRef, useCallback } from "react";
 import { useHrAttention } from '../../lib/hrAccess'
-import { motion, AnimatePresence } from "framer-motion";
+import { motion } from "framer-motion";
 import { createPortal } from "react-dom";
 import { supabase } from "../../lib/supabase";
 import { useIsMobile, useBreakpoint } from "../../hooks/useIsMobile";
@@ -48,6 +48,9 @@ import ActivityShuffle from './ActivityShuffle'
 import OrbitPlayCorner from './OrbitPlayCorner'
 import WeatherSheet from './WeatherSheet'
 import DaySnapshot from './DaySnapshot'
+import AppHeader from '../header/AppHeader'
+import NotificationBell from '../header/NotificationBell'
+import { appPages } from '../header/headerSearch'
 import { usePeopleAccess } from '../sessions/SessionPeople'
 import Orbit from '../orbit/Orbit'
 import OrbitIcon from '../orbit/OrbitIcon'
@@ -2600,301 +2603,6 @@ function HubNotesPanel({ notes, childList, onClose, onAdd, onRaiseSafeguarding }
 
 const hubInp = { width: '100%', boxSizing: 'border-box', padding: '10px 12px', borderRadius: 9, border: '1.5px solid rgba(255,255,255,0.14)', background: 'rgba(255,255,255,0.05)', color: '#fff', fontSize: 13, outline: 'none', fontFamily: 'inherit' }
 
-function ordinalSuffix(day) {
-  if (day > 3 && day < 21) return 'th'
-  switch (day % 10) {
-    case 1: return 'st'
-    case 2: return 'nd'
-    case 3: return 'rd'
-    default: return 'th'
-  }
-}
-
-function DateTimeInline({ primary }) {
-  const [now, setNow] = React.useState(new Date())
-
-  React.useEffect(() => {
-    const tick = () => setNow(new Date())
-    // Align to the next minute boundary, then tick every 60s
-    const msToNextMinute = 60000 - (Date.now() % 60000)
-    const timeout = setTimeout(() => {
-      tick()
-      const interval = setInterval(tick, 60000)
-      return () => clearInterval(interval)
-    }, msToNextMinute)
-    return () => clearTimeout(timeout)
-  }, [])
-
-  const weekday = now.toLocaleDateString('en-GB', { weekday: 'long' })
-  const month = now.toLocaleDateString('en-GB', { month: 'long' })
-  const day = now.getDate()
-  const year = now.getFullYear()
-  const dateStr = `${weekday} ${day}${ordinalSuffix(day)} ${month} ${year}`
-  const timeStr = now.toLocaleTimeString('en-GB', { hour: 'numeric', minute: '2-digit', hour12: true }).replace(/^0/, '')
-
-  return (
-    <div style={{ textAlign: 'right', lineHeight: 1.3, whiteSpace: 'nowrap' }}>
-      <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text, #111)' }}>{dateStr}</div>
-      <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--org-ink)', letterSpacing: 0.2 }}>{timeStr}</div>
-    </div>
-  )
-}
-
-const NOTIF_ICONS = {
-  safeguarding: '🛡️', sessions: '📅', registers: '📋', volunteers: '🤝', forms: '📝',
-  consents: '✅', medical: '⚕️', resources: '🧰', reflections: '💭', messaging: '💬',
-  security: '🔒', reports: '📊',
-}
-
-// Colour identity per category so the list scans at a glance — safeguarding
-// and security read as urgent/red, everything else gets a calm, distinct hue.
-const NOTIF_COLORS = {
-  safeguarding: '#DC2626', security: '#DC2626', medical: '#DC2626',
-  registers: '#2563EB', sessions: '#7C3AED', volunteers: '#0D9488',
-  forms: '#D97706', consents: '#16A34A', resources: '#0891B2',
-  reflections: '#9333EA', messaging: '#2563EB', reports: '#4B5563',
-}
-function notifColor(n, fallback) {
-  if (n.priority === 'critical') return '#DC2626'
-  return NOTIF_COLORS[n.category] || fallback
-}
-function notifDayLabel(iso) {
-  const d = new Date(iso)
-  const now = new Date()
-  const startOfDay = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate())
-  const diffDays = Math.round((startOfDay(now) - startOfDay(d)) / 86400000)
-  if (diffDays <= 0) return 'Today'
-  if (diffDays === 1) return 'Yesterday'
-  if (diffDays < 7) return d.toLocaleDateString('en-GB', { weekday: 'long' })
-  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
-}
-
-function timeAgo(iso) {
-  const s = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000))
-  if (s < 60) return 'just now'
-  const m = Math.floor(s / 60); if (m < 60) return `${m}m ago`
-  const h = Math.floor(m / 60); if (h < 24) return `${h}h ago`
-  const d = Math.floor(h / 24); if (d < 7) return `${d}d ago`
-  return new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
-}
-
-// Real, unified notification centre backed by the `notifications` table —
-// every category the app writes to (safeguarding, sessions, registers,
-// forms, medical, resources, reflections, messaging, ...) shows up here,
-// rather than two hand-picked counts that only covered safeguarding and
-// reflections.
-function NotificationBell({ userId, orgId, primary, onNavigate }) {
-  const [open, setOpen] = React.useState(false)
-  const [items, setItems] = React.useState([])
-  const [filter, setFilter] = React.useState('all') // 'all' | 'unread'
-  const ref = React.useRef(null)
-  const isMobile = useIsMobile()
-
-  const load = React.useCallback(async () => {
-    if (!userId) return
-    const { data } = await supabase.from('notifications').select('*').eq('user_id', userId)
-      .order('created_at', { ascending: false }).limit(30)
-    setItems(data || [])
-  }, [userId])
-
-  React.useEffect(() => {
-    load()
-    const id = setInterval(load, 60000) // polling, not realtime — safe on iOS WebKit
-    return () => clearInterval(id)
-  }, [load])
-
-  React.useEffect(() => {
-    if (!open) return
-    const handler = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false) }
-    document.addEventListener('mousedown', handler)
-    const onEsc = (e) => { if (e.key === 'Escape') setOpen(false) }
-    document.addEventListener('keydown', onEsc)
-    return () => { document.removeEventListener('mousedown', handler); document.removeEventListener('keydown', onEsc) }
-  }, [open])
-
-  const unread = items.filter(n => !n.read_at)
-  const total = unread.length
-  const visibleItems = filter === 'unread' ? unread : items
-
-  // Identical alerts fire more than once (two "Reflection due" rows for the
-  // same session, for example). Collapse repeats within the same day into a
-  // single row carrying a count, so 25 notifications don't read as 25 things.
-  const groupedItems = React.useMemo(() => {
-    const groups = []
-    let lastLabel = null
-    let seen = new Map()
-    visibleItems.forEach(n => {
-      const label = notifDayLabel(n.created_at)
-      if (label !== lastLabel) { groups.push({ label, items: [] }); lastLabel = label; seen = new Map() }
-      const key = `${n.category}|${n.title}|${n.body}`
-      const hit = seen.get(key)
-      if (hit) { hit.dupes.push(n); return }
-      const stack = { ...n, dupes: [n] }
-      seen.set(key, stack)
-      groups[groups.length - 1].items.push(stack)
-    })
-    return groups
-  }, [visibleItems])
-
-  const openItem = async (n) => {
-    // A row may stand for several identical notifications — read them all.
-    const ids = (n.dupes || [n]).filter(x => !x.read_at).map(x => x.id)
-    if (ids.length) {
-      const now = new Date().toISOString()
-      setItems(prev => prev.map(x => ids.includes(x.id) ? { ...x, read_at: now } : x))
-      supabase.from('notifications').update({ read_at: now }).in('id', ids).then(() => {})
-    }
-    setOpen(false)
-    if (n.target_url) {
-      try {
-        const params = new URLSearchParams(n.target_url.split('?')[1] || '')
-        const tab = params.get('tab')
-        const sub = params.get('sub')
-        if (tab) onNavigate(tab, sub === 'requests' ? { openRegistrationRequests: true } : undefined)
-      } catch {}
-    }
-  }
-
-  const markAllRead = () => {
-    const ids = unread.map(n => n.id)
-    if (ids.length === 0) return
-    const now = new Date().toISOString()
-    setItems(prev => prev.map(x => x.read_at ? x : { ...x, read_at: now }))
-    supabase.from('notifications').update({ read_at: now }).in('id', ids).then(() => {})
-  }
-
-  // The bell sits near the right edge of a header that now lives inside the
-  // scroll container, so anchoring a near-full-width panel to it left the
-  // content clipped off the left of the screen. On mobile, stop anchoring
-  // altogether: a fixed bottom sheet is the native pattern here and cannot be
-  // clipped by an ancestor's positioning or overflow. Desktop keeps the
-  // dropdown, which has room to sit under the bell.
-  const panelStyle = isMobile
-    ? {
-        position: 'fixed', left: 0, right: 0, bottom: 0, top: 'auto', width: 'auto',
-        maxHeight: '85dvh', borderRadius: '24px 24px 0 0',
-        paddingBottom: 'env(safe-area-inset-bottom)',
-      }
-    : { position: 'absolute', top: '120%', right: 0, width: 372, maxHeight: 480, borderRadius: 20 }
-
-  return (
-    <div ref={ref} style={{ position: 'relative' }}>
-      <button
-        onClick={() => setOpen(o => !o)}
-        style={{ position: 'relative', width: 44, height: 44, borderRadius: 12, border: `1.5px solid var(--org-a10)`, background: open ? primary + '10' : 'var(--surface)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 16, transition: 'all 0.2s', boxShadow: open ? `0 1px 0 rgba(255,255,255,0.7) inset, 0 4px 12px -4px var(--org-a20)` : `0 1px 0 rgba(255,255,255,0.7) inset, 0 2px 6px -3px var(--org-a10)` }}
-        onMouseEnter={e => { if (!open) { e.currentTarget.style.borderColor = primary + '50'; e.currentTarget.style.boxShadow = `0 1px 0 rgba(255,255,255,0.7) inset, 0 6px 16px -6px var(--org-a20)` } }}
-        onMouseLeave={e => { if (!open) { e.currentTarget.style.borderColor = primary + '22'; e.currentTarget.style.boxShadow = `0 1px 0 rgba(255,255,255,0.7) inset, 0 2px 6px -3px var(--org-a10)` } }}
-        aria-label="Notifications"
-      >
-        🔔
-        {total > 0 && (
-          <span style={{ position: 'absolute', top: -3, right: -3, minWidth: 16, height: 16, borderRadius: 8, background: '#DC2626', color: '#fff', fontSize: 9, fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0 4px', border: '2px solid #fff' }}>
-            {total > 9 ? '9+' : total}
-          </span>
-        )}
-      </button>
-
-      <AnimatePresence>
-        {open && (
-          <>
-            {isMobile && (
-              <motion.div
-                initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}
-                onClick={() => setOpen(false)}
-                style={{ position: 'fixed', inset: 0, background: 'rgba(15,20,35,0.42)', zIndex: 199 }}
-              />
-            )}
-            <motion.div
-              initial={isMobile ? { y: '100%' } : { opacity: 0, y: -8, scale: 0.98 }}
-              animate={isMobile ? { y: 0 } : { opacity: 1, y: 0, scale: 1 }}
-              exit={isMobile ? { y: '100%' } : { opacity: 0, y: -6, scale: 0.98 }}
-              transition={{ duration: isMobile ? 0.26 : 0.16, ease: [0.4, 0, 0.2, 1] }}
-              style={{ ...panelStyle, display: 'flex', flexDirection: 'column', background: 'var(--surface)', boxShadow: '0 1px 0 rgba(255,255,255,0.6) inset, 0 20px 50px -12px rgba(15,23,42,0.28), 0 0 0 1px rgba(15,23,42,0.06)', zIndex: 200, overflow: 'hidden' }}>
-
-              {isMobile && (
-                <div style={{ padding: '10px 0 2px', flexShrink: 0 }}>
-                  <div style={{ width: 40, height: 4.5, borderRadius: 99, background: 'var(--surface3)', margin: '0 auto' }} />
-                </div>
-              )}
-
-              {/* Header */}
-              <div style={{ padding: isMobile ? '12px 16px 12px' : '16px 18px 12px', borderBottom: '1px solid var(--border-soft)', flexShrink: 0, background: 'linear-gradient(180deg, #FAFBFF 0%, #fff 100%)' }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <span style={{ fontSize: isMobile ? 19 : 15, fontWeight: 900, color: 'var(--text)', letterSpacing: -0.3 }}>Notifications</span>
-                    {total > 0 && (
-                      <span style={{ fontSize: isMobile ? 12 : 10.5, fontWeight: 800, color: 'var(--org-ink)', background: primary + '14', borderRadius: 99, padding: isMobile ? '3px 9px' : '2px 8px' }}>{total} new</span>
-                    )}
-                  </div>
-                  <button onClick={() => setOpen(false)} style={{ width: isMobile ? 34 : 26, height: isMobile ? 34 : 26, borderRadius: isMobile ? 11 : 8, border: 'none', background: 'var(--surface-hover)', color: 'var(--text3)', fontSize: 13, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }} aria-label="Close"><Icon name="✕" /></button>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                  <div style={{ display: 'flex', gap: 4, background: 'var(--surface-hover)', borderRadius: 10, padding: 3 }}>
-                    {[{ key: 'all', label: 'All' }, { key: 'unread', label: `Unread${total ? ` (${total})` : ''}` }].map(f => (
-                      <button key={f.key} onClick={() => setFilter(f.key)}
-                        style={{ padding: isMobile ? '8px 15px' : '5px 11px', borderRadius: isMobile ? 9 : 7, border: 'none', background: filter === f.key ? 'var(--surface)' : 'transparent', color: filter === f.key ? '#0F172A' : 'var(--text3)', fontSize: isMobile ? 13 : 11, fontWeight: 700, cursor: 'pointer', boxShadow: filter === f.key ? '0 1px 3px rgba(15,23,42,0.12)' : 'none', transition: 'all 0.15s' }}>
-                        {f.label}
-                      </button>
-                    ))}
-                  </div>
-                  {total > 0 && <button onClick={markAllRead} style={{ border: 'none', background: 'none', color: 'var(--org-ink)', fontSize: isMobile ? 13.5 : 11.5, fontWeight: 700, cursor: 'pointer', padding: isMobile ? '8px 4px' : '4px 2px', whiteSpace: 'nowrap' }}>Mark all read</button>}
-                </div>
-              </div>
-
-              {/* List */}
-              <div style={{ overflowY: 'auto', flex: 1 }}>
-                {visibleItems.length === 0 ? (
-                  <div style={{ padding: '40px 20px', textAlign: 'center' }}>
-                    <div style={{ width: 52, height: 52, borderRadius: 16, background: primary + '12', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 24, margin: '0 auto 12px' }}>{filter === 'unread' ? '🎉' : '🔔'}</div>
-                    <div style={{ fontSize: isMobile ? 16 : 13, fontWeight: 700, color: 'var(--text2)' }}>{filter === 'unread' ? "You're all caught up" : 'No notifications yet'}</div>
-                    <div style={{ fontSize: isMobile ? 13.5 : 11.5, color: 'var(--text-faint)', marginTop: 4 }}>{filter === 'unread' ? 'New updates will show up here.' : "We'll let you know when something needs attention."}</div>
-                  </div>
-                ) : (
-                  <div style={{ padding: isMobile ? '4px 10px calc(18px + env(safe-area-inset-bottom))' : '4px 8px 10px' }}>
-                    {groupedItems.map(group => (
-                      <div key={group.label}>
-                        <div style={{ fontSize: isMobile ? 11.5 : 10.5, fontWeight: 800, color: 'var(--text-faint)', textTransform: 'uppercase', letterSpacing: 0.6, padding: isMobile ? '14px 8px 7px' : '12px 8px 6px' }}>{group.label}</div>
-                        {group.items.map(n => {
-                          const color = notifColor(n, primary)
-                          const isCritical = n.priority === 'critical'
-                          const repeats = (n.dupes || []).length
-                          return (
-                            <button key={n.id} onClick={() => openItem(n)}
-                              style={{ width: '100%', position: 'relative', display: 'flex', alignItems: 'flex-start', gap: isMobile ? 12 : 11, padding: isMobile ? '14px 12px 14px 16px' : '11px 10px 11px 14px', marginBottom: isMobile ? 6 : 2, border: 'none', background: n.read_at ? 'transparent' : color + '0A', cursor: 'pointer', textAlign: 'left', borderRadius: isMobile ? 16 : 12, transition: 'background 0.12s' }}
-                              onMouseEnter={e => e.currentTarget.style.background = isCritical ? 'var(--danger-bg)' : color + '14'}
-                              onMouseLeave={e => e.currentTarget.style.background = n.read_at ? 'transparent' : color + '0A'}>
-                              {!n.read_at && <span style={{ position: 'absolute', left: 3, top: 12, bottom: 12, width: 3, borderRadius: 2, background: color }} />}
-                              <div style={{ position: 'relative', width: isMobile ? 40 : 34, height: isMobile ? 40 : 34, borderRadius: isMobile ? 13 : 10, background: color + '18', border: `1px solid ${withAlpha(color, '2A')}`, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: isMobile ? 18 : 15, flexShrink: 0 }}>
-                                {NOTIF_ICONS[n.category] || '🔔'}
-                                {repeats > 1 && (
-                                  <span style={{ position: 'absolute', top: -6, right: -6, minWidth: 18, height: 18, padding: '0 4px', borderRadius: 99, background: color, color: '#fff', fontSize: 10.5, fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', border: '2px solid #fff' }}>{repeats}</span>
-                                )}
-                              </div>
-                              <div style={{ flex: 1, minWidth: 0 }}>
-                                <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
-                                  <div style={{ fontSize: isMobile ? 15 : 12.5, fontWeight: n.read_at ? 600 : 800, color: 'var(--text)', lineHeight: 1.3 }}>{n.title}</div>
-                                  <div style={{ fontSize: isMobile ? 11.5 : 10, color: '#A1A9B8', fontWeight: 600, flexShrink: 0 }}>{timeAgo(n.created_at)}</div>
-                                </div>
-                                <div style={{ fontSize: isMobile ? 13.5 : 11.5, color: 'var(--text3)', marginTop: 3, lineHeight: 1.42, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{n.body}</div>
-                                {repeats > 1 && (
-                                  <div style={{ fontSize: isMobile ? 12 : 10.5, color: color, fontWeight: 700, marginTop: 4 }}>{repeats} times</div>
-                                )}
-                              </div>
-                            </button>
-                          )
-                        })}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </motion.div>
-          </>
-        )}
-      </AnimatePresence>
-    </div>
-  )
-}
 
 export default function Hub({ org, session, setTab, onNavigate, userProfile, onAvatarClick }) {
   // Home was the one module page still hardcoding "Young People" / "Sessions",
@@ -2906,9 +2614,6 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
   // to ignore both.
   const hrAttention = useHrAttention(org?.id, userProfile?.role)
   const [hubUserName, setHubUserName] = React.useState(() => session?.user?.email?.split('@')[0] || 'there')
-  const [search, setSearch] = React.useState('')
-  const [searchResults, setSearchResults] = React.useState(null)
-  const [showMobileSearch, setShowMobileSearch] = React.useState(false)
   const [expandedEndedIds, setExpandedEndedIds] = React.useState(() => new Set())
   const toggleEndedExpanded = (id) => setExpandedEndedIds(prev => {
     const next = new Set(prev)
@@ -3219,21 +2924,6 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
   useRealtimeTable("session_reflections", requestHubReload, live);
   useRealtimeTable("volunteers", requestHubReload, live);
 
-  // ── SEARCH ──────────────────────────────────────────────────
-  React.useEffect(() => {
-    if (!search.trim()) { setSearchResults(null); return }
-    const q = search.toLowerCase()
-    const timer = setTimeout(() => {
-      const matchedChildren = children.filter(c =>
-        `${c.first_name} ${c.last_name}`.toLowerCase().includes(q) || c.group_name?.toLowerCase().includes(q)
-      ).slice(0, 4)
-      const matchedSessions = sessions.filter(s =>
-        s.title?.toLowerCase().includes(q) || s.location?.toLowerCase().includes(q)
-      ).slice(0, 4)
-      setSearchResults({ children: matchedChildren, sessions: matchedSessions })
-    }, 250)
-    return () => clearTimeout(timer)
-  }, [search, children, sessions])
 
   const todaySessions = useMemo(() => {
     const now = new Date()
@@ -3335,15 +3025,17 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
   const reachedThisMonth = useMemo(
     () => calcReachedThisMonth(sessions, attendance, today), [sessions, attendance, today]);
   const strictlyTodaySessions = useMemo(() => todaySessions.filter(s => s.session_date === today), [todaySessions, today]);
-  const todayHasLiveSession = useMemo(() => {
+  // The session on now: the header's Live now chip opens its register.
+  const liveNowSession = useMemo(() => {
     const now = new Date()
-    return todaySessions.some(s => {
+    return todaySessions.find(s => {
       const startDateTime = s.start_time ? new Date(`${s.session_date}T${s.start_time}`) : null
       const endDateTime = s.end_time ? new Date(`${s.session_date}T${s.end_time}`) : null
       const hasEnded = !!endDateTime && endDateTime < now
       return (!startDateTime || startDateTime <= now) && !hasEnded
-    })
+    }) || null
   }, [todaySessions]);
+  const todayHasLiveSession = !!liveNowSession;
   const liveHeroSession = todaySessions[0];
   // From trial_expires_at, like every other trial countdown. This used to
   // count a 7-day trial from created_at and was gated on status === 'trial',
@@ -3425,6 +3117,38 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
     if (hasModule('safeguarding')) list.push({ key: 'accident_book', icon: '🩹', hue: '#C2410C', label: 'Accident book', onClick: openAccidentBook })
     return list
   })();
+
+  // What the header's search box finds and runs. Actions are Home's own
+  // shortcuts, all of them: the box is not short of room the way the
+  // shortcut row is, so nothing is held back because the hero shows it.
+  const searchActions = (() => {
+    const list = []
+    list.push({ key: 'snapshot', icon: 'calendar', label: `Today's snapshot`, run: () => setSnapshotDay(today) })
+    if (hasModule('registers')) list.push({ key: 'register', icon: 'registers', label: 'Take a register', run: () => go('registers') })
+    if (canEdit('planner')) list.push({ key: 'session', icon: 'add', label: `New ${terms.session}`, run: () => go('planner', { autoOpenWizard: true }) })
+    for (const a of quickJumpActions) if (!list.some(x => x.key === a.key)) list.push({ key: a.key, icon: a.icon, label: a.label, run: a.onClick })
+    return list
+  })();
+  const searchNavCtx = { hasModule, moduleLevel, isAdmin: ['owner', 'admin'].includes(userProfile?.role), isManager: ['owner', 'admin', 'manager'].includes(userProfile?.role), hiddenItems: org?.hidden_nav_items || [] }
+  // Young people and sessions only for those who may open them: the box
+  // must not show names the side bar would not let them reach.
+  const searchSeesPeople = moduleLevel('people') !== 'none' && !searchNavCtx.hiddenItems.includes('children')
+  const searchSeesSessions = ['planner', 'calendar', 'registers'].some(k => hasModule(k) && moduleLevel(k) !== 'none' && !searchNavCtx.hiddenItems.includes(k))
+  const searchPages = appPages(searchNavCtx, terms)
+  const searchPagesKey = searchPages.map(p => p.id).join(',')
+  const searchActionsKey = searchActions.map(a => a.key).join(',')
+  const headerSearch = useMemo(() => ({
+    children: searchSeesPeople ? children : [], sessions: searchSeesSessions ? sessions : [],
+    today, terms, focus: 'home', pages: searchPages, actions: searchActions,
+  }), [children, sessions, today, terms, searchPagesKey, searchActionsKey, searchSeesPeople, searchSeesSessions]) // eslint-disable-line react-hooks/exhaustive-deps
+  const actionRuns = useRef({})
+  actionRuns.current = Object.fromEntries(searchActions.map(a => [a.key, a.run]))
+  const pickSearchResult = (item) => {
+    if (item.kind === 'child') go('children', { openChildId: item.refId })
+    else if (item.kind === 'session') setSnapshotDay(item.date)
+    else if (item.kind === 'page') go(item.tab)
+    else if (item.kind === 'action') actionRuns.current[item.key]?.()
+  }
 
   const getLiveSessionStats = (item) => {
     const records = attendance.filter(a => a.session_id === item.id);
@@ -3742,248 +3466,19 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
           which gives the hero the full height on a laptop screen. */}
       <div ref={homeScrollRef} onScroll={isMobile ? handleHomeScroll : undefined} style={{ flex: 1, overflowY: 'auto', overflowX: 'hidden' }}>
 
-      {/* ── HEADER ── */}
-      <header style={{ background: `linear-gradient(120deg, var(--org-a10) 0%, ${withAlpha(secondary, '10')} 55%, var(--surface, #fff) 100%)`, borderBottom: `2px solid var(--org-a10)`, padding: `0 ${pad}px`, flexShrink: 0, position: 'relative', overflow: 'visible', boxShadow: `0 1px 0 rgba(255,255,255,0.7) inset, 0 12px 28px -20px var(--org-a35)` }}>
+      {/* ── HEADER ── the organisation's colours, the time, and one search
+          box for young people, sessions, pages and actions. The same header
+          as every other page (header/AppHeader), in its Home form. */}
+      <AppHeader org={org} brand={brand} orgName={orgName} planText={planLabel(org?.plan)}
+        trialDaysLeft={showTrialDays ? trialDaysLeft : null} live={todayHasLiveSession} liveTitle={liveNowSession?.title}
+        onLive={liveNowSession ? () => (hasModule('registers') ? openRegisterForSession(liveNowSession.id) : setInfoModalSession(liveNowSession)) : undefined}
+        isMobile={isMobile} still={reducedMotion} pad={pad}
+        userId={session?.user?.id} userProfile={userProfile} userName={hubUserName} onAvatarClick={onAvatarClick}
+        avatar={userProfile?.photo_url ? <SignedImg bucket="staff-photos" src={userProfile.photo_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : null}
+        bell={<NotificationBell userId={session?.user?.id} orgId={orgId} primary={primary} onNavigate={go} />}
+        search={headerSearch} onPick={pickSearchResult} />
 
-        {/* Brand stripe: primary, secondary and accent, edge to edge */}
-        <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 4, background: brand.stripe }} />
-
-        {/* Ambient brand glow */}
-        <div style={{ position: 'absolute', top: -40, right: '15%', width: 260, height: 140, borderRadius: '50%', background: `radial-gradient(circle, ${withAlpha(secondary, '14')}, transparent 70%)`, pointerEvents: 'none' }} />
-
-        {/* Top bar */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 14, padding: isMobile ? '12px 0 10px' : '18px 0 14px', borderBottom: `1px solid var(--org-a10)`, position: 'relative' }}>
-
-          {/* Org identity */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? 10 : 14, flexShrink: isMobile ? 1 : 0, minWidth: 0, padding: '4px 0' }}>
-            {/* At the logo's own proportions. The 48px square tile shrank a
-                wordmark to a smudge, which is most organisations' logo. */}
-            <OrgLogo org={org} height={isMobile ? 40 : 54} maxWidth={isMobile ? 96 : 210} />
-            {!isMobile ? (
-              <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: 5 }}>
-                <div style={{ fontSize: 16, fontWeight: 800, color: 'var(--text, #111)', lineHeight: 1.25, fontFamily: 'var(--font-display, sans-serif)', whiteSpace: 'nowrap' }}>{orgName}</div>
-                {org?.slogan && (
-                  <div style={{ fontSize: 11.5, fontWeight: 500, color: 'var(--text3, #6b7280)', fontStyle: 'italic', lineHeight: 1.3, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 230 }}>
-                    "{org.slogan}"
-                  </div>
-                )}
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <span style={{ fontSize: 9, fontWeight: 800, letterSpacing: '0.08em', textTransform: 'uppercase', color: '#fff', background: brand.ink, borderRadius: 5, padding: '3px 9px', boxShadow: `0 2px 8px var(--org-a20)` }}>{planLabel(org?.plan)}</span>
-                  {showTrialDays && (
-                    <span style={{ fontSize: 9, fontWeight: 800, letterSpacing: '0.04em', color: trialDaysLeft <= 3 ? '#DC2626' : 'var(--warn-text)', background: trialDaysLeft <= 3 ? 'var(--danger-bg)' : 'var(--warn-bg)', borderRadius: 5, padding: '3px 8px', border: `1px solid ${trialDaysLeft <= 3 ? 'var(--danger-border)' : 'var(--warn-border)'}` }}>
-                      ⭐ {trialDaysLeft}d left
-                    </span>
-                  )}
-                </div>
-              </div>
-            ) : (
-              <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--text, #111)', lineHeight: 1.25, fontFamily: 'var(--font-display, sans-serif)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 120 }}>{orgName}</div>
-                {/* Only something worth reading: a live session or the trial
-                    countdown. "Online" said nothing and cost the name space. */}
-                {(showTrialDays || todayHasLiveSession) && <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: 2, fontSize: 10.5, fontWeight: 700, color: todayHasLiveSession ? '#DC2626' : '#16A34A' }}>
-                  <span aria-hidden="true" style={{ fontSize: 7 }}>●</span>
-                  {todayHasLiveSession
-                    ? 'Live now'
-                    : <span style={{ color: trialDaysLeft <= 3 ? '#DC2626' : 'var(--text3, #6b7280)' }}>Trial · {trialDaysLeft}d left</span>}
-                </div>}
-              </div>
-            )}
-          </div>
-
-          {/* Search — centred in header */}
-          {!isMobile && (
-            <div style={{ flex: 1, minWidth: 0, display: 'flex', justifyContent: 'center' }}>
-              <div style={{ width: '100%', maxWidth: 440, position: 'relative' }}>
-                <span style={{ position: 'absolute', left: 13, top: '50%', transform: 'translateY(-50%)', color: 'var(--org-ink)', fontSize: 14, opacity: 0.75, pointerEvents: 'none' }}><Icon name="🔍" /></span>
-                <input
-                  value={search}
-                  onChange={e => setSearch(e.target.value)}
-                  onKeyDown={e => e.key === 'Escape' && setSearch('')}
-                  placeholder="Search young people, sessions..."
-                  style={{ width: '100%', boxSizing: 'border-box', padding: '10px 14px 10px 37px', borderRadius: 12, border: `1.5px solid var(--org-a10)`, background: 'var(--surface)', fontSize: 13, color: 'var(--text, #111)', outline: 'none', fontFamily: 'inherit', transition: 'all 0.2s', boxShadow: `0 1px 0 rgba(255,255,255,0.8) inset, 0 2px 8px -4px var(--org-a10)` }}
-                  onFocus={e => { e.target.style.borderColor = primary; e.target.style.boxShadow = `0 0 0 3px var(--org-a10), 0 2px 10px -4px var(--org-a20)` }}
-                  onBlur={e => { e.target.style.borderColor = primary + '22'; e.target.style.boxShadow = `0 1px 0 rgba(255,255,255,0.8) inset, 0 2px 8px -4px var(--org-a10)` }}
-                />
-                {searchResults && (
-                <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, background: 'var(--surface)', border: '1.5px solid var(--border)', borderRadius: 14, boxShadow: '0 16px 40px -8px rgba(0,0,0,0.18)', zIndex: 100, marginTop: 6, overflow: 'hidden' }}>
-                  {searchResults.children.length === 0 && searchResults.sessions.length === 0 ? (
-                    <div style={{ padding: '14px 16px', fontSize: 13, color: 'var(--text3)', textAlign: 'center' }}>No results for "{search}"</div>
-                  ) : (
-                    <>
-                      {searchResults.children.length > 0 && (
-                        <div>
-                          <div style={{ fontSize: 10, fontWeight: 800, color: 'var(--text-faint)', textTransform: 'uppercase', letterSpacing: 0.8, padding: '10px 14px 4px' }}>Young People</div>
-                          {searchResults.children.map(c => (
-                            <button key={c.id} onClick={() => { go('registers'); setSearch('') }} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', border: 'none', background: 'none', cursor: 'pointer', textAlign: 'left' }}
-                              onMouseEnter={e => e.currentTarget.style.background = primary + '08'} onMouseLeave={e => e.currentTarget.style.background = 'none'}>
-                              <div style={{ width: 30, height: 30, borderRadius: 8, background: primary + '20', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, fontWeight: 900, color: 'var(--org-ink)', flexShrink: 0 }}>{c.first_name[0]}</div>
-                              <div>
-                                <div style={{ fontSize: 13, fontWeight: 700, color: '#111' }}>{c.first_name} {c.last_name}</div>
-                                {c.group_name && <div style={{ fontSize: 11, color: 'var(--text3)' }}>{c.group_name}</div>}
-                              </div>
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                      {searchResults.sessions.length > 0 && (
-                        <div>
-                          <div style={{ fontSize: 10, fontWeight: 800, color: 'var(--text-faint)', textTransform: 'uppercase', letterSpacing: 0.8, padding: '10px 14px 4px' }}>Sessions</div>
-                          {searchResults.sessions.map(s => (
-                            <button key={s.id} onClick={() => { openRegisterForSession(s.id); setSearch('') }} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', border: 'none', background: 'none', cursor: 'pointer', textAlign: 'left' }}
-                              onMouseEnter={e => e.currentTarget.style.background = primary + '08'} onMouseLeave={e => e.currentTarget.style.background = 'none'}>
-                              <div style={{ width: 30, height: 30, borderRadius: 8, background: primary + '15', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14, flexShrink: 0 }}><Icon name="📅" /></div>
-                              <div>
-                                <div style={{ fontSize: 13, fontWeight: 700, color: '#111' }}>{s.title}</div>
-                                <div style={{ fontSize: 11, color: 'var(--text3)' }}>{formatDate(s.session_date)} · {s.start_time ? s.start_time.slice(0, 5) : 'No time'}</div>
-                              </div>
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </>
-                  )}
-                  <div style={{ padding: '8px 14px', borderTop: `1px solid var(--org-a10)` }}>
-                    <button onClick={() => setSearch('')} style={{ fontSize: 11, color: 'var(--org-ink)', background: 'none', border: 'none', cursor: 'pointer', fontWeight: 600 }}>Press Esc to close</button>
-                  </div>
-                </div>
-              )}
-              </div>
-            </div>
-          )}
-
-          {/* Right: notifications + avatar + date */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginLeft: 'auto', flexShrink: 0 }}>
-            {isMobile && (
-              <button
-                onClick={() => setShowMobileSearch(v => !v)}
-                aria-label={showMobileSearch ? 'Close search' : 'Search'}
-                style={{ width: 44, height: 44, borderRadius: 12, border: `1.5px solid ${primary}${showMobileSearch ? '55' : '22'}`, background: showMobileSearch ? 'var(--org-a05)' : 'var(--surface)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 15, cursor: 'pointer', flexShrink: 0, color: 'var(--org-ink)', boxShadow: `0 1px 0 rgba(255,255,255,0.7) inset`, position: 'relative', overflow: 'hidden', transition: 'background 0.2s, border-color 0.2s' }}>
-                <AnimatePresence mode="wait" initial={false}>
-                  <motion.span
-                    key={showMobileSearch ? 'close' : 'search'}
-                    initial={{ opacity: 0, rotate: -45, scale: 0.6 }}
-                    animate={{ opacity: 1, rotate: 0, scale: 1 }}
-                    exit={{ opacity: 0, rotate: 45, scale: 0.6 }}
-                    transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-                    style={{ display: 'flex' }}>
-                    {showMobileSearch ? '✕' : '🔍'}
-                  </motion.span>
-                </AnimatePresence>
-              </button>
-            )}
-            <NotificationBell
-              userId={session?.user?.id}
-              orgId={orgId}
-              primary={primary}
-              onNavigate={go}
-            />
-            {!isMobile && <DateTimeInline primary={primary} />}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', padding: '5px 10px 5px 5px', borderRadius: 12, border: `1.5px solid var(--org-a10)`, background: 'var(--surface)', transition: 'all 0.2s', boxShadow: `0 1px 0 rgba(255,255,255,0.7) inset, 0 2px 6px -3px var(--org-a10)` }}
-              onClick={onAvatarClick}
-              // A div, so it needs to say what it is: it is the only way to
-              // the profile and Sign out, and screen readers could not find it.
-              role="button" tabIndex={0} aria-label="Your profile, settings and sign out"
-              onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onAvatarClick && onAvatarClick() } }}
-              onMouseEnter={e => { e.currentTarget.style.borderColor = primary + '50'; e.currentTarget.style.boxShadow = `0 1px 0 rgba(255,255,255,0.7) inset, 0 6px 16px -6px var(--org-a20)` }}
-              onMouseLeave={e => { e.currentTarget.style.borderColor = primary + '22'; e.currentTarget.style.boxShadow = `0 1px 0 rgba(255,255,255,0.7) inset, 0 2px 6px -3px var(--org-a10)` }}>
-              <div style={{ width: 30, height: 30, borderRadius: '50%', background: `linear-gradient(135deg, ${primary}, ${secondary})`, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 800, color: '#fff', overflow: 'hidden', flexShrink: 0, boxShadow: `0 1px 0 rgba(255,255,255,0.35) inset, 0 3px 10px -2px var(--org-a35)` }}>
-                {userProfile?.photo_url ? <SignedImg bucket="staff-photos" src={userProfile.photo_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : hubUserName[0]?.toUpperCase() || '?'}
-              </div>
-              {!isMobile && (
-                <div>
-                  <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text, #111)', fontFamily: 'var(--font-display, sans-serif)', lineHeight: 1.2 }}>{hubUserName.split(' ')[0]}</div>
-                  {userProfile?.role && (
-                    <div style={{ fontSize: 9, fontWeight: 700, color: 'var(--org-ink)', lineHeight: 1.2, textTransform: 'capitalize' }}>{userProfile.role}</div>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* Mobile search — toggled open by the magnifying-glass button */}
-        <AnimatePresence initial={false}>
-          {isMobile && showMobileSearch && (
-            <motion.div
-              key="mobile-search-panel"
-              initial={{ height: 0, opacity: 0 }}
-              animate={{ height: 'auto', opacity: 1 }}
-              exit={{ height: 0, opacity: 0 }}
-              transition={{ height: { duration: 0.32, ease: [0.16, 1, 0.3, 1] }, opacity: { duration: 0.22 } }}
-              style={{ overflow: 'hidden' }}
-            >
-              <div style={{ padding: '10px 0 2px', position: 'relative' }}>
-                <motion.div
-                  initial={{ opacity: 0, y: -6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -6 }}
-                  transition={{ duration: 0.24, delay: 0.04, ease: [0.16, 1, 0.3, 1] }}
-                  style={{ position: 'relative' }}
-                >
-                  <span style={{ position: 'absolute', left: 13, top: '50%', transform: 'translateY(-50%)', color: 'var(--org-ink)', fontSize: 14, opacity: 0.75, pointerEvents: 'none' }}><Icon name="🔍" /></span>
-                  <input
-                    autoFocus
-                    value={search}
-                    onChange={e => setSearch(e.target.value)}
-                    onKeyDown={e => e.key === 'Escape' && (setSearch(''), setShowMobileSearch(false))}
-                    placeholder="Search young people, sessions..."
-                    style={{ width: '100%', boxSizing: 'border-box', padding: '10px 14px 10px 37px', borderRadius: 12, border: `1.5px solid var(--org-a20)`, background: 'var(--surface)', fontSize: 14, color: 'var(--text, #111)', outline: 'none', fontFamily: 'inherit', boxShadow: `0 1px 0 rgba(255,255,255,0.8) inset, 0 2px 8px -4px var(--org-a10)`, transition: 'box-shadow 0.2s, border-color 0.2s' }}
-                    onFocus={e => { e.target.style.borderColor = primary; e.target.style.boxShadow = `0 0 0 3px var(--org-a10), 0 2px 10px -4px var(--org-a20)` }}
-                    onBlur={e => { e.target.style.borderColor = primary + '30'; e.target.style.boxShadow = `0 1px 0 rgba(255,255,255,0.8) inset, 0 2px 8px -4px var(--org-a10)` }}
-                  />
-                </motion.div>
-                <AnimatePresence>
-                  {searchResults && (
-                    <motion.div
-                      key="mobile-search-results"
-                      initial={{ opacity: 0, y: -8, scale: 0.97 }}
-                      animate={{ opacity: 1, y: 0, scale: 1 }}
-                      exit={{ opacity: 0, y: -8, scale: 0.97 }}
-                      transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-                      style={{ position: 'absolute', top: '100%', left: 0, right: 0, background: 'var(--surface)', border: '1.5px solid var(--border)', borderRadius: 14, boxShadow: '0 16px 40px -8px rgba(0,0,0,0.18)', zIndex: 100, marginTop: 6, overflow: 'hidden', transformOrigin: 'top center' }}
-                    >
-                      {searchResults.children.length === 0 && searchResults.sessions.length === 0 ? (
-                        <div style={{ padding: '14px 16px', fontSize: 13, color: 'var(--text3)', textAlign: 'center' }}>No results for "{search}"</div>
-                      ) : (
-                        <>
-                          {searchResults.children.length > 0 && (
-                            <div>
-                              <div style={{ fontSize: 10, fontWeight: 800, color: 'var(--text-faint)', textTransform: 'uppercase', letterSpacing: 0.8, padding: '10px 14px 4px' }}>Young People</div>
-                              {searchResults.children.map(c => (
-                                <button key={c.id} onClick={() => { go('registers'); setSearch(''); setShowMobileSearch(false) }} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', border: 'none', background: 'none', cursor: 'pointer', textAlign: 'left' }}>
-                                  <div style={{ width: 30, height: 30, borderRadius: 8, background: primary + '20', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, fontWeight: 900, color: 'var(--org-ink)', flexShrink: 0 }}>{c.first_name[0]}</div>
-                                  <div>
-                                    <div style={{ fontSize: 13, fontWeight: 700, color: '#111' }}>{c.first_name} {c.last_name}</div>
-                                    {c.group_name && <div style={{ fontSize: 11, color: 'var(--text3)' }}>{c.group_name}</div>}
-                                  </div>
-                                </button>
-                              ))}
-                            </div>
-                          )}
-                          {searchResults.sessions.length > 0 && (
-                            <div>
-                              <div style={{ fontSize: 10, fontWeight: 800, color: 'var(--text-faint)', textTransform: 'uppercase', letterSpacing: 0.8, padding: '10px 14px 4px' }}>Sessions</div>
-                              {searchResults.sessions.map(s => (
-                                <button key={s.id} onClick={() => { openRegisterForSession(s.id); setSearch(''); setShowMobileSearch(false) }} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', border: 'none', background: 'none', cursor: 'pointer', textAlign: 'left' }}>
-                                  <div style={{ width: 30, height: 30, borderRadius: 8, background: primary + '15', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14, flexShrink: 0 }}><Icon name="📅" /></div>
-                                  <div>
-                                    <div style={{ fontSize: 13, fontWeight: 700, color: '#111' }}>{s.title}</div>
-                                    <div style={{ fontSize: 11, color: 'var(--text3)' }}>{formatDate(s.session_date)} · {s.start_time ? s.start_time.slice(0, 5) : 'No time'}</div>
-                                  </div>
-                                </button>
-                              ))}
-                            </div>
-                          )}
-                        </>
-                      )}
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+      <div style={{ padding: `0 ${pad}px`, position: 'relative' }}>
         {/* ── DAY HERO — greeting, primary actions and the day spine in one dark
             block. Replaces the old greeting row plus the "N sessions today" and
             "Next session" tiles, which all pointed at the same session. ── */}
@@ -4071,7 +3566,7 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
             />
           </div>}
         </div>
-      </header>
+      </div>
 
       {/* Mobile only: jump chips for the sections below, sticking to the
           top of the scroll region once reached. Desktop keeps its side

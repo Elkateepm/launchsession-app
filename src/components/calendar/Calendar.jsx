@@ -65,7 +65,7 @@ function useBankHolidays() {
   return map
 }
 
-export default function Calendar({ org, onNavigate, access: accessProp, initialDate }) {
+export default function Calendar({ org, onNavigate, access: accessProp, initialDate, jump }) {
   const isMobile = useIsMobile()
   const terms = useTerms()
   const kindLabel = (k) => (k === 'session' ? terms.Sessions : KINDS[k].label)
@@ -78,6 +78,12 @@ export default function Calendar({ org, onNavigate, access: accessProp, initialD
   const [view, setView] = useState(prefs.view || 'month')
   const [cursor, setCursor] = useState(initialDate || prefs.cursor || today)
   const [selected, setSelected] = useState(initialDate || prefs.selected || today)
+  // A day sent while the calendar is already open: go to it.
+  useEffect(() => {
+    if (!jump?.date) return
+    setCursor(jump.date)
+    setSelected(jump.date)
+  }, [jump])
   const [hidden, setHidden] = useState(prefs.hidden || [])
   const [venue, setVenue] = useState('all')
   const [focus, setFocus] = useState(null) // null | 'staff' | 'drafts' | 'risk'
