@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../../lib/supabase'
+import { addPeople } from '../../lib/sessionPeople'
 import { displayTitle } from '../../lib/sessionForm'
 import Icon from '../../lib/icons'
 import OverlayPortal from '../shared/OverlayPortal'
@@ -82,6 +83,15 @@ function Sheet({ title, subtitle, onClose, children, isMobile }) {
   )
 }
 
+/** What to say when adding someone to a session did not save. */
+export function assignProblem(error, member) {
+  const name = (member?.full_name || 'them').split(' ')[0]
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return `No connection, so ${name} was not added. Try again when you are back online.`
+  if (error?.code === '23505') return `${name} is already on that session.`
+  if (error?.code === '42501' || /permission/i.test(error?.message || '')) return `${name} was not added: your access does not let you change who is on this session.`
+  return `${name} was not added. Try again, or add them from the session's Who's coming.`
+}
+
 export default function QuickActionsPanel(props) {
   const {
     org, userProfile, people, terms, today, isMobile,
@@ -153,21 +163,19 @@ export default function QuickActionsPanel(props) {
       .catch(() => setTeam([]))
   }
 
-  // Staff on a session are 'support' unless the session form made them
-  // lead; volunteers keep the planner's 'volunteer' value. This mirrors
-  // sessionSave.js and the planner's own assignment, so the register and
-  // the Team-on count see the same rows.
+  // The same insert the Sessions cards' Who's coming makes (addPeople):
+  // staff as 'support', volunteers as 'volunteer', so the register and the
+  // Team-on count see the same rows. It used to send status: 'confirmed',
+  // a column session_staff does not have, so every tap failed.
   const assign = async (sessionId, member) => {
     const key = `${sessionId}:${member.id}`
     if (assigning) return
     setAssigning(key)
     setAssignError('')
-    const { error } = await supabase.from('session_staff').insert({
-      session_id: sessionId, user_id: member.id, org_id: org.id,
-      role: member.role === 'volunteer' ? 'volunteer' : 'support', status: 'confirmed',
-    })
+    const kind = member.role === 'volunteer' ? 'volunteers' : 'staff'
+    const { error } = await addPeople(org, { id: sessionId }, kind, [member.id])
     setAssigning('')
-    if (error) { setAssignError('Could not add them — check your connection and try again.'); return }
+    if (error) { setAssignError(assignProblem(error, member)); return }
     onStaffAssigned?.()
   }
 
