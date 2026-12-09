@@ -47,13 +47,9 @@ test('age changes on the birthday in London', () => {
   expect(ageOnDate(null)).toBeNull()
 })
 
-test('on-site shortcut clears the group and search without changing the headcount', () => {
+test('the On site filter shows only who is on site', () => {
   render(<RegisterWorkspace {...props()} />)
-  fireEvent.change(screen.getByRole('combobox', { name: 'Filter by group' }), { target: { value: 'Tigers' } })
-  fireEvent.change(screen.getByRole('textbox', { name: 'Search by name' }), { target: { value: 'Alex' } })
-  fireEvent.click(screen.getByRole('button', { name: '1 currently on site' }))
-  expect(screen.getByRole('textbox', { name: 'Search by name' })).toHaveValue('')
-  expect(screen.getByRole('combobox', { name: 'Filter by group' })).toHaveValue('all')
+  fireEvent.click(screen.getByRole('button', { name: 'On site' }))
   expect(screen.getByRole('button', { name: 'Open Sam Example' })).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Open Alex Example' })).not.toBeInTheDocument()
 })
@@ -63,10 +59,13 @@ test('directory shows everyone; attendance opens the selected session route', ()
   render(<RegisterWorkspace {...callbacks} />)
   fireEvent.click(within(screen.getByRole('navigation', { name: 'Register views' })).getByRole('button', { name: /Everyone/ }))
   expect(screen.getByRole('button', { name: 'Open River Example' })).toBeInTheDocument()
-  fireEvent.click(screen.getByRole('button', { name: /Take attendance/ }))
+  const card = screen.getByRole('article', { name: /After-school club/ })
+  fireEvent.click(within(card).getByRole('button', { name: /Take attendance/ }))
+  expect(callbacks.onOpenRegister).toHaveBeenCalledTimes(1)
   expect(callbacks.onOpenRegister).toHaveBeenCalledWith(session)
-  fireEvent.change(screen.getByRole('combobox', { name: /Choose today's/ }), { target: { value: 's2' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Show Football in the list below' }))
   expect(callbacks.onSessionChange).toHaveBeenCalledWith('s2')
+  expect(callbacks.onOpenRegister).toHaveBeenCalledTimes(1)
 })
 
 test('tools print only filtered people and allow access to the archive', () => {
@@ -103,7 +102,7 @@ test('with no session the directory and planner remain usable', () => {
 test('a session with no attendance does not pretend the entire directory is expected', () => {
   render(<RegisterWorkspace {...props()} attendance={[]} />)
   expect(screen.getByText('Build this register')).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: '0 currently on site' })).toBeInTheDocument()
+  expect(within(screen.getByRole('article', { name: /After-school club/ })).getByLabelText('0 of 0 on site now')).toBeInTheDocument()
 })
 
 
@@ -131,9 +130,8 @@ test('recurring sessions show without their stored Day number; a residential kee
   const running = { id: 's3', title: 'Running Group — Day 46', session_type: 'activity', start_time: '07:30' }
   const residential = { id: 's4', title: 'PGL Summer Residential — Day 2', session_type: 'residential', start_time: '09:00' }
   render(<RegisterWorkspace {...props()} sessions={[running, residential]} session={running} />)
-  expect(screen.getByRole('option', { name: '07:30 · Running Group' })).toBeInTheDocument()
-  expect(screen.getByRole('option', { name: '09:00 · PGL Summer Residential — Day 2' })).toBeInTheDocument()
   expect(screen.getByRole('heading', { name: 'Running Group' })).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: 'PGL Summer Residential — Day 2' })).toBeInTheDocument()
 })
 
 // ── Today's registers, Everyone, Over 18, Under 18 ───────────────────────────
@@ -179,11 +177,49 @@ test('the page offers This register, Today’s registers, Everyone, Over 18 and 
   fireEvent.click(within(nav).getByRole('button', { name: /Today's registers/ }))
   expect(screen.getByRole('heading', { name: "Today's registers" })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Open River Example' })).toBeInTheDocument()
-  expect(screen.getByText('Football')).toBeInTheDocument()
+  expect(within(screen.getByRole('list', { name: /registers|Attendance/ })).getByText('Football')).toBeInTheDocument()
   fireEvent.click(within(nav).getByRole('button', { name: /Over 18/ }))
   expect(screen.getByRole('button', { name: 'Open Adult B' })).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Open Kid A' })).not.toBeInTheDocument()
   fireEvent.click(within(nav).getByRole('button', { name: /Under 18/ }))
   expect(screen.getByRole('button', { name: 'Open Kid A' })).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Open Adult B' })).not.toBeInTheDocument()
+})
+
+// ── One card per session today ───────────────────────────────────────────────
+
+test('every session today gets a card, in running order, and a tap opens its register', () => {
+  const callbacks = props()
+  const early = { id: 's0', title: 'Breakfast club', start_time: '08:00', end_time: '09:00', closed_at: '2026-12-09T09:05:00Z' }
+  const late = { id: 's9', title: 'Youth night', start_time: '19:00', end_time: '21:00' }
+  const todayAttendance = [...attendance, { session_id: 's0', child_id: 'a', status: 'signed_out' }, { session_id: 's0', child_id: 'b', status: 'absent' }]
+  render(<RegisterWorkspace {...callbacks} sessions={[late, session, secondSession, early]} todayAttendance={todayAttendance} />)
+  const cards = screen.getAllByRole('article')
+  expect(cards.map(card => within(card).getByRole('heading').textContent)).toEqual(['Breakfast club', 'After-school club', 'Football', 'Youth night'])
+  // A closed register still shows its counts and says it is closed.
+  expect(cards[0]).toHaveTextContent('Register closed')
+  expect(within(cards[0]).getByLabelText('0 of 2 on site now')).toBeInTheDocument()
+  expect(within(cards[0]).getByRole('button', { name: /View register/ })).toBeInTheDocument()
+  // The chosen register counts from its live rows.
+  expect(within(cards[1]).getByLabelText('1 of 2 on site now')).toBeInTheDocument()
+  expect(cards[1]).toHaveTextContent('Listed below')
+  // Tapping anywhere on a card opens that session's register.
+  fireEvent.click(within(cards[2]).getByRole('heading'))
+  expect(callbacks.onOpenRegister).toHaveBeenLastCalledWith(secondSession)
+  fireEvent.click(cards[3])
+  expect(callbacks.onOpenRegister).toHaveBeenLastCalledWith(late)
+})
+
+test("other sessions' counts wait for the day's rows instead of showing zero", () => {
+  render(<RegisterWorkspace {...props()} dayLoading />)
+  expect(within(screen.getByRole('article', { name: /Football/ })).getByLabelText('Counts loading')).toBeInTheDocument()
+  expect(within(screen.getByRole('article', { name: /After-school club/ })).getByLabelText('1 of 2 on site now')).toBeInTheDocument()
+})
+
+test('cancelled, draft and archived sessions get no card', () => {
+  const gone = [{ id: 'x1', title: 'Cancelled', cancelled_at: 'x' }, { id: 'x2', title: 'Draft', status: 'draft' }, { id: 'x3', title: 'Archived', archived_at: 'x' }]
+  render(<RegisterWorkspace {...props()} sessions={[session, ...gone]} />)
+  expect(screen.getAllByRole('article')).toHaveLength(1)
+  // One session keeps the wide card and needs no Show list.
+  expect(screen.queryByRole('button', { name: /in the list below/ })).not.toBeInTheDocument()
 })

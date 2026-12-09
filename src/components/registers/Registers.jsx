@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { motion, useDragControls } from 'framer-motion'
 import { format } from 'date-fns'
 import { supabase } from '../../lib/supabase'
+import { loadRegisterRows } from '../../lib/sessionCounts'
 import { signRows, signOne } from '../../lib/storageUrl'
 import { useTodaySession, useAttendance, useChildren, useOnlineStatus } from '../../lib/hooks'
 import { useOrgSettings } from '../../hooks/useOrgSettings'
@@ -1467,15 +1468,19 @@ export default function Registers({ org, onNavigate, autoOpenAdd, canOpenRegiste
   // chosen register's own rows come live from useAttendance; the others are
   // read when the day's sessions change and whenever the chosen one does.
   const todaySessionKey = availableSessions.map(item => item.id).join(',')
+  // Read in pages (loadRegisterRows): one request stops at 1,000 rows, which
+  // a busy day's registers pass. These also feed the card for each session.
   const [otherTodayRows, setOtherTodayRows] = useState([])
+  const [dayRowsKey, setDayRowsKey] = useState(null)
   useEffect(() => {
     const ids = todaySessionKey ? todaySessionKey.split(',') : []
-    if (!orgId || ids.length < 2) { setOtherTodayRows([]); return }
+    if (!orgId || ids.length < 2) { setOtherTodayRows([]); setDayRowsKey(todaySessionKey); return }
     let live = true
-    supabase.from('attendance').select('child_id, session_id, status').eq('org_id', orgId).in('session_id', ids)
-      .then(({ data, error }) => { if (live && !error) setOtherTodayRows(data || []) })
+    loadRegisterRows(supabase, orgId, ids)
+      .then(({ data, error }) => { if (live && !error) { setOtherTodayRows(data || []); setDayRowsKey(todaySessionKey) } })
     return () => { live = false }
   }, [orgId, todaySessionKey, loadedAttendance])
+  const dayLoading = dayRowsKey !== todaySessionKey
   const todayAttendance = useMemo(() => [...otherTodayRows.filter(row => row.session_id !== session?.id), ...attendance], [otherTodayRows, attendance, session?.id])
   const isOnline = useOnlineStatus()
   const showOfflineBanner = !isOnline || childrenFromCache || sessionFromCache || (!!session && attendanceFromCache)
@@ -1641,7 +1646,7 @@ export default function Registers({ org, onNavigate, autoOpenAdd, canOpenRegiste
 
       <RegisterWorkspace
         org={org} terms={terms} people={children} sessions={availableSessions} session={session}
-        onSessionChange={setChosenSessionId} attendance={attendance} todayAttendance={todayAttendance} loading={loading}
+        onSessionChange={setChosenSessionId} attendance={attendance} todayAttendance={todayAttendance} dayLoading={dayLoading} loading={loading}
         sessionsLoading={sessionsLoading} sessionsError={sessionsError} onRetrySessions={refetchSessions} attendanceLoading={attendanceLoading} attendanceError={attendanceError} onRetryAttendance={refetchAttendance} offline={showOfflineBanner}
         groups={bubbles} selectedIds={selectedIds} selectMode={selectMode} assigning={bulkAssigning}
         onSelectMode={() => { clearSelection(); setSelectMode(value => !value) }}
