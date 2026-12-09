@@ -185,6 +185,36 @@ describe('Orbit', () => {
     })
   })
 
+  describe('accessory', () => {
+    it('renders a node accessory inside the transformed layers, above the art', () => {
+      const { container } = render(<Orbit mood="happy" accessory={<span data-testid="acc" />} />)
+      const acc = container.querySelector('[data-testid="acc"]')
+      expect(acc).not.toBeNull()
+      expect(container.querySelector('.ls-orbit-react')).toContainElement(acc)
+      expect(container.querySelector('.ls-orbit-idle')).toContainElement(acc)
+    })
+
+    it('calls a render-prop accessory with the display mood and placeholder flag', () => {
+      const seen = []
+      const { container, rerender } = render(
+        <Orbit mood="happy" accessory={(m, ph) => { seen.push([m, ph]); return <span data-testid="acc" data-mood={m} data-ph={String(ph)} /> }} />)
+      expect(container.querySelector('[data-testid="acc"]')).toHaveAttribute('data-mood', 'happy')
+      expect(container.querySelector('[data-testid="acc"]')).toHaveAttribute('data-ph', 'false')
+      rerender(
+        <Orbit mood="excited" accessory={(m, ph) => { seen.push([m, ph]); return <span data-testid="acc" data-mood={m} data-ph={String(ph)} /> }} />)
+      expect(container.querySelector('[data-testid="acc"]')).toHaveAttribute('data-mood', 'excited')
+      // Artwork failure flips the flag so dressing can seat on the placeholder head.
+      fireEvent.error(container.querySelector('.ls-orbit-layer-in img'))
+      expect(container.querySelector('[data-testid="acc"]')).toHaveAttribute('data-ph', 'true')
+      expect(seen.length).toBeGreaterThan(0)
+    })
+
+    it('renders no accessory by default', () => {
+      const { container } = render(<Orbit mood="happy" />)
+      expect(container.querySelector('[data-testid="acc"]')).toBeNull()
+    })
+  })
+
   it('only an explicit false hides him', () => {
     expect(orbitShown({ show_orbit: false })).toBe(false)
     expect(orbitShown({ show_orbit: true })).toBe(true)
