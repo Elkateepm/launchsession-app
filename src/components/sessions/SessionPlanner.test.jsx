@@ -2,6 +2,7 @@ import React from 'react'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { addDays, format, parseISO } from 'date-fns'
 import SessionPlanner from './SessionPlanner'
+import * as cardCanvas from './share/cardCanvas'
 import { supabase } from '../../lib/supabase'
 import { londonDate } from '../../lib/sessionPhase'
 
@@ -149,9 +150,32 @@ test('staff can share the selected card and adjust its public details without ed
   } finally { canvas.mockRestore() }
 })
 
+test.each([1440, 390])('at %ipx the row previews the same public card it opens', async width => {
+  const originalWidth = window.innerWidth
+  window.innerWidth = width
+  const paint = jest.spyOn(cardCanvas, 'paintCard').mockReturnValue(() => {})
+  try {
+    const row = { id: 's1', org_id: org.id, title: 'Friday Youth Night', session_date: tomorrow, location: 'Club hall', internal_notes: 'Staff only' }
+    serve([row, { ...row, id: 's2', title: 'Football' }])
+    render(<SessionPlanner org={org} userRole="staff" />)
+    const preview = await screen.findByRole('button', { name: 'Preview and share session · Football' })
+    const thumbnail = paint.mock.calls.find(([canvas]) => preview.contains(canvas))[1]
+    expect(thumbnail.card).toMatchObject({ title: 'Football', name: org.name, scene: 'football' })
+    expect(thumbnail.card.message).toContain('Club hall')
+    expect(thumbnail.card.message).not.toContain('Staff only')
+    fireEvent.click(preview)
+    const dialog = screen.getByRole('dialog', { name: 'Share session' })
+    const fullSize = paint.mock.calls.find(([canvas]) => dialog.contains(canvas))[1]
+    expect(fullSize).toEqual(thumbnail)
+  } finally {
+    paint.mockRestore()
+    window.innerWidth = originalWidth
+  }
+})
+
 test('the external share action follows the staff roles used by Share today', async () => {
   serve([{ id: 'private', org_id: org.id, title: 'Football', session_date: tomorrow, status: 'scheduled' }])
   render(<SessionPlanner org={org} userRole="volunteer" />)
   await screen.findByRole('button', { name: 'View session details for Football' })
-  expect(screen.queryByRole('button', { name: /Share session/ })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /share session/i })).not.toBeInTheDocument()
 })

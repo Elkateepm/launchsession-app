@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Check, Copy, Heart, Laugh, Pause, Play, RotateCcw, Scale, Shuffle, Timer } from 'lucide-react'
 import Orbit, { orbitShown } from '../orbit/Orbit'
@@ -70,40 +70,158 @@ function writeSmashed(today, count) {
   try { window.sessionStorage.setItem(SMASHED_KEY, JSON.stringify({ date: today, count })) } catch { /* private mode: the count just will not persist */ }
 }
 
-// Seasonal dressing drawn over the Orbit art. Kept to simple shapes that
-// still read at 72px: a hat, a flower, sunglasses, a pumpkin.
-function OrbitAccessory({ season }) {
-  const common = { position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none' }
-  if (season === 'winter') return (
-    <svg aria-hidden="true" viewBox="0 0 100 100" style={common}>
-      <path d="M30 24 L52 4 Q58 0 62 6 L70 20 Q74 26 66 26 L36 26 Q28 26 30 24Z" fill="#DC2626" />
-      <circle cx="63" cy="7" r="5.5" fill="#fff" />
-      <rect x="27" y="23" width="46" height="8" rx="4" fill="#fff" />
-      <rect x="30" y="84" width="40" height="8" rx="4" fill="#16A34A" />
-      <rect x="60" y="88" width="9" height="12" rx="3" fill="#15803D" />
-    </svg>
+// Where Orbit's head sits in each mood's artwork, measured from the
+// public/orbit cut-outs in the rendered 0-100 box (objectFit: contain).
+// The close-up moods share one big head; celebrating-face and celebrating
+// are smaller/full-body, so one fixed spot cannot fit every mood. cx/y/w/
+// tilt seat a hat; fx/fy/fs seat the spring flower; lx/rx/ey/gw/gh seat
+// the sunglasses over the glowing eyes.
+const HEAD = {
+  closeup: { cx: 42, y: 17, w: 66, tilt: -7, fx: 62, fy: 13, fs: 0.62, lx: 43, rx: 70, ey: 50, gw: 27, gh: 18 },
+  thinking: { cx: 45, y: 16, w: 66, tilt: -7, fx: 65, fy: 12, fs: 0.62, lx: 52, rx: 82, ey: 50, gw: 26, gh: 18 },
+  'celebrating-face': { cx: 44, y: 19, w: 54, tilt: -6, fx: 58, fy: 17, fs: 0.5, lx: 37, rx: 58, ey: 41, gw: 21, gh: 14 },
+  celebrating: { cx: 52, y: 18, w: 46, tilt: -6, fx: 66, fy: 17, fs: 0.42, lx: 47, rx: 64, ey: 33, gw: 17, gh: 12 },
+  placeholder: { cx: 50, y: 31, w: 60, tilt: -6, fx: 66, fy: 28, fs: 0.55, lx: 40, rx: 60, ey: 51, gw: 20, gh: 14 },
+}
+export function accessoryPlacement(mood, placeholder = false) {
+  if (placeholder) return HEAD.placeholder
+  return HEAD[mood] || HEAD.closeup
+}
+
+// Seasonal dressing Orbit wears, drawn as one SVG inside Orbit's own
+// transformed layers (passed through Orbit's accessory prop) so the hat
+// rides his entrance, idle, glances, hops and tap reactions instead of
+// floating pasted-on above them. Placement glides between moods with the
+// same timing as Orbit's mood melt. Shading and a soft contact shadow
+// where each piece meets the head keep it seated on the 3D artwork; the
+// winter scarf was dropped because the close-up art shows almost no neck
+// for it to wrap. Calm mode only stops the glide -- the dressing itself
+// stays, sitting still.
+export function OrbitAccessory({ season, mood, placeholder, animate }) {
+  const uid = useId().replace(/:/g, '')
+  const head = accessoryPlacement(mood, placeholder)
+  const glide = animate ? 'transform .32s cubic-bezier(.22,1,.36,1)' : undefined
+  const seat = (x, y, rotate, scale) => ({
+    transform: `translate(${x}px, ${y}px) rotate(${rotate}deg) scale(${scale})`,
+    transformOrigin: '0 0', transition: glide,
+  })
+  const defs = (
+    <defs>
+      <linearGradient id={`${uid}-crown`} x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stopColor="#F04452" /><stop offset=".45" stopColor="#D92332" /><stop offset="1" stopColor="#A31621" />
+      </linearGradient>
+      <linearGradient id={`${uid}-brim`} x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stopColor="#FFFFFF" /><stop offset="1" stopColor="#E4DEF4" />
+      </linearGradient>
+      <radialGradient id={`${uid}-pom`} cx=".35" cy=".3" r=".9">
+        <stop offset="0" stopColor="#FFFFFF" /><stop offset="1" stopColor="#DCD4EE" />
+      </radialGradient>
+      <radialGradient id={`${uid}-shadow`} cx=".5" cy=".5" r=".5">
+        <stop offset="0" stopColor="#1E1036" stopOpacity=".38" /><stop offset="1" stopColor="#1E1036" stopOpacity="0" />
+      </radialGradient>
+      <linearGradient id={`${uid}-pumpkin`} x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stopColor="#FB923C" /><stop offset=".6" stopColor="#EA580C" /><stop offset="1" stopColor="#C2410C" />
+      </linearGradient>
+      <radialGradient id={`${uid}-petal`} cx=".5" cy=".2" r=".9">
+        <stop offset="0" stopColor="#F9A8D4" /><stop offset="1" stopColor="#DB2777" />
+      </radialGradient>
+      <radialGradient id={`${uid}-fcentre`} cx=".4" cy=".35" r=".9">
+        <stop offset="0" stopColor="#FDE68A" /><stop offset="1" stopColor="#F59E0B" />
+      </radialGradient>
+      <linearGradient id={`${uid}-lens`} x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stopColor="#4C2A85" /><stop offset=".5" stopColor="#241040" /><stop offset="1" stopColor="#12082B" />
+      </linearGradient>
+    </defs>
   )
-  if (season === 'spring') return (
-    <svg aria-hidden="true" viewBox="0 0 100 100" style={common}>
-      <g transform="translate(70 16)">
-        {[0, 72, 144, 216, 288].map(a => <ellipse key={a} cx="0" cy="-6" rx="4" ry="6.5" fill="#EC4899" transform={`rotate(${a})`} />)}
-        <circle r="3.6" fill="#F59E0B" />
+
+  let piece = null
+  if (season === 'winter') {
+    piece = (
+      <g style={seat(head.cx, head.y, head.tilt, head.w / 100)}>
+        <ellipse cx="0" cy="9" rx="47" ry="7.5" fill={`url(#${uid}-shadow)`} />
+        <path d="M-47,-2 C-46,-18 -36,-33 -18,-39 C-2,-41 16,-39 27,-32 C38,-26 44,-16 43,-7 C42,-3 38,-1 33,-1 L28,-2 C16,-8 -32,-8 -47,-2 Z" fill={`url(#${uid}-crown)`} />
+        <path d="M27,-32 C36,-26 42,-17 43,-7 C42,-3 38,-1 33,-1 L28,-2 C30,-12 29,-23 27,-32 Z" fill="#8F1220" opacity=".45" />
+        <path d="M-8,-39 C6,-36 18,-31 25,-23" fill="none" stroke="#7F1D1D" strokeWidth="2" opacity=".35" strokeLinecap="round" />
+        <ellipse cx="-22" cy="-24" rx="15" ry="7.5" fill="#FFFFFF" opacity=".16" transform="rotate(-22 -22 -24)" />
+        <path d="M-52,-8 Q0,2 52,-8 L52,2 Q0,12 -52,2 Z" fill={`url(#${uid}-brim)`} />
+        {Array.from({ length: 14 }, (_, i) => -45 + i * 7).map(x => (
+          <circle key={x} cx={x} cy="5" r="6.4" fill={`url(#${uid}-brim)`} />
+        ))}
+        <path d="M-52,3 Q0,13 52,3 L52,6 Q0,16 -52,6 Z" fill="#1E1036" opacity=".10" />
+        <ellipse cx="45" cy="10" rx="8" ry="2.6" fill="#1E1036" opacity=".16" />
+        <circle cx="45" cy="0" r="8.6" fill={`url(#${uid}-pom)`} />
+        <circle cx="38.5" cy="-4" r="5.2" fill={`url(#${uid}-pom)`} />
+        <circle cx="50.5" cy="-5" r="5.2" fill={`url(#${uid}-pom)`} />
+        <circle cx="42" cy="5" r="5.2" fill={`url(#${uid}-pom)`} />
+        <circle cx="49" cy="4" r="4.6" fill={`url(#${uid}-pom)`} />
       </g>
-    </svg>
-  )
-  if (season === 'summer') return (
-    <svg aria-hidden="true" viewBox="0 0 100 100" style={common}>
-      <rect x="24" y="34" width="22" height="14" rx="6" fill="#1E1036" />
-      <rect x="54" y="34" width="22" height="14" rx="6" fill="#1E1036" />
-      <path d="M46 39 Q50 36 54 39" stroke="#1E1036" strokeWidth="3.4" fill="none" strokeLinecap="round" />
-      <path d="M28 38 l6 6 M58 38 l6 6" stroke="#7DD3FC" strokeWidth="2.4" strokeLinecap="round" />
-    </svg>
-  )
+    )
+  } else if (season === 'autumn') {
+    const body = 'M-49,6 C-51,-18 -29,-38 0,-38 C29,-38 51,-18 49,6 Q42,11 33,8 Q24,12 16,9 Q8,12 0,10 Q-8,12 -16,9 Q-24,12 -33,8 Q-42,11 -49,6 Z'
+    piece = (
+      <g style={seat(head.cx, head.y + 3, head.tilt, head.w / 100)}>
+        <ellipse cx="0" cy="10" rx="45" ry="7" fill={`url(#${uid}-shadow)`} />
+        <clipPath id={`${uid}-pumpclip`}><path d={body} /></clipPath>
+        <path d={body} fill={`url(#${uid}-pumpkin)`} />
+        <g clipPath={`url(#${uid}-pumpclip)`}>
+          {[-25, -8, 8, 25].map(x => (
+            <path key={`r${x}`} d={`M${x},-35 Q${x * 1.2},-14 ${x},5`} fill="none" stroke="#FDBA74" strokeWidth="3.4" opacity=".5" strokeLinecap="round" />
+          ))}
+          {[-33, -17, 0, 17, 33].map(x => (
+            <path key={`g${x}`} d={`M${x},-36 Q${x * 1.22},-14 ${x},6`} fill="none" stroke="#9A3412" strokeWidth="3" opacity=".45" strokeLinecap="round" />
+          ))}
+        </g>
+        <ellipse cx="-17" cy="-24" rx="14" ry="6.5" fill="#FFFFFF" opacity=".2" transform="rotate(-18 -17 -24)" />
+        <path d="M-49,6 Q-42,11 -33,8 Q-24,12 -16,9 Q-8,12 0,10 Q8,12 16,9 Q24,12 33,8 Q42,11 49,6 L49,9 Q42,14 33,11 Q24,15 16,12 Q8,15 0,13 Q-8,15 -16,12 Q-24,15 -33,11 Q-42,14 -49,9 Z" fill="#7C2D12" opacity=".3" />
+        <path d="M-4,-37 C-3,-45 2,-50 8,-50 C4,-47 3,-42 4,-37 Z" fill="#65A30D" />
+        <path d="M8,-49 C15,-53 23,-50 24,-43 C18,-42 11,-44 8,-49 Z" fill="#84CC16" />
+        <path d="M8,-49 C15,-53 23,-50 24,-43" fill="none" stroke="#3F6212" strokeWidth="1.4" opacity=".6" />
+      </g>
+    )
+  } else if (season === 'spring') {
+    piece = (
+      <g style={seat(head.fx, head.fy, 12, head.fs)}>
+        <ellipse cx="1" cy="13" rx="13" ry="3.4" fill="#1E1036" opacity=".18" />
+        <path d="M-2,8 C-10,14 -16,13 -19,8 C-14,4 -7,4 -2,8 Z" fill="#16A34A" />
+        <path d="M3,9 C9,15 15,15 18,11 C13,6 7,6 3,9 Z" fill="#22C55E" />
+        {[0, 60, 120, 180, 240, 300].map(a => (
+          <ellipse key={`b${a}`} cx="0" cy="-9" rx="5.4" ry="9" fill="#BE185D" opacity=".5" transform={`rotate(${a + 30})`} />
+        ))}
+        {[0, 60, 120, 180, 240, 300].map(a => (
+          <ellipse key={`p${a}`} cx="0" cy="-9" rx="5.4" ry="9" fill={`url(#${uid}-petal)`} transform={`rotate(${a})`} />
+        ))}
+        <circle r="5.2" fill={`url(#${uid}-fcentre)`} />
+        <circle cx="-1.5" cy="-1.5" r="1.6" fill="#FFF7D6" opacity=".8" />
+      </g>
+    )
+  } else {
+    const { lx, rx, ey, gw: w, gh: h } = head
+    const mid = (lx + rx) / 2
+    const half = (rx - lx) / 2
+    const lens = (cx, cy) => (
+      <>
+        <rect x={cx - w / 2} y={cy - h / 2} width={w} height={h} rx={h * 0.42} fill={`url(#${uid}-lens)`} stroke="#8035D5" strokeWidth="2.6" />
+        <path d={`M${cx - w * 0.28},${cy + h * 0.28} L${cx - w * 0.02},${cy - h * 0.3}`} stroke="#BAE6FD" strokeWidth="2.6" strokeLinecap="round" opacity=".55" />
+        <path d={`M${cx + w * 0.08},${cy + h * 0.3} L${cx + w * 0.26},${cy - h * 0.28}`} stroke="#BAE6FD" strokeWidth="1.8" strokeLinecap="round" opacity=".35" />
+      </>
+    )
+    piece = (
+      <g style={seat(mid, ey, 0, 1)}>
+        <ellipse cx="0" cy={h * 0.62} rx={half + w * 0.4} ry="3" fill="#1E1036" opacity=".22" />
+        <path d={`M${-half - w / 2},-2 L${-half - w / 2 - 13},3`} stroke="#5B21A6" strokeWidth="3.4" strokeLinecap="round" />
+        <path d={`M${half + w / 2},-3 L${half + w / 2 + 5},0`} stroke="#5B21A6" strokeWidth="3.4" strokeLinecap="round" />
+        {lens(-half, 0)}
+        {lens(half, -2)}
+        <path d={`M${-half + w / 2},-3 Q0,-8 ${half - w / 2},-5`} fill="none" stroke="#5B21A6" strokeWidth="3.4" strokeLinecap="round" />
+      </g>
+    )
+  }
+
   return (
-    <svg aria-hidden="true" viewBox="0 0 100 100" style={common}>
-      <path d="M28 26 Q30 10 50 10 Q70 10 72 26 Q60 31 50 31 Q40 31 28 26Z" fill="#EA580C" />
-      <path d="M38 13 Q40 21 38 29 M50 11 Q51 20 50 30 M62 13 Q60 21 62 29" stroke="#C2410C" strokeWidth="2" fill="none" />
-      <path d="M50 10 Q52 4 57 3" stroke="#16A34A" strokeWidth="3.4" fill="none" strokeLinecap="round" />
+    <svg aria-hidden="true" data-testid="orbit-accessory" data-season={season} viewBox="0 0 100 100"
+      style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none', overflow: 'visible' }}>
+      {defs}
+      {piece}
     </svg>
   )
 }
@@ -387,8 +505,10 @@ export default function OrbitPlayCorner({ today, sessionsToday = 0, birthdaysThi
         <div style={{ display: 'flex', gap: 14, alignItems: 'flex-start', marginTop: 12, minWidth: 0 }}>
           {showOrbit && (
             <div style={{ position: 'relative', width: isMobile ? 76 : 96, height: isMobile ? 76 : 96, flexShrink: 0 }}>
-              <Orbit mood={mood} size={isMobile ? 76 : 96} />
-              <OrbitAccessory season={season} />
+              <Orbit mood={mood} size={isMobile ? 76 : 96}
+                accessory={(m, placeholder) => (
+                  <OrbitAccessory season={season} mood={m} placeholder={placeholder} animate={!calmMode} />
+                )} />
             </div>
           )}
           <div style={{ minWidth: 0, flex: 1 }}>

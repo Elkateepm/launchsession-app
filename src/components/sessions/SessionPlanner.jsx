@@ -30,6 +30,7 @@ import { countRegister, countsBySession, loadRegisterRows } from '../../lib/sess
 import { headcountTotal, loadHeadcounts } from '../../lib/headcount'
 import { Share2 } from 'lucide-react'
 import ShareSessionSheet from './share/ShareSessionSheet'
+import SessionCardPreview, { useCardLogo } from './share/SessionCardPreview'
 
 const SESSION_TYPES = [
   { key: 'activity',  label: 'Activity',  icon: '🏃', color: '#1B9AAA' },
@@ -974,7 +975,7 @@ function ShareButton({ session, onShare, compact = false }) {
   </button>
 }
 
-function SessionRowCard({ s, onShare, status, counts, volCount, hasReflection, issues, project, onOpenProject, isMobile, onView, onEdit, onDelete, onDuplicate, onSaveTemplate, onVolunteers, onReflect, onOpenRegister, primary, brandGradient, hasRiskAssessment, requests, names, userId, onRequestsChanged, onPlan, onAskFeedback, onReport, staffNames = [], volunteerNames = [], canEditPeople, canEditAfter, onPeople }) {
+function SessionRowCard({ s, org, logo, compact, onShare, status, counts, volCount, hasReflection, issues, project, onOpenProject, isMobile, onView, onEdit, onDelete, onDuplicate, onSaveTemplate, onVolunteers, onReflect, onOpenRegister, primary, brandGradient, hasRiskAssessment, requests, names, userId, onRequestsChanged, onPlan, onAskFeedback, onReport, staffNames = [], volunteerNames = [], canEditPeople, canEditAfter, onPeople }) {
   const [menuOpen, setMenuOpen] = useState(false)
   const terms = useTerms()
   const past = status === 'completed' || status === 'review'
@@ -990,7 +991,14 @@ function SessionRowCard({ s, onShare, status, counts, volCount, hasReflection, i
   // none, then its report. The register stays one tap away under Details.
   const action = status === 'draft' ? onEdit : past && !hasReflection ? onReflect : past && onReport ? onReport : onOpenRegister
   const actionLabel = status === 'draft' ? 'Continue planning' : past && !hasReflection ? 'Add reflection' : past && onReport ? 'Session report' : past ? 'View register' : 'Open register'
-  return <article style={{ position: 'relative', background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, padding: isMobile ? 16 : 20, marginBottom: 12 }}>
+  const widePreview = onShare && !compact
+  const controls = (
+    <div style={{ display: 'flex', flexShrink: 0, flexDirection: widePreview ? 'row-reverse' : 'column', alignItems: widePreview ? 'flex-start' : 'flex-end', gap: widePreview ? 16 : 2 }}>
+      <div style={{ position: 'relative' }}><button aria-label={`Actions for ${s.title}`} aria-expanded={menuOpen} onClick={() => setMenuOpen(v => !v)} style={{ ...flowButton, width: 44, padding: 0, border: 0, fontSize: 18 }}>•••</button>{menuOpen && <CardMenu status={status} onClose={() => setMenuOpen(false)} onView={onView} onEdit={onEdit} onDuplicate={onDuplicate} onDelete={onDelete} onSaveTemplate={onSaveTemplate} onAskFeedback={onAskFeedback} onReport={onReport} />}</div>
+      {onShare && <SessionCardPreview org={org} logo={logo} session={s} phase={past ? 'completed' : status} compact={compact} onShare={onShare} />}
+    </div>
+  )
+  const details = <div style={{ flex: 1, minWidth: 0 }}>
     <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
       {!isMobile && <div style={{ width: 58, flexShrink: 0, background: 'var(--org-a10)', border: '1px solid var(--org-a20)', borderRadius: 10, padding: '12px 0', textAlign: 'center', boxSizing: 'border-box' }}><div style={{ fontSize: 11, fontWeight: 800, color: 'var(--org-ink)', textTransform: 'uppercase' }}>{s.session_date ? format(parseISO(s.session_date), 'MMM') : 'Date'}</div><strong style={{ display: 'block', fontSize: 22, color: 'var(--text)' }}>{s.session_date ? format(parseISO(s.session_date), 'dd') : '—'}</strong></div>}
       <div style={{ flex: 1, minWidth: 0 }}><span style={{ display: 'inline-flex', fontSize: 11, fontWeight: 800, color: tone.color, background: tone.bg, borderRadius: 6, padding: '4px 7px', marginBottom: 5 }}>{labels[status]}</span>
@@ -999,7 +1007,7 @@ function SessionRowCard({ s, onShare, status, counts, volCount, hasReflection, i
         {s.location && <div style={{ fontSize: 13, color: 'var(--text3)', marginTop: 3, overflowWrap: 'anywhere' }}><Icon name="📍" /> {s.location}</div>}
         {project && <button onClick={() => onOpenProject(project)} style={{ ...flowButton, border: 0, background: 'none', color: 'var(--org-ink)', padding: '6px 0', textAlign: 'left', fontSize: 12 }}>{project.name}{s.project_day_number ? ` · Day ${s.project_day_number}` : ''} →</button>}
       </div>
-      <div style={{ position: 'relative', flexShrink: 0 }}><button aria-label={`Actions for ${s.title}`} aria-expanded={menuOpen} onClick={() => setMenuOpen(v => !v)} style={{ ...flowButton, width: 44, padding: 0, border: 0, fontSize: 18 }}>•••</button>{menuOpen && <CardMenu status={status} onClose={() => setMenuOpen(false)} onView={onView} onEdit={onEdit} onDuplicate={onDuplicate} onDelete={onDelete} onSaveTemplate={onSaveTemplate} onAskFeedback={onAskFeedback} onReport={onReport} />}</div>
+      {!widePreview && controls}
     </div>
     {onPeople ? <PeopleStrip isMobile={isMobile} canEdit={status !== 'cancelled' && (past ? canEditAfter : canEditPeople)} past={past} onOpen={onPeople}
       {...(() => { const t = youngTile({ count: { total: counts?.total || 0, signedIn: counts?.signedIn || 0, counted: counts?.counted || 0 }, walkIn: !!s.allow_walk_ins, phase: status === 'live' ? 'live' : past ? 'past' : 'upcoming', terms }); return { youngCount: t.value, youngLabel: t.label } })()}
@@ -1010,6 +1018,10 @@ function SessionRowCard({ s, onShare, status, counts, volCount, hasReflection, i
     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: issues?.length || needsVols || s.risk_assessment_required ? 12 : 0 }}>{(issues || []).map((issue, i) => <span key={i} style={{ fontSize: 12, color: (REVIEW_TONES[issue.kind] || REVIEW_TONES.admin).color, background: (REVIEW_TONES[issue.kind] || REVIEW_TONES.admin).bg, padding: '5px 8px', borderRadius: 6 }}>{issue.label}</span>)}{!past && needsVols && <StatusPill tone="amber">{s.volunteer_limit - volCount} {s.volunteer_limit - volCount === 1 ? 'volunteer' : 'volunteers'} needed</StatusPill>}{!past && s.risk_assessment_required && !hasRiskAssessment && <StatusPill tone="amber">Risk assessment needed</StatusPill>}</div>
     {!past && status !== 'cancelled' && <VolunteerRequestStrip session={s} requests={requests} names={names} userId={userId} onChanged={onRequestsChanged} full={!!s.volunteer_limit && volCount >= s.volunteer_limit} />}
     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{status !== 'cancelled' && <button onClick={action} style={{ ...flowButton, flex: isMobile ? '1 1 auto' : undefined, background: brandGradient || primary, borderColor: 'transparent', color: '#fff' }}>{actionLabel} →</button>}{onPlan && status !== 'cancelled' && (() => { const p = planSummary(s); return (p.count || !past) ? <button onClick={onPlan} aria-label={p.count ? `Session plan for ${s.title}: ${p.count} activities` : `Build a plan for ${s.title}`} style={flowButton}><Icon name="📋" /> {p.count ? `Plan · ${p.count}` : 'Build plan'}</button> : null })()}{past && onAskFeedback && status !== 'cancelled' && <button onClick={onAskFeedback} aria-label={`Ask the people at ${s.title} how it went`} style={flowButton}><Icon name="📤" /> Ask how it went</button>}<button onClick={onView} aria-label={`View ${terms.session} details for ${s.title}`} style={flowButton}>Details</button><ShareButton session={s} onShare={onShare} />{!isMobile && !past && needsVols && <button onClick={onVolunteers} style={flowButton}>Assign volunteers</button>}</div>
+  </div>
+  return <article style={{ position: 'relative', display: 'flex', gap: 24, background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, padding: isMobile ? 16 : 20, marginBottom: 12 }}>
+    {details}
+    {widePreview && controls}
   </article>
 }
 
@@ -1059,6 +1071,8 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
   const bubbleDefs = normaliseBubbleDefs(orgGroups)
   const isMobile = useIsMobile()
   const { isTablet } = useBreakpoint()
+  // Leave room for the sidebar and all three people tiles before giving the poster a column.
+  const compactPreview = useIsMobile(1180)
 
   const [sessions, setSessions] = useState([])
   const [volCounts, setVolCounts] = useState({})
@@ -1081,6 +1095,7 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
   // Match Home's Share today access. Resolve from the current organisation's
   // rows so a refreshed or cancelled session cannot leave a stale card open.
   const shareSession = ['owner', 'admin', 'manager', 'staff'].includes(userRole) ? setSharingId : null
+  const cardLogo = useCardLogo(shareSession && (org?.logo_url || org?.icon_url))
   const sharing = shareSession && sharingId && sessions.find(s => s.id === sharingId && s.org_id === orgId)
   const [loading, setLoading] = useState(true)
   const [view, setView] = useState(preferences.view || 'list') // 'list' | 'week' | 'form' | 'wizard'
@@ -1797,7 +1812,10 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
                 </div>
                 {g.items.map(s => (
                   <SessionRowCard
-                    onShare={shareSession}
+                    org={org}
+                    logo={cardLogo}
+                    compact={compactPreview}
+                    onShare={s.org_id === orgId ? shareSession : null}
                     key={s.id}
                     s={s}
                     status={tab === 'needs_review' ? 'review' : sessionPhase(s, clock)} primary={primary} brandGradient={brand.gradient} hasRiskAssessment={!!raSessions[s.id]}
@@ -2029,7 +2047,7 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
           past={['completed', 'review'].includes(sessionPhase(peopleSheet.session, clock)) || !!peopleSheet.session.closed_at}
           onClose={() => setPeopleSheet(null)} onChanged={loadData} />
       )}
-      {sharing && <ShareSessionSheet key={sharing.id} org={org} session={sharing} phase={sessionPhase(sharing, clock)} onClose={() => setSharingId(null)} />}
+      {sharing && <ShareSessionSheet key={sharing.id} org={org} logo={cardLogo} session={sharing} phase={sessionPhase(sharing, clock)} onClose={() => setSharingId(null)} />}
       {reportingSession && (
         <SessionReport
           org={org}
