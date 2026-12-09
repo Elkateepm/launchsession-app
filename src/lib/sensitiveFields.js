@@ -11,6 +11,11 @@
 //   personal_details -- date of birth, address, family and emergency contacts,
 //                       demographics, school, consents, registrations,
 //                       volunteer applications, colleagues' private details
+//   collection       -- who may collect (the list and the parent's name), why
+//                       collection is restricted, and
+//                       whether they may go home alone: open to Personal
+//                       details OR Registers, so whoever runs a register can
+//                       sign a young person out safely
 //
 // Owners and admins always see both; staff only once an admin opens them in
 // Settings -> Team access.
@@ -22,7 +27,7 @@ export const ASK_ADMIN = 'Ask an admin for access'
 
 /** Which kinds of information the database blanked on this row. */
 export function hiddenOn(row) {
-  return { medical: !!row?.medical_hidden, details: !!row?.details_hidden }
+  return { medical: !!row?.medical_hidden, details: !!row?.details_hidden, collection: !!row?.collection_hidden }
 }
 
 /** True when any row in the list came back with this kind blanked. */
@@ -64,19 +69,24 @@ export function lockMessage({ medical = false, details = false } = {}) {
 
 /** Leave out the fields a record hid, so saving never sends a blank over them. */
 export function withoutHidden(patch, row, maskedColumns) {
-  const { medical, details } = hiddenOn(row)
-  const drop = new Set([...(medical ? maskedColumns.medical : []), ...(details ? maskedColumns.details : [])])
+  const { medical, details, collection } = hiddenOn(row)
+  const drop = new Set([
+    ...(medical ? maskedColumns.medical : []),
+    ...(details ? maskedColumns.details : []),
+    ...(collection ? (maskedColumns.collection || []) : []),
+  ])
   return Object.fromEntries(Object.entries(patch || {}).filter(([key]) => !drop.has(key)))
 }
 
-// Mirrors public.children_masked_columns() in the database.
+// Mirrors public.children_masked_columns() in the database (latest definition:
+// 20261209190000_register_collection_fields.sql).
 export const CHILD_MASKED_COLUMNS = {
   medical: ['allergies', 'medical_notes', 'sen', 'has_epipen', 'has_asthma', 'has_diabetes', 'takes_medication',
     'medication_details', 'has_behaviour_plan', 'has_medication', 'behaviour_plan_notes', 'disability'],
-  details: ['date_of_birth', 'emergency_contact_name', 'emergency_contact_phone', 'parent_name', 'parent_phone',
-    'travel_consent', 'school', 'notes', 'collection_contacts', 'collection_restriction_note', 'parent_email',
-    'gender', 'pronouns', 'ethnicity', 'first_language', 'religion', 'address', 'postcode', 'free_school_meals',
-    'young_carer', 'looked_after'],
+  details: ['date_of_birth', 'emergency_contact_name', 'emergency_contact_phone', 'parent_phone',
+    'school', 'notes', 'parent_email', 'gender', 'pronouns', 'ethnicity', 'first_language', 'religion', 'address',
+    'postcode', 'free_school_meals', 'young_carer', 'looked_after'],
+  collection: ['parent_name', 'travel_consent', 'collection_contacts', 'collection_restriction_note'],
 }
 
 // The private details kept off user_profiles (member_private_details).

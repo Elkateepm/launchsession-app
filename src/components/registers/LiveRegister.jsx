@@ -860,6 +860,12 @@ function SignOutSheet({ child, onClose, onConfirm, identityCheckRequired }) {
     <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', zIndex: 10300, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }} onClick={onClose}>
       <div style={{ background: 'var(--surface)', borderRadius: '20px 20px 0 0', width: '100%', maxWidth: 480, padding: 20, maxHeight: '80dvh', overflowY: 'auto' }} onClick={e => e.stopPropagation()}>
         <div style={{ fontSize: 15, fontWeight: 800, marginBottom: 14 }}>Who is {child.first_name} leaving with?</div>
+        {child.collection_restricted && (
+          <div role="alert" style={{ marginBottom: 12, padding: '10px 12px', borderRadius: 10, background: 'var(--danger-bg, #FEF2F2)', color: 'var(--danger-text, #B91C1C)', fontSize: 12.5, fontWeight: 700 }}>
+            ⚠ Collection restricted{child.collection_restriction_note ? `: ${child.collection_restriction_note}` : child.collection_hidden ? ': check with an admin before they leave' : ''}
+          </div>
+        )}
+        {child.travel_consent === true && <div style={{ marginBottom: 12, fontSize: 12, color: 'var(--ok-text)', fontWeight: 700 }}>Can travel home alone</div>}
         {contacts.length > 0 && (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}>
             {contacts.map((c, i) => (

@@ -15,7 +15,8 @@ showing "Ask an admin for access" where something is hidden.
 |---|---|
 | `safeguarding` | Concerns, cases, case notes and chronology, safeguarding documents, accidents and injuries |
 | `medical_alerts` | Allergies, medication, EpiPen, asthma, diabetes, SEND, disability and behaviour plans on young people's records; the Medical Alerts page |
-| `personal_details` (**new**) | Young people's date of birth, address, postcode, parent and emergency contacts, collection contacts, school, notes, gender, pronouns, ethnicity, religion, first language, free school meals, young carer, looked after, travel consent; consents; registration requests; volunteer applications; colleagues' and volunteers' private details |
+| `personal_details` (**new**) | Young people's date of birth, address, postcode, parent phone and email, emergency contacts, school, notes, gender, pronouns, ethnicity, religion, first language, free school meals, young carer, looked after; consents; registration requests; volunteer applications; colleagues' and volunteers' private details |
+| `personal_details` **or** `registers` | What the sign-out step needs: the parent or carer's name, collection contacts, the collection restriction note, travel consent (`20261209190000_register_collection_fields`) |
 | `payments` | Charges, transactions, bank details, payment accounts |
 | `fundraising` | Donations, donors, Gift Aid (donor details stay admin-only at every level) |
 | `hr` | Staff records, compliance, training, supervision, absence, HR documents |

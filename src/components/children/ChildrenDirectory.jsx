@@ -426,8 +426,8 @@ function ChildProfile({ child, siblings = [], onOpenChild, org, session, primary
         </div>
         <div style={{ background: 'var(--ok-bg)', border: '1px solid var(--ok-border)', borderRadius: 12, padding: 12 }}>
           <div style={{ fontSize: 11.5, fontWeight: 800, color: 'var(--ok-text)', marginBottom: 6 }}><Icon name="🚗" /> Collection / Travel</div>
-          {detailsHidden ? <AskAdminLock compact /> : <div style={{ fontSize: 11.5, color: 'var(--ok-text)' }}>{child.travel_consent ? 'Can travel home' : 'Must be collected'}</div>}
-          {child.collection_restricted && <div style={{ fontSize: 11, color: 'var(--danger-text)', marginTop: 4, fontWeight: 700 }}>⚠ Collection restricted{child.collection_restriction_note ? `: ${child.collection_restriction_note}` : detailsHidden ? ' — check with an admin before they leave' : ''}</div>}
+          {child.collection_hidden ? <AskAdminLock compact /> : <div style={{ fontSize: 11.5, color: 'var(--ok-text)' }}>{child.travel_consent ? 'Can travel home' : 'Must be collected'}</div>}
+          {child.collection_restricted && <div style={{ fontSize: 11, color: 'var(--danger-text)', marginTop: 4, fontWeight: 700 }}>⚠ Collection restricted{child.collection_restriction_note ? `: ${child.collection_restriction_note}` : child.collection_hidden ? ' — check with an admin before they leave' : ''}</div>}
         </div>
       </div>
 

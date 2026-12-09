@@ -287,11 +287,14 @@ function EditChildForm({ child, onSaved }) {
       </FormSection>
       </>}
 
-      {!child.details_hidden && <>
-      {/* Travel */}
+      {/* Travel: open to whoever runs registers, so they can sign out safely */}
+      {!child.collection_hidden && (
       <FormSection icon="🚶" title="Travel Consent" color="#D97706">
         <FormCheck label="This child has consent to travel home alone" value={form.travel_consent} onChange={v => set('travel_consent', v)} />
       </FormSection>
+      )}
+
+      {!child.details_hidden && <>
 
       {/* Emergency Contact */}
       <FormSection icon="📞" title="Emergency Contact" color="#7C3AED">
