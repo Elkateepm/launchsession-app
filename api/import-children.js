@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js'
 import { refuseIfReadOnly } from '../src/server/orgLock.js'
+import { newChildRows } from '../src/server/childImportRows.js'
 
 // Columns a CSV import is allowed to write.
 //
@@ -73,11 +74,28 @@ export default async function handler(req, res) {
   }
   if (clean.length === 0) return res.status(400).json({ error: 'No rows had both a first and last name.' })
 
-  const { data, error } = await adminClient
-    .from('children')
-    .upsert(clean, { onConflict: 'org_id,first_name,last_name', ignoreDuplicates: true })
-    .select('id')
+  // children is a view now (it hides medical and personal fields from people
+  // not allowed them), and a view cannot take ON CONFLICT. Skip the names
+  // already on record first -- the same rule the upsert's ignoreDuplicates
+  // applied -- then insert the rest.
+  // Looked up by first name, in chunks, so neither the URL nor the API's row
+  // cap can cut the list short.
+  const existing = []
+  const firstNames = [...new Set(clean.map(r => r.first_name))]
+  for (let i = 0; i < firstNames.length; i += 100) {
+    const { data: found, error: readError } = await adminClient
+      .from('children').select('first_name, last_name').eq('org_id', org_id).in('first_name', firstNames.slice(i, i + 100))
+    if (readError) return res.status(500).json({ error: readError.message })
+    existing.push(...(found || []))
+  }
+  const fresh = newChildRows(clean, existing)
 
-  if (error) return res.status(500).json({ error: error.message })
-  return res.status(200).json({ inserted: data?.length || 0, skipped: records.length - clean.length })
+  let data = []
+  if (fresh.length) {
+    const result = await adminClient.from('children').insert(fresh).select('id')
+    if (result.error) return res.status(500).json({ error: result.error.message })
+    data = result.data || []
+  }
+  return res.status(200).json({ inserted: data.length, skipped: records.length - clean.length })
 }
+

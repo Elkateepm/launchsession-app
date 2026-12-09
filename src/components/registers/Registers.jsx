@@ -20,6 +20,8 @@ import shrinkImage from '../../lib/shrinkImage'
 import { uploadChildPhoto } from '../../lib/childPhoto'
 import Icon from '../../lib/icons'
 import { withAlpha } from '../../lib/withAlpha'
+import AskAdminLock from '../shared/AskAdminLock'
+import { withoutHidden, CHILD_MASKED_COLUMNS, lockMessage } from '../../lib/sensitiveFields'
 
 const DEFAULT_BUBBLES = [
   { key: 'red',    label: 'Red',    color: '#E53935', dark: '#B71C1C' },
@@ -213,7 +215,8 @@ function EditChildForm({ child, onSaved }) {
 
   const handleSave = async () => {
     setSaving(true)
-    await supabase.from('children').update({
+    // Fields hidden from this person stay as stored: never send a blank over them.
+    await supabase.from('children').update(withoutHidden({
       first_name: form.first_name.trim(), last_name: form.last_name.trim(),
       date_of_birth: form.date_of_birth || null, group_name: form.group_name || null,
       school: form.school || null,
@@ -226,7 +229,7 @@ function EditChildForm({ child, onSaved }) {
       emergency_contact_name: form.emergency_contact_name || null,
       emergency_contact_phone: form.emergency_contact_phone || null,
       parent_name: form.parent_name || null, parent_phone: form.parent_phone || null,
-    }).eq('id', child.id)
+    }, child, CHILD_MASKED_COLUMNS)).eq('id', child.id)
     setSaving(false)
     onSaved()
   }
@@ -239,12 +242,20 @@ function EditChildForm({ child, onSaved }) {
         <div><label style={lb}>Last Name *</label><input style={fi} value={form.last_name} onChange={e => set('last_name', e.target.value)} /></div>
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) minmax(0,1fr)', gap: 8, marginBottom: 10 }}>
-        <div><label style={lb}>Date of Birth</label><input style={fi} type="date" value={form.date_of_birth} onChange={e => set('date_of_birth', e.target.value)} /></div>
+        {child.details_hidden ? <div style={{ alignSelf: 'end' }}><AskAdminLock compact>Date of birth hidden</AskAdminLock></div>
+          : <div><label style={lb}>Date of Birth</label><input style={fi} type="date" value={form.date_of_birth} onChange={e => set('date_of_birth', e.target.value)} /></div>}
         <div><label style={lb}>Group</label><input style={fi} value={form.group_name} onChange={e => set('group_name', e.target.value)} placeholder="e.g. Blues" /></div>
       </div>
-      <div style={{ marginBottom: 10 }}><label style={lb}>School</label><input style={fi} value={form.school} onChange={e => set('school', e.target.value)} placeholder="e.g. Ark Burlington Danes" /></div>
+      {!child.details_hidden && <div style={{ marginBottom: 10 }}><label style={lb}>School</label><input style={fi} value={form.school} onChange={e => set('school', e.target.value)} placeholder="e.g. Ark Burlington Danes" /></div>}
+
+      {(child.medical_hidden || child.details_hidden) && (
+        <AskAdminLock title="Some details are hidden from you" style={{ marginBottom: 10 }}>
+          {lockMessage({ medical: !!child.medical_hidden, details: !!child.details_hidden })} Saving here leaves them as they are.
+        </AskAdminLock>
+      )}
 
       {/* Medical */}
+      {!child.medical_hidden && <>
       <FormSection icon="⚕️" title="Medical Conditions" color="#0891B2">
         <FormCheck label="Asthma" value={form.has_asthma} onChange={v => set('has_asthma', v)} />
         <FormCheck label="Diabetes" value={form.has_diabetes} onChange={v => set('has_diabetes', v)} />
@@ -274,7 +285,9 @@ function EditChildForm({ child, onSaved }) {
           </div>
         )}
       </FormSection>
+      </>}
 
+      {!child.details_hidden && <>
       {/* Travel */}
       <FormSection icon="🚶" title="Travel Consent" color="#D97706">
         <FormCheck label="This child has consent to travel home alone" value={form.travel_consent} onChange={v => set('travel_consent', v)} />
@@ -295,6 +308,7 @@ function EditChildForm({ child, onSaved }) {
           <div><label style={lb}>Parent Phone</label><input style={fi} type="tel" value={form.parent_phone} onChange={e => set('parent_phone', e.target.value)} placeholder="07700 900 000" /></div>
         </div>
       </FormSection>
+      </>}
 
       <button onClick={handleSave} disabled={saving} style={{ width: '100%', padding: '13px', borderRadius: 12, border: 'none', background: saving ? 'var(--text-faint)' : '#111', color: '#fff', fontWeight: 800, fontSize: 14, cursor: saving ? 'default' : 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
         {saving ? 'Saving...' : '⊙ Save Changes'}
@@ -1061,7 +1075,7 @@ function ChildDrawer({ child, status, attendanceRecord, bubble, bubbles = [], on
 
   const name = `${child.first_name} ${child.last_name}`
   const initials = `${child.first_name[0]}${child.last_name[0]}`
-  const age = child.date_of_birth ? Math.floor((new Date() - new Date(child.date_of_birth)) / (365.25 * 24 * 60 * 60 * 1000)) : null
+  const age = child.date_of_birth ? Math.floor((new Date() - new Date(child.date_of_birth)) / (365.25 * 24 * 60 * 60 * 1000)) : (Number.isInteger(child.age_years) ? child.age_years : null)
   const signedInTime = attendanceRecord?.signed_in_at ? format(new Date(attendanceRecord.signed_in_at), 'HH:mm') : null
   const signedOutTime = attendanceRecord?.signed_out_at ? format(new Date(attendanceRecord.signed_out_at), 'HH:mm') : null
   const bColor = bubble?.color || primary || '#1B9AAA'
@@ -1249,7 +1263,9 @@ function ChildDrawer({ child, status, attendanceRecord, bubble, bubbles = [], on
 
           {/* ── MEDICAL — the one thing allowed to shout ── */}
           <div style={{ padding: '0 24px' }}>
-            {hasMedical ? (
+            {child.medical_hidden ? (
+              <AskAdminLock title="Medical information is hidden from you">{lockMessage({ medical: true })}</AskAdminLock>
+            ) : hasMedical ? (
               <div style={{ background: 'var(--warn-bg)', border: '1px solid var(--warn-border)', borderRadius: 14, padding: '13px 15px' }}>
                 <div style={{ fontSize: 12.5, fontWeight: 800, color: 'var(--warn-text)', display: 'flex', alignItems: 'center', gap: 6, marginBottom: medicalTags.length ? 9 : 4 }}>
                   <span aria-hidden="true"><Icon name="⚠" /></span> Medical information

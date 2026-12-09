@@ -30,6 +30,12 @@ export async function linkVolunteerRecord(adminClient, { applicationId, orgId, u
       .select('org_id, role, phone, date_of_birth, emergency_contact_name, emergency_contact_phone, skills')
       .eq('id', userId).maybeSingle()
     if (!profile || profile.org_id !== orgId || profile.role !== 'volunteer') return false
+    // Date of birth and emergency contacts are kept in member_private_details,
+    // never on the profile row; read them there so nothing typed is overwritten.
+    const { data: kept } = await adminClient.from('member_private_details')
+      .select('date_of_birth, emergency_contact_name, emergency_contact_phone')
+      .eq('user_id', userId).maybeSingle()
+    if (kept) for (const key of ['date_of_birth', 'emergency_contact_name', 'emergency_contact_phone']) profile[key] = profile[key] || kept[key]
     const fill = {}
     if (!profile.phone && app.phone) fill.phone = app.phone
     if (!profile.date_of_birth && app.dob) fill.date_of_birth = app.dob

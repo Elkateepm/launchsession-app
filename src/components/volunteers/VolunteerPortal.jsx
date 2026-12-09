@@ -4,6 +4,7 @@ import { useSafeguardingPolicy } from '../policies/useSafeguardingPolicy'
 import { openPolicy } from '../../lib/policies'
 import { motion, AnimatePresence } from 'framer-motion'
 import { supabase } from '../../lib/supabase'
+import { withPrivate, saveProfileAndPrivate } from '../../lib/memberPrivate'
 import { requestPasswordReset } from '../../lib/passwordReset'
 import { useRealtimeTable } from '../../lib/useRealtimeTable'
 import { useCoalescedReload } from '../../lib/coalescedReload'
@@ -134,7 +135,8 @@ function OnboardingWizard({ user, org, onComplete }) {
   async function finish() {
     setSaving(true)
     const full_name = `${f.first_name} ${f.last_name}`.trim()
-    await supabase.from('user_profiles').update({
+    // Private details go to member_private_details (see lib/memberPrivate).
+    await saveProfileAndPrivate(user.id, {
       first_name: f.first_name, last_name: f.last_name, full_name,
       preferred_name: f.preferred_name, phone: f.phone, date_of_birth: f.date_of_birth||null,
       photo_url: photoPath || null,
@@ -151,7 +153,7 @@ function OnboardingWizard({ user, org, onComplete }) {
       preferred_contact: f.preferred_contact, notification_prefs: f.notification_prefs,
       agreements: f.agreements, signature: f.signature, signed_at: new Date().toISOString(),
       profile_setup_complete: true, onboarding_step: 12,
-    }).eq('id', user.id)
+    })
     setSaving(false)
     onComplete()
   }
@@ -429,7 +431,8 @@ export default function VolunteerPortal() {
       setAuthUser(null); setView('login'); setError(SUSPENDED_MESSAGE)
       return
     }
-    const {data:p} = await supabase.from('user_profiles').select('*').eq('id',authUser.id).eq('org_id',org.id).single()
+    const {data:own} = await supabase.from('user_profiles').select('*').eq('id',authUser.id).eq('org_id',org.id).single()
+    const p = own ? await withPrivate(own) : own
     if(!p) {
       const {data:any} = await supabase.from('user_profiles').select('role').eq('id',authUser.id).eq('org_id',org.id).single()
       if(any && any.role !== 'volunteer') { window.location.replace('/'); return }

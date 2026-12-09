@@ -42,8 +42,8 @@ test('summary reads like a sentence', () => {
   expect(accessSummary(admin, { org: trialOrg })).toBe('Everything')
   expect(accessSummary(staff, { org: trialOrg })).toBe('Everything except sensitive information')
   // Managers: HR closed, Fundraising at View (totals + grants pipeline).
-  expect(accessSummary({ id: 'm', role: 'manager' }, { org: trialOrg })).toBe('17 full · 1 view only · 2 none')
-  expect(accessSummary(staff, { org: trialOrg, grants: { 'u1:payments': 'none', 'u1:reports': 'view' } })).toBe('13 full · 1 view only · 6 none')
+  expect(accessSummary({ id: 'm', role: 'manager' }, { org: trialOrg })).toBe('18 full · 1 view only · 2 none')
+  expect(accessSummary(staff, { org: trialOrg, grants: { 'u1:payments': 'none', 'u1:reports': 'view' } })).toBe('13 full · 1 view only · 7 none')
 })
 
 test('presets cover every area except sensitive information, and are recognised', () => {
