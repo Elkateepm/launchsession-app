@@ -1,6 +1,6 @@
 import React from 'react'
 import { render, screen, fireEvent, within, waitFor } from '@testing-library/react'
-import QuickActionsPanel, { londonDayStartIso } from './QuickActionsPanel'
+import QuickActionsPanel, { londonDayStartIso, assignProblem } from './QuickActionsPanel'
 import { supabase } from '../../lib/supabase'
 
 jest.mock('../../lib/supabase', () => ({ supabase: { from: jest.fn() } }))
@@ -20,15 +20,27 @@ const teamMembers = [
 ]
 
 let calls
+let mockInsertError = null
+// session_staff's columns on the live database (9 Dec 2026).
+const SESSION_STAFF_COLUMNS = ['id', 'org_id', 'session_id', 'user_id', 'volunteer_id', 'role', 'created_at', 'attended', 'signed_in_at', 'signed_out_at']
+beforeEach(() => { mockInsertError = null })
 function mockSupabase({ concerns = [], injuries = [], team = teamMembers } = {}) {
   calls = []
   supabase.from.mockImplementation(table => {
     const data = table === 'cause_for_concern' ? concerns : table === 'child_injuries' ? injuries : table === 'user_profiles' ? team : []
     const query = { then: resolve => Promise.resolve({ data, error: null }).then(resolve) }
     for (const method of ['select', 'eq', 'order', 'gte', 'limit']) query[method] = () => query
-    query.insert = row => {
-      calls.push([table, 'insert', row])
-      return { then: resolve => Promise.resolve({ data: null, error: null }).then(resolve) }
+    // Inserts behave like PostgREST: a column the table lacks is an error,
+    // so a test can no longer pass with a row the database would refuse.
+    query.insert = rows => {
+      const list = Array.isArray(rows) ? rows : [rows]
+      list.forEach(row => calls.push([table, 'insert', row]))
+      const bad = table === 'session_staff' && list.flatMap(Object.keys).find(k => !SESSION_STAFF_COLUMNS.includes(k))
+      const result = mockInsertError ? { data: null, error: mockInsertError }
+        : bad ? { data: null, error: { code: 'PGRST204', message: `Could not find the '${bad}' column of 'session_staff' in the schema cache` } }
+        : { data: list.map((r, i) => ({ id: `new-${i}` })), error: null }
+      const done = { then: (resolve, reject) => Promise.resolve(result).then(resolve, reject) }
+      return { ...done, select: () => done }
     }
     return query
   })
@@ -96,8 +108,9 @@ test('assign staff loads the real team and inserts a support row', async () => {
   expect(await within(dialog).findAllByText('Sarah Donnelly · Staff')).toHaveLength(2) // one chip per unstaffed session
   fireEvent.click(within(dialog).getAllByText('Sarah Donnelly · Staff')[0])
   await waitFor(() => expect(calls).toContainEqual(['session_staff', 'insert', {
-    session_id: 's1', user_id: 'm1', org_id: 'org-1', role: 'support', status: 'confirmed',
+    session_id: 's1', user_id: 'm1', org_id: 'org-1', role: 'support',
   }]))
+  expect(within(dialog).queryByRole('alert')).toBeNull()
   await waitFor(() => expect(props.onStaffAssigned).toHaveBeenCalled())
 })
 
@@ -110,8 +123,9 @@ test('volunteers are assigned as volunteers, and already-assigned people are not
   expect(within(dialog).getAllByText('Sarah Donnelly · Staff')).toHaveLength(1)
   fireEvent.click(within(dialog).getAllByText('Callum Reid · Volunteer')[0])
   await waitFor(() => expect(calls).toContainEqual(['session_staff', 'insert', {
-    session_id: 's3', user_id: 'm2', org_id: 'org-1', role: 'volunteer', status: 'confirmed',
+    session_id: 's3', user_id: 'm2', org_id: 'org-1', role: 'volunteer',
   }]))
+  await waitFor(() => expect(props.onStaffAssigned).toHaveBeenCalled())
 })
 
 test('when the jobs are done the panel says so instead of offering them', () => {
@@ -167,4 +181,31 @@ test('a volunteer with nothing to do gets no panel at all', () => {
   })} />)
   expect(container).toBeEmptyDOMElement()
   expect(screen.queryByText('Quick actions')).not.toBeInTheDocument()
+})
+
+test('a refused insert says why, and does not report success', async () => {
+  mockInsertError = { code: '42501', message: 'new row violates row-level security policy for table "session_staff"' }
+  const props = baseProps()
+  render(<QuickActionsPanel {...props} />)
+  fireEvent.click(screen.getByRole('button', { name: /Put staff on today’s sessions/ }))
+  const dialog = await screen.findByRole('dialog', { name: "Put staff on today's sessions" })
+  fireEvent.click((await within(dialog).findAllByText('Sarah Donnelly · Staff'))[0])
+  expect(await within(dialog).findByRole('alert')).toHaveTextContent('Sarah was not added: your access does not let you change who is on this session.')
+  expect(props.onStaffAssigned).not.toHaveBeenCalled()
+})
+
+describe('assignProblem', () => {
+  const member = { full_name: 'Edviges Tavares Lima' }
+  afterEach(() => { Object.defineProperty(navigator, 'onLine', { value: true, configurable: true }) })
+  it('blames the connection only when the device is offline', () => {
+    Object.defineProperty(navigator, 'onLine', { value: false, configurable: true })
+    expect(assignProblem({ message: 'Failed to fetch' }, member)).toBe('No connection, so Edviges was not added. Try again when you are back online.')
+  })
+  it('names a duplicate and a permission problem', () => {
+    expect(assignProblem({ code: '23505' }, member)).toBe('Edviges is already on that session.')
+    expect(assignProblem({ message: 'That did not save. You may not have permission to change who is on this session.' }, member)).toMatch(/your access does not let you/)
+  })
+  it('falls back to a plain retry message', () => {
+    expect(assignProblem({ code: 'PGRST204' }, member)).toBe('Edviges was not added. Try again, or add them from the session\'s Who\'s coming.')
+  })
 })
