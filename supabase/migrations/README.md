@@ -247,3 +247,12 @@ and `age_years`. Writes go through INSTEAD OF triggers.
   `supabase/tests/staff_sensitive/postgrest_smoke.sh`.
 
 Full list of paths and gates: `docs/security/staff-sensitive-access.md`.
+
+## 20261209190000_register_collection_fields
+
+Staff who run registers can sign young people out safely. The parent or
+carer's name, collection contacts, collection restriction note and travel
+consent are visible (and editable) with Personal details **or** Registers.
+The view gains `collection_hidden` at the end. Everything else is unchanged.
+Tested in a rolled-back live dry run on 9 Dec: staff with Registers see those
+four fields and nothing else; with Registers off they see none of them.

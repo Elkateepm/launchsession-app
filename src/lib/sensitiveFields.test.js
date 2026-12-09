@@ -11,9 +11,10 @@ const masked = { id: 'c1', first_name: 'Ada', allergies: null, date_of_birth: nu
 const open = { id: 'c2', first_name: 'Grace', allergies: 'Peanuts', date_of_birth: '2014-03-01', medical_hidden: false, details_hidden: false, age_years: 12 }
 
 test('reads what the database blanked', () => {
-  expect(hiddenOn(masked)).toEqual({ medical: true, details: true })
-  expect(hiddenOn(open)).toEqual({ medical: false, details: false })
-  expect(hiddenOn(null)).toEqual({ medical: false, details: false })
+  expect(hiddenOn(masked)).toEqual({ medical: true, details: true, collection: false })
+  expect(hiddenOn(open)).toEqual({ medical: false, details: false, collection: false })
+  expect(hiddenOn(null)).toEqual({ medical: false, details: false, collection: false })
+  expect(hiddenOn({ collection_hidden: true }).collection).toBe(true)
   expect(anyHidden([open, masked], 'medical')).toBe(true)
   expect(anyHidden([open], 'details')).toBe(false)
 })
@@ -48,17 +49,28 @@ test('saving never sends a blank over a hidden field', () => {
   expect(withoutHidden(patch, { medical_hidden: true }, CHILD_MASKED_COLUMNS)).toEqual({ first_name: 'Ada', parent_phone: null, group_name: 'Blues' })
 })
 
+test('whoever runs a register keeps the collection details; the rest stays hidden', () => {
+  const runner = { ...masked, collection_hidden: false }
+  const patch = { travel_consent: true, collection_contacts: [], parent_name: 'Sam', parent_phone: null }
+  expect(withoutHidden(patch, runner, CHILD_MASKED_COLUMNS)).toEqual({ travel_consent: true, collection_contacts: [], parent_name: 'Sam' })
+  expect(withoutHidden(patch, { ...runner, collection_hidden: true }, CHILD_MASKED_COLUMNS)).toEqual({})
+})
+
 test('the masked column lists match the database', () => {
-  const sql = fs.readFileSync(path.join(__dirname, '../../supabase/migrations/20261209170000_staff_sensitive_lockdown.sql'), 'utf8')
+  // The latest definitions of the view and the masked lists.
+  const sql = fs.readFileSync(path.join(__dirname, '../../supabase/migrations/20261209190000_register_collection_fields.sql'), 'utf8')
   const list = key => {
     const m = sql.match(new RegExp(`when '${key}' then array\\[([^\\]]*)\\]`))
     return m[1].match(/'([a-z_]+)'/g).map(s => s.slice(1, -1))
   }
   expect(list('medical_alerts')).toEqual(CHILD_MASKED_COLUMNS.medical)
   expect(list('personal_details')).toEqual(CHILD_MASKED_COLUMNS.details)
+  expect(list('collection')).toEqual(CHILD_MASKED_COLUMNS.collection)
   // every masked column is masked in the view by the same permission
   for (const col of CHILD_MASKED_COLUMNS.medical) expect(sql).toContain(`case when v.medical then c.${col} end as ${col}`)
   for (const col of CHILD_MASKED_COLUMNS.details) expect(sql).toContain(`case when v.details then c.${col} end as ${col}`)
+  for (const col of CHILD_MASKED_COLUMNS.collection) expect(sql).toContain(`case when v.collection then c.${col} end as ${col}`)
+  expect(sql).toMatch(/child_field_visible\('personal_details'\)\s+or public\.child_field_visible\('registers'\) as collection/)
 })
 
 test('private details merge onto profiles, and split back out', () => {
