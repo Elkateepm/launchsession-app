@@ -299,8 +299,9 @@ export function ArrivalsCard({ weeks, terms, onOpen }) {
 // ── Post session review ──────────────────────────────────────────────────────
 // Sessions that have just finished, with the three things that follow one:
 // send participants a questionnaire, write the lead's reflection, and read the
-// session report. The list runs oldest first so the longest-waiting session
-// is the one to start on. Questionnaires go through the Forms sender, opened
+// session report. The list runs newest first, so the session that just
+// ended is at the top while it is fresh; the header still says how long
+// the oldest has waited. Questionnaires go through the Forms sender, opened
 // on this session with the group already picked; the Quick review link can
 // also be copied straight from here, and its QR code shown while the day is
 // still today.
@@ -407,7 +408,10 @@ export function PostSessionReviewCard({ items, terms, audiences, org, userId, on
   const oldestDays = oldestWaiting ? reviewAgeDays(oldestWaiting.session.session_date, today) : 0
   const counts = { all: items.length, reflection: due, reflected, questionnaire: toAsk }
   const filters = ['all', 'reflection', 'reflected', ...(audiences.length > 0 ? ['questionnaire'] : [])]
-  const shown = filterReviewItems(items, { filter, query })
+  const newestFirst = [...items].sort((a, b) =>
+    String(b.session.session_date || '').localeCompare(String(a.session.session_date || ''))
+    || String(b.session.start_time || '').localeCompare(String(a.session.start_time || '')))
+  const shown = filterReviewItems(newestFirst, { filter, query })
   // The hero is the next reflection to write: the first session still owed
   // one. Basing it on the reflection alone (not the questionnaire too)
   // means reflecting the hero promotes the next session at once, even when
