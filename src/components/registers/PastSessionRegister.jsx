@@ -14,6 +14,7 @@ import { medicalFlag } from '../../lib/medicalFlag'
 import { useScrollFade } from '../../hooks/useScrollFade'
 import { formatDuration, teamMinutes } from '../../lib/volunteerHours'
 import { displayTitle } from '../../lib/sessionForm'
+import { autoCloseNotice, isAutoClosed } from './autoClose'
 
 function fmtTime(d) {
   if (!d) return ''
@@ -84,7 +85,19 @@ export default function PastSessionRegister({
   const completionPct = totalExpected > 0 ? Math.round((processedCount / totalExpected) * 100) : 100
   const hasUnresolved = grouped.expected.length > 0
 
-  const closedByName = peopleProfiles[session.closed_by] || 'A team member'
+  const closedByName = isAutoClosed(session) ? 'LaunchSession' : (peopleProfiles[session.closed_by] || 'A team member')
+  const autoNotice = autoCloseNotice(session, { onsite: grouped.signed_in.length, unmarked: grouped.expected.length })
+  const [checking, setChecking] = useState(false)
+  const [checkError, setCheckError] = useState('')
+  const markChecked = async () => {
+    setChecking(true); setCheckError('')
+    const { error } = await supabase.from('sessions')
+      .update({ auto_close_reviewed_at: new Date().toISOString(), auto_close_reviewed_by: authUserId || null })
+      .eq('org_id', org.id).eq('id', session.id)
+    setChecking(false)
+    if (error) { setCheckError('Could not save. Check your connection and try again.'); return }
+    onReload()
+  }
   const reopenedByName = peopleProfiles[session.reopened_by] || 'A team member'
 
   const TABS = [
@@ -165,7 +178,7 @@ export default function PastSessionRegister({
         aside={session.closed_at && (
           <div style={{ textAlign: isMobile ? 'left' : 'right', background: '#0000002e', border: '1px solid #ffffff26', borderRadius: 12, padding: isMobile ? '7px 11px' : '9px 13px', flexShrink: 0 }}>
             <div style={{ fontSize: 10, fontWeight: 800, color: '#ffffffcc', textTransform: 'uppercase', letterSpacing: 1.2, marginBottom: 2 }}>Final outcome</div>
-            <div style={{ fontSize: 12, fontWeight: 700, color: '#fff' }}>Closed {fmtDateTime(session.closed_at)}{isMobile ? ` by ${closedByName}` : ''}</div>
+            <div style={{ fontSize: 12, fontWeight: 700, color: '#fff' }}>{isAutoClosed(session) ? 'Closed automatically' : 'Closed'} {fmtDateTime(session.closed_at)}{isMobile ? ` by ${closedByName}` : ''}</div>
             {!isMobile && <div style={{ fontSize: 11.5, color: '#ffffffcc' }}>by {closedByName}</div>}
           </div>
         )} />
@@ -184,6 +197,21 @@ export default function PastSessionRegister({
           background: 'var(--org-solid, var(--org-primary))', color: 'var(--org-on-solid, #fff)', border: 'none',
         }}><Icon name="📝" /> Enter from paper</button>}
         {paperMessage && <div role="status" style={{ marginTop: 8, fontSize: 13, color: 'var(--text2)' }}>{paperMessage}</div>}
+        {autoNotice && session.closed_at && (
+          <div role={autoNotice.clean ? undefined : 'alert'} data-auto-close style={{ marginTop: 10, display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', borderRadius: 12, padding: '10px 12px',
+            background: autoNotice.clean ? 'var(--surface2)' : 'var(--warn-bg)', border: `1px solid ${autoNotice.clean ? 'var(--border)' : 'var(--warn-border, var(--border))'}`, color: autoNotice.clean ? 'var(--text2)' : 'var(--warn-text)' }}>
+            <div style={{ flex: '1 1 240px', minWidth: 0 }}>
+              <div style={{ fontSize: 13, fontWeight: 800 }}>{autoNotice.title}</div>
+              <div style={{ fontSize: 12.5, lineHeight: 1.5, marginTop: 2 }}>{autoNotice.detail}</div>
+              {checkError && <div style={{ fontSize: 12.5, fontWeight: 700, marginTop: 4, color: 'var(--danger-text)' }}>{checkError}</div>}
+            </div>
+            {!session.auto_close_reviewed_at && canCorrect && (
+              <button type="button" onClick={markChecked} disabled={checking} style={{ ...ghostBtn, minHeight: 44, flexShrink: 0, width: isMobile ? '100%' : undefined }}>
+                {checking ? 'Saving…' : 'Mark as checked'}
+              </button>
+            )}
+          </div>
+        )}
         {session.reopened_at && !session.closed_at && (
           <div style={{ marginTop: 10, background: 'var(--warn-bg)', border: '1px solid var(--warn-border)', borderRadius: 10, padding: '8px 12px', fontSize: 12, color: 'var(--warn-text)', fontWeight: 700 }}>
             Register reopened by {reopenedByName} at {fmtTime(session.reopened_at)}
