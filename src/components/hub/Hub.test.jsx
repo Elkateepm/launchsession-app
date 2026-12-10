@@ -177,7 +177,7 @@ test('failed attachment keeps the picker open and shows the save error', async (
   expect(screen.getByRole('button', { name: /Day trip assessment/ })).toBeEnabled()
 })
 
-test('an overrun row opens the original paper sheet directly, and still offers review and the live register', async () => {
+test('an overrun row only reports and offers the register; the rest is on the session card in Sessions', async () => {
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date())
   const item = { id: 'late', org_id: org.id, title: 'Morning club', session_date: today, start_time: '00:00', end_time: '00:00', location: 'Hall' }
   supabase.storage = { from: () => ({ list: async () => ({ data: [] }) }) }
@@ -186,18 +186,17 @@ test('an overrun row opens the original paper sheet directly, and still offers r
     for (const method of ['select', 'eq', 'order', 'range', 'is', 'in', 'not', 'limit', 'gte', 'lte', 'single']) query[method] = () => query
     return query
   })
-  render(<Hub org={org} userProfile={{ role: 'staff' }} onNavigate={jest.fn()} />)
+  const onNavigate = jest.fn()
+  render(<Hub org={org} userProfile={{ role: 'staff' }} onNavigate={onNavigate} />)
   const row = within(await screen.findByRole('article', { name: 'Morning club open register' }))
   expect(row.getByText('No names on the register yet')).toBeInTheDocument()
-  expect(row.getByRole('button', { name: 'Review & close' })).toBeInTheDocument()
-  fireEvent.click(row.getByRole('button', { name: 'Enter from paper' }))
-  expect(await screen.findByRole('dialog', { name: /Type up a paper register/ })).toHaveTextContent('Morning club')
-  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
-  fireEvent.click(screen.getByRole('button', { name: /Leave the register/ }))
+  expect(row.queryByRole('button', { name: 'Review & close' })).not.toBeInTheDocument()
+  expect(row.queryByRole('button', { name: 'Enter from paper' })).not.toBeInTheDocument()
+  fireEvent.click(row.getByRole('button', { name: 'Manage Morning club in Sessions' }))
+  expect(onNavigate).toHaveBeenCalledWith('planner', { focusSessionId: 'late' })
   fireEvent.click(row.getByRole('button', { name: 'Open register' }))
-  // Paper entry is now a quiet link at the foot of the register, not a box.
+  // Paper entry is still there, at the foot of the register itself.
   expect(within(screen.getByRole('dialog', { name: 'Register' })).getByRole('button', { name: /Enter from paper/ })).toBeInTheDocument()
-  expect(screen.queryByRole('dialog', { name: /Type up a paper register/ })).not.toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: /Leave the register/ }))
 })
 

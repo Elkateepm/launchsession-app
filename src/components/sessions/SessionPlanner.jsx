@@ -977,7 +977,7 @@ function ShareButton({ session, onShare, compact = false }) {
   </button>
 }
 
-function SessionRowCard({ s, org, logo, compact, onShare, status, counts, volCount, hasReflection, issues, project, onOpenProject, isMobile, onView, onEdit, onDelete, onDuplicate, onSaveTemplate, onVolunteers, onReflect, onOpenRegister, primary, brandGradient, hasRiskAssessment, requests, names, userId, onRequestsChanged, onPlan, onAskFeedback, onReport, staffNames = [], volunteerNames = [], canEditPeople, canEditAfter, onPeople }) {
+function SessionRowCard({ focused = false, s, org, logo, compact, onShare, status, counts, volCount, hasReflection, issues, project, onOpenProject, isMobile, onView, onEdit, onDelete, onDuplicate, onSaveTemplate, onVolunteers, onReflect, onOpenRegister, primary, brandGradient, hasRiskAssessment, requests, names, userId, onRequestsChanged, onPlan, onAskFeedback, onReport, staffNames = [], volunteerNames = [], canEditPeople, canEditAfter, onPeople }) {
   const [menuOpen, setMenuOpen] = useState(false)
   const terms = useTerms()
   const past = status === 'completed' || status === 'review'
@@ -1021,7 +1021,10 @@ function SessionRowCard({ s, org, logo, compact, onShare, status, counts, volCou
     {!past && status !== 'cancelled' && <VolunteerRequestStrip session={s} requests={requests} names={names} userId={userId} onChanged={onRequestsChanged} full={!!s.volunteer_limit && volCount >= s.volunteer_limit} />}
     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{status !== 'cancelled' && <button onClick={action} style={{ ...flowButton, flex: isMobile ? '1 1 auto' : undefined, background: brandGradient || primary, borderColor: 'transparent', color: '#fff' }}>{actionLabel} →</button>}{onPlan && status !== 'cancelled' && (() => { const p = planSummary(s); return (p.count || !past) ? <button onClick={onPlan} aria-label={p.count ? `Session plan for ${s.title}: ${p.count} activities` : `Build a plan for ${s.title}`} style={flowButton}><Icon name="📋" /> {p.count ? `Plan · ${p.count}` : 'Build plan'}</button> : null })()}{past && onAskFeedback && status !== 'cancelled' && <button onClick={onAskFeedback} aria-label={`Ask the people at ${s.title} how it went`} style={flowButton}><Icon name="📤" /> Ask how it went</button>}<button onClick={onView} aria-label={`View ${terms.session} details for ${s.title}`} style={flowButton}>Details</button><ShareButton session={s} onShare={onShare} />{!isMobile && !past && needsVols && <button onClick={onVolunteers} style={flowButton}>Assign volunteers</button>}</div>
   </div>
-  return <article style={{ position: 'relative', display: 'flex', gap: 24, background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, padding: isMobile ? 16 : 20, marginBottom: 12 }}>
+  return <article data-session-card={s.id} tabIndex={focused ? -1 : undefined} aria-label={focused ? `${s.title}, from Home` : undefined}
+    className={focused ? 'ls-session-card-focus' : undefined}
+    style={{ position: 'relative', display: 'flex', gap: 24, background: 'var(--surface)', border: `1px solid ${focused ? 'var(--org-solid, var(--org-primary))' : 'var(--border)'}`, borderRadius: 14, padding: isMobile ? 16 : 20, marginBottom: 12, scrollMarginTop: 96, outline: 'none' }}>
+    {focused && <style>{`@keyframes lsSessionCardFocus{0%,100%{box-shadow:0 0 0 0 var(--org-a20)}50%{box-shadow:0 0 0 6px var(--org-a20)}}.ls-session-card-focus{animation:lsSessionCardFocus 1.4s ease-in-out 3}@media (prefers-reduced-motion:reduce){.ls-session-card-focus{animation:none;box-shadow:0 0 0 4px var(--org-a20)}}`}</style>}
     {details}
     {widePreview && controls}
   </article>
@@ -1062,7 +1065,7 @@ function InsightsStrip({ completed, attendancePct, noShows, reached }) {
   )
 }
 
-export default function SessionPlanner({ org, session, onSessionSaved, initialReflectSessionId, autoOpenWizard, initialEditSessionId, initialEditStep, initialPlanDate, initialPlanType, initialViewSessionId, autoOpenDuplicate, onNavigate, userRole }) {
+export default function SessionPlanner({ org, session, onSessionSaved, initialReflectSessionId, autoOpenWizard, initialEditSessionId, initialEditStep, initialPlanDate, initialPlanType, initialViewSessionId, initialFocusSessionId, autoOpenDuplicate, onNavigate, userRole }) {
   const orgId = org?.id
   const terms = useTerms()
   const preferencesKey = `ls_planner_view_${orgId}`
@@ -1550,6 +1553,33 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
     return true
   })
 
+  // Arriving from Home's session card ("Manage in Sessions"): show the tab
+  // that holds the session with no filters hiding it, scroll its card into
+  // view and ring it for a few seconds, so everything else about the
+  // session is done on its own card.
+  const [focusId, setFocusId] = useState(null)
+  const focusHandled = React.useRef(null)
+  useEffect(() => {
+    if (!initialFocusSessionId || loading || focusHandled.current === initialFocusSessionId) return
+    focusHandled.current = initialFocusSessionId
+    const lists = { live: liveSessions, upcoming: strictlyUpcomingSessions, needs_review: needsReviewSessions, completed: completedSessions, draft: draftSessions, cancelled: cancelledSessions }
+    const home = Object.keys(lists).find(k => lists[k].some(x => x.id === initialFocusSessionId))
+    if (!home) return
+    clearFilters()
+    setTab(home)
+    setFocusId(initialFocusSessionId)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialFocusSessionId, loading, sessions])
+  useEffect(() => {
+    if (!focusId) return undefined
+    const t1 = setTimeout(() => {
+      const el = typeof document !== 'undefined' && document.querySelector(`[data-session-card="${focusId}"]`)
+      if (el) { el.scrollIntoView?.({ behavior: 'smooth', block: 'center' }); el.focus?.({ preventScroll: true }) }
+    }, 120)
+    const t2 = setTimeout(() => setFocusId(null), 6000)
+    return () => { clearTimeout(t1); clearTimeout(t2) }
+  }, [focusId])
+
   const grouped = React.useMemo(
     () => groupSessions(displayed, tab === 'completed' || tab === 'needs_review' ? 'past' : 'future'),
     [displayed, tab]
@@ -1829,6 +1859,7 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
                     onShare={s.org_id === orgId ? shareSession : null}
                     key={s.id}
                     s={s}
+                    focused={focusId === s.id}
                     status={tab === 'needs_review' ? 'review' : sessionPhase(s, clock)} primary={primary} brandGradient={brand.gradient} hasRiskAssessment={!!raSessions[s.id]}
                     counts={attendanceCounts[s.id]}
                     volCount={volCounts[s.id] || 0}
