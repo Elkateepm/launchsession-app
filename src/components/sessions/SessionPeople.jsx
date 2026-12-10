@@ -117,7 +117,7 @@ function HeadcountCard({ session, headcount, canCorrect, onSaved, terms }) {
             {total ? `${headcountWords(headcount)}, without names.${headcount.correctedAt ? ' Corrected after the session.' : ''}` : shown ? `Nobody was counted at the door for this ${terms.session}.` : `Add how many came, new and returning, if the door counted rather than signed in.`}
           </span>
         </span>
-        {canCorrect && <button onClick={() => { setDraft({ new: String(headcount.new), returning: String(headcount.returning) }); setOpen(true) }} style={{ ...flowButton, minHeight: 40, padding: '6px 12px', fontSize: 12.5 }}>{total ? 'Correct' : 'Add a headcount'}</button>}
+        {canCorrect && <button onClick={() => { setDraft({ new: String(headcount.new), returning: String(headcount.returning) }); setOpen(true) }} style={{ ...flowButton, padding: '6px 12px', fontSize: 12.5 }}>{total ? 'Correct' : 'Add a headcount'}</button>}
       </div>
     </div>
   }
@@ -148,6 +148,41 @@ function HeadcountCard({ session, headcount, canCorrect, onSaved, terms }) {
 
 const STATUS_WORDS = { signed_in: 'Signed in', signed_out: 'Signed out', absent: 'Absent' }
 
+/**
+ * Where a session is in time: 'upcoming', 'live' (today and between its
+ * times, or its register is open) or 'past'. `past` is the caller's own
+ * verdict (the planner's finished test) and wins.
+ */
+export function sessionPhase(session, past, now = new Date()) {
+  if (past) return 'past'
+  if (session?.opened_at && !session?.closed_at) return 'live'
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+    .formatToParts(now).map(p => [p.type, p.value]))
+  const today = `${parts.year}-${parts.month}-${parts.day}`
+  const clock = `${parts.hour}:${parts.minute}`
+  const start = session?.start_time?.slice(0, 5)
+  const end = session?.end_time?.slice(0, 5)
+  if (session?.session_date === today && start && clock >= start && (!end || clock < end)) return 'live'
+  return 'upcoming'
+}
+
+const PHASE_TITLES = { upcoming: 'Who’s coming', live: 'Who’s here', past: 'Who came' }
+
+/** "16:02" in London from a stored instant, or ''. */
+const clockOf = iso => iso ? new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(iso)) : ''
+
+/** Did they come? Young people by their register mark, the team by attended. */
+const came = (kind, p) => kind === 'young' ? p.status === 'signed_in' || p.status === 'signed_out' : !!p.attended
+
+function Tally({ items }) {
+  return <div role="group" aria-label="Attendance" style={{ display: 'grid', gridTemplateColumns: `repeat(${items.length}, 1fr)`, gap: 8, marginBottom: 16 }}>
+    {items.map(([label, n, tone]) => <div key={label} style={{ padding: '10px 12px', borderRadius: 12, background: tone === 'ok' ? 'var(--ok-bg)' : tone === 'warn' ? 'var(--warn-bg)' : 'var(--surface2)', minWidth: 0 }}>
+      <div style={{ fontSize: 22, fontWeight: 900, lineHeight: 1.1, color: tone === 'ok' ? 'var(--ok-text)' : tone === 'warn' ? 'var(--warn-text)' : 'var(--text)' }}>{n}</div>
+      <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text3)', marginTop: 2 }}>{label}</div>
+    </div>)}
+  </div>
+}
+
 /** A person to tick: someone to add, or (after a session) someone to mark as there. */
 function PickRow({ o, on, onToggle, disabled }) {
   return <button onClick={onToggle} aria-pressed={on} disabled={disabled}
@@ -161,14 +196,14 @@ function PickRow({ o, on, onToggle, disabled }) {
   </button>
 }
 
-/** The notice and times shown when correcting a finished session. */
-function AfterCard({ times, onTimes, problem, closed, canEdit, terms, young }) {
+/** Backdating attendance on a finished session: what it does, and the times. */
+function BackdateCard({ times, onTimes, problem, closed, canEdit, terms, young, date }) {
   const input = { ...flowInput, width: 110, minHeight: 44, fontSize: 16 }
-  return <div role="note" style={{ padding: '12px 14px', marginBottom: 16, borderRadius: 12, border: '1px solid var(--warn-text)', background: 'var(--warn-bg)', color: 'var(--text)' }}>
-    <strong style={{ display: 'block', fontSize: 14, color: 'var(--warn-text)' }}>Correcting after the {terms.session}</strong>
+  return <div role="note" aria-label="Backdate attendance" style={{ padding: '14px 16px', marginBottom: 14, borderRadius: 14, border: '1.5px dashed var(--org-a35, var(--border2))', background: 'var(--org-a05, var(--surface2))', color: 'var(--text)' }}>
+    <strong style={{ display: 'block', fontSize: 15 }}>Backdate attendance</strong>
     <span style={{ display: 'block', fontSize: 12.5, lineHeight: 1.5, marginTop: 3, color: 'var(--text2)' }}>
       {canEdit
-        ? <>This {terms.session} has finished. Anyone you add or mark here is recorded as <strong>there</strong>, so they count as attended in reports.{closed && young ? ' The register is closed, so each one is also logged as a correction made after the session.' : ''}</>
+        ? <>Tick anyone below who came but was never signed in, or add someone who isn’t on the list. They’re recorded as <strong>there</strong>{date ? ` on ${date}` : ''} at these times, and count as attended in reports.{closed && young ? ' The register is closed, so each one is also logged as a correction made after the session.' : ''}</>
         : `This ${terms.session} has finished. Only owners, admins and staff with edit access can correct who was there.`}
     </span>
     {canEdit && <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end', marginTop: 10 }}>
@@ -305,7 +340,14 @@ export function SessionPeopleSheet({ org, session, kind: startKind = 'young', ac
     </button>
   </div></div> : null
 
-  return <SessionSheet title="Who’s coming" subtitle={`${session.title}${date ? ` · ${date}${time}` : ''}`} onClose={close} busy={!!busy} footer={footer} width={560}>
+  const phase = cancelled ? 'upcoming' : sessionPhase(session, past)
+  const cameList = after ? list.filter(p => came(kind, p)) : []
+  const notCame = after ? list.filter(p => !came(kind, p)) : []
+  const personRow = p => kind === 'young'
+    ? { ...p, sub: [p.sub, after && came(kind, p) ? [clockOf(p.att?.signed_in_at) && `Arrived ${clockOf(p.att.signed_in_at)}`, clockOf(p.att?.signed_out_at) && `left ${clockOf(p.att.signed_out_at)}`].filter(Boolean).join(', ') : STATUS_WORDS[p.status]].filter(Boolean).join(' · ') }
+    : { ...p, sub: [p.sub, p.signedIn && !after ? 'Signed in' : after && !p.attended ? 'Not marked as there' : ''].filter(Boolean).join(' · ') }
+
+  return <SessionSheet modal title={PHASE_TITLES[phase]} subtitle={`${session.title}${date ? ` · ${date}${time}` : ''}`} onClose={close} busy={!!busy} footer={footer} width={600}>
     <div role="tablist" aria-label="Kind of person" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4, padding: 4, borderRadius: 12, background: 'var(--surface2)', marginBottom: 16 }}>
       {['young', 'staff', 'volunteers'].map(k => <button key={k} role="tab" aria-selected={kind === k} onClick={() => setKind(k)}
         style={{ minHeight: 44, borderRadius: 9, border: 0, cursor: 'pointer', fontFamily: 'inherit', fontSize: 13, fontWeight: 800, padding: '6px 4px', background: kind === k ? 'var(--surface)' : 'transparent', color: kind === k ? 'var(--text)' : 'var(--text3)', boxShadow: kind === k ? '0 1px 3px #0F172A1f' : 'none' }}>
@@ -317,19 +359,49 @@ export function SessionPeopleSheet({ org, session, kind: startKind = 'young', ac
     {note && <p role="status" style={{ padding: 12, borderRadius: 10, background: (note.startsWith('Added, and') || note.startsWith('Recorded') || note.startsWith('Headcount saved')) ? 'var(--ok-bg)' : 'var(--warn-bg)', color: (note.startsWith('Added, and') || note.startsWith('Recorded') || note.startsWith('Headcount saved')) ? 'var(--ok-text)' : 'var(--warn-text)', fontSize: 13, margin: '0 0 12px' }}>{note}</p>}
     {problem && <p role="alert" style={{ padding: 12, borderRadius: 10, background: 'var(--danger-bg)', color: 'var(--danger-text)', fontSize: 13, margin: '0 0 12px' }}>{problem}</p>}
 
-    {after && <AfterCard times={times} onTimes={setTimes} problem={timesProblem} closed={!!session.closed_at} canEdit={canEdit} terms={terms} young={kind === 'young'} />}
+    {after && roster && <Tally items={[
+      ['Came', cameList.length, 'ok'],
+      [kind === 'young' ? 'Absent or not marked' : 'Not marked as there', notCame.length, notCame.length ? 'warn' : null],
+      ...(kind === 'young' && headcount && headcountTotal(headcount) ? [['Counted at the door', headcountTotal(headcount), null]] : []),
+    ]} />}
 
-    {kind === 'young' && <HeadcountCard session={session} headcount={headcount} canCorrect={after && canEdit} terms={terms}
+    {kind === 'young' && !after && <HeadcountCard session={session} headcount={headcount} canCorrect={after && canEdit} terms={terms}
       onSaved={h => { changed.current = true; setHeadcount(h); setNote(`Headcount saved: ${headcountTotal(h)} counted at the door.`) }} />}
 
     {kind === 'young' && !after && <WalkInCard on={walkIn} canEdit={!readOnly && access.team} busy={busy === 'walkin'} onToggle={flipWalkIn} terms={terms} />}
 
-    <section aria-label={`${labels[kind]} on this ${terms.session}`}>
+    {after && <>
+      <section aria-label={`${labels[kind]} who came`}>
+        <h3 style={{ fontSize: 14, margin: '0 0 4px' }}>Came{roster ? <span style={{ color: 'var(--text3)', fontWeight: 700 }}> · {cameList.length}</span> : null}</h3>
+        {!roster ? <p style={{ color: 'var(--text3)', fontSize: 13 }}>Loading…</p>
+          : cameList.length === 0 ? <p style={{ color: 'var(--text3)', fontSize: 13, margin: '6px 0 14px' }}>Nobody was signed in{kind === 'young' && headcount && headcountTotal(headcount) ? ' by name (see the headcount above)' : ''}.</p>
+          : <ul style={{ listStyle: 'none', margin: '0 0 14px', padding: 0 }}>
+            {cameList.map(p => <Row key={p.rowId} person={personRow(p)} action={<span style={{ fontSize: 11.5, color: 'var(--ok-text)', fontWeight: 800 }}>✓ Came</span>} />)}
+          </ul>}
+      </section>
+
+      {kind === 'young' && <HeadcountCard session={session} headcount={headcount} canCorrect={after && canEdit} terms={terms}
+        onSaved={h => { changed.current = true; setHeadcount(h); setNote(`Headcount saved: ${headcountTotal(h)} counted at the door.`) }} />}
+
+      <BackdateCard times={times} onTimes={setTimes} problem={timesProblem} closed={!!session.closed_at} canEdit={canEdit} terms={terms} young={kind === 'young'} date={date} />
+
+      {roster && notCame.length > 0 && <section aria-label={`${labels[kind]} who did not come`}>
+        <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
+          <h3 style={{ fontSize: 14, margin: '0 0 4px' }}>{kind === 'young' ? 'Absent or not marked' : 'Booked, not marked as there'}<span style={{ color: 'var(--text3)', fontWeight: 700 }}> · {notCame.length}</span></h3>
+          {markable.length > 1 && <button onClick={() => setPicked(prev => new Set([...prev, ...markable.map(p => p.id)]))} disabled={busy === 'add'} style={{ ...flowButton, padding: '6px 12px', fontSize: 12.5 }}>Select all {markable.length}</button>}
+        </div>
+        <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+          {notCame.map(p => markableIds.has(p.id)
+            ? <li key={p.rowId}><PickRow o={{ ...personRow(p), sub: [p.sub, p.status === 'absent' ? 'Absent' : 'Not marked'].filter(Boolean).join(' · ') }} on={picked.has(p.id)} onToggle={() => toggle(p.id)} disabled={busy === 'add'} /></li>
+            : <Row key={p.rowId} person={personRow(p)} action={null} />)}
+        </ul>
+      </section>}
+    </>}
+
+    {!after && <section aria-label={`${labels[kind]} on this ${terms.session}`}>
       <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
         <h3 style={{ fontSize: 14, margin: '0 0 4px' }}>{after ? 'On the list' : `On this ${terms.session}`}{cap ? <span style={{ color: over ? 'var(--warn-text)' : 'var(--text3)', fontWeight: 700 }}> · {list.length} of {cap}{kind === 'volunteers' ? ' places' : ''}</span> : null}</h3>
-        {markable.length > 1 && <button onClick={() => setPicked(prev => new Set([...prev, ...markable.map(p => p.id)]))} disabled={busy === 'add'} style={{ ...flowButton, minHeight: 40, padding: '6px 12px', fontSize: 12.5 }}>Select all {markable.length} not marked</button>}
       </div>
-      {markable.length > 0 && <p style={{ fontSize: 12.5, color: 'var(--text3)', margin: '0 0 6px' }}>Tick anyone who was there but was never signed in.</p>}
       {!roster ? <p style={{ color: 'var(--text3)', fontSize: 13 }}>Loading…</p>
         : list.length === 0 ? <p style={{ color: 'var(--text3)', fontSize: 13, margin: '6px 0 0' }}>{kind === 'young' && walkIn ? `No list needed: anyone who turns up is signed in on the register. You can still add ${terms.people} you know are coming.` : `No ${labels[kind].toLowerCase()} on this ${terms.session} yet.`}</p>
         : <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
@@ -343,7 +415,7 @@ export function SessionPeopleSheet({ org, session, kind: startKind = 'young', ac
             return <Row key={p.rowId} person={person} action={action} busy={busy === p.rowId} />
           })}
         </ul>}
-    </section>
+    </section>}
 
     {cancelled && <p style={{ marginTop: 16, fontSize: 12.5, color: 'var(--text3)' }}>This {terms.session} is cancelled.</p>}
     {!readOnly && !canEdit && <p style={{ marginTop: 16, fontSize: 12.5, color: 'var(--text3)' }}>You can see who is coming, but your access does not let you change it.</p>}
