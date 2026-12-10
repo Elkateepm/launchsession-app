@@ -11,6 +11,7 @@ const children = [
   { id: 'c3', first_name: 'Cal', last_name: 'Ng' },
 ]
 let mockAttendance
+let mockRequests = []
 jest.mock('../../lib/supabase', () => ({
   supabase: {
     auth: {
@@ -49,6 +50,7 @@ jest.mock('../../lib/supabase', () => ({
           if (table === 'sessions' && q.op === 'update') return Promise.resolve({ data: { ...mockSession, ...q.payload }, error: null })
           if (table === 'sessions') return Promise.resolve({ data: mockSession, error: null })
           if (table === 'attendance') return Promise.resolve({ data: mockAttendance, error: null })
+          if (table === 'child_registration_requests' && q.op === 'select') return Promise.resolve({ data: mockRequests, error: null })
           return Promise.resolve({ data: one ? null : [], error: null })
         },
         then: (res, rej) => api.result(false).then(res, rej),
@@ -72,6 +74,7 @@ function renderPanel(role = 'volunteer', org = { id: 'o1' }, people = children) 
 
 beforeEach(() => {
   mockCalls.length = 0
+  mockRequests = []
   mockSession = { id: 's1', org_id: 'o1', title: 'Tomorrow club', session_date: tomorrow, start_time: '18:00', end_time: '20:00', opened_at: null, closed_at: null }
   mockAttendance = children.map((c, i) => ({ id: `a${i + 1}`, org_id: 'o1', session_id: 's1', child_id: c.id, status: 'expected' }))
 })
@@ -346,4 +349,63 @@ test('without the branding package the register is a white panel on the app toke
   // The brand colour is not painted anywhere in the register.
   expect(container.innerHTML.toLowerCase()).not.toContain('7c3aed')
   expect(screen.getAllByRole('button', { name: 'Sign in' })).toHaveLength(3)
+})
+
+test('Invite sits beside ••• and opens the sign-up invite for this session', async () => {
+  renderPanel('staff', { id: 'o1', slug: 'club', name: 'Club' })
+  fireEvent.click(screen.getByRole('button', { name: /Invite/ }))
+  expect(screen.getByRole('dialog', { name: 'Invite to sign up' })).toHaveTextContent('Tomorrow club')
+  fireEvent.click(screen.getByRole('tab', { name: 'Text or WhatsApp' }))
+  expect(decodeURIComponent(screen.getByRole('link', { name: /WhatsApp/ }).getAttribute('href'))).toContain('/register-child/club')
+  fireEvent.click(screen.getByRole('button', { name: 'Close invite' }))
+  expect(screen.queryByRole('dialog', { name: 'Invite to sign up' })).not.toBeInTheDocument()
+})
+
+test('an empty register offers Walk-in, Invite and Add', () => {
+  mockAttendance = []
+  renderPanel('staff', { id: 'o1', slug: 'club', name: 'Club' })
+  expect(screen.getByRole('button', { name: '+ Walk-in' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Invite to sign up' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '+ Add young people' })).toBeInTheDocument()
+  // No counts to show yet.
+  expect(screen.queryByRole('tablist', { name: 'Register lists' })).not.toBeInTheDocument()
+})
+
+test('a closed register, or an org with no public link, has no Invite', () => {
+  mockSession = { ...mockSession, opened_at: '2026-01-01T10:00:00Z', closed_at: '2026-01-01T12:00:00Z' }
+  const { unmount } = renderPanel('staff', { id: 'o1', slug: 'club' })
+  expect(screen.queryByRole('button', { name: /^.?\s*Invite$/ })).not.toBeInTheDocument()
+  unmount()
+  mockSession = { ...mockSession, closed_at: null }
+  renderPanel('staff', { id: 'o1' })
+  expect(screen.queryByRole('button', { name: /^.?\s*Invite$/ })).not.toBeInTheDocument()
+})
+
+test('people who signed up from the invite can be approved at the door and join the register', async () => {
+  mockRequests = [{ id: 'r1', org_id: 'o1', session_id: 's1', status: 'pending', first_name: 'Dee', last_name: 'Fox', parent_name: 'Pat Fox' }]
+  renderPanel('staff', { id: 'o1', slug: 'club' })
+  const strip = await screen.findByRole('region', { name: 'Signed up from your invite' })
+  expect(strip).toHaveTextContent('1 signed up from your invite')
+  expect(strip).toHaveTextContent('Parent: Pat Fox')
+  await act(async () => { fireEvent.click(within(strip).getByRole('button', { name: 'Approve Dee' })) })
+  expect(await screen.findByText('Dee approved and added to the register')).toBeInTheDocument()
+  expect(screen.queryByRole('region', { name: 'Signed up from your invite' })).not.toBeInTheDocument()
+  const added = mockCalls.find(c => c.table === 'attendance' && c.op === 'insert')
+  expect(added.payload).toEqual({ org_id: 'o1', session_id: 's1', child_id: 'new-child', status: 'expected' })
+  expect(screen.getByRole('tab', { name: /To arrive/ })).toHaveTextContent('4')
+  expect(screen.getByText(/Dee Fox/)).toBeInTheDocument()
+})
+
+test('a volunteer sees invite sign-ups but cannot approve them', async () => {
+  mockRequests = [{ id: 'r1', org_id: 'o1', session_id: 's1', status: 'pending', first_name: 'Dee' }]
+  renderPanel('volunteer', { id: 'o1', slug: 'club' })
+  const strip = await screen.findByRole('region', { name: 'Signed up from your invite' })
+  expect(strip).toHaveTextContent('waiting for staff to approve')
+  expect(within(strip).queryByRole('button')).not.toBeInTheDocument()
+})
+
+test('notes and close sit quietly at the foot of the register', async () => {
+  renderPanel('staff', { id: 'o1', slug: 'club' })
+  expect(screen.getByRole('button', { name: /Notes \(0\)/ })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: /Close register/ })).toBeInTheDocument()
 })

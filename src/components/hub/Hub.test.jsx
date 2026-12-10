@@ -195,7 +195,8 @@ test('an overrun row opens the original paper sheet directly, and still offers r
   fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
   fireEvent.click(screen.getByRole('button', { name: /Leave the register/ }))
   fireEvent.click(row.getByRole('button', { name: 'Open register' }))
-  expect(screen.getByText('Took attendance on paper?')).toBeInTheDocument()
+  // Paper entry is now a quiet link at the foot of the register, not a box.
+  expect(within(screen.getByRole('dialog', { name: 'Register' })).getByRole('button', { name: /Enter from paper/ })).toBeInTheDocument()
   expect(screen.queryByRole('dialog', { name: /Type up a paper register/ })).not.toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: /Leave the register/ }))
 })

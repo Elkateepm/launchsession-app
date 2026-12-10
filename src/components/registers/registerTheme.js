@@ -47,6 +47,8 @@ export function registerTheme(org, { dark = false } = {}) {
         // brand-coloured button would vanish into a brand-coloured panel.
         '--rg-cta-bg': '#fff',
         '--rg-cta-text': brand.ink,
+        // Sign in / Sign out buttons: solid, with white text at 4.5:1 or more.
+        '--rg-in-bg': '#15803D', '--rg-out-bg': '#4F46E5',
         // Light tints, as dark mode uses, because the panel is always dark.
         '--rg-ok': '#86EFAC', '--rg-ok-bg': 'rgba(74,222,128,0.16)', '--rg-ok-line': 'rgba(74,222,128,0.4)',
         '--rg-info': '#93C5FD', '--rg-info-bg': 'rgba(96,165,250,0.16)',
@@ -81,6 +83,7 @@ export function registerTheme(org, { dark = false } = {}) {
       '--rg-cta-text': 'var(--org-on-solid, #fff)',
       // The status tokens already switch between dark-on-pale and
       // light-on-dark with the theme.
+      '--rg-in-bg': '#15803D', '--rg-out-bg': '#4F46E5',
       '--rg-ok': 'var(--ok-text)', '--rg-ok-bg': 'var(--ok-bg)', '--rg-ok-line': 'var(--ok-border)',
       '--rg-info': 'var(--info-text)', '--rg-info-bg': 'var(--info-bg)',
       '--rg-violet': 'var(--violet-text)', '--rg-danger': 'var(--danger-text)', '--rg-danger-bg': 'var(--danger-bg)',
