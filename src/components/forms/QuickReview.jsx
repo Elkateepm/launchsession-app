@@ -10,7 +10,7 @@ import { sessionFormLink, sessionDay } from './sessionFeedback'
 import { QUICK_PURPOSE, QUICK_TEMPLATE, quickReviewForm, quickReviewRow } from './reviewRules'
 
 // Quick review: a QR code for the end of a session. Everyone who was there
-// scans it and answers three taps on their phone. The link carries the
+// can scan it and reply on their phone. The link carries the
 // session, so each reply is stored against it and counts in Forms → Reviews.
 //
 // One form serves every session. The first time anyone opens this it is made
@@ -116,7 +116,7 @@ export default function QuickReviewSheet({ org, session, userId, onClose, onOpen
       ) : (
         <>
           <p style={{ margin: '0 0 14px', fontSize: 13.5, color: 'var(--text2, var(--text3))', lineHeight: 1.5 }}>
-            Hold it up at the end. People scan it and answer {questions} quick questions on their phone. Every reply counts towards this session's review.
+            Hold it up at the end. People scan it and see {questions} questions on their phone. Every reply counts towards this session's review.
           </p>
           <QRCard icon={<Icon name="⭐" />} title="How was today?" subtitle="Scan to tell us · no sign-in" url={url} primary="var(--org-solid)" />
           <div aria-live="polite" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, margin: '16px 0 4px' }}>
@@ -141,7 +141,7 @@ export default function QuickReviewSheet({ org, session, userId, onClose, onOpen
           onClick={() => setBig(false)}
           style={{ position: 'fixed', inset: 0, zIndex: 10800, background: 'var(--org-solid)', color: 'var(--org-on-solid)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 18, padding: 24, textAlign: 'center', cursor: 'zoom-out' }}>
           <div style={{ fontSize: isMobile ? 30 : 46, fontWeight: 900, letterSpacing: -1 }}>How was today?</div>
-          <div style={{ fontSize: isMobile ? 15 : 19, fontWeight: 700, opacity: 0.9 }}>Scan with your phone camera · {questions} quick taps</div>
+          <div style={{ fontSize: isMobile ? 15 : 19, fontWeight: 700, opacity: 0.9 }}>Scan with your phone camera · No sign-in needed</div>
           <BigQR url={url} size={isMobile ? 260 : 380} />
           <div style={{ fontSize: 16, fontWeight: 800 }}>{count == null ? '' : `${count} ${count === 1 ? 'reply' : 'replies'} so far`} · tap to close</div>
         </motion.div>

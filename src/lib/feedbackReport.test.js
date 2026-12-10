@@ -1,3 +1,4 @@
+import { QUICK_TEMPLATE } from './quickReview'
 import { ALL_FEEDBACK, reportReplies, defaultPeriod, buildFeedbackReport, feedbackSheets, feedbackFileName } from './feedbackReport'
 
 const quick = {
@@ -92,4 +93,26 @@ test('the file name is the organisation, the report and the dates, with nothing 
   expect(feedbackFileName({ name: 'Livity: Edinburgh' }, { title: 'Feedback/report' }, '2026-11-01', '2026-11-30'))
     .toBe('Livity- Edinburgh Feedback-report 1 Nov 2026 to 30 Nov 2026.xlsx')
   expect(ALL_FEEDBACK).toBe('feedback')
+})
+
+test('the new QR keeps past comments and mood, counts outcomes and omits names from shared copies', () => {
+  const forms = [{ ...quick, fields: QUICK_TEMPLATE.fields }]
+  const replies = [
+    { id: 'old', form_id: 'q', created_at: '2026-12-01T16:00:00Z', data: {
+      'How was today?': 'Loved it', 'The best bit, or one thing to change (optional)': 'The races',
+    } },
+    { id: 'new', form_id: 'q', created_at: '2026-12-09T16:00:00Z', submitted_name: 'ExampleName', data: {
+      'Your first name or nickname (optional)': 'ExampleName', 'How was today?': 'Loved it',
+      'Did you feel included?': 'No', 'What did today help you do most?': 'Try something new',
+      'What should we change or try next time?': 'Smaller groups',
+    } },
+  ]
+  const report = buildFeedbackReport({ forms, replies })
+  const sheet = feedbackSheets({ report, forms, replies })
+  expect(report.tones[0].n).toBe(2)
+  expect(report.groups[0].quotes.map(q => q.text)).toEqual(expect.arrayContaining(['The races', 'Smaller groups']))
+  expect(report.groups[0].counts.find(q => q.question === 'Did you feel included?').answered).toBe(1)
+  expect(JSON.stringify([report, sheet])).not.toContain('ExampleName')
+  expect(JSON.stringify(sheet.summary)).toContain('Try something new')
+  expect(JSON.stringify(buildFeedbackReport({ forms, replies, includeNames: true }))).toContain('ExampleName')
 })

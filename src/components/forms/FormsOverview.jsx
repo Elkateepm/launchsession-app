@@ -43,27 +43,34 @@ const show = v => {
   return v === null || v === undefined || v === '' ? '—' : String(v)
 }
 
-export function ResponseInbox({ org, forms = [], sessions = [], initialFilter = 'all', initialFormId = null, initialOpenId = null, onChanged, onDownload }) {
+export function ResponseInbox({ org, forms = [], sessions = [], initialFilter = 'all', initialFormId = null, initialSessionId = null, initialOpenId = null, onChanged, onDownload }) {
   const isMobile = useIsMobile()
   const [filter, setFilter] = useState(initialFilter)
   const [formId, setFormId] = useState(initialFormId || 'all')
-  const [sessionId, setSessionId] = useState('all')
-  const [rows, setRows] = useState([])
+  const [sessionId, setSessionId] = useState(initialSessionId || 'all')
+  const [loadedRows, setRows] = useState([])
+  const rows = useMemo(() => {
+    const visible = new Set(forms.map(f => f.id))
+    return loadedRows.filter(r => visible.has(r.form_id))
+  }, [loadedRows, forms])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
   const [openId, setOpenId] = useState(initialOpenId)
 
-  const load = useCallback(async () => {
+  useEffect(() => {
     if (!org?.id) return
+    let cancelled = false
     setLoading(true)
-    const { data } = await supabase.from('form_submissions')
-      .select('*').eq('org_id', org.id)
-      .order('created_at', { ascending: false }).limit(300)
-    setRows(data || [])
-    setLoading(false)
-  }, [org?.id])
-
-  useEffect(() => { load() }, [load])
+    // Apply the session filter before the inbox limit so older reviews open their own replies.
+    let query = supabase.from('form_submissions').select('*').eq('org_id', org.id)
+    if (sessionId !== 'all') query = query.eq('session_id', sessionId)
+    query.order('created_at', { ascending: false }).limit(300).then(({ data }) => {
+      if (cancelled) return
+      setRows(data || [])
+      setLoading(false)
+    })
+    return () => { cancelled = true }
+  }, [org?.id, sessionId])
 
   const markRead = useCallback(async ids => {
     if (!ids.length) return
@@ -82,7 +89,7 @@ export function ResponseInbox({ org, forms = [], sessions = [], initialFilter = 
 
   const inForm = useMemo(() => rows.filter(r => (formId === 'all' || r.form_id === formId) && (sessionId === 'all' || r.session_id === sessionId)), [rows, formId, sessionId])
   const sessionOf = r => (r.session_id ? sessions.find(s => s.id === r.session_id) : null)
-  const sessionsWithReplies = sessions.filter(s => rows.some(r => r.session_id === s.id))
+  const sessionOptions = sessionId === 'all' ? sessions.filter(s => rows.some(r => r.session_id === s.id)) : sessions
   const counts = useMemo(() => ({
     all: inForm.length,
     new: inForm.filter(r => !r.viewed_at).length,
@@ -184,14 +191,14 @@ export function ResponseInbox({ org, forms = [], sessions = [], initialFilter = 
           <option value="all">Every form</option>
           {formsWithReplies.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
         </select>
-        {sessionsWithReplies.length > 0 && (
+        {sessionOptions.length > 0 && (
           <select aria-label="Replies about" value={sessionId} onChange={e => setSessionId(e.target.value)} style={{
             minHeight: 44, padding: '0 12px', borderRadius: 11, border: '1px solid var(--border)', background: 'var(--surface)',
             color: 'var(--text2, #334155)', fontSize: 13, fontWeight: 700, fontFamily: 'inherit', maxWidth: '100%',
             flex: isMobile ? '1 1 100%' : '0 1 260px', minWidth: 0,
           }}>
             <option value="all">Any session</option>
-            {sessionsWithReplies.map(s => <option key={s.id} value={s.id}>{s.title}, {sessionDay(s)}</option>)}
+            {sessionOptions.map(s => <option key={s.id} value={s.id}>{s.title}, {sessionDay(s)}</option>)}
           </select>
         )}
         {unreadHere.length > 0 && (

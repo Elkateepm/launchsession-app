@@ -14,6 +14,7 @@
 import { headcountTotal, headcountWords } from './headcountRules'
 import { normalisePlan, withTimes, kindOf } from './sessionPlan'
 import { londonDate } from './sessionPhase'
+import { reviewFields } from './quickReview'
 
 const PRESENT = ['signed_in', 'signed_out']
 
@@ -96,7 +97,7 @@ export function feedbackSummary(submissions = [], forms = [], { includeNames = f
     byForm.get(form.id).replies.push(s)
   })
   return [...byForm.values()].map(({ form, replies }) => {
-    const fields = Array.isArray(form.fields) ? form.fields : []
+    const fields = reviewFields(form)
     const choice = fields.filter(f => ['select', 'radio', 'rating', 'checkbox'].includes(f.type) && !isNameQuestion(f.label || ''))
     const written = fields.filter(f => ['textarea', 'text'].includes(f.type) && !isNameQuestion(f.label || ''))
     const counts = choice.map(f => {

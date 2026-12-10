@@ -142,7 +142,7 @@ export default function EndSessionFlow({ session, org, authUserId, canCloseRegis
         <p style={{ lineHeight: 1.6, color: 'var(--text2, #64748B)' }}>Check departures and absences, then close the register. Reflection comes next.</p>
         {canQuickReview && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', borderRadius: 12, background: 'var(--org-a05, #F8FAFC)', border: '1px solid var(--org-a20, #E2E8F0)', marginBottom: 14 }}>
-            <span style={{ flex: 1, fontSize: 13, lineHeight: 1.45, color: 'var(--text2, #475569)' }}><strong style={{ color: 'var(--text, #111827)' }}>Before everyone leaves:</strong> put up the Quick review QR code. Three taps each, and it counts towards this {terms.session}’s review.</span>
+            <span style={{ flex: 1, fontSize: 13, lineHeight: 1.45, color: 'var(--text2, #475569)' }}><strong style={{ color: 'var(--text, #111827)' }}>Before everyone leaves:</strong> put up the Quick review QR code. Each reply counts towards this {terms.session}’s review.</span>
             <button style={{ ...button, padding: '8px 12px', fontSize: 13, flexShrink: 0 }} onClick={() => setQuick(true)}>Show QR</button>
           </div>
         )}
