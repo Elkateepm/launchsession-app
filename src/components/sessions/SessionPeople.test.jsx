@@ -1,6 +1,6 @@
 import React from 'react'
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
-import { SessionPeopleSheet, PeopleStrip } from './SessionPeople'
+import { SessionPeopleSheet, PeopleStrip, sessionPhase } from './SessionPeople'
 
 // A small in-memory database: enough filtering for the sheet's queries, and
 // writes that stick, so a test sees what the next read would.
@@ -256,7 +256,7 @@ const afterAccess = { team: true, young: true, afterTeam: true, afterYoung: true
 test('after a session, young people ticked or added are recorded as there, through the paper register path', async () => {
   const onChanged = jest.fn()
   open({ past: true, access: afterAccess, onChanged })
-  expect(await screen.findByText('Correcting after the session')).toBeInTheDocument()
+  expect(await screen.findByText('Backdate attendance')).toBeInTheDocument()
   // Mia was expected and never signed in: she can be ticked. Amara is already a record.
   fireEvent.click(await screen.findByRole('button', { name: /Mia Ogundimu/ }))
   expect(screen.queryByRole('button', { name: /Amara Diallo/ })).toBeNull()
@@ -335,7 +335,7 @@ test('managers (no after-session access) and cancelled sessions cannot correct',
   unmount()
   open({ past: true, access: afterAccess, session: { ...session, status: 'cancelled' } })
   expect(await screen.findByText(/is cancelled/)).toBeInTheDocument()
-  expect(screen.queryByText('Correcting after the session')).toBeNull()
+  expect(screen.queryByText('Backdate attendance')).toBeNull()
 })
 
 // ─── Headcounts at the door ──────────────────────────────────────
@@ -387,4 +387,37 @@ test('without after-session access a headcount is shown, not changeable', async 
   open({ past: true, access: { team: true, young: true, afterTeam: false, afterYoung: false } })
   expect(await screen.findByText('5 counted at the door')).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Correct' })).toBeNull()
+})
+
+// ─── Time-aware ──────────────────────────────────────────────────
+
+test('the pop-up is named for where the session is in time', () => {
+  const s = { session_date: '2026-12-10', start_time: '16:30:00', end_time: '17:30:00' }
+  expect(sessionPhase(s, false, new Date('2026-12-10T12:00:00Z'))).toBe('upcoming')
+  expect(sessionPhase(s, false, new Date('2026-12-10T16:45:00Z'))).toBe('live')
+  expect(sessionPhase({ ...s, opened_at: '2026-12-10T16:00:00Z' }, false, new Date('2026-12-10T16:10:00Z'))).toBe('live')
+  expect(sessionPhase(s, true)).toBe('past')
+})
+
+test('a past session shows who came, with times, then a place to backdate the rest', async () => {
+  mockDb.attendance[1] = { ...mockDb.attendance[1], status: 'signed_out', signed_in_at: '2026-12-08T16:05:00Z', signed_out_at: '2026-12-08T17:25:00Z' }
+  open({ past: true, access: afterAccess })
+  expect(screen.getByRole('heading', { name: 'Who came' })).toBeInTheDocument()
+  const cameSection = await screen.findByRole('region', { name: /who came/ })
+  expect(await within(cameSection).findByText('Amara Diallo')).toBeInTheDocument()
+  expect(within(cameSection).getByText(/Arrived 16:05, left 17:25/)).toBeInTheDocument()
+  expect(within(cameSection).queryByText('Mia Ogundimu')).toBeNull()
+  const tally = screen.getByRole('group', { name: 'Attendance' })
+  expect(tally).toHaveTextContent('1Came')
+  expect(tally).toHaveTextContent('1Absent or not marked')
+  const notCame = screen.getByRole('region', { name: /did not come/ })
+  expect(within(notCame).getByRole('button', { name: /Mia Ogundimu/ })).toBeInTheDocument()
+  expect(screen.getByRole('note', { name: 'Backdate attendance' })).toBeInTheDocument()
+})
+
+test('before a session it is still Who’s coming, with no backdating', async () => {
+  open({ session: { ...session, session_date: '2099-01-01' } })
+  expect(screen.getByRole('heading', { name: 'Who’s coming' })).toBeInTheDocument()
+  await screen.findByText('Mia Ogundimu')
+  expect(screen.queryByText('Backdate attendance')).toBeNull()
 })
