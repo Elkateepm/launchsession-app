@@ -8,7 +8,7 @@
 // twice, and each email goes out individually through the same edge
 // function the newsletters use -- no family ever sees another's address.
 
-import { MAX_RECIPIENTS, broadcastBodyHtml } from '../lib/sessionBroadcast.js'
+import { MAX_RECIPIENTS, broadcastBodyHtml, broadcastLastActivity } from '../lib/sessionBroadcast.js'
 
 const ORG_EMAIL_COLUMNS = 'name, primary_color, secondary_color, logo_url, email_logo_url, branding_enabled, email_sender_name, email_footer_text, contact_email'
 const isEmail = v => typeof v === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)
@@ -40,6 +40,11 @@ export function buildRecipientRows(people, { broadcastId, orgId, channel }) {
       org_id: orgId,
       person_key: p.person_key,
       first_name: p.first_name || null,
+      // The name the delivery log shows. The audience RPC resolves it for
+      // everyone (child's name for a family, full name for staff and
+      // volunteers); without storing it, team members reached the log as
+      // bare email addresses.
+      display_name: p.display_name || p.child_name || p.parent_name || p.first_name || null,
       child_id: p.child_id || null,
       child_name: p.child_name || null,
       parent_name: p.parent_name || null,
@@ -60,7 +65,8 @@ export function buildRecipientRows(people, { broadcastId, orgId, channel }) {
 }
 
 const recipientSummary = r => ({
-  person_key: r.person_key, child_name: r.child_name, parent_name: r.parent_name,
+  person_key: r.person_key, display_name: r.display_name || null, first_name: r.first_name || null,
+  child_name: r.child_name, parent_name: r.parent_name,
   parent_phone: r.parent_phone, source: r.source, email: r.email || null,
 })
 
@@ -95,6 +101,22 @@ export function selectRetryable(rows, now = Date.now()) {
   })
 }
 
+/**
+ * The identical-send guard's window, and the pick from candidate rows
+ * (already matched on session, sender, channel, subject and body by the
+ * query): the first whose last send activity -- a retry counts, not
+ * just the original send -- is inside the window.
+ */
+export const IDENTICAL_SEND_WINDOW_MS = 2 * 60 * 1000
+export function recentIdenticalSend(rows, now = Date.now()) {
+  return (rows || []).find(r => {
+    const last = broadcastLastActivity(r)
+    if (!last) return false
+    const age = now - new Date(last).getTime()
+    return age >= 0 && age <= IDENTICAL_SEND_WINDOW_MS
+  }) || null
+}
+
 async function recipientTotals(adminClient, broadcastId) {
   const count = async (status) => {
     const { count: n } = await adminClient.from('session_broadcast_recipients')
@@ -110,8 +132,10 @@ async function recipientTotals(adminClient, broadcastId) {
 
 /** Broadcast counts always come from the recipient rows, never from a
  * running tally: a chunked or retried send would otherwise report only
- * its last chunk. */
-async function applyTotals(adminClient, broadcast, totals) {
+ * its last chunk. last_sent_at is stamped only when this call follows a
+ * real dispatch that recorded outcomes -- it is the duplicate-warning
+ * clock, so a guard hit or a no-op retry must not refresh it. */
+async function applyTotals(adminClient, broadcast, totals, dispatched = false) {
   await adminClient.from('session_broadcasts').update({
     status: totals.pending ? 'sending' : (totals.sent === 0 && totals.failed > 0 ? 'failed' : 'sent'),
     recipient_count: totals.sent + totals.failed + totals.pending + totals.shared + totals.skipped,
@@ -119,6 +143,9 @@ async function applyTotals(adminClient, broadcast, totals) {
     failed_count: totals.failed,
     skipped_count: totals.skipped,
     sent_at: broadcast.sent_at || new Date().toISOString(),
+    ...(dispatched && totals.sent + totals.failed > 0
+      ? { last_sent_at: new Date().toISOString() }
+      : {}),
   }).eq('id', broadcast.id)
 }
 
@@ -181,14 +208,14 @@ async function dispatchClaimed(adminClient, { broadcast, claimed, org, profile, 
   return { dispatchError }
 }
 
-async function deliveryResult(adminClient, broadcast, extra = {}) {
+async function deliveryResult(adminClient, broadcast, extra = {}, dispatched = false) {
   const [{ data: recips }, totals] = await Promise.all([
     adminClient.from('session_broadcast_recipients')
-      .select('person_key, child_name, parent_name, parent_phone, source, email, status, error')
+      .select('person_key, display_name, first_name, child_name, parent_name, parent_phone, source, email, status, error')
       .eq('broadcast_id', broadcast.id),
     recipientTotals(adminClient, broadcast.id),
   ])
-  await applyTotals(adminClient, broadcast, totals)
+  await applyTotals(adminClient, broadcast, totals, dispatched)
   return {
     success: true,
     broadcastId: broadcast.id,
@@ -233,15 +260,18 @@ export async function sendSessionBroadcast(adminClient, profile, userId, input =
 
   // A double-tap or a retried request must not send the same broadcast
   // twice: an identical send from the same person moments ago is the same
-  // broadcast, so hand its result back instead of starting another.
-  const since = new Date(Date.now() - 2 * 60 * 1000).toISOString()
+  // broadcast, so hand its result back instead of starting another. The
+  // window runs from the last send activity, so a Retry failed moments
+  // ago counts too -- keying it to creation let an identical re-send
+  // slip past whenever the original broadcast was older than 2 minutes.
   const { data: recent } = await adminClient.from('session_broadcasts')
-    .select('id, status, emailed_count, failed_count, skipped_count, recipient_count, sent_at')
+    .select('id, status, emailed_count, failed_count, skipped_count, recipient_count, sent_at, last_sent_at, created_at')
     .eq('session_id', sessionId).eq('sender_id', userId).eq('channel', channel)
-    .eq('subject', subject).eq('body', body).gte('created_at', since)
-    .order('created_at', { ascending: false }).limit(1)
-  if (recent?.length) {
-    const body = await deliveryResult(adminClient, recent[0], { already: true })
+    .eq('subject', subject).eq('body', body)
+    .order('created_at', { ascending: false }).limit(5)
+  const dupe = recentIdenticalSend(recent || [])
+  if (dupe) {
+    const body = await deliveryResult(adminClient, dupe, { already: true })
     return { status: 200, body }
   }
 
@@ -298,8 +328,9 @@ export async function sendSessionBroadcast(adminClient, profile, userId, input =
     // WhatsApp link / copy: the sender shares from their own WhatsApp. The
     // broadcast and its audience are recorded so the session's history is
     // complete; LaunchSession sends nothing itself.
+    const sharedAt = new Date().toISOString()
     await adminClient.from('session_broadcasts').update({
-      recipient_count: rows.length, skipped_count: skippedCount, sent_at: new Date().toISOString(),
+      recipient_count: rows.length, skipped_count: skippedCount, sent_at: sharedAt, last_sent_at: sharedAt,
     }).eq('id', broadcast.id)
     return { status: 200, body: { success: true, broadcastId: broadcast.id, sent: 0, failed: 0, pending: 0, recipientCount: rows.length, ...summariseRecipients(rows) } }
   }
@@ -315,7 +346,7 @@ export async function sendSessionBroadcast(adminClient, profile, userId, input =
     broadcast, claimed: claimed || [], org, profile, subject, body,
   })
 
-  const result = await deliveryResult(adminClient, broadcast)
+  const result = await deliveryResult(adminClient, broadcast, {}, (claimed || []).length > 0)
   if (dispatchError && result.sent === 0 && result.failed === 0) {
     await adminClient.from('session_broadcasts').update({ status: 'failed' }).eq('id', broadcast.id)
     return { status: 502, body: { error: 'Could not reach the mail service. Nothing was sent — try again.' } }
@@ -372,7 +403,7 @@ export async function retrySessionBroadcast(adminClient, profile, userId, input 
     subject: broadcast.subject || '', body: broadcast.body || '',
   })
 
-  const result = await deliveryResult(adminClient, broadcast, { retried: (claimed || []).length })
+  const result = await deliveryResult(adminClient, broadcast, { retried: (claimed || []).length }, (claimed || []).length > 0)
   if (dispatchError) {
     result.incomplete = true
     result.error = 'The mail service could not be reached part-way through. Anyone already emailed is safe — press Retry failed again to finish the rest.'

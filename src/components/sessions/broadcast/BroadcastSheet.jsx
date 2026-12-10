@@ -7,7 +7,7 @@ import BroadcastHistory, { BroadcastLog } from './BroadcastHistory'
 import { retrySessionBroadcast, sendSessionBroadcast } from './broadcastApi'
 import {
   AUDIENCES, REGISTER_STATUS_LABEL, TEMPLATES,
-  audienceCounts, broadcastPreviewHtml, broadcastTimeLabel, buildShareMessage,
+  audienceCounts, broadcastLastActivity, broadcastPreviewHtml, broadcastTimeLabel, buildShareMessage,
   findDuplicateBroadcast, pickerRows,
   recipientLine, sessionFacts, templatePrefill, validateBroadcast, whatsappShareLink,
 } from '../../../lib/sessionBroadcast'
@@ -176,15 +176,18 @@ export default function BroadcastSheet({ org, session, onClose }) {
   // The confirm sheet warns when this exact message already went out
   // minutes ago: "Send another" pre-fills it, and one tired tap at the
   // end of a session should not mail every family twice. The server
-  // separately refuses an identical send inside 2 minutes.
+  // separately refuses an identical send inside 2 minutes. The window
+  // runs from the last send activity, so a Retry failed counts as
+  // sending: the fetch therefore matches on any of the activity stamps,
+  // not just when the broadcast was created.
   useEffect(() => {
     if (view !== 'confirm') return undefined
     let cancelled = false
     const since = new Date(Date.now() - 10 * 60 * 1000).toISOString()
     supabase.from('session_broadcasts')
-      .select('audience, channel, subject, body, created_at')
+      .select('audience, channel, subject, body, created_at, sent_at, last_sent_at')
       .eq('session_id', session.id)
-      .gte('created_at', since)
+      .or(`last_sent_at.gte.${since},sent_at.gte.${since},created_at.gte.${since}`)
       .order('created_at', { ascending: false })
       .limit(10)
       .then(({ data }) => { if (!cancelled) setRecentBroadcasts(data || []) })
@@ -445,7 +448,7 @@ export default function BroadcastSheet({ org, session, onClose }) {
       </div>
       {duplicate && (
         <div role="alert" style={{ padding: '12px 14px', borderRadius: 12, background: 'var(--warn-bg)', border: '1px solid var(--warn-border)', color: 'var(--warn-text)', fontSize: 13.5, fontWeight: 700, lineHeight: 1.5 }}>
-          You sent this exact message at {broadcastTimeLabel(duplicate.created_at)} — send again?
+          You sent this exact message at {broadcastTimeLabel(broadcastLastActivity(duplicate))} — send again?
           <span style={{ display: 'block', fontWeight: 600, marginTop: 3 }}>
             Everyone in this audience would get it a second time. Go back and change the words if this is a new message.
           </span>

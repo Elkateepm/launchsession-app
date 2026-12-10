@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { MessageCircle, RotateCcw } from 'lucide-react'
 import { supabase } from '../../../lib/supabase'
-import { broadcastCountsLine, plainFailureReason, whatsappPersonLink } from '../../../lib/sessionBroadcast'
+import { broadcastCountsLine, plainFailureReason, recipientName, whatsappPersonLink } from '../../../lib/sessionBroadcast'
 import { retrySessionBroadcast } from './broadcastApi'
 import { flowButton } from '../SessionSheet'
 
@@ -46,6 +46,16 @@ export function BroadcastLog({ result, shareText, onRetry }) {
     }
   }
 
+  // The same Retry failed action in two places: in the banner, where it
+  // is visible without scrolling past a long failure list, and below the
+  // list, where someone who has just read who failed expects it.
+  const retryButton = onRetry && result?.channel === 'email' && (failed > 0 || pending > 0) ? (
+    <button type="button" onClick={doRetry} disabled={retrying}
+      style={{ ...flowButton, width: '100%', minHeight: 48, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8, background: 'var(--org-primary, #2563EB)', color: 'var(--org-on-primary, #fff)', borderColor: 'transparent', opacity: retrying ? 0.65 : 1 }}>
+      <RotateCcw size={16} aria-hidden="true" /> {retrying ? 'Retrying…' : `Retry failed (${failed + pending})`}
+    </button>
+  ) : null
+
   return (
     <div style={{ display: 'grid', gap: 10 }}>
       {result?.channel === 'email' ? (
@@ -53,8 +63,9 @@ export function BroadcastLog({ result, shareText, onRetry }) {
           <div role="alert" style={{ padding: '12px 14px', borderRadius: 12, background: 'var(--warn-bg)', border: '1px solid var(--warn-border)', color: 'var(--warn-text)', fontSize: 13.5, fontWeight: 700, lineHeight: 1.5 }}>
             {result.sent} emailed · {failed} failed{pending ? ` · ${pending} still to send` : ''}
             <span style={{ display: 'block', fontWeight: 600, marginTop: 3 }}>
-              {failed === 1 ? '1 person did not get this message.' : `${failed} people did not get this message.`} Retry below emails only them — nobody gets it twice.
+              {failed === 1 ? '1 person did not get this message.' : `${failed} people did not get this message.`} Retry emails only them — nobody gets it twice.
             </span>
+            {retryButton && <div style={{ marginTop: 10 }}>{retryButton}</div>}
           </div>
         ) : (
           <div style={{ padding: '12px 14px', borderRadius: 12, background: 'var(--ok-bg)', border: '1px solid var(--ok-border)', color: 'var(--ok-text)', fontSize: 13.5, fontWeight: 700, lineHeight: 1.5 }}>
@@ -69,6 +80,7 @@ export function BroadcastLog({ result, shareText, onRetry }) {
       {result?.incomplete && result?.error && (
         <p role="alert" style={{ margin: 0, fontSize: 13, color: 'var(--warn-text)', lineHeight: 1.5 }}>{result.error}</p>
       )}
+      {retryError && <p role="alert" style={{ margin: 0, fontSize: 13, color: 'var(--danger-text)', lineHeight: 1.5 }}>{retryError}</p>}
       {(failed > 0 || pending > 0) && result?.channel === 'email' && (
         <div>
           <div style={{ fontSize: 12.5, fontWeight: 800, color: 'var(--warn-text)', marginBottom: 8 }}>
@@ -77,7 +89,7 @@ export function BroadcastLog({ result, shareText, onRetry }) {
           <div style={{ display: 'grid', gap: 6 }}>
             {failedList.map((f, i) => (
               <div key={f.person_key || i} style={{ padding: '9px 12px', borderRadius: 10, background: 'var(--warn-bg)', border: '1px solid var(--warn-border)', minWidth: 0 }}>
-                <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text)', overflowWrap: 'anywhere' }}>{f.child_name || f.parent_name || f.email || 'Recipient'}</div>
+                <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text)', overflowWrap: 'anywhere' }}>{recipientName(f)}</div>
                 <div style={{ fontSize: 12, color: 'var(--text3)', lineHeight: 1.5 }}>{plainFailureReason(f.error)}</div>
               </div>
             ))}
@@ -87,13 +99,7 @@ export function BroadcastLog({ result, shareText, onRetry }) {
               </div>
             )}
           </div>
-          {onRetry && (
-            <button type="button" onClick={doRetry} disabled={retrying}
-              style={{ ...flowButton, width: '100%', minHeight: 48, marginTop: 10, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8, background: 'var(--org-primary, #2563EB)', color: 'var(--org-on-primary, #fff)', borderColor: 'transparent', opacity: retrying ? 0.65 : 1 }}>
-              <RotateCcw size={16} aria-hidden="true" /> {retrying ? 'Retrying…' : `Retry failed (${failed + pending})`}
-            </button>
-          )}
-          {retryError && <p role="alert" style={{ margin: '8px 0 0', fontSize: 13, color: 'var(--danger-text)', lineHeight: 1.5 }}>{retryError}</p>}
+          {retryButton && <div style={{ marginTop: 10 }}>{retryButton}</div>}
         </div>
       )}
       {optedOutCount > 0 && (
@@ -105,7 +111,7 @@ export function BroadcastLog({ result, shareText, onRetry }) {
             <div style={{ display: 'grid', gap: 6 }}>
               {optedOut.map((s, i) => (
                 <div key={s.person_key || i} style={{ padding: '9px 12px', borderRadius: 10, background: 'var(--surface2)', border: '1px solid var(--border)', minWidth: 0 }}>
-                  <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text)', overflowWrap: 'anywhere' }}>{s.child_name || s.parent_name || s.email || 'Recipient'}</div>
+                  <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text)', overflowWrap: 'anywhere' }}>{recipientName(s)}</div>
                   <div style={{ fontSize: 12, color: 'var(--text3)' }}>Has unsubscribed — reach them another way if it matters.</div>
                 </div>
               ))}
@@ -124,7 +130,7 @@ export function BroadcastLog({ result, shareText, onRetry }) {
               return (
                 <div key={s.person_key || i} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 12px', borderRadius: 10, background: 'var(--warn-bg)', border: '1px solid var(--warn-border)', minWidth: 0 }}>
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text)', overflowWrap: 'anywhere' }}>{s.child_name || s.parent_name || 'Family'}</div>
+                    <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text)', overflowWrap: 'anywhere' }}>{recipientName(s, 'Family')}</div>
                     <div style={{ fontSize: 12, color: 'var(--text3)' }}>{s.parent_phone ? 'Phone on file' : 'No phone on file either'}</div>
                   </div>
                   {link && (
@@ -147,7 +153,7 @@ function HistoryRow({ b, senderName }) {
   const [recipients, setRecipients] = useState(null)
   const [counts, setCounts] = useState(null)
   const loadRecipients = () => supabase.from('session_broadcast_recipients')
-    .select('person_key, child_name, parent_name, parent_phone, source, email, status, error')
+    .select('person_key, display_name, first_name, child_name, parent_name, parent_phone, source, email, status, error')
     .eq('broadcast_id', b.id)
     .then(({ data }) => data || [])
   useEffect(() => {
