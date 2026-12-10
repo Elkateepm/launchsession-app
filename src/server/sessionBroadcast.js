@@ -9,6 +9,7 @@
 // function the newsletters use -- no family ever sees another's address.
 
 import { MAX_RECIPIENTS, broadcastBodyHtml, broadcastLastActivity } from '../lib/sessionBroadcast.js'
+import { attachUnsubscribeTokens } from './unsubscribeTokens.js'
 
 const ORG_EMAIL_COLUMNS = 'name, primary_color, secondary_color, logo_url, email_logo_url, branding_enabled, email_sender_name, email_footer_text, contact_email'
 const isEmail = v => typeof v === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)
@@ -161,15 +162,14 @@ const SEND_CHUNK = 100
 async function dispatchClaimed(adminClient, { broadcast, claimed, org, profile, subject, body }) {
   let dispatchError = null
   for (let i = 0; i < claimed.length; i += SEND_CHUNK) {
-    const chunk = claimed.slice(i, i + SEND_CHUNK)
+    const chunk = await attachUnsubscribeTokens(adminClient, 'session_broadcast_recipients', claimed.slice(i, i + SEND_CHUNK))
     let results = []
     try {
       const { data: fnResult, error: fnError } = await adminClient.functions.invoke('send-volunteer-broadcast', {
         body: {
-          // The recipient id travels through so the edge function builds a
-          // per-person unsubscribe link; unsubscribe_newsletter understands
-          // session broadcast recipients as well as newsletter ones.
-          recipients: chunk.map(c => ({ id: c.id, email: c.email, first_name: c.first_name })),
+          // Each recipient carries an opaque unsubscribe token (only its
+          // hash is stored); unsubscribe_by_token resolves it.
+          recipients: chunk.map(c => ({ unsub_token: c.unsub_token, email: c.email, first_name: c.first_name })),
           app_url: process.env.PUBLIC_APP_URL || 'https://app.launchsession.co.uk',
           subject,
           body_html: broadcastBodyHtml(body),
@@ -279,7 +279,7 @@ export async function sendSessionBroadcast(adminClient, profile, userId, input =
     .rpc('resolve_session_broadcast_audience', {
       p_session_id: sessionId, p_audience: audience, p_added_keys: addedKeys,
     })
-  if (resolveErr) return { status: 500, body: { error: 'Could not work out the audience: ' + resolveErr.message } }
+  if (resolveErr) { console.error('session broadcast: audience resolve failed', resolveErr); return { status: 500, body: { error: 'Could not work out the audience' } } }
 
   const included = (people || []).filter(p => p.included)
   const emailable = new Set(included.filter(p => p.email && !p.suppressed).map(p => String(p.email).toLowerCase()))
@@ -312,14 +312,14 @@ export async function sendSessionBroadcast(adminClient, profile, userId, input =
     channel,
     status: channel === 'email' ? 'sending' : 'shared',
   }).select().single()
-  if (insertErr) return { status: 500, body: { error: 'Could not record the broadcast: ' + insertErr.message } }
+  if (insertErr) { console.error('session broadcast: insert failed', insertErr); return { status: 500, body: { error: 'Could not record the broadcast' } } }
 
   const rows = buildRecipientRows(people, { broadcastId: broadcast.id, orgId: profile.org_id, channel })
   if (rows.length) {
     const { error: seedErr } = await adminClient.from('session_broadcast_recipients').insert(rows)
     if (seedErr) {
       await adminClient.from('session_broadcasts').update({ status: 'failed' }).eq('id', broadcast.id)
-      return { status: 500, body: { error: 'Could not prepare recipients: ' + seedErr.message } }
+      console.error('session broadcast: recipient seed failed', seedErr); return { status: 500, body: { error: 'Could not prepare recipients' } }
     }
   }
   const skippedCount = rows.filter(r => r.status.startsWith('skipped')).length
@@ -340,7 +340,7 @@ export async function sendSessionBroadcast(adminClient, profile, userId, input =
 
   const { data: claimed, error: claimErr } = await adminClient
     .rpc('claim_session_broadcast_recipients', { p_broadcast_id: broadcast.id, p_limit: MAX_RECIPIENTS })
-  if (claimErr) return { status: 500, body: { error: 'Could not claim recipients: ' + claimErr.message } }
+  if (claimErr) { console.error('session broadcast: recipient claim failed', claimErr); return { status: 500, body: { error: 'Could not claim recipients' } } }
 
   const { dispatchError } = await dispatchClaimed(adminClient, {
     broadcast, claimed: claimed || [], org, profile, subject, body,
@@ -376,7 +376,7 @@ export async function retrySessionBroadcast(adminClient, profile, userId, input 
     .from('session_broadcast_recipients')
     .select('id, status, claimed_at')
     .eq('broadcast_id', broadcast.id)
-  if (rErr) return { status: 500, body: { error: 'Could not load recipients: ' + rErr.message } }
+  if (rErr) { console.error('session broadcast: recipient load failed', rErr); return { status: 500, body: { error: 'Could not load recipients' } } }
 
   const retryable = selectRetryable(recips || [])
   if (!retryable.length) {
@@ -393,7 +393,7 @@ export async function retrySessionBroadcast(adminClient, profile, userId, input 
 
   const { data: claimed, error: claimErr } = await adminClient
     .rpc('claim_session_broadcast_recipients', { p_broadcast_id: broadcast.id, p_limit: MAX_RECIPIENTS })
-  if (claimErr) return { status: 500, body: { error: 'Could not claim recipients: ' + claimErr.message } }
+  if (claimErr) { console.error('session broadcast: recipient claim failed', claimErr); return { status: 500, body: { error: 'Could not claim recipients' } } }
 
   const { data: org } = await adminClient
     .from('organisations').select(ORG_EMAIL_COLUMNS).eq('id', profile.org_id).single()

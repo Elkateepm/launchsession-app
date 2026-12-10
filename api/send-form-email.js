@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
+import { safeError, secretEquals } from '../src/server/apiGuards.js'
 import webpush from 'web-push'
 import { refuseIfReadOnly } from '../src/server/orgLock.js'
 import { birthdayEmail, canWishNow, cleanNote, hasParentEmail, londonToday, nextBirthday } from '../src/lib/birthdayEmail.js'
@@ -166,7 +167,7 @@ export default async function handler(req, res) {
     if (req.body?.type === 'signup_invite_email') {
       const providedSecret = req.headers['x-db-event-secret']
       const { DB_EVENT_SECRET } = process.env
-      if (!DB_EVENT_SECRET || providedSecret !== DB_EVENT_SECRET) return res.status(401).json({ error: 'Unauthorized' })
+      if (!DB_EVENT_SECRET || !secretEquals(providedSecret, DB_EVENT_SECRET)) return res.status(401).json({ error: 'Unauthorized' })
 
       const { REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_SERVICE_KEY } = process.env
       if (!REACT_APP_SUPABASE_URL || !REACT_APP_SUPABASE_SERVICE_KEY) {
@@ -217,7 +218,7 @@ export default async function handler(req, res) {
     if (req.body?.type === 'trial_reminders') {
       const providedSecret = req.headers['x-db-event-secret']
       const { DB_EVENT_SECRET, REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_SERVICE_KEY } = process.env
-      if (!DB_EVENT_SECRET || providedSecret !== DB_EVENT_SECRET) return res.status(401).json({ error: 'Unauthorized' })
+      if (!DB_EVENT_SECRET || !secretEquals(providedSecret, DB_EVENT_SECRET)) return res.status(401).json({ error: 'Unauthorized' })
       if (!REACT_APP_SUPABASE_URL || !REACT_APP_SUPABASE_SERVICE_KEY) {
         console.error('send-form-email(trial_reminders): missing Supabase env vars')
         return res.status(500).json({ error: 'Server misconfiguration' })
@@ -235,7 +236,7 @@ export default async function handler(req, res) {
         const { data: due, error: dueErr } = await adminClient.rpc('orgs_due_trial_reminder', { p_kind: kind })
         if (dueErr) {
           console.error(`send-form-email(trial_reminders): failed to list ${kind}`, dueErr)
-          results.push({ kind, error: dueErr.message })
+          console.error('send-form-email(trial_reminders): due lookup failed', dueErr); results.push({ kind, error: 'lookup failed' })
           continue
         }
 
@@ -273,7 +274,7 @@ export default async function handler(req, res) {
     if (req.body?.type === 'db_event_push') {
       const providedSecret = req.headers['x-db-event-secret']
       const { DB_EVENT_SECRET, REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_SERVICE_KEY, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT } = process.env
-      if (!DB_EVENT_SECRET || providedSecret !== DB_EVENT_SECRET) return res.status(401).json({ error: 'Unauthorized' })
+      if (!DB_EVENT_SECRET || !secretEquals(providedSecret, DB_EVENT_SECRET)) return res.status(401).json({ error: 'Unauthorized' })
       if (!REACT_APP_SUPABASE_URL || !REACT_APP_SUPABASE_SERVICE_KEY) {
         console.error('send-form-email(db_event_push): missing Supabase env vars')
         return res.status(500).json({ error: 'Server misconfiguration: missing Supabase credentials' })
@@ -342,7 +343,7 @@ export default async function handler(req, res) {
     if (req.body?.type === 'cron_reminders') {
       const providedSecret = req.headers['x-cron-secret']
       const { CRON_SECRET, REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_SERVICE_KEY, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT } = process.env
-      if (!CRON_SECRET || providedSecret !== CRON_SECRET) return res.status(401).json({ error: 'Unauthorized' })
+      if (!CRON_SECRET || !secretEquals(providedSecret, CRON_SECRET)) return res.status(401).json({ error: 'Unauthorized' })
       if (!REACT_APP_SUPABASE_URL || !REACT_APP_SUPABASE_SERVICE_KEY) {
         console.error('send-form-email(cron_reminders): missing Supabase env vars')
         return res.status(500).json({ error: 'Server misconfiguration: missing Supabase credentials' })
@@ -1216,6 +1217,6 @@ export default async function handler(req, res) {
     return res.status(200).json({ success: true, sent: cleanEmails.length - failed.length, failed })
   } catch (err) {
     console.error('send-form-email: unhandled exception', err)
-    return res.status(500).json({ error: 'Internal server error', detail: err?.message || String(err) })
+    return safeError(res, 500, 'Internal server error', err, 'send-form-email')
   }
 }

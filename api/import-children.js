@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
+import { safeError } from '../src/server/apiGuards.js'
 import { refuseIfReadOnly } from '../src/server/orgLock.js'
 import { newChildRows } from '../src/server/childImportRows.js'
 
@@ -85,7 +86,7 @@ export default async function handler(req, res) {
   for (let i = 0; i < firstNames.length; i += 100) {
     const { data: found, error: readError } = await adminClient
       .from('children').select('first_name, last_name').eq('org_id', org_id).in('first_name', firstNames.slice(i, i + 100))
-    if (readError) return res.status(500).json({ error: readError.message })
+    if (readError) return safeError(res, 500, 'Could not read the current directory', readError, 'import-children')
     existing.push(...(found || []))
   }
   const fresh = newChildRows(clean, existing)
@@ -93,7 +94,7 @@ export default async function handler(req, res) {
   let data = []
   if (fresh.length) {
     const result = await adminClient.from('children').insert(fresh).select('id')
-    if (result.error) return res.status(500).json({ error: result.error.message })
+    if (result.error) return safeError(res, 500, 'The import could not be completed', result.error, 'import-children')
     data = result.data || []
   }
   return res.status(200).json({ inserted: data.length, skipped: records.length - clean.length })
