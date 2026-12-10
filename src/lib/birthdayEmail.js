@@ -1,15 +1,22 @@
-// Birthday emails from Home's "Birthdays this week" card. Pure rules shared by
+// Birthday messages from Home's "Birthdays this week" card. Pure rules shared by
 // the card (for the preview) and api/send-form-email.js (for the real send),
-// so what staff see before they press Send is what the family receives.
+// so what staff see before they press Send is what the recipient receives.
 // No imports: the API route loads this file directly.
 //
-// The email goes to the parent or carer (children.parent_email), never to the
-// young person: most are under 16, and the organisation's contact with a
-// family runs through the parent. The address is looked up by the server.
+// A message can go to the parent or carer, or — for a young person turning
+// 13 or older with their own contact details on file — directly to the young
+// person. Contact details are always looked up by the server from the record;
+// a request never carries an address or number.
 
 export const NOTE_MAX = 400
 // How far ahead a birthday can be wished. Matches the card's "this week".
 export const SEND_WINDOW_DAYS = 7
+// Direct messages go only to young people turning 13 or older. 13 is
+// WhatsApp's minimum age; the same gate covers email so the choice of
+// channel never changes who may be contacted directly.
+export const DIRECT_MIN_AGE = 13
+export const BIRTHDAY_RECIPIENTS = ['parent', 'young_person']
+export const BIRTHDAY_CHANNELS = ['email', 'whatsapp']
 
 const isLeap = (y) => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0
 const DAY_MS = 86400000
@@ -49,6 +56,40 @@ export function canWishNow(dob, today) {
   return !!b && b.daysAway < SEND_WINDOW_DAYS
 }
 
+/**
+ * Birthday sends are claimed independently by recipient and channel: emailing
+ * the parent must not block a WhatsApp to the young person, or the other way
+ * round. The database unique key mirrors this shape.
+ */
+export function birthdaySendKey(childId, year, channel = 'email', recipient = 'parent') {
+  return `${childId}:${year}:${channel || 'email'}:${recipient || 'parent'}`
+}
+
+export function indexBirthdaySends(rows) {
+  const map = {}
+  for (const row of rows || []) {
+    if (!row?.child_id || !row?.birthday_year) continue
+    map[birthdaySendKey(row.child_id, row.birthday_year, row.channel || 'email', row.recipient || 'parent')] = row
+  }
+  return map
+}
+
+export function birthdaySendStates(sends, childId, year) {
+  const states = {}
+  for (const recipient of BIRTHDAY_RECIPIENTS) {
+    states[recipient] = {}
+    for (const channel of BIRTHDAY_CHANNELS) {
+      states[recipient][channel] = sends?.[birthdaySendKey(childId, year, channel, recipient)] || null
+    }
+  }
+  return states
+}
+
+/** Channel states for one recipient — the both-channels view of the map. */
+export function birthdayChannelStates(sends, childId, year, recipient = 'parent') {
+  return birthdaySendStates(sends, childId, year)[recipient] || { email: null, whatsapp: null }
+}
+
 /** "1st", "2nd", "11th", "17th", "22nd". */
 export function ordinal(n) {
   const v = n % 100
@@ -70,9 +111,19 @@ export function cleanNote(note) {
     .slice(0, NOTE_MAX)
 }
 
+/** True when a value looks like an email address. */
+export function isEmailAddress(value) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value || '').trim())
+}
+
 /** True when the parent address on file looks like an email address. */
 export function hasParentEmail(person) {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(person?.parent_email || '').trim())
+  return isEmailAddress(person?.parent_email)
+}
+
+/** True when the young person's own address on file looks like an email address. */
+export function hasYoungPersonEmail(person) {
+  return isEmailAddress(person?.young_person_email)
 }
 
 /**
@@ -104,6 +155,79 @@ export function hasParentPhone(person) {
   return normaliseWhatsAppNumber(person?.parent_phone) !== null
 }
 
+/** True when the young person's own phone on file can receive WhatsApp. */
+export function hasYoungPersonPhone(person) {
+  return normaliseWhatsAppNumber(person?.young_person_phone) !== null
+}
+
+/**
+ * The contact details a birthday message may use for one recipient kind,
+ * resolved from the record. `email`/`whatsapp` say which channels are
+ * usable; the address and number are the stored values, trimmed.
+ */
+export function birthdayRecipientContacts(person, recipient = 'parent') {
+  if (recipient === 'young_person') {
+    return {
+      recipient,
+      email: hasYoungPersonEmail(person),
+      whatsapp: hasYoungPersonPhone(person),
+      emailAddress: String(person?.young_person_email || '').trim(),
+      phone: String(person?.young_person_phone || '').trim(),
+    }
+  }
+  return {
+    recipient: 'parent',
+    email: hasParentEmail(person),
+    whatsapp: hasParentPhone(person),
+    emailAddress: String(person?.parent_email || '').trim(),
+    phone: String(person?.parent_phone || '').trim(),
+  }
+}
+
+/** Whether this birthday may be wished directly to the young person. */
+export function canMessageYoungPersonDirectly(person, today) {
+  const b = nextBirthday(person?.date_of_birth, today)
+  return !!b && b.age >= DIRECT_MIN_AGE
+}
+
+/**
+ * The recipient choices the card may offer for one birthday. The parent or
+ * carer is always the first choice; the young person appears only when they
+ * are turning 13 or older AND have their own usable contact details — a
+ * direct option with nowhere to send would be a dead end.
+ */
+export function birthdayRecipientOptions(person, today) {
+  const parent = birthdayRecipientContacts(person, 'parent')
+  const options = [{ ...parent, label: 'Parent/carer', available: parent.email || parent.whatsapp }]
+  if (canMessageYoungPersonDirectly(person, today)) {
+    const direct = birthdayRecipientContacts(person, 'young_person')
+    if (direct.email || direct.whatsapp) {
+      const first = String(person?.first_name || '').trim().split(/\s+/)[0]
+      options.push({ ...direct, label: first ? `${first} directly` : 'Young person directly', available: true })
+    }
+  }
+  return options
+}
+
+/**
+ * Inline errors for the young person's own contact fields on the record.
+ * Both are optional; a value that is present must be usable — a mobile
+ * WhatsApp can reach, an email-shaped address — so the birthday card never
+ * offers a button that cannot work.
+ */
+export function validateYoungPersonContacts(values = {}) {
+  const errors = {}
+  const phone = String(values.young_person_phone || '').trim()
+  const email = String(values.young_person_email || '').trim()
+  if (phone && normaliseWhatsAppNumber(phone) === null) {
+    errors.young_person_phone = 'Enter a mobile number WhatsApp can reach, like 07700 900123.'
+  }
+  if (email && !isEmailAddress(email)) {
+    errors.young_person_email = 'Enter an email address like name@example.org.'
+  }
+  return errors
+}
+
 /** The wa.me link that opens a chat with the message already typed. */
 export function whatsAppUrl(phone, text) {
   const number = normaliseWhatsAppNumber(phone)
@@ -122,10 +246,16 @@ function weekdayWords(b) {
  * Name, age and day only — the same facts the email carries, nothing else
  * about the young person ever goes into a message.
  */
-export function birthdayWhatsApp({ child, orgName, today }) {
+export function birthdayWhatsApp({ child, orgName, today, recipient = 'parent' }) {
   const name = firstWord(child?.first_name) || 'your young person'
   const org = String(orgName || '').trim() || 'us'
   const b = nextBirthday(child?.date_of_birth, today)
+  if (recipient === 'young_person') {
+    const ageWords = b ? `${ordinal(b.age)} ` : ''
+    const day = weekdayWords(b)
+    const when = b && !b.isToday ? ` for ${day === 'tomorrow' ? 'tomorrow' : day.replace(/^on /, '')}` : ''
+    return `Hi ${name}! 🎂 Happy ${ageWords}birthday${when} from all of us at ${org} — we hope you have a brilliant day!`
+  }
   const parent = firstWord(child?.parent_name)
   const hello = parent ? `Hi ${parent}, it's ${org} 🎂` : `Hello! It's ${org} 🎂`
   const when = weekdayWords(b)
@@ -156,7 +286,7 @@ function whenWords(b) {
  * the send-volunteer-broadcast edge function wraps in the organisation's
  * header (logo, colour) and footer.
  */
-export function birthdayEmail({ child, orgName, primaryColor, senderName, note, today }) {
+export function birthdayEmail({ child, orgName, primaryColor, senderName, note, today, recipient = 'parent' }) {
   const name = firstWord(child?.first_name) || 'your young person'
   const org = String(orgName || '').trim() || 'us'
   const b = nextBirthday(child?.date_of_birth, today)
@@ -166,13 +296,20 @@ export function birthdayEmail({ child, orgName, primaryColor, senderName, note, 
   const accent = isHex(primaryColor) ? primaryColor : '#1B9AAA'
   const line = cleanNote(note)
   const sender = String(senderName || '').trim()
+  const direct = recipient === 'young_person'
 
   const subject = `Happy birthday, ${name}! 🎂`
-  const greeting = parent ? `Hi ${parent},` : 'Hello,'
-  const lead = b && !b.isToday
-    ? `${name} turns ${b.age} ${when}, and everyone at ${org} wanted to send a very happy birthday ahead of the big day.`
-    : `${name} turns ${b ? b.age : 'a year older'} today, and everyone at ${org} wanted to wish them a very happy birthday.`
-  const close = `Please pass on our best wishes. We hope ${name} has a brilliant day, and we look forward to seeing them soon.`
+  const greeting = direct ? `Hi ${name},` : parent ? `Hi ${parent},` : 'Hello,'
+  const lead = direct
+    ? (b && !b.isToday
+      ? `Happy ${ageWords}birthday for ${when.replace(/^on /, '')} from all of us at ${org} — we hope you have a brilliant day!`
+      : `Happy ${ageWords}birthday from all of us at ${org} — we hope you have a brilliant day!`)
+    : b && !b.isToday
+      ? `${name} turns ${b.age} ${when}, and everyone at ${org} wanted to send a very happy birthday ahead of the big day.`
+      : `${name} turns ${b ? b.age : 'a year older'} today, and everyone at ${org} wanted to wish them a very happy birthday.`
+  const close = direct
+    ? 'We look forward to seeing you soon.'
+    : `Please pass on our best wishes. We hope ${name} has a brilliant day, and we look forward to seeing them soon.`
 
   const html = [
     `<div style="text-align:center;margin:0 0 22px;">`,
