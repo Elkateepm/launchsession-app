@@ -52,7 +52,9 @@ export default function InviteSignups({ orgId, sessionId, authUserId, canApprove
           <div key={r.id} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: 13.5, fontWeight: 800, color: 'var(--rg-text)', overflowWrap: 'anywhere' }}>{[r.first_name, r.last_name].filter(Boolean).join(' ')}</div>
-              {r.parent_name && <div style={{ fontSize: 11.5, color: 'var(--rg-text3)' }}>Parent: {r.parent_name}</div>}
+              {r.self_registered
+                ? <div style={{ fontSize: 11.5, color: 'var(--rg-text3)' }}>18+ · signed up themselves</div>
+                : r.parent_name && <div style={{ fontSize: 11.5, color: 'var(--rg-text3)' }}>Parent: {r.parent_name}</div>}
             </div>
             {canApprove && (
               <button type="button" onClick={() => approve(r)} disabled={!!busy} aria-label={`Approve ${r.first_name}`}

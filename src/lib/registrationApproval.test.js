@@ -1,4 +1,4 @@
-import { approveRegistration, childFromRequest } from './registrationApproval'
+import { approveRegistration, childFromRequest, contactLabel } from './registrationApproval'
 
 function fakeSupabase({ session }) {
   const calls = []
@@ -53,4 +53,11 @@ test('a closed register is left alone', async () => {
 
 test('the profile copies what the parent gave', () => {
   expect(childFromRequest({ first_name: 'A', parent_phone: '07', has_epipen: true }, 'o1')).toMatchObject({ org_id: 'o1', first_name: 'A', parent_phone: '07', has_epipen: true, active: true, profile_incomplete: false })
+})
+
+test('the contact is "Contact" for someone 18 or over, "Parent / carer" otherwise', () => {
+  expect(contactLabel({ self_registered: true }, '2026-12-10')).toBe('Contact')
+  expect(contactLabel({ date_of_birth: '2008-12-10' }, '2026-12-10')).toBe('Contact')
+  expect(contactLabel({ date_of_birth: '2008-12-11' }, '2026-12-10')).toBe('Parent / carer')
+  expect(contactLabel({}, '2026-12-10')).toBe('Parent / carer')
 })

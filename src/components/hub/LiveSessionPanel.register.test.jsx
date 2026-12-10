@@ -361,11 +361,11 @@ test('Invite sits beside ••• and opens the sign-up invite for this session
   expect(screen.queryByRole('dialog', { name: 'Invite to sign up' })).not.toBeInTheDocument()
 })
 
-test('an empty register offers Walk-in, Invite and Add', () => {
+test('an empty register offers Walk-in and Add, with Invite only once at the top', () => {
   mockAttendance = []
   renderPanel('staff', { id: 'o1', slug: 'club', name: 'Club' })
   expect(screen.getByRole('button', { name: '+ Walk-in' })).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Invite to sign up' })).toBeInTheDocument()
+  expect(screen.getAllByRole('button', { name: /invite/i })).toHaveLength(1)
   expect(screen.getByRole('button', { name: '+ Add young people' })).toBeInTheDocument()
   // No counts to show yet.
   expect(screen.queryByRole('tablist', { name: 'Register lists' })).not.toBeInTheDocument()

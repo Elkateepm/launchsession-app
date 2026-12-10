@@ -1635,12 +1635,9 @@ function RegisterAndStaffContent({
             <div style={{ textAlign: 'center', padding: '22px 14px', borderRadius: 16, border: '1.5px dashed var(--rg-line2)', background: 'var(--rg-fill)' }}>
               <div style={{ fontSize: 15, fontWeight: 900, color: 'var(--rg-text)' }}>Nobody on this register yet</div>
               <div style={{ fontSize: 12.5, color: 'var(--rg-text3)', marginTop: 4, lineHeight: 1.5 }}>
-                {canWalkIn ? 'Add anyone who turns up as a walk-in' : 'Nobody was added before the register opened'}{onInvite ? ', invite families to sign up' : ''}{onAddPeople ? `, or add the ${terms.people} you expect` : ''}.
+                {canWalkIn ? 'Add anyone who turns up as a walk-in' : 'Nobody was added before the register opened'}{onInvite ? ', invite people to sign up with Invite at the top' : ''}{onAddPeople ? `, or add the ${terms.people} you expect` : ''}.
               </div>
               <div style={{ display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap', marginTop: 14 }}>
-                {onInvite && (
-                  <button type="button" onClick={onInvite} style={{ ...btn, padding: '0 16px', border: 'none', background: 'var(--rg-cta-bg)', color: 'var(--rg-cta-text)' }}>Invite to sign up</button>
-                )}
                 {onAddPeople && (
                   <button type="button" onClick={onAddPeople} style={{ ...btn, padding: '0 16px', border: '1px solid var(--rg-line2)', background: 'transparent', color: 'var(--rg-text)' }}>+ Add {terms.people}</button>
                 )}

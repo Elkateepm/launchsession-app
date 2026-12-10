@@ -58,3 +58,18 @@ export async function approveRegistration({ supabase, req, orgId, authUserId, no
   }
   return { child, attendance }
 }
+
+/**
+ * Someone 18 or over signed themselves up, or is 18 or over now: the "parent"
+ * contact fields hold their own details, so call them "Contact".
+ */
+export function contactLabel(person, today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date())) {
+  if (person?.self_registered) return 'Contact'
+  const dob = person?.date_of_birth
+  if (dob) {
+    const [y, m, d] = String(dob).split('-').map(Number)
+    const [ty, tm, td] = today.split('-').map(Number)
+    if (ty - y - (tm < m || (tm === m && td < d) ? 1 : 0) >= 18) return 'Contact'
+  }
+  return 'Parent / carer'
+}

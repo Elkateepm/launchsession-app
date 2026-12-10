@@ -15,7 +15,7 @@ import ChildPaymentsCard from '../payments/ChildPaymentsCard'
 import { useTerms } from '../../context/OrgContext'
 import Icon from '../../lib/icons'
 import { readableDbError } from '../../lib/dbErrors'
-import { approveRegistration } from '../../lib/registrationApproval'
+import { approveRegistration, contactLabel } from '../../lib/registrationApproval'
 import { uploadChildPhoto } from '../../lib/childPhoto'
 import AddYoungPeopleModal from './AddYoungPeopleModal'
 import { aboutLines } from '../../lib/youngPersonFields'
@@ -485,7 +485,7 @@ function ChildProfile({ child, siblings = [], onOpenChild, org, session, primary
           </div>
           {detailsHidden ? <AskAdminLock compact /> : editingContact ? (
             <div>
-              {[['parent_name', 'Parent / carer name', 'text'], ['parent_phone', 'Phone', 'text'], ['parent_email', 'Email', 'email']].map(([key, lbl, type]) => (
+              {[['parent_name', `${contactLabel(child)} name`, 'text'], ['parent_phone', 'Phone', 'text'], ['parent_email', 'Email', 'email']].map(([key, lbl, type]) => (
                 <div key={key} style={{ marginBottom: 8 }}>
                   <label style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--text-faint)', display: 'block', marginBottom: 3 }}>{lbl}</label>
                   <input type={type} value={contact[key]} onChange={e => setContact(c => ({ ...c, [key]: e.target.value }))}
@@ -501,7 +501,7 @@ function ChildProfile({ child, siblings = [], onOpenChild, org, session, primary
             </div>
           ) : (
             <>
-              <Row label="Parent / Carer" value={child.parent_name} />
+              <Row label={contactLabel(child)} value={child.parent_name} />
               <Row label="Phone" value={child.parent_phone} />
               <Row label="Email" value={child.parent_email} />
               <Row label="Emergency contact" value={child.emergency_contact_name} />
@@ -754,7 +754,7 @@ function RegistrationRequestsTab({ registrations, org, authUserId, primary, onRe
           <div key={r.id} onClick={() => setOpenId(r.id)} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 18px', borderBottom: '1px solid var(--border-soft)', cursor: 'pointer', background: openId === r.id ? 'var(--org-a05)' : 'var(--surface)', borderLeft: '3px solid var(--danger-border)' }}>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: 13.5, fontWeight: 800, color: 'var(--text)' }}>{r.first_name} {r.last_name}</div>
-              <div style={{ fontSize: 11, color: 'var(--text-faint)' }}>Submitted {new Date(r.submitted_at).toLocaleDateString('en-GB')} · {r.parent_name}</div>
+              <div style={{ fontSize: 11, color: 'var(--text-faint)' }}>Submitted {new Date(r.submitted_at).toLocaleDateString('en-GB')} · {r.self_registered ? 'Signed up themselves (18+)' : r.parent_name}</div>
             </div>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 10, fontWeight: 800, color: 'var(--warn-text)', background: 'var(--warn-bg)', borderRadius: 99, padding: '2px 9px' }}>
               <span style={{ width: 5, height: 5, borderRadius: '50%', background: '#D97706', animation: 'pulse-live 1.5s infinite', flexShrink: 0 }} />
@@ -783,7 +783,9 @@ function RegistrationRequestsTab({ registrations, org, authUserId, primary, onRe
           <Row label="Date of birth" value={open.date_of_birth} />
           <Row label="School" value={open.school} />
           {open.family_id && <Row label="Family" value={(() => { const sibs = registrations.filter(r => r.family_id === open.family_id && r.id !== open.id).map(r => r.first_name); return sibs.length ? `Registered with ${sibs.join(', ')}` : null })()} />}
-          <Row label="Parent / carer" value={open.parent_name} />
+          {open.self_registered
+            ? <Row label="Signed up" value="Themselves, 18 or over" />
+            : <Row label={contactLabel(open)} value={open.parent_name} />}
           <Row label="Phone" value={open.parent_phone} />
           <Row label="Email" value={open.parent_email} />
           <Row label="Emergency contact" value={[open.emergency_contact_name, open.emergency_contact_phone].filter(Boolean).join(' · ')} />

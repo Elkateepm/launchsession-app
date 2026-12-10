@@ -1,4 +1,4 @@
-import { signupInviteUrl, inviteSessionId, sessionWhen, inviteMessage, smsLink, parseEmails } from './inviteLinks'
+import { signupInviteUrl, inviteSessionId, inviteIsSelf, sessionWhen, inviteMessage, smsLink, parseEmails } from './inviteLinks'
 
 const SID = '5a3b1e27-27a0-41d7-8652-3a57374f8259'
 const session = { id: SID, title: 'Christmas meeting', session_date: '2026-12-10', start_time: '12:00:00', end_time: '14:00:00', location: 'Fulham Hub' }
@@ -19,7 +19,7 @@ test('the public form reads only a real session id from the link', () => {
 test('the message says what, when and where, with the link', () => {
   expect(sessionWhen(session)).toBe('Thu 10 Dec · 12:00–14:00 · Fulham Hub')
   const text = inviteMessage({ orgName: 'Solidarity Sports', session, url: 'https://x.test/a' })
-  expect(text).toBe('Hello from Solidarity Sports! Please sign up for Christmas meeting (Thu 10 Dec · 12:00–14:00 · Fulham Hub) here: https://x.test/a')
+  expect(text).toBe('Hello from Solidarity Sports! Please sign your young person up for Christmas meeting (Thu 10 Dec · 12:00–14:00 · Fulham Hub) here: https://x.test/a')
 })
 
 test('a text message link needs a number and carries the message', () => {
@@ -31,4 +31,13 @@ test('a text message link needs a number and carries the message', () => {
 
 test('email addresses can be typed with commas, spaces or new lines', () => {
   expect(parseEmails('A@x.com, b@y.org\nnope  a@x.com')).toEqual({ valid: ['a@x.com', 'b@y.org'], invalid: ['nope'] })
+})
+
+test('the 18-and-over link adds self=1, and the form reads it', () => {
+  const url = signupInviteUrl('https://x.test', 'club', SID, { self: true })
+  expect(url).toBe(`https://x.test/register-child/club?s=${SID}&self=1`)
+  expect(inviteIsSelf(new URL(url).search)).toBe(true)
+  expect(inviteIsSelf(`?s=${SID}`)).toBe(false)
+  expect(signupInviteUrl('https://x.test', 'club', null, { self: true })).toBe('https://x.test/register-child/club?self=1')
+  expect(inviteMessage({ orgName: 'Club', session, url: 'u', self: true })).toMatch(/^Hello from Club! Please sign yourself up for Christmas meeting/)
 })
