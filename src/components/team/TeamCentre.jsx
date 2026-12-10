@@ -1,3 +1,5 @@
+import { confirmInvite, inviteReceipt } from '../../lib/invitations'
+import { inviteStatus } from '../../lib/inviteStatus'
 import React, { useState, useEffect, useCallback, useMemo } from 'react'
 import TwoStepRow from './TwoStepRow'
 import { supabase } from '../../lib/supabase'
@@ -120,11 +122,11 @@ export default function TeamCentre({ org, session, userProfile, onNavigate, hasH
     try {
       const [p, inv, jr] = await Promise.all([
         supabase.from('user_profiles')
-          .select('id, full_name, preferred_name, email, role, job_title, photo_url, approval_status, approved_at, approval_note, created_at, status')
+          .select('id, full_name, preferred_name, email, role, job_title, photo_url, approval_status, approved_at, approval_note, created_at, status, invite_email_status, invite_sent_at')
           .eq('org_id', org.id)
           .order('full_name', { ascending: true }),
         supabase.from('admin_invites')
-          .select('id, email, full_name, role, created_at')
+          .select('id, email, full_name, role, created_at, invite_email_status, invite_sent_at')
           .eq('org_id', org.id).eq('status', 'pending')
           .order('created_at', { ascending: false }),
         canDecide
@@ -266,7 +268,7 @@ export default function TeamCentre({ org, session, userProfile, onNavigate, hasH
             go: () => { if (pending.length) { if (hasHR) onNavigate?.('hr'); else setSelected(pending[0]) } else document.getElementById('team-join-requests')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) } },
           { label: 'Volunteers', value: roleCountsForStats, hint: 'Part of your delivery team', icon: 'team', color: 'var(--violet-text)', bg: 'var(--violet-bg)',
             go: () => { setTab('people'); setRoleFilter('volunteer'); setSearch('') } },
-          { label: 'Invites out', value: invites.length + invitedPeople.length, hint: 'Waiting for someone to join', icon: 'messaging', color: 'var(--info-text)', bg: 'var(--info-bg)',
+          { label: 'Pending invites', value: invites.length + invitedPeople.length, hint: 'Check email status or resend', icon: 'messaging', color: 'var(--info-text)', bg: 'var(--info-bg)',
             // Volunteer invites are people in the list; staff invites are the
             // "Invitations in progress" card below it.
             go: () => { setTab('people'); setSearch(''); if (invitedPeople.length) setRoleFilter('invited'); else { setRoleFilter('all'); setTimeout(() => invitesRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50) } } },
@@ -311,7 +313,8 @@ export default function TeamCentre({ org, session, userProfile, onNavigate, hasH
       {canDecide && (
         <div id="team-join-requests" className="team-enter" style={{ animationDelay: '150ms', scrollMarginTop: 12 }}>
           <JoinRequests org={org} requests={joinRequests} myRole={myRole} myId={session?.user?.id || userProfile?.id} primary={primary}
-            memberEmails={new Set(people.map(p => (p.email || '').toLowerCase()))}
+            memberEmails={new Set(people.filter(p => !isInvited(p)).map(p => (p.email || '').toLowerCase()))}
+            pendingByEmail={new Map([...invitedPeople, ...invites].map(p => [(p.email || '').toLowerCase(), p]))}
             onChanged={load} onFlash={flash} />
         </div>
       )}
@@ -446,13 +449,17 @@ export default function TeamCentre({ org, session, userProfile, onNavigate, hasH
                 <div style={{ fontSize: 12.5, color: 'var(--text3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', marginTop: 3 }}>
                   {p.email}{p.job_title ? ` · ${p.job_title}` : ''}
                 </div>
+                {isInvited(p) && p.approval_status !== 'declined' && (
+                  <span style={{ display: 'block', marginTop: 4, fontSize: 12, fontWeight: 700,
+                    color: p.invite_email_status === 'failed' ? 'var(--danger-text)' : 'var(--info-text)' }}>{inviteStatus(p)}</span>
+                )}
               </div>
               <div style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', gap: 6, alignItems: 'flex-end', flexShrink: 0 }}>
                 <Pill tone="var(--text2)" bg="var(--surface2)">{ROLE_LABELS[p.role] || p.role}</Pill>
                 {p.approval_status === 'declined'
                   ? <Pill tone="var(--danger-text)" bg="var(--danger-bg)">Declined</Pill>
                   : isInvited(p)
-                    ? <Pill tone="var(--info-text)" bg="var(--info-bg)">Invited</Pill>
+                    ? null
                     : p.approval_status === 'approved' && <Pill tone="var(--ok-text)" bg="var(--ok-bg)">Active</Pill>}
               </div>
               <span aria-hidden="true" style={{ color: 'var(--text-faint)', fontSize: 21, marginLeft: 1 }}>›</span>
@@ -464,29 +471,30 @@ export default function TeamCentre({ org, session, userProfile, onNavigate, hasH
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 10, flexWrap: 'wrap' }}>
                 <div>
                   <div style={{ fontSize: 14, fontWeight: 850, color: 'var(--text)' }}>Invitations in progress</div>
-                  <div style={{ fontSize: 12.5, color: 'var(--text3)', marginTop: 3 }}>These people have been invited but have not joined yet.</div>
+                  <div style={{ fontSize: 12.5, color: 'var(--text3)', marginTop: 3 }}>Check the last email before resending an invitation.</div>
                 </div>
                 <Pill tone="#315CA8" bg="rgba(49,92,168,.10)">{invites.length} pending</Pill>
               </div>
               <div style={{ display: 'grid', gap: 7 }}>
                 {invites.map(invite => (
                   <div key={invite.id} style={{
-                    display: 'flex', alignItems: 'center', gap: 10, padding: '10px 11px',
+                    display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, padding: '10px 11px',
                     borderRadius: 11, background: 'var(--surface2)', minWidth: 0,
                   }}>
                     <span aria-hidden="true" style={{ width: 34, height: 34, display: 'grid', placeItems: 'center', flexShrink: 0, borderRadius: 10, color: '#315CA8', background: 'rgba(49,92,168,.10)' }}><Icon name="✉️" /></span>
                     <div style={{ minWidth: 0, flex: 1 }}>
                       <div style={{ fontSize: 13, fontWeight: 750, color: 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{invite.full_name || invite.email}</div>
-                      <div style={{ fontSize: 12, color: 'var(--text3)', marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {ROLE_LABELS[invite.role] || invite.role} · Sent {new Date(invite.created_at).toLocaleDateString('en-GB', { timeZone: 'Europe/London', day: 'numeric', month: 'short' })}
+                      <div style={{ fontSize: 12, color: 'var(--text3)', marginTop: 2, overflowWrap: 'anywhere' }}>
+                        {ROLE_LABELS[invite.role] || invite.role} · {inviteStatus(invite)}
                       </div>
                     </div>
                     {canDecide ? <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
                       <button type="button" disabled={!!inviteBusy} onClick={async () => {
+                        if (!confirmInvite(org, invite, true)) return
                         setInviteBusy(invite.id)
-                        try { await resendTeamInvite({ org, inviteId: invite.id }); flash(`Invite sent again to ${invite.email}`) }
+                        try { flash(inviteReceipt(await resendTeamInvite({ org, inviteId: invite.id }), invite.email)) }
                         catch (e) { flash(e.message) }
-                        finally { setInviteBusy('') }
+                        finally { setInviteBusy(''); load() }
                       }} style={inviteAction}>{inviteBusy === invite.id ? 'Sending…' : 'Resend'}</button>
                       {isAdmin && <button type="button" disabled={!!inviteBusy} onClick={async () => {
                         if (confirmCancel !== invite.id) { setConfirmCancel(invite.id); setTimeout(() => setConfirmCancel(c => (c === invite.id ? '' : c)), 4000); return }
@@ -529,8 +537,8 @@ export default function TeamCentre({ org, session, userProfile, onNavigate, hasH
         />
       )}
       {inviting && (
-        <InviteStaffModal org={org} primary={primary} inviterRole={userProfile?.role} title="Invite someone" onClose={() => setInviting(false)}
-          onSent={() => { setInviting(false); flash('Invite sent'); load() }} />
+        <InviteStaffModal org={org} primary={primary} inviterRole={userProfile?.role} title="Invite someone" onClose={() => { setInviting(false); load() }}
+          onSent={message => { setInviting(false); flash(message); load() }} />
       )}
     </div>
   )
@@ -878,17 +886,19 @@ function InvitedPanel({ person, org, onFlash, onChanged }) {
   const [busy, setBusy] = useState('')
   const [confirm, setConfirm] = useState(false)
   const run = async kind => {
+    if (kind === 'resend' && !confirmInvite(org, person, true)) return
     if (kind === 'cancel' && !confirm) { setConfirm(true); setTimeout(() => setConfirm(false), 4000); return }
     setBusy(kind)
     try {
-      if (kind === 'resend') { await resendVolunteerInvite(org, person); onFlash(`Invite sent again to ${person.email}`) }
+      if (kind === 'resend') onFlash(inviteReceipt(await resendVolunteerInvite(org, person), person.email))
       else { await cancelVolunteerInvite(org, person); onFlash(`Invite to ${person.email} cancelled`); onChanged() }
     } catch (e) { onFlash(e.message) }
+    if (kind === 'resend') onChanged()
     setBusy('')
   }
   return (
     <div style={{ padding: 14, borderRadius: 12, background: 'var(--info-bg)', border: '1px solid var(--border)', marginBottom: 16 }}>
-      <div style={{ fontSize: 13.5, fontWeight: 800, color: 'var(--info-text)' }}>Invited, not joined yet</div>
+      <div style={{ fontSize: 13.5, fontWeight: 800, color: 'var(--info-text)' }}>{inviteStatus(person)}</div>
       <div style={{ fontSize: 12.5, color: 'var(--text3)', marginTop: 3, marginBottom: 10 }}>They join once they open the email and choose a password.</div>
       <div style={{ display: 'flex', gap: 8 }}>
         <button type="button" onClick={() => run('resend')} disabled={!!busy} style={{ flex: 1, minHeight: 44, borderRadius: 11, border: 'none', background: 'var(--org-solid)', color: 'var(--org-on-solid)', fontSize: 14, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit', opacity: busy ? 0.6 : 1 }}>{busy === 'resend' ? 'Sending…' : 'Resend invite'}</button>

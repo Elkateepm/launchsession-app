@@ -1,3 +1,5 @@
+import { callInviteApi, confirmInvite, inviteReceipt } from '../../lib/invitations'
+import { inviteStatus } from '../../lib/inviteStatus'
 import React, { useState, useEffect, useId } from 'react'
 import { SafeguardingPolicySetting } from '../policies/SafeguardingPolicyParts'
 import { useIsMobile } from '../../hooks/useIsMobile'
@@ -2350,7 +2352,7 @@ function UserRow({ user, isAdmin, isSelf, busy, onRoleChange, onRemove }) {
         <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 6 }}>
           <span style={{ overflowWrap: 'anywhere', minWidth: 0 }}>{user.full_name || user.email}</span>
           {isSelf && <span style={{ fontSize: 10, color: 'var(--text3)', fontWeight: 600 }}>(you)</span>}
-          {user.status === 'pending_invite' && <span style={{ fontSize: 9, fontWeight: 800, color: 'var(--warn-text)', background: 'var(--warn-bg)', borderRadius: 99, padding: '1px 7px' }}>PENDING</span>}
+          {user.status === 'pending_invite' && <span style={{ fontSize: 9, fontWeight: 800, color: 'var(--warn-text)', background: 'var(--warn-bg)', borderRadius: 99, padding: '1px 7px' }}>{inviteStatus(user)}</span>}
         </div>
         <div style={{ fontSize: 12, color: 'var(--text3)', overflowWrap: 'anywhere' }}>{user.email}</div>
       </div>
@@ -2394,16 +2396,12 @@ function InviteUserModal({ org, session, onClose, onInvited }) {
 
   const handleInvite = async () => {
     if (!email.trim()) { setError('Enter an email address.'); return }
+    if (sending || !confirmInvite(org, { email, name, role })) return
     setSending(true)
     setError('')
     try {
-      const res = await fetch('/api/invite-volunteer', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${session?.access_token}` },
-        body: JSON.stringify({ email: email.trim(), name: name.trim(), org_id: org.id, org_slug: org.slug, role, ...(choosingAccess ? inviteAccessBody(accessChoice) : {}) }),
-      })
-      const json = await res.json()
-      if (json.error) throw new Error(json.error)
+      const result = await callInviteApi({ email: email.trim(), name: name.trim(), org_id: org.id, org_slug: org.slug, role, ...(choosingAccess ? inviteAccessBody(accessChoice) : {}) })
+      window.alert(inviteReceipt(result, email.trim()))
       onInvited()
     } catch (e) {
       setError(e.message || 'Failed to send invite')

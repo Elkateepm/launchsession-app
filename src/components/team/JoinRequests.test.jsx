@@ -18,8 +18,9 @@ const setup = (props = {}) => render(
     onChanged={() => {}} onFlash={() => {}} {...props} />)
 
 beforeEach(() => {
+  window.confirm = jest.fn(() => true)
   mockUpdate.mockClear()
-  global.fetch = jest.fn(() => Promise.resolve({ json: () => Promise.resolve({ success: true }) }))
+  global.fetch = jest.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ success: true, email_sent: true }) }))
 })
 
 test('a manager can only approve as staff or volunteer', () => {
@@ -40,7 +41,7 @@ test('approving sends the normal invite with the chosen role, then closes the re
 })
 
 test('a failed invite leaves the request open', async () => {
-  global.fetch = jest.fn(() => Promise.resolve({ json: () => Promise.resolve({ error: 'This email already has a LaunchSession account with another organisation, so it cannot be added here.' }) }))
+  global.fetch = jest.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ error: 'This email already has a LaunchSession account with another organisation, so it cannot be added here.' }) }))
   setup()
   fireEvent.click(screen.getByText('Approve'))
   expect(await screen.findByText(/another organisation/)).toBeInTheDocument()
@@ -51,4 +52,12 @@ test('someone already on the team can only be dismissed, never re-invited', () =
   setup({ memberEmails: new Set(['jo@example.com']) })
   expect(screen.getByText('Already on the team')).toBeInTheDocument()
   expect(screen.queryByText('Approve')).not.toBeInTheDocument()
+})
+
+test('cancelling approval neither sends nor closes the request', () => {
+  window.confirm.mockReturnValue(false)
+  setup()
+  fireEvent.click(screen.getByText('Approve'))
+  expect(global.fetch).not.toHaveBeenCalled()
+  expect(mockUpdate).not.toHaveBeenCalled()
 })

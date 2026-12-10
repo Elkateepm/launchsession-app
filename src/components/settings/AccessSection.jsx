@@ -40,12 +40,12 @@ export default function AccessSection({ org, isAdmin }) {
   const load = useCallback(async () => {
     if (!org?.id) return
     const [p, g, d, h, u, inv] = await Promise.all([
-      supabase.from('user_profiles').select('id, full_name, preferred_name, email, role, status, job_title').eq('org_id', org.id).in('role', TEAM_ROLES),
+      supabase.from('user_profiles').select('id, full_name, preferred_name, email, role, status, job_title, invite_email_status, invite_sent_at').eq('org_id', org.id).in('role', TEAM_ROLES),
       supabase.from('module_access_grants').select('user_id, module_key, level').eq('org_id', org.id),
       supabase.from('module_access_defaults').select('role, module_key, level').eq('org_id', org.id),
       supabase.from('module_access_audit').select('id, actor_id, target_user, module_key, old_level, new_level, action, created_at').eq('org_id', org.id).order('created_at', { ascending: false }).limit(40),
       supabase.auth.getUser(),
-      supabase.from('admin_invites').select('id, email, full_name, role, access_preset, created_at').eq('org_id', org.id).eq('status', 'pending').in('role', ['admin', 'manager', 'staff']).order('created_at', { ascending: false }),
+      supabase.from('admin_invites').select('id, email, full_name, role, access_preset, created_at, invite_email_status, invite_sent_at').eq('org_id', org.id).eq('status', 'pending').in('role', ['admin', 'manager', 'staff']).order('created_at', { ascending: false }),
     ])
     const firstError = [p, g, d].find(r => r.error)?.error
     if (firstError) setNote({ ok: false, text: firstError.message })
@@ -163,8 +163,8 @@ export default function AccessSection({ org, isAdmin }) {
 
       {showInvite && (
         <InviteStaffModal org={org} inviterRole="admin" title="Invite someone"
-          onClose={() => setShowInvite(false)}
-          onSent={who => { setShowInvite(false); setNote({ ok: true, text: `Invite sent to ${who}. They'll show here as invited until they join.` }); load() }} />
+          onClose={() => { setShowInvite(false); load() }}
+          onSent={message => { setShowInvite(false); setNote({ ok: true, text: message }); load() }} />
       )}
     </div>
   )

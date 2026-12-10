@@ -1,3 +1,5 @@
+import { confirmInvite, inviteReceipt } from '../../lib/invitations'
+import { inviteStatus } from '../../lib/inviteStatus'
 import React, { useState, useEffect, useMemo, useCallback, useId } from 'react'
 import { motion } from 'framer-motion'
 import { supabase } from '../../lib/supabase'
@@ -88,7 +90,7 @@ export default function HRCentre({ org, session, userProfile, onNavigate, hasHRM
     const [dir, inv, lv] = await Promise.all([
       supabase.rpc('hr_staff_directory'),
       supabase.from('admin_invites')
-        .select('id, email, full_name, role, created_at')
+        .select('id, email, full_name, role, created_at, invite_email_status, invite_sent_at')
         .eq('org_id', org.id).eq('status', 'pending').order('created_at', { ascending: false }),
       supabase.from('staff_leave')
         .select('id, staff_id, type, start_date, end_date, days')
@@ -144,7 +146,7 @@ export default function HRCentre({ org, session, userProfile, onNavigate, hasHRM
         id: 'invites',
         severity: 'info',
         title: `${invites.length} pending staff invite${invites.length === 1 ? '' : 's'}`,
-        detail: 'Waiting for the invitee to create their account',
+        detail: 'Review the email status of each invitation',
         isInvites: true,
         weight: 9999,
       })
@@ -407,7 +409,7 @@ export default function HRCentre({ org, session, userProfile, onNavigate, hasHRM
                           {inv.full_name || inv.email}
                         </div>
                         <div style={{ fontSize: 12.5, color: 'var(--text3)', marginTop: 2 }}>
-                          {inv.email} · {inv.role} · sent {new Date(inv.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}
+                          {inv.email} · {inv.role} · {inviteStatus(inv)}
                         </div>
                       </div>
                       {isAdmin && (
@@ -444,8 +446,8 @@ export default function HRCentre({ org, session, userProfile, onNavigate, hasHRM
       {inviteOpen && (
         <InviteStaffModal
           org={org} primary={primary} inviterRole={userProfile?.role}
-          onClose={() => setInviteOpen(false)}
-          onSent={name => { setNotice(`Invite sent to ${name}.`); setInviteOpen(false); load() }}
+          onClose={() => { setInviteOpen(false); load() }}
+          onSent={message => { setNotice(message); setInviteOpen(false); load() }}
         />
       )}
     </div>
@@ -808,11 +810,9 @@ export function InviteStaffModal({ org, primary, onClose, onSent, inviterRole = 
 
   const fullName = `${firstName.trim()} ${lastName.trim()}`.trim()
 
-  const [existingUser, setExistingUser] = useState(false)
-
   async function send() {
     const clean = email.trim().toLowerCase()
-    if (!clean) return
+    if (!clean || busy || !confirmInvite(org, { email: clean, name: fullName, role })) return
     setBusy(true); setError(null)
 
     const { data: alreadyHere } = await supabase.from('user_profiles')
@@ -824,9 +824,8 @@ export function InviteStaffModal({ org, primary, onClose, onSent, inviterRole = 
     }
 
     try {
-      const { existingUser } = await sendTeamInvite({ org, email: clean, name: fullName, role, accessChoice: choosingAccess ? accessChoice : 'role' })
-      setExistingUser(existingUser)
-      setSent(true)
+      const result = await sendTeamInvite({ org, email: clean, name: fullName, role, accessChoice: choosingAccess ? accessChoice : 'role' })
+      setSent(inviteReceipt(result, clean))
     } catch (err) {
       setError(err.message || 'Could not send the invite.')
     } finally {
@@ -836,7 +835,7 @@ export function InviteStaffModal({ org, primary, onClose, onSent, inviterRole = 
 
   return (
     <div
-      onClick={onClose}
+      onClick={busy ? undefined : onClose}
       style={{
         position: 'fixed', inset: 0, zIndex: 1200, background: 'rgba(17,15,35,0.42)',
         display: 'flex', alignItems: isMobile ? 'flex-end' : 'center', justifyContent: 'center',
@@ -851,11 +850,9 @@ export function InviteStaffModal({ org, primary, onClose, onSent, inviterRole = 
         {sent ? (
           <div style={{ textAlign: 'center' }}>
             <div style={{ fontSize: 30, marginBottom: 10 }}><Icon name="✓" /></div>
-            <div style={{ fontSize: 18, fontWeight: 900, color: 'var(--text)', marginBottom: 6 }}>Invite sent</div>
+            <div style={{ fontSize: 18, fontWeight: 900, color: 'var(--text)', marginBottom: 6, overflowWrap: 'anywhere' }} role="status">{sent}</div>
             <div style={{ fontSize: 14, color: 'var(--text3)', lineHeight: 1.55, marginBottom: 18 }}>
-              {existingUser
-                ? `${email} already had an account — they've been added to ${org?.name} and notified by email.`
-                : `${fullName || email} has been invited to join ${org?.name}. They'll get an email to set up their account.`}
+              {fullName || email} · {ROLE_NAMES[role]} · {org?.name}
               {choosingAccess && accessChoice !== 'role' && (
                 <> {`They'll be able to open: ${inviteAccessChoices(role).find(c => c.key === accessChoice)?.label}.`}</>
               )}
@@ -863,12 +860,12 @@ export function InviteStaffModal({ org, primary, onClose, onSent, inviterRole = 
             <div style={{ display: 'flex', gap: 10 }}>
               {/* Inviting a whole team is several of these in a row. Keeps the
                   role, since the next person is usually the same kind. */}
-              <button onClick={() => { setSent(false); setFirstName(''); setLastName(''); setEmail(''); setExistingUser(false) }} style={{
+              <button onClick={() => { setSent(false); setFirstName(''); setLastName(''); setEmail('') }} style={{
                 flex: 1, padding: '13px', borderRadius: 12, border: '1px solid var(--border)',
                 background: 'var(--surface)', color: 'var(--text2)', fontSize: 14, fontWeight: 700,
                 cursor: 'pointer', fontFamily: 'inherit',
               }}>Invite someone else</button>
-              <button onClick={() => onSent(fullName || email)} style={{
+              <button onClick={() => onSent(sent)} style={{
                 flex: 1, padding: '13px', borderRadius: 12, border: 'none',
                 background: 'var(--org-solid)', color: 'var(--org-on-solid)', fontSize: 14.5, fontWeight: 800,
                 cursor: 'pointer', fontFamily: 'inherit',
@@ -893,7 +890,7 @@ export function InviteStaffModal({ org, primary, onClose, onSent, inviterRole = 
             {mode === 'link' ? (
               <>
                 <JoinLinkPanel org={org} primary={primary || 'var(--org-primary, #1B9AAA)'} />
-                <button onClick={onClose} style={{
+                <button onClick={busy ? undefined : onClose} style={{
                   width: '100%', marginTop: 16, minHeight: 46, borderRadius: 12, border: '1px solid var(--border)',
                   background: 'var(--surface)', color: 'var(--text2)', fontSize: 14, fontWeight: 700,
                   cursor: 'pointer', fontFamily: 'inherit',
@@ -933,7 +930,7 @@ export function InviteStaffModal({ org, primary, onClose, onSent, inviterRole = 
               )}
 
               <div style={{ display: 'flex', gap: 10 }}>
-                <button type="button" onClick={onClose} style={{
+                <button type="button" onClick={busy ? undefined : onClose} style={{
                   minHeight: 46, padding: '0 18px', borderRadius: 12, border: '1px solid var(--border)',
                   background: 'var(--surface)', color: 'var(--text2)', fontSize: 14, fontWeight: 700,
                   cursor: 'pointer', fontFamily: 'inherit',

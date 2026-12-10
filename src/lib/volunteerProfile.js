@@ -1,3 +1,4 @@
+import { inviteStatus } from './inviteStatus'
 import { summariseHours } from './volunteerHours'
 import { todayInLondon } from './today'
 
@@ -74,7 +75,7 @@ export function accountStatus(person) {
     return { key: 'not_invited', label: 'Not invited yet', tone: 'neutral' }
   }
   const status = person.raw?.status
-  if (status === 'pending_invite') return { key: 'invited', label: 'Invited, not signed up', tone: 'warn' }
+  if (status === 'pending_invite') return { key: 'invited', label: inviteStatus(person.raw), tone: 'warn' }
   if (status === 'active') return { key: 'signed_up', label: 'Signed up', tone: 'ok' }
   return { key: 'pending', label: 'Waiting for approval', tone: 'warn' }
 }

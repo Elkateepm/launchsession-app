@@ -1,3 +1,5 @@
+import { confirmInvite } from '../../lib/invitations'
+import { SENT } from '../../lib/inviteStatus'
 import React, { useState, useEffect, useCallback, useMemo } from 'react'
 import { supabase } from '../../lib/supabase'
 import { useIsMobile } from '../../hooks/useIsMobile'
@@ -848,6 +850,20 @@ export function InviteParentModal({ org, onClose }) {
   const [sending, setSending] = useState(false)
   const [sendResult, setSendResult] = useState(null) // { ok: true } | { error: '...' }
 
+  const [waiting, setWaiting] = useState([])
+  const [refresh, setRefresh] = useState(0)
+  const email = parentEmail.trim().toLowerCase()
+  const resend = waiting.some(row => row.email === email)
+
+  useEffect(() => {
+    let current = true
+    supabase.from('registration_invites').select('email, sent_at').eq('org_id', org.id)
+      .order('sent_at', { ascending: false }).then(({ data }) => {
+        if (current) setWaiting(data || [])
+      })
+    return () => { current = false }
+  }, [org.id, refresh])
+
   const copy = () => {
     navigator.clipboard.writeText(link)
     setCopied(true)
@@ -855,6 +871,7 @@ export function InviteParentModal({ org, onClose }) {
   }
 
   const sendEmail = async () => {
+    if (sending || !email || !confirmInvite(org, { email, name: parentName }, resend)) return
     setSending(true)
     setSendResult(null)
     try {
@@ -862,13 +879,14 @@ export function InviteParentModal({ org, onClose }) {
       const res = await fetch('/api/send-form-email', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token}` },
-        body: JSON.stringify({ type: 'registration', emails: [parentEmail], parent_name: parentName.trim() || null }),
+        body: JSON.stringify({ type: 'registration', emails: [email], parent_name: parentName.trim() || null }),
       })
       const data = await res.json()
-      if (!res.ok || data.error || (data.failed || []).length > 0) {
+      if (!res.ok || data.error || data.sent !== 1 || (data.failed || []).length > 0) {
         setSendResult({ error: data.error || 'Could not send that email — please try again.' })
       } else {
-        setSendResult({ ok: true })
+        setSendResult({ ok: true, email })
+        setRefresh(n => n + 1)
         setParentEmail('')
         setParentName('')
       }
@@ -880,22 +898,36 @@ export function InviteParentModal({ org, onClose }) {
 
   return (
     <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.5)', backdropFilter: 'blur(4px)', zIndex: 200, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
-      <div onClick={e => e.stopPropagation()} style={{ background: 'var(--surface)', borderRadius: 20, padding: 24, width: '100%', maxWidth: 460 }}>
+      <div onClick={e => e.stopPropagation()} style={{ background: 'var(--surface)', borderRadius: 20, padding: 24, width: '100%', maxWidth: 460, maxHeight: '90dvh', overflowY: 'auto' }}>
         <div style={{ fontSize: 16, fontWeight: 900, color: 'var(--text)', marginBottom: 6 }}>Invite a parent to register their child</div>
         <div style={{ fontSize: 12.5, color: 'var(--text3)', marginBottom: 18 }}>Every submission lands in Registration Requests for you to approve first; nothing is added automatically.</div>
 
         <div style={{ fontSize: 11.5, fontWeight: 800, color: 'var(--text-faint)', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 8 }}>Send a branded email</div>
         <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
-          <input value={parentName} onChange={e => setParentName(e.target.value)} placeholder="Parent's name (optional)" style={{ ...inputStyle, flex: 1, fontSize: 12.5 }} />
+          <input disabled={sending} value={parentName} onChange={e => setParentName(e.target.value)} placeholder="Parent's name (optional)" style={{ ...inputStyle, flex: 1, minWidth: 0, minHeight: 44, fontSize: 16 }} />
         </div>
         <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
-          <input value={parentEmail} onChange={e => setParentEmail(e.target.value)} type="email" placeholder="parent@example.com" style={{ ...inputStyle, flex: 1, fontSize: 12.5 }} />
+          <input disabled={sending} value={parentEmail} onChange={e => setParentEmail(e.target.value)} type="email" placeholder="parent@example.com" style={{ ...inputStyle, flex: 1, minWidth: 0, minHeight: 44, fontSize: 16 }} />
           <button onClick={sendEmail} disabled={sending || !parentEmail.trim()}
             style={{ padding: '0 18px', borderRadius: 10, border: 'none', background: 'var(--org-solid, #7C5CFC)', color: 'var(--org-on-solid, #fff)', fontWeight: 700, fontSize: 12.5, cursor: sending ? 'default' : 'pointer', opacity: sending || !parentEmail.trim() ? 0.6 : 1, whiteSpace: 'nowrap' }}>
-            {sending ? 'Sending…' : 'Send'}
+            {sending ? 'Sending…' : resend ? 'Resend' : 'Send'}
           </button>
         </div>
-        {sendResult?.ok && <div style={{ fontSize: 12, color: 'var(--ok-text)', fontWeight: 700, marginBottom: 14 }}><Icon name="✓" /> Invite sent.</div>}
+        {sendResult?.ok && <div role="status" style={{ fontSize: 12, overflowWrap: 'anywhere', color: 'var(--ok-text)', fontWeight: 700, marginBottom: 14 }}>{sendResult.email} · {SENT}</div>}
+        {waiting.length > 0 && (
+          <details style={{ margin: '14px 0', fontSize: 13, color: 'var(--text2)' }}>
+            <summary style={{ cursor: 'pointer', fontWeight: 750, padding: '12px 0' }}>Awaiting response ({waiting.length})</summary>
+            <p>Addresses leave this list when a registration comes in using the same email.</p>
+            {waiting.map(row => (
+              <button key={row.email} type="button" disabled={sending}
+                onClick={() => { setParentEmail(row.email); setParentName(''); setSendResult(null) }}
+                style={{ ...btnGhost, display: 'block', textAlign: 'left', width: '100%', overflowWrap: 'anywhere', marginBottom: 6, minHeight: 44 }}>
+                {row.email}
+                <span style={{ display: 'block', fontSize: 12, color: 'var(--text3)' }}>{SENT} · {new Date(row.sent_at).toLocaleDateString('en-GB', { timeZone: 'Europe/London' })}</span>
+              </button>
+            ))}
+          </details>
+        )}
         {sendResult?.error && <div style={{ fontSize: 12, color: 'var(--danger-text)', fontWeight: 700, marginBottom: 14 }}>{sendResult.error}</div>}
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '4px 0 16px' }}>
@@ -903,7 +935,7 @@ export function InviteParentModal({ org, onClose }) {
         </div>
 
         <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
-          <input readOnly value={link} style={{ ...inputStyle, flex: 1, fontSize: 12.5 }} onFocus={e => e.target.select()} />
+          <input readOnly value={link} style={{ ...inputStyle, flex: 1, minWidth: 0, minHeight: 44, fontSize: 16 }} onFocus={e => e.target.select()} />
           <button onClick={copy} style={{ padding: '0 16px', borderRadius: 10, border: '1.5px solid var(--border)', background: 'var(--surface)', color: 'var(--text2)', fontWeight: 700, fontSize: 12.5, cursor: 'pointer', whiteSpace: 'nowrap' }}>{copied ? '✓ Copied' : 'Copy link'}</button>
         </div>
         <button onClick={onClose} style={{ width: '100%', ...btnGhost }}>Close</button>

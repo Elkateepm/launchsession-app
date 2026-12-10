@@ -1,3 +1,4 @@
+import { inviteStatus } from '../../../lib/inviteStatus'
 import React, { useMemo, useState } from 'react'
 import AccessAreaList from './AccessAreaList'
 import {
@@ -67,7 +68,7 @@ export default function AccessPeople({ members, ctx, selectedId, onSelect, onSet
                 <span style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                   <span style={{ fontSize: 13.5, fontWeight: 800 }}>{personName(p)}</span>
                   <RoleChip role={p.role} />
-                  {p.status === 'pending_invite' && <span style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--warn-text)' }}>Invited</span>}
+                  {p.status === 'pending_invite' && <span style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--warn-text)' }}>{inviteStatus(p)}</span>}
                 </span>
                 <span style={{ display: 'block', fontSize: 11.5, color: 'var(--text3)', marginTop: 2 }}>
                   {accessSummary(p, ctx)}{own ? ` · ${own} set just for them` : ''}
@@ -203,6 +204,7 @@ function InvitedList({ invites }) {
                   <RoleChip role={inv.role} />
                 </span>
                 <span style={{ display: 'block', fontSize: 11.5, color: 'var(--text3)', marginTop: 2 }}>{gets}</span>
+                <span style={{ display: 'block', fontSize: 12, fontWeight: 700, marginTop: 3 }}>{inviteStatus(inv)}</span>
               </span>
             </div>
           )
