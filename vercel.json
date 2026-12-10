@@ -125,7 +125,7 @@
   ],
   "headers": [
     {
-      "source": "/((?!.*(landing|packages|legal|privacy|terms|cookies|safeguarding|acceptable-use|data-processing-agreement|subprocessors)\\.html).*)",
+      "source": "/((?!(landing|packages|legal|privacy|terms|cookies|safeguarding|acceptable-use|data-processing-agreement|subprocessors)\\.html).*)",
       "headers": [
         {
           "key": "Content-Security-Policy",
@@ -158,7 +158,7 @@
       ]
     },
     {
-      "source": "/((?!index\\.html).+\\.html)",
+      "source": "/:page(landing|packages|legal|privacy|terms|cookies|safeguarding|acceptable-use|data-processing-agreement|subprocessors).html",
       "headers": [
         {
           "key": "Content-Security-Policy",
