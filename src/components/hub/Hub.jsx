@@ -56,8 +56,8 @@ import AppHeader from '../header/AppHeader'
 import NotificationBell from '../header/NotificationBell'
 import { appPages } from '../header/headerSearch'
 import { usePeopleAccess } from '../sessions/SessionPeople'
-import Orbit from '../orbit/Orbit'
 import OrbitIcon from '../orbit/OrbitIcon'
+import HeroOrbit, { HeroOrbitSatellite } from './HeroOrbit'
 import RegisterNameSearch from './RegisterNameSearch'
 import WalkInComposer from './WalkInComposer'
 import { exactNameMatches, walkInRecord } from '../../lib/walkIn'
@@ -3521,6 +3521,8 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
               as on the Registers and Sessions banners. */}
           <div aria-hidden="true" style={{ position: 'absolute', top: -70, right: -40, width: 260, height: 260, borderRadius: '50%', background: 'radial-gradient(circle, rgba(255,255,255,0.16), transparent 70%)', pointerEvents: 'none' }} />
           <div aria-hidden="true" style={{ position: 'absolute', width: 300, height: 300, right: isMobile ? -170 : -60, top: -170, borderRadius: '50%', border: `2px solid ${withAlpha(brand.secondary, 'A6')}`, pointerEvents: 'none' }} />
+          {/* Orbit on his rocket, flying along that ring. */}
+          {!isMobile && <HeroOrbitSatellite ring={{ width: 300, height: 300, right: -60, top: -170 }} />}
           <div aria-hidden="true" style={{ position: 'absolute', width: 260, height: 260, right: isMobile ? -160 : 300, bottom: -205, borderRadius: '50%', border: `2px solid ${withAlpha(brand.accent, 'B3')}`, pointerEvents: 'none' }} />
           <HeroSeasonDecor decor={heroSeason.decor} isMobile={isMobile} />
 
@@ -3535,7 +3537,7 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
                 <span style={{ fontSize: isMobile ? 10.5 : 11.5, fontWeight: 800, letterSpacing: 1.5, textTransform: 'uppercase', color: 'rgba(255,255,255,0.88)', overflowWrap: 'anywhere' }}>{orgName}</span>
               </div>
               <h1 style={{ margin: 0, fontSize: isMobile ? 21 : 30, fontWeight: 900, lineHeight: 1.12, fontFamily: 'var(--font-display, sans-serif)', letterSpacing: '-0.4px', color: '#fff' }}>
-                {getGreeting()}, {hubUserName.split(' ')[0]} <OrbitIcon name={isChristmasSeason() ? 'christmas' : 'waving'} size={isMobile ? 34 : 46} float style={{ verticalAlign: 'middle', marginLeft: 4 }} fallback={<Orbit mood="happy" size={isMobile ? 30 : 42} bob style={{ verticalAlign: 'middle', marginLeft: 4 }} />} />
+                {getGreeting()}, {hubUserName.split(' ')[0]} <HeroOrbit icon={isChristmasSeason() ? 'christmas' : 'waving'} size={isMobile ? 38 : 52} firstName={hubUserName.split(' ')[0]} christmas={isChristmasSeason()} />
               </h1>
               {heroPersonal && <p data-testid="hero-personal" style={{ margin: '8px 0 0', fontSize: isMobile ? 13.5 : 15, fontWeight: 700, color: '#fff', lineHeight: 1.45 }}>{heroPersonal}</p>}
               <p style={{ margin: heroPersonal ? '3px 0 0' : '7px 0 0', fontSize: isMobile ? 12 : 13, color: 'rgba(255,255,255,0.9)', lineHeight: 1.6 }}>{heroSummary}</p>
