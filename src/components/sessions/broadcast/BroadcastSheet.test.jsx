@@ -26,7 +26,7 @@ const fromStub = () => ({
   select: () => ({
     eq: () => ({
       maybeSingle: () => Promise.resolve({ data: { full_name: 'Moe Test' } }),
-      gte: () => ({
+      or: () => ({
         order: () => ({ limit: () => Promise.resolve({ data: recentBroadcasts, error: null }) }),
       }),
     }),
@@ -115,7 +115,8 @@ test('failed emails: amber log names who failed and why, Retry failed re-sends o
   sendSessionBroadcast.mockResolvedValue({
     success: true, broadcastId: 'b3', sent: 1, failed: 1, pending: 0, recipientCount: 3,
     failedRecipients: [{
-      person_key: 'staff:t1', child_name: null, parent_name: null, email: 'sam@example.org',
+      person_key: 'staff:t1', display_name: 'Sam Volunteer', first_name: 'Sam',
+      child_name: null, parent_name: null, email: 'sam@example.org',
       error: '429: {"message":"Too many requests. You can only make 10 requests per second."}',
     }],
     skippedNoEmail: [{ person_key: 'child:c2', child_name: 'Amara Osei', parent_name: null, parent_phone: '07700 900456', source: 'parent' }],
@@ -140,8 +141,15 @@ test('failed emails: amber log names who failed and why, Retry failed re-sends o
   expect(screen.queryByText(/429/)).toBeNull()
   expect(screen.getByText(/Unsubscribed from email — not emailed \(1\)/)).toBeTruthy()
   expect(screen.getByText('Opted Out Kid')).toBeTruthy()
+  // A failed volunteer is named, not shown as a bare email address.
+  expect(screen.getByText('Sam Volunteer')).toBeTruthy()
+  expect(screen.queryByText('sam@example.org')).toBeNull()
 
-  fireEvent.click(screen.getByRole('button', { name: /Retry failed \(1\)/ }))
+  // Retry failed is in the banner (visible without scrolling) as well as
+  // below the failure list; either one re-sends only the failures.
+  const retryButtons = screen.getAllByRole('button', { name: /Retry failed \(1\)/ })
+  expect(retryButtons).toHaveLength(2)
+  fireEvent.click(retryButtons[0])
   await waitFor(() => expect(retrySessionBroadcast).toHaveBeenCalledWith('b3'))
   expect(await screen.findByText(/Emailed individually to 2 people/)).toBeTruthy()
   expect(screen.getByText('Broadcast sent')).toBeTruthy()
@@ -160,4 +168,20 @@ test('confirm sheet warns when this exact message was sent minutes ago', async (
   expect(await screen.findByText(/You sent this exact message at \d{2}:\d{2} — send again\?/)).toBeTruthy()
   // The warning informs; it does not block a deliberate resend.
   expect(screen.getByRole('button', { name: /Send email/ })).toBeTruthy()
+})
+
+test('confirm sheet still warns when only a Retry failed went out minutes ago', async () => {
+  // The broadcast itself is hours old; its retry is what just sent.
+  recentBroadcasts = [{
+    audience: 'everyone', channel: 'email',
+    subject: 'Reminder: Swimming Session — Thursday, 10 December 2026',
+    body: 'A quick reminder that Swimming Session is on Thursday, 10 December 2026, 16:30–17:30 at Watford Leisure Centre.\n\nWe look forward to seeing you there.',
+    created_at: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
+    sent_at: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
+    last_sent_at: new Date(Date.now() - 60 * 1000).toISOString(),
+  }]
+  render(<BroadcastSheet org={org} session={session} onClose={jest.fn()} />)
+  await screen.findByText(/will receive email/)
+  fireEvent.click(screen.getByRole('button', { name: /Review & send · 2 emails/ }))
+  expect(await screen.findByText(/You sent this exact message at \d{2}:\d{2} — send again\?/)).toBeTruthy()
 })

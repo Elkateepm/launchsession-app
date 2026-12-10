@@ -1,7 +1,7 @@
 import {
-  audienceCounts, broadcastBodyHtml, broadcastCountsLine, buildShareMessage,
+  audienceCounts, broadcastBodyHtml, broadcastCountsLine, broadcastLastActivity, buildShareMessage,
   canSendBroadcast, findDuplicateBroadcast, isIncluded, normaliseUkPhone,
-  pickerRows, plainFailureReason, sessionFacts, templatePrefill,
+  pickerRows, plainFailureReason, recipientName, sessionFacts, templatePrefill,
   validateBroadcast, whatsappPersonLink, whatsappShareLink,
 } from './sessionBroadcast'
 
@@ -172,4 +172,39 @@ test('findDuplicateBroadcast spots an identical send inside 10 minutes', () => {
   expect(findDuplicateBroadcast(rows, { ...same, channel: 'whatsapp' }, now)).toBeNull()
   expect(findDuplicateBroadcast(rows, same, now + 11 * 60 * 1000)).toBeNull()
   expect(findDuplicateBroadcast([], same, now)).toBeNull()
+})
+
+test('findDuplicateBroadcast: a Retry failed refreshes the window', () => {
+  // The live retest gap: sent 20:33, retried 22:20, identical message
+  // composed 22:21 showed no warning because the window ran from
+  // creation. It must run from the last send activity.
+  const rows = [{
+    audience: 'everyone', channel: 'email',
+    subject: 'Reminder: Tuesday Youth Club', body: 'See you there.',
+    created_at: '2026-12-10T20:33:19Z',
+    sent_at: '2026-12-10T20:33:22Z',
+    last_sent_at: '2026-12-10T22:20:30Z',
+  }]
+  const same = { audience: 'everyone', channel: 'email', subject: 'Reminder: Tuesday Youth Club', body: 'See you there.' }
+  const oneMinuteAfterRetry = new Date('2026-12-10T22:21:30Z').getTime()
+  expect(findDuplicateBroadcast(rows, same, oneMinuteAfterRetry)).toBe(rows[0])
+  const elevenMinutesAfterRetry = new Date('2026-12-10T22:31:31Z').getTime()
+  expect(findDuplicateBroadcast(rows, same, elevenMinutesAfterRetry)).toBeNull()
+  // Rows recorded before last_sent_at existed fall back to sent_at.
+  const legacy = [{ ...rows[0], last_sent_at: null }]
+  expect(findDuplicateBroadcast(legacy, same, new Date('2026-12-10T20:40:00Z').getTime())).toBe(legacy[0])
+  expect(broadcastLastActivity(rows[0])).toBe('2026-12-10T22:20:30Z')
+  expect(broadcastLastActivity({ sent_at: '2026-12-10T20:33:22Z', created_at: '2026-12-10T20:33:19Z' })).toBe('2026-12-10T20:33:22Z')
+  expect(broadcastLastActivity({ created_at: '2026-12-10T20:33:19Z' })).toBe('2026-12-10T20:33:19Z')
+  expect(broadcastLastActivity(null)).toBeNull()
+})
+
+test('recipientName: people are named, email is the last resort', () => {
+  expect(recipientName({ display_name: 'Priya Shah', email: 'priya@example.org' })).toBe('Priya Shah')
+  expect(recipientName({ display_name: null, child_name: 'Amara Osei', email: null })).toBe('Amara Osei')
+  expect(recipientName({ parent_name: 'Pat Parent', email: 'pat@example.org' })).toBe('Pat Parent')
+  expect(recipientName({ first_name: 'Tom', email: 'tom@example.org' })).toBe('Tom')
+  expect(recipientName({ email: 'tom@example.org' })).toBe('tom@example.org')
+  expect(recipientName({}, 'Family')).toBe('Family')
+  expect(recipientName(null)).toBe('Recipient')
 })

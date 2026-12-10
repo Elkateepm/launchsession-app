@@ -270,21 +270,45 @@ export function broadcastCountsLine(b) {
 export const DUPLICATE_WINDOW_MS = 10 * 60 * 1000
 
 /**
+ * When a broadcast last actually went out: the latest send activity, so a
+ * Retry failed refreshes the duplicate window just like the first send
+ * does. last_sent_at is stamped on every dispatch; sent_at is the
+ * original send; created_at covers a broadcast still in flight (or one
+ * recorded before last_sent_at existed). History keeps showing the
+ * original send time -- this is only for "did this just go out?".
+ */
+export function broadcastLastActivity(r) {
+  return r?.last_sent_at || r?.sent_at || r?.created_at || null
+}
+
+/**
  * The most recent broadcast identical to the one being confirmed (same
- * audience, channel, subject and body) inside the warning window, or
- * null. `rows` are recent session_broadcasts for the session.
+ * audience, channel, subject and body) whose last send activity is
+ * inside the warning window, or null. `rows` are recent
+ * session_broadcasts for the session.
  */
 export function findDuplicateBroadcast(rows, { audience, channel, subject, body }, now = Date.now()) {
   const s = String(subject || '').trim()
   const b = String(body || '').trim()
-  return (rows || []).find(r => (
-    r.audience === audience
-    && r.channel === channel
-    && String(r.subject || '').trim() === s
-    && String(r.body || '').trim() === b
-    && now - new Date(r.created_at).getTime() <= DUPLICATE_WINDOW_MS
-    && now - new Date(r.created_at).getTime() >= 0
-  )) || null
+  return (rows || []).find(r => {
+    if (r.audience !== audience || r.channel !== channel) return false
+    if (String(r.subject || '').trim() !== s || String(r.body || '').trim() !== b) return false
+    const last = broadcastLastActivity(r)
+    if (!last) return false
+    const age = now - new Date(last).getTime()
+    return age >= 0 && age <= DUPLICATE_WINDOW_MS
+  }) || null
+}
+
+/**
+ * The name a delivery-log row shows for one recipient. display_name is
+ * resolved when the broadcast is recorded (the child's name for a
+ * family, the person's full name for staff and volunteers); the older
+ * fields cover rows recorded before it existed. The email address is
+ * the last resort, never the first choice for a team member.
+ */
+export function recipientName(r, fallback = 'Recipient') {
+  return r?.display_name || r?.child_name || r?.parent_name || r?.first_name || r?.email || fallback
 }
 
 /** "20:33" in Europe/London, for the duplicate warning. */

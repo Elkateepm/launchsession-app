@@ -2,7 +2,7 @@
 // One row per inbox, skips recorded rather than dropped, and a retry can
 // never mail anyone twice because rows are claimed before sending.
 
-import { buildRecipientRows, selectRetryable, summariseRecipients } from './sessionBroadcast'
+import { buildRecipientRows, recentIdenticalSend, selectRetryable, summariseRecipients } from './sessionBroadcast'
 
 const person = (over = {}) => ({
   person_key: 'child:c1', email: 'pat@example.org', first_name: 'Pat',
@@ -35,6 +35,35 @@ test('buildRecipientRows: siblings share one inbox row', () => {
 test('buildRecipientRows: WhatsApp and copy record shared, not pending', () => {
   const rows = buildRecipientRows([person()], { broadcastId: 'b1', orgId: 'o1', channel: 'whatsapp' })
   expect(rows[0].status).toBe('shared')
+})
+
+test('buildRecipientRows: team members keep their resolved display name', () => {
+  const rows = buildRecipientRows([
+    person({
+      person_key: 'staff:v1', source: 'volunteer', child_id: null, child_name: null,
+      parent_name: null, parent_phone: null, first_name: 'Priya',
+      display_name: 'Priya Shah', email: 'priya@example.org',
+    }),
+    person({ person_key: 'staff:s1', source: 'staff', child_id: null, child_name: null, parent_name: null, first_name: null, display_name: null, email: 'sam@example.org' }),
+  ], { broadcastId: 'b1', orgId: 'o1', channel: 'email' })
+  expect(rows[0]).toMatchObject({ display_name: 'Priya Shah', source: 'volunteer', status: 'pending' })
+  // No resolved name anywhere: null, so the log falls back to the email.
+  expect(rows[1].display_name).toBeNull()
+  const s = summariseRecipients(rows.map(r => ({ ...r, status: 'failed', error: '429: Too many requests' })))
+  expect(s.failedRecipients[0]).toMatchObject({ display_name: 'Priya Shah', email: 'priya@example.org' })
+})
+
+test('recentIdenticalSend: the guard window runs from last send activity', () => {
+  const now = new Date('2026-12-10T22:21:30Z').getTime()
+  const retried = {
+    id: 'b1', created_at: '2026-12-10T20:33:19Z',
+    sent_at: '2026-12-10T20:33:22Z', last_sent_at: '2026-12-10T22:20:30Z',
+  }
+  expect(recentIdenticalSend([retried], now)).toBe(retried)
+  expect(recentIdenticalSend([retried], now + 2 * 60 * 1000)).toBeNull()
+  const old = { id: 'b2', created_at: '2026-12-10T20:33:19Z', sent_at: '2026-12-10T20:33:22Z', last_sent_at: null }
+  expect(recentIdenticalSend([old], now)).toBeNull()
+  expect(recentIdenticalSend([], now)).toBeNull()
 })
 
 test('summariseRecipients lists failures with reasons and both skip kinds', () => {
