@@ -49,6 +49,31 @@ export function canWishNow(dob, today) {
   return !!b && b.daysAway < SEND_WINDOW_DAYS
 }
 
+/**
+ * Birthday sends are claimed independently by channel: using email must not
+ * block WhatsApp, or the other way round, because a family may be easier to
+ * reach on either one. The database unique key mirrors this shape.
+ */
+export function birthdaySendKey(childId, year, channel = 'email') {
+  return `${childId}:${year}:${channel || 'email'}`
+}
+
+export function indexBirthdaySends(rows) {
+  const map = {}
+  for (const row of rows || []) {
+    if (!row?.child_id || !row?.birthday_year) continue
+    map[birthdaySendKey(row.child_id, row.birthday_year, row.channel || 'email')] = row
+  }
+  return map
+}
+
+export function birthdayChannelStates(sends, childId, year) {
+  return {
+    email: sends?.[birthdaySendKey(childId, year, 'email')] || null,
+    whatsapp: sends?.[birthdaySendKey(childId, year, 'whatsapp')] || null,
+  }
+}
+
 /** "1st", "2nd", "11th", "17th", "22nd". */
 export function ordinal(n) {
   const v = n % 100

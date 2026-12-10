@@ -1,4 +1,4 @@
-import { nextBirthday, canWishNow, ordinal, cleanNote, hasParentEmail, hasParentPhone, normaliseWhatsAppNumber, whatsAppUrl, birthdayWhatsApp, birthdayEmail, londonToday, NOTE_MAX } from './birthdayEmail'
+import { nextBirthday, canWishNow, ordinal, cleanNote, hasParentEmail, hasParentPhone, normaliseWhatsAppNumber, whatsAppUrl, birthdayWhatsApp, birthdayEmail, birthdaySendKey, indexBirthdaySends, birthdayChannelStates, londonToday, NOTE_MAX } from './birthdayEmail'
 
 describe('nextBirthday', () => {
   test('today', () => {
@@ -38,6 +38,24 @@ describe('canWishNow', () => {
     expect(canWishNow('2010-12-08', '2026-12-01')).toBe(false)
     expect(canWishNow('2010-11-30', '2026-12-01')).toBe(false)
     expect(canWishNow(null, '2026-12-01')).toBe(false)
+  })
+})
+
+describe('birthday channel states', () => {
+  const email = { child_id: 'c1', birthday_year: 2026, channel: 'email', status: 'sent' }
+  const whatsapp = { child_id: 'c1', birthday_year: 2026, channel: 'whatsapp', status: 'shared' }
+
+  test('email and WhatsApp rows index independently', () => {
+    const sends = indexBirthdaySends([email, whatsapp])
+    expect(sends[birthdaySendKey('c1', 2026, 'email')]).toBe(email)
+    expect(sends[birthdaySendKey('c1', 2026, 'whatsapp')]).toBe(whatsapp)
+    expect(birthdayChannelStates(sends, 'c1', 2026)).toEqual({ email, whatsapp })
+  })
+
+  test('one completed channel leaves the other empty', () => {
+    expect(birthdayChannelStates(indexBirthdaySends([email]), 'c1', 2026)).toEqual({ email, whatsapp: null })
+    expect(birthdayChannelStates(indexBirthdaySends([whatsapp]), 'c1', 2026)).toEqual({ email: null, whatsapp })
+    expect(birthdayChannelStates({}, 'c1', 2026)).toEqual({ email: null, whatsapp: null })
   })
 })
 

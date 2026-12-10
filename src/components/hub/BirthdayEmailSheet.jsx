@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import { useIsMobile } from '../../hooks/useIsMobile'
-import { birthdayEmail, cleanNote, londonToday, NOTE_MAX } from '../../lib/birthdayEmail'
+import { birthdayEmail, birthdaySendKey, cleanNote, indexBirthdaySends, londonToday, NOTE_MAX } from '../../lib/birthdayEmail'
 
 // The preview-and-confirm step for a birthday email. The preview is drawn
 // from the same birthdayEmail() the server sends, inside a copy of the
@@ -10,9 +10,10 @@ import { birthdayEmail, cleanNote, londonToday, NOTE_MAX } from '../../lib/birth
 // can see which family it is going to.
 
 /**
- * Which of these young people have already had this year's birthday email.
- * Keyed "childId:year". A missing table (migration not applied yet) reads as
- * nothing sent; the server refuses the send in that case anyway.
+ * Which birthday channels these young people have already had this year.
+ * Keyed "childId:year:channel", because email and WhatsApp are independent:
+ * either may be used, or both. A missing table (migration not applied yet)
+ * reads as nothing sent; the server refuses the send in that case anyway.
  */
 export function useBirthdaySends(childIds) {
   const [sends, setSends] = useState({})
@@ -25,17 +26,15 @@ export function useBirthdaySends(childIds) {
       .in('child_id', key.split(','))
       .then(({ data }) => {
         if (!live) return
-        const map = {}
-        for (const r of data || []) map[`${r.child_id}:${r.birthday_year}`] = r
-        setSends(map)
+        setSends(indexBirthdaySends(data || []))
       }, () => {})
     return () => { live = false }
   }, [key])
   // A null row unmarks: the WhatsApp record is optimistic (the chat must
   // open inside the tap, before any request), so a failed record has to
   // be able to put the buttons back.
-  const markSent = useCallback((childId, year, row) => setSends(s => {
-    const key = `${childId}:${year}`
+  const markSent = useCallback((childId, year, row, channel = row?.channel || 'email') => setSends(s => {
+    const key = birthdaySendKey(childId, year, channel)
     if (!row) { const next = { ...s }; delete next[key]; return next }
     return { ...s, [key]: row }
   }), [])
@@ -43,10 +42,11 @@ export function useBirthdaySends(childIds) {
 }
 
 /**
- * Record a WhatsApp birthday wish. Resolves with the stored row — the
- * caller's own 'shared' row, or the earlier row when someone already
- * wished this family by either channel. Rejects only when nothing was
- * recorded, so the card can offer the buttons again.
+ * Record a WhatsApp birthday wish. Resolves with the stored WhatsApp row —
+ * the caller's own 'shared' row, or the earlier WhatsApp row when someone
+ * already opened WhatsApp for this birthday. An earlier email does not
+ * block it. Rejects only when nothing was recorded, so the card can offer
+ * the WhatsApp button again.
  */
 export async function recordBirthdayWhatsApp(childId) {
   const { data: { session } } = await supabase.auth.getSession()
@@ -91,7 +91,7 @@ export default function BirthdayEmailSheet({ org, item, terms, senderName, onClo
       const data = await res.json().catch(() => ({}))
       if (res.ok || data?.already) {
         onSent({ channel: data.channel || 'email', status: data.status || 'sent', sent_at: data.sent_at || null, sent_by_name: data.sent_by_name || null })
-        if (data?.already) { setError(data.sent_by_name ? `${data.sent_by_name} has already sent one for this birthday.` : 'One has already been sent for this birthday.'); setPhase('sent'); return }
+        if (data?.already) { setError(data.sent_by_name ? `${data.sent_by_name} has already emailed this family for this birthday.` : 'A birthday email has already gone to this family.'); setPhase('sent'); return }
         setPhase('sent')
         return
       }
@@ -118,7 +118,7 @@ export default function BirthdayEmailSheet({ org, item, terms, senderName, onClo
           <span aria-hidden="true" style={{ width: 40, height: 40, borderRadius: 12, display: 'grid', placeItems: 'center', fontSize: 21, background: 'linear-gradient(135deg, #FCE7F3, #FFEDD5)', flexShrink: 0 }}>🎂</span>
           <div style={{ flex: 1, minWidth: 0 }}>
             <h2 id="bday-title" style={{ margin: 0, fontSize: 18, fontWeight: 900, letterSpacing: -0.2 }}>
-              {phase === 'sent' ? 'Birthday email sent' : 'Send a birthday email'}
+              {phase === 'sent' ? (error ? 'Birthday email already sent' : 'Birthday email sent') : 'Send a birthday email'}
             </h2>
             <div style={{ fontSize: 13, color: 'var(--text3)', marginTop: 3, overflowWrap: 'anywhere' }}>
               To {first ? `${first}'s` : `this ${terms.person}'s`} parent or carer{person.parent_email ? ` · ${String(person.parent_email).trim()}` : ''}
@@ -131,7 +131,7 @@ export default function BirthdayEmailSheet({ org, item, terms, senderName, onClo
         {phase === 'sent' ? (
           <div style={{ marginTop: 18 }}>
             <div role="status" style={{ padding: 14, borderRadius: 14, background: 'var(--ok-bg, #ECFDF5)', color: 'var(--ok-text, #047857)', fontSize: 14, fontWeight: 700 }}>
-              {error || `On its way from ${org?.name || 'your organisation'}. It can only be sent once for this birthday.`}
+              {error || `On its way from ${org?.name || 'your organisation'}. The email can only be sent once for this birthday; WhatsApp can still be used separately if a mobile is on file.`}
             </div>
             <button type="button" onClick={onClose} style={{ ...btn, width: '100%', marginTop: 14, border: 'none', background: 'var(--org-solid, var(--org-primary))', color: 'var(--org-on-solid, #fff)' }}>Done</button>
           </div>
@@ -170,7 +170,7 @@ export default function BirthdayEmailSheet({ org, item, terms, senderName, onClo
                 {phase === 'sending' ? 'Sending…' : 'Send birthday email'}
               </button>
             </div>
-            <div style={{ fontSize: 12, color: 'var(--text3)', marginTop: 10, textAlign: isMobile ? 'center' : 'right' }}>One email per birthday. Once it has gone, the button shows Sent for everyone.</div>
+            <div style={{ fontSize: 12, color: 'var(--text3)', marginTop: 10, textAlign: isMobile ? 'center' : 'right' }}>One email per birthday. WhatsApp is separate, so it stays available from the card.</div>
           </>
         )}
       </div>
