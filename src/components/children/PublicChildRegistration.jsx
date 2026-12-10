@@ -4,6 +4,7 @@ import Icon from '../../lib/icons'
 import {
   GENDERS, ETHNICITY_GROUPS, RELIGIONS, LANGUAGES, YEAR_GROUPS, ANSWERS, CIRCUMSTANCES, yearGroupFor, tidyPostcode,
 } from '../../lib/youngPersonFields'
+import { inviteSessionId, sessionWhen } from '../registers/inviteLinks'
 
 const ORG_SLUG = window.location.pathname.split('/register-child/')[1]?.split('/').filter(Boolean)[0]
 
@@ -222,6 +223,20 @@ export default function PublicChildRegistration({ slug: slugProp, onRegisterAnot
       .eq('slug', slug).maybeSingle().then(({ data }) => setOrg(data || null))
   }, [slug])
 
+  // A link from a register's Invite names one session (?s=<id>). Shown at the
+  // top and sent with the form, so approving it puts them on that register.
+  // A session that has closed, or a link that is not one, is simply ignored.
+  const [forSession, setForSession] = useState(null)
+  useEffect(() => {
+    // A phone handed over in the app (onRegisterAnother) is not on a link.
+    const id = onRegisterAnother ? null : inviteSessionId(window.location.search)
+    if (!slug || !id) return undefined
+    let live = true
+    supabase.rpc('public_session_for_signup', { p_org_slug: slug, p_session_id: id })
+      .then(({ data, error }) => { if (live && !error && data?.id) setForSession(data) })
+    return () => { live = false }
+  }, [slug, onRegisterAnother])
+
   const primary = org?.primary_color || '#1B9AAA'
   const secondary = org?.secondary_color || '#123B30'
 
@@ -260,6 +275,7 @@ export default function PublicChildRegistration({ slug: slugProp, onRegisterAnot
         address: family.address.trim(),
         postcode: family.postcode ? tidyPostcode(family.postcode) || '' : '',
       })),
+      ...(forSession ? { p_session_id: forSession.id } : {}),
     })
     setSubmitting(false)
     if (err) {
@@ -292,7 +308,7 @@ export default function PublicChildRegistration({ slug: slugProp, onRegisterAnot
             {names.length > 1 ? `${names.length} registrations received` : 'Registration received'}
           </div>
           <div style={{ fontSize: 14, color: 'var(--text3)', lineHeight: 1.5 }}>
-            Thanks — {list} been sent to {org.name} for review. They'll be in touch once they've been approved.
+            Thanks — {list} been sent to {org.name} for review{forSession ? `, for ${forSession.title}` : ''}. They'll be in touch once they've been approved.
           </div>
           {onRegisterAnother && (
             <>
@@ -313,6 +329,12 @@ export default function PublicChildRegistration({ slug: slugProp, onRegisterAnot
         {org.logo_url && <img src={org.logo_url} alt="" style={{ width: 52, height: 52, borderRadius: 14, objectFit: 'contain', background: 'var(--logo-backdrop)', padding: 6, boxSizing: 'border-box', marginBottom: 10 }} />}
         <div style={{ fontSize: 20, fontWeight: 900 }}>{org.name}</div>
         <div style={{ fontSize: 13.5, opacity: 0.85, marginTop: 2 }}>Register a young person</div>
+        {forSession && (
+          <div data-testid="signup-session" style={{ display: 'inline-block', marginTop: 12, padding: '8px 14px', borderRadius: 12, background: 'rgba(255,255,255,0.18)', border: '1px solid rgba(255,255,255,0.35)', fontSize: 13.5, lineHeight: 1.4 }}>
+            <div style={{ fontWeight: 900 }}>Signing up for {forSession.title}</div>
+            {sessionWhen(forSession) && <div style={{ opacity: 0.9 }}>{sessionWhen(forSession)}</div>}
+          </div>
+        )}
       </div>
 
       <div style={{ maxWidth: 560, margin: '0 auto', padding: '24px 16px 60px' }}>

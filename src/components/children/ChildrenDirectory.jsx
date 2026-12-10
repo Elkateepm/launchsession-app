@@ -15,6 +15,7 @@ import ChildPaymentsCard from '../payments/ChildPaymentsCard'
 import { useTerms } from '../../context/OrgContext'
 import Icon from '../../lib/icons'
 import { readableDbError } from '../../lib/dbErrors'
+import { approveRegistration } from '../../lib/registrationApproval'
 import { uploadChildPhoto } from '../../lib/childPhoto'
 import AddYoungPeopleModal from './AddYoungPeopleModal'
 import { aboutLines } from '../../lib/youngPersonFields'
@@ -710,34 +711,13 @@ function RegistrationRequestsTab({ registrations, org, authUserId, primary, onRe
 
   const approve = async (req) => {
     setBusy(true)
-    const { data: child, error } = await supabase.from('children').insert({
-      org_id: org.id, first_name: req.first_name, last_name: req.last_name,
-      date_of_birth: req.date_of_birth, group_name: req.group_name, school: req.school, year_group: req.year_group,
-      address: req.address, postcode: req.postcode,
-      gender: req.gender, pronouns: req.pronouns, ethnicity: req.ethnicity, first_language: req.first_language, religion: req.religion,
-      disability: req.disability, free_school_meals: req.free_school_meals, young_carer: req.young_carer, looked_after: req.looked_after,
-      sen: req.sen, family_id: req.family_id,
-      parent_name: req.parent_name, parent_phone: req.parent_phone, parent_email: req.parent_email,
-      emergency_contact_name: req.emergency_contact_name, emergency_contact_phone: req.emergency_contact_phone,
-      allergies: req.allergies, medical_notes: req.medical_notes, has_asthma: req.has_asthma,
-      has_diabetes: req.has_diabetes, takes_medication: req.takes_medication, medication_details: req.medication_details,
-      has_epipen: req.has_epipen, has_behaviour_plan: req.has_behaviour_plan, behaviour_plan_notes: req.behaviour_plan_notes,
-      travel_consent: req.travel_consent, notes: req.notes, active: true, profile_incomplete: false,
-    }).select().single()
-    if (error) { setBusy(false); window.alert(readableDbError(error, 'Could not create the child record.')); return }
-
-    const consentRows = [
-      { consent_type: 'photo', status: req.consent_photo ? 'granted' : 'not_granted' },
-      { consent_type: 'trip', status: req.consent_trip ? 'granted' : 'not_granted' },
-      { consent_type: 'medical', status: req.consent_medical ? 'granted' : 'not_granted' },
-      { consent_type: 'data_sharing', status: req.consent_data_sharing ? 'granted' : 'not_granted' },
-    ].map(c => ({ ...c, org_id: org.id, child_id: child.id, granted_by: c.status === 'granted' ? authUserId : null, granted_at: c.status === 'granted' ? new Date().toISOString() : null }))
-    await supabase.from('child_consents').insert(consentRows)
-
-    await supabase.from('child_registration_requests').update({
-      status: 'approved', reviewed_by: authUserId, reviewed_at: new Date().toISOString(), resulting_child_id: child.id,
-    }).eq('id', req.id)
-
+    try {
+      await approveRegistration({ supabase, req, orgId: org.id, authUserId })
+    } catch (error) {
+      setBusy(false)
+      window.alert(readableDbError(error, 'Could not create the child record.'))
+      return
+    }
     setBusy(false)
     setOpenId(null)
     onReload()

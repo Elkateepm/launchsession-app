@@ -1067,7 +1067,7 @@ export default async function handler(req, res) {
     // ── Child registration invite (shares this function to stay within the
     // Hobby plan's 12-serverless-functions-per-deployment limit) ──
     if (req.body?.type === 'registration') {
-      const { emails, parent_name } = req.body || {}
+      const { emails, parent_name, session_id } = req.body || {}
       if (!Array.isArray(emails) || emails.length === 0) return res.status(400).json({ error: 'Missing emails' })
 
       const cleanEmails = [...new Set(emails.map(e => String(e).trim().toLowerCase()).filter(e => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)))]
@@ -1079,7 +1079,17 @@ export default async function handler(req, res) {
         .eq('id', profile.org_id).maybeSingle()
       if (orgErr || !org?.slug) return res.status(404).json({ error: 'Organisation not found' })
 
-      const registrationUrl = `https://app.launchsession.co.uk/register-child/${org.slug}`
+      // Sent from a register's Invite: the link names the session (its id
+      // only), so approving the sign-up puts them on that register. Looked up
+      // here so it can only ever be a session of the caller's organisation.
+      let registrationUrl = `https://app.launchsession.co.uk/register-child/${org.slug}`
+      if (session_id) {
+        const { data: forSession } = await adminClient.from('sessions').select('id, closed_at')
+          .eq('id', String(session_id)).eq('org_id', profile.org_id).maybeSingle()
+        if (!forSession) return res.status(404).json({ error: 'Session not found for your organisation' })
+        if (forSession.closed_at) return res.status(409).json({ error: 'This register is closed, so nobody can sign up to it now.' })
+        registrationUrl += `?s=${encodeURIComponent(forSession.id)}`
+      }
 
       const sentAt = new Date().toISOString()
       const results = await Promise.allSettled(cleanEmails.map(email =>
