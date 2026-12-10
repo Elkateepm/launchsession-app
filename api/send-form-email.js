@@ -1,7 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
 import webpush from 'web-push'
 import { refuseIfReadOnly } from '../src/server/orgLock.js'
-import { birthdayEmail, canWishNow, cleanNote, hasParentEmail, londonToday, nextBirthday } from '../src/lib/birthdayEmail.js'
+import { birthdayEmail, canWishNow, cleanNote, hasParentEmail, hasParentPhone, londonToday, nextBirthday } from '../src/lib/birthdayEmail.js'
 import { handleWhatsapp } from '../src/lib/whatsappCloud.js'
 import { DEFAULT_SUPPORT_INBOX, cleanSupportMessage, supportEmail } from '../src/lib/supportMessage.js'
 import { sendPublicEnquiry } from '../src/server/publicEnquiry.js'
@@ -900,13 +900,13 @@ export default async function handler(req, res) {
       // double-tap or a second member of staff sending the family two.
       const { data: claim, error: claimErr } = await adminClient.from('birthday_emails').insert({
         org_id: profile.org_id, child_id: child.id, birthday_year: birthday.year, birthday_date: birthday.date,
-        status: 'sending', sent_by: user.id, sent_by_name: profile.full_name || null,
+        channel: 'email', status: 'sending', sent_by: user.id, sent_by_name: profile.full_name || null,
       }).select('id').single()
       if (claimErr) {
         if (claimErr.code === '23505') {
           const { data: prior } = await adminClient.from('birthday_emails')
-            .select('status, sent_at, sent_by_name').eq('child_id', child.id).eq('birthday_year', birthday.year).maybeSingle()
-          return res.status(409).json({ error: 'A birthday email has already gone to this family.', already: true, ...(prior || {}) })
+            .select('channel, status, sent_at, sent_by_name').eq('child_id', child.id).eq('birthday_year', birthday.year).maybeSingle()
+          return res.status(409).json({ error: 'A birthday message has already gone to this family.', already: true, ...(prior || {}) })
         }
         console.error('send-form-email(birthday_email): claim failed', claimErr.message)
         return res.status(500).json({ error: 'Birthday emails are not set up yet.' })
@@ -952,7 +952,61 @@ export default async function handler(req, res) {
 
       const sentAt = new Date().toISOString()
       await adminClient.from('birthday_emails').update({ status: 'sent', sent_at: sentAt }).eq('id', claim.id)
-      return res.status(200).json({ success: true, sent_at: sentAt, sent_by_name: profile.full_name || null })
+      return res.status(200).json({ success: true, channel: 'email', status: 'sent', sent_at: sentAt, sent_by_name: profile.full_name || null })
+    }
+
+    if (req.body?.type === 'birthday_whatsapp') {
+      // Records that a staff member opened WhatsApp with the birthday
+      // message typed. Nothing is sent from here — the wa.me link opens on
+      // their phone and they press send — so the row is 'shared', the same
+      // honest state Broadcast uses, never 'sent'. Claiming the row first
+      // is what stops a second member of staff wishing the same family
+      // twice, by either channel.
+      if (await refuseIfReadOnly(res, adminClient, profile.org_id, user.id)) return
+      const childId = String(req.body.child_id || '')
+      if (!/^[0-9a-f-]{36}$/i.test(childId)) return res.status(400).json({ error: 'Missing child_id' })
+
+      const userClient = createClient(REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_ANON_KEY, {
+        global: { headers: { Authorization: `Bearer ${token}` } },
+        auth: { persistSession: false, autoRefreshToken: false },
+      })
+      const [{ data: myOrg }, { data: isStaff }] = await Promise.all([
+        userClient.rpc('get_my_org_id'),
+        userClient.rpc('is_org_staff', { p_org: profile.org_id }),
+      ])
+      if (!myOrg || myOrg !== profile.org_id || isStaff !== true) {
+        return res.status(403).json({ error: 'Only staff can send birthday messages.' })
+      }
+
+      // The number is re-checked here from the child's own record, in the
+      // caller's organisation — the request never carries a phone number.
+      const { data: child } = await adminClient.from('children')
+        .select('id, org_id, first_name, date_of_birth, parent_phone')
+        .eq('id', childId).eq('org_id', profile.org_id).maybeSingle()
+      if (!child) return res.status(404).json({ error: 'Not found in your organisation.' })
+      if (!hasParentPhone(child)) return res.status(400).json({ error: 'There is no parent or carer mobile on file for WhatsApp.' })
+
+      const today = londonToday()
+      const birthday = nextBirthday(child.date_of_birth, today)
+      if (!birthday || !canWishNow(child.date_of_birth, today)) {
+        return res.status(400).json({ error: 'Birthday messages can be sent in the week of the birthday.' })
+      }
+
+      const sharedAt = new Date().toISOString()
+      const { error: claimErr } = await adminClient.from('birthday_emails').insert({
+        org_id: profile.org_id, child_id: child.id, birthday_year: birthday.year, birthday_date: birthday.date,
+        channel: 'whatsapp', status: 'shared', sent_at: sharedAt, sent_by: user.id, sent_by_name: profile.full_name || null,
+      })
+      if (claimErr) {
+        if (claimErr.code === '23505') {
+          const { data: prior } = await adminClient.from('birthday_emails')
+            .select('channel, status, sent_at, sent_by_name').eq('child_id', child.id).eq('birthday_year', birthday.year).maybeSingle()
+          return res.status(409).json({ error: 'A birthday message has already gone to this family.', already: true, ...(prior || {}) })
+        }
+        console.error('send-form-email(birthday_whatsapp): claim failed', claimErr.message)
+        return res.status(500).json({ error: 'Birthday messages are not set up yet.' })
+      }
+      return res.status(200).json({ success: true, channel: 'whatsapp', status: 'shared', sent_at: sharedAt, sent_by_name: profile.full_name || null })
     }
 
     // ── Push notifications (shares this function to stay within the Hobby

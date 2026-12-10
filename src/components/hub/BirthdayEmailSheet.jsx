@@ -21,7 +21,7 @@ export function useBirthdaySends(childIds) {
     let live = true
     if (!key) { setSends({}); return undefined }
     supabase.from('birthday_emails')
-      .select('child_id, birthday_year, status, sent_at, sent_by_name')
+      .select('child_id, birthday_year, channel, status, sent_at, sent_by_name')
       .in('child_id', key.split(','))
       .then(({ data }) => {
         if (!live) return
@@ -31,8 +31,35 @@ export function useBirthdaySends(childIds) {
       }, () => {})
     return () => { live = false }
   }, [key])
-  const markSent = useCallback((childId, year, row) => setSends(s => ({ ...s, [`${childId}:${year}`]: row })), [])
+  // A null row unmarks: the WhatsApp record is optimistic (the chat must
+  // open inside the tap, before any request), so a failed record has to
+  // be able to put the buttons back.
+  const markSent = useCallback((childId, year, row) => setSends(s => {
+    const key = `${childId}:${year}`
+    if (!row) { const next = { ...s }; delete next[key]; return next }
+    return { ...s, [key]: row }
+  }), [])
   return [sends, markSent]
+}
+
+/**
+ * Record a WhatsApp birthday wish. Resolves with the stored row — the
+ * caller's own 'shared' row, or the earlier row when someone already
+ * wished this family by either channel. Rejects only when nothing was
+ * recorded, so the card can offer the buttons again.
+ */
+export async function recordBirthdayWhatsApp(childId) {
+  const { data: { session } } = await supabase.auth.getSession()
+  const res = await fetch('/api/send-form-email', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token}` },
+    body: JSON.stringify({ type: 'birthday_whatsapp', child_id: childId }),
+  })
+  const data = await res.json().catch(() => ({}))
+  if (res.ok || data?.already) {
+    return { channel: data.channel || 'whatsapp', status: data.status || 'shared', sent_at: data.sent_at || null, sent_by_name: data.sent_by_name || null }
+  }
+  throw new Error(data?.error || 'The WhatsApp wish could not be recorded.')
 }
 
 export default function BirthdayEmailSheet({ org, item, terms, senderName, onClose, onSent }) {
@@ -63,7 +90,7 @@ export default function BirthdayEmailSheet({ org, item, terms, senderName, onClo
       })
       const data = await res.json().catch(() => ({}))
       if (res.ok || data?.already) {
-        onSent({ status: 'sent', sent_at: data.sent_at || null, sent_by_name: data.sent_by_name || null })
+        onSent({ channel: data.channel || 'email', status: data.status || 'sent', sent_at: data.sent_at || null, sent_by_name: data.sent_by_name || null })
         if (data?.already) { setError(data.sent_by_name ? `${data.sent_by_name} has already sent one for this birthday.` : 'One has already been sent for this birthday.'); setPhase('sent'); return }
         setPhase('sent')
         return
