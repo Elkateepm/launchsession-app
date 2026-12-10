@@ -1,5 +1,6 @@
 import { deliverInvite, sendInviteEmail, InviteReceiptError } from '../src/server/inviteDelivery.js'
 import { createClient } from '@supabase/supabase-js'
+import { safeError } from '../src/server/apiGuards.js'
 import { canChooseInviteAccess, cleanInviteAccess, cleanPresetLabel, applyInviteAccess } from '../src/server/inviteAccess.js'
 import { refuseIfReadOnly } from '../src/server/orgLock.js'
 
@@ -93,7 +94,7 @@ export default async function handler(req, res) {
       if (!me || me.role !== 'volunteer' || !me.org_id) return res.status(404).json({ error: 'This invitation has no volunteer account behind it. Ask the organisation to send it again.' })
       if (me.status === 'pending_invite') {
         const { error: upErr } = await adminClient.from('user_profiles').update({ status: 'active' }).eq('id', user.id).eq('status', 'pending_invite')
-        if (upErr) return res.status(500).json({ error: 'Could not finish setting up your account: ' + upErr.message })
+        if (upErr) return safeError(res, 500, 'Could not finish setting up your account', upErr, 'invite-volunteer')
       }
       const { data: o } = await adminClient.from('organisations').select('slug').eq('id', me.org_id).maybeSingle()
       return res.status(200).json({ success: true, org_slug: o?.slug || null })
@@ -144,7 +145,7 @@ export default async function handler(req, res) {
       const { data: authUser } = await adminClient.auth.admin.getUserById(targetUserId)
       if (authUser?.user?.last_sign_in_at) return res.status(409).json({ error: 'They have already signed in, so this is a real account now.' })
       const { error: delErr } = await adminClient.rpc('delete_user', { user_id: targetUserId })
-      if (delErr) return res.status(500).json({ error: 'Could not cancel the invite: ' + delErr.message })
+      if (delErr) return safeError(res, 500, 'Could not cancel the invite', delErr, 'invite-volunteer')
       return res.status(200).json({ success: true, cancelled: true })
     }
 
@@ -222,7 +223,7 @@ export default async function handler(req, res) {
       }
     } catch (lookupErr) {
       console.error('invite-volunteer: existing-user lookup failed', lookupErr)
-      return res.status(500).json({ error: 'Failed to look up existing user: ' + lookupErr.message })
+      return safeError(res, 500, 'Failed to look up existing user', lookupErr, 'invite-volunteer')
     }
 
     // Get org details for the email (non-fatal if this fails)
@@ -276,7 +277,7 @@ export default async function handler(req, res) {
 
       if (reassignErr) {
         console.error('invite-volunteer: existing-user profile update failed', reassignErr)
-        return res.status(500).json({ error: 'Failed to update existing user profile: ' + reassignErr.message })
+        return safeError(res, 500, 'Failed to update existing user profile', reassignErr, 'invite-volunteer')
       }
 
       if (inviteRole === 'volunteer') await linkVolunteerRecord(adminClient, { applicationId: application_id, orgId: org_id, userId: existingUserId, reviewerId: user.id })
@@ -336,7 +337,7 @@ export default async function handler(req, res) {
       }, { onConflict: 'id' })
       if (profileErr) {
         console.error('invite-volunteer: user_profiles upsert failed', profileErr)
-        return res.status(500).json({ error: 'Could not save the invite: ' + profileErr.message })
+        return safeError(res, 500, 'Could not save the invite', profileErr, 'invite-volunteer')
       }
       await linkVolunteerRecord(adminClient, { applicationId: application_id, orgId: org_id, userId: link.user.id, reviewerId: user.id })
 
@@ -386,7 +387,7 @@ export default async function handler(req, res) {
 
     if (inviteErr) {
       console.error('invite-volunteer: admin_invites insert failed', inviteErr)
-      return res.status(500).json({ error: 'Failed to create invite: ' + inviteErr.message })
+      return safeError(res, 500, 'Failed to create invite', inviteErr, 'invite-volunteer')
     }
 
     const orgData = await fetchOrgData()
@@ -407,6 +408,6 @@ export default async function handler(req, res) {
     if (err instanceof InviteReceiptError) return res.status(500).json({ error: err.message })
     // Catch-all: guarantees we ALWAYS return valid JSON, never Vercel's HTML error page
     console.error('invite-volunteer: unhandled exception', err)
-    return res.status(500).json({ error: 'Internal server error', detail: err?.message || String(err) })
+    return safeError(res, 500, 'Internal server error', err, 'invite-volunteer')
   }
 }

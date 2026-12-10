@@ -21,6 +21,33 @@ const MAX_RETRY_AFTER_MS = 10000
 
 const defaultSleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 
+/**
+ * The `role` claim of a Supabase JWT, or '' when the token is missing or
+ * malformed. Signature verification is the platform's job (verify_jwt
+ * rejects forged tokens before the handler runs); this only reads the
+ * claim so the handler can refuse callers that are not the service role.
+ * The public anon key carries role=anon and user sessions role=
+ * authenticated -- both must be refused by a function that sends mail.
+ */
+export function callerRoleFromJwt(authorizationHeader) {
+  try {
+    const bearer = String(authorizationHeader || '').replace(/^Bearer\s+/i, '')
+    const payload = bearer.split('.')[1]
+    if (!payload) return ''
+    const b64 = payload.replace(/-/g, '+').replace(/_/g, '/')
+    const json = typeof atob === 'function'
+      ? atob(b64)
+      : Buffer.from(b64, 'base64').toString('utf8')
+    return JSON.parse(json)?.role || ''
+  } catch {
+    return ''
+  }
+}
+
+export function isServiceRoleCaller(authorizationHeader) {
+  return callerRoleFromJwt(authorizationHeader) === 'service_role'
+}
+
 /** Rate limits and server errors are worth another attempt; a 4xx that
  * says the address or payload is wrong will say it again. */
 export function isRetryable(result) {

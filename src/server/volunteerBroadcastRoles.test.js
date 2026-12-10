@@ -2,15 +2,22 @@
 // Volunteers must never send one; everyone who runs the organisation may.
 
 let mockRole = 'staff'
+let mockStatus = 'active'
+let mockCanEdit = true
 jest.mock('@supabase/supabase-js', () => ({
   createClient: () => {
     const q = {
       select: () => q, eq: () => q, in: () => q, contains: () => q,
-      single: () => Promise.resolve({ data: { org_id: 'o1', role: mockRole, full_name: 'Sender' }, error: null }),
+      single: () => Promise.resolve({ data: { org_id: 'o1', role: mockRole, status: mockStatus, full_name: 'Sender' }, error: null }),
       // Resolving the audience: nobody, so the handler stops right after the role check.
       then: (res, rej) => Promise.resolve({ data: [], error: null }).then(res, rej),
     }
-    return { auth: { getUser: () => Promise.resolve({ data: { user: { id: 'u1' } }, error: null }) }, from: () => q }
+    return {
+      auth: { getUser: () => Promise.resolve({ data: { user: { id: 'u1' } }, error: null }) },
+      from: () => q,
+      // The messaging edit predicate, asked with the caller's JWT.
+      rpc: (name) => Promise.resolve({ data: name === 'module_can_edit' ? mockCanEdit : null, error: null }),
+    }
   },
 }))
 jest.mock('./orgLock.js', () => ({ refuseIfReadOnly: () => Promise.resolve(false) }))
@@ -41,4 +48,23 @@ test.each(['volunteer', null])('%s is refused', async role => {
   mockRole = role
   const out = await call()
   expect(out.code).toBe(403)
+})
+
+// Security quick-check M1: role alone used to be enough. A pending or
+// suspended profile holding a valid JWT, and a view-only staff account
+// calling the API directly, must both be refused.
+test('a non-active profile is refused even with a sender role', async () => {
+  mockRole = 'staff'; mockStatus = 'pending_invite'; mockCanEdit = true
+  const out = await call()
+  expect(out.code).toBe(403)
+  expect(out.body.error).toMatch(/not active/)
+  mockStatus = 'active'
+})
+
+test('a sender without messaging edit level is refused', async () => {
+  mockRole = 'staff'; mockStatus = 'active'; mockCanEdit = false
+  const out = await call()
+  expect(out.code).toBe(403)
+  expect(out.body.error).toMatch(/permission to send messages/)
+  mockCanEdit = true
 })

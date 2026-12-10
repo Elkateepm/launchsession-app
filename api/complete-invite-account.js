@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js'
 import { cleanInviteAccess, applyInviteAccess } from '../src/server/inviteAccess.js'
+import { safeError } from '../src/server/apiGuards.js'
 
 // Handles the edge case where signUp fails with "already registered" during
 // invite acceptance — a stray auth.users row exists (e.g. left over from an
@@ -28,11 +29,16 @@ export default async function handler(req, res) {
     // The invite token is the only "credential" here (the person has no
     // session yet) — verify it's real and matches this email before touching
     // any account, same trust model CreatePassword.jsx already relies on.
+    // Only a pending invite may complete. An accepted or cancelled invite
+    // replayed here would otherwise re-set the password again -- the
+    // last_sign_in_at guard below bounds that, but the invite's own state
+    // is the direct check (claim_invite_profile requires pending too).
     const { data: invite, error: inviteErr } = await adminClient
       .from('admin_invites')
       .select('*')
       .eq('token', invite_token)
       .eq('email', cleanEmail)
+      .eq('status', 'pending')
       .maybeSingle()
     if (inviteErr || !invite) return res.status(400).json({ error: 'Invalid or expired invite' })
 
@@ -41,7 +47,7 @@ export default async function handler(req, res) {
     const perPage = 200
     while (!matchedUser) {
       const { data: pageData, error: listErr } = await adminClient.auth.admin.listUsers({ page, perPage })
-      if (listErr) return res.status(500).json({ error: listErr.message })
+      if (listErr) return safeError(res, 500, 'Could not look up the account', listErr, 'complete-invite-account')
       matchedUser = pageData.users.find(u => u.email?.toLowerCase() === cleanEmail)
       if (matchedUser) break
       if (pageData.users.length < perPage) break
@@ -81,7 +87,7 @@ export default async function handler(req, res) {
     }
 
     const { error: updateErr } = await adminClient.auth.admin.updateUserById(matchedUser.id, { password })
-    if (updateErr) return res.status(500).json({ error: updateErr.message })
+    if (updateErr) return safeError(res, 500, 'Could not set the password', updateErr, 'complete-invite-account')
 
     await adminClient.from('user_profiles').upsert({
       id: matchedUser.id, org_id: invite.org_id, email: cleanEmail,
@@ -100,6 +106,6 @@ export default async function handler(req, res) {
     return res.status(200).json({ success: true, user_id: matchedUser.id })
   } catch (err) {
     console.error('complete-invite-account: unhandled exception', err)
-    return res.status(500).json({ error: 'Internal server error', detail: err?.message || String(err) })
+    return safeError(res, 500, 'Internal server error', err, 'complete-invite-account')
   }
 }

@@ -40,8 +40,18 @@ export function clearOfflineCache() {
     // Storage unavailable: nothing was cached either.
   }
 }
-supabase.auth?.onAuthStateChange?.((event) => {
+supabase.auth?.onAuthStateChange?.((event, session) => {
   if (event === 'SIGNED_OUT' || event === 'PASSWORD_RECOVERY') clearOfflineCache()
+  // A different person signing in on the same device (session replaced
+  // without a SIGNED_OUT in between) must not inherit the previous
+  // person's cached registers either.
+  if (event === 'SIGNED_IN' && session?.user?.id) {
+    try {
+      const owner = localStorage.getItem('ls_cache_owner')
+      if (owner && owner !== session.user.id) clearOfflineCache()
+      localStorage.setItem('ls_cache_owner', session.user.id)
+    } catch { /* storage unavailable */ }
+  }
 })
 
 // ─── ONLINE STATUS ────────────────────────────────────────────

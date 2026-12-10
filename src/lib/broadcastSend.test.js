@@ -3,10 +3,37 @@
 // (10 requests per second): the 10 Dec 2026 Riverside broadcast lost 52
 // of 62 emails to HTTP 429 because every send fired at once.
 
-import { sendInBatches, isRetryable } from '../../supabase/functions/send-volunteer-broadcast/sendLogic.js'
+import { sendInBatches, isRetryable, callerRoleFromJwt, isServiceRoleCaller } from '../../supabase/functions/send-volunteer-broadcast/sendLogic.js'
 
 const recipients = n => Array.from({ length: n }, (_, i) => ({ email: `parent-${i + 1}@riverside-demo.example` }))
 const noSleep = () => Promise.resolve()
+
+// Unsigned test JWTs: the edge platform verifies signatures before the
+// handler runs; callerRoleFromJwt only reads the role claim.
+const jwtWithRole = role => {
+  const b64 = obj => Buffer.from(JSON.stringify(obj)).toString('base64url')
+  return `Bearer ${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ role, aud: 'authenticated' })}.signature`
+}
+
+test('callerRoleFromJwt: reads the role claim, refuses anything malformed', () => {
+  expect(callerRoleFromJwt(jwtWithRole('service_role'))).toBe('service_role')
+  expect(callerRoleFromJwt(jwtWithRole('anon'))).toBe('anon')
+  expect(callerRoleFromJwt(jwtWithRole('authenticated'))).toBe('authenticated')
+  expect(callerRoleFromJwt('')).toBe('')
+  expect(callerRoleFromJwt(null)).toBe('')
+  expect(callerRoleFromJwt('Bearer not-a-jwt')).toBe('')
+  expect(callerRoleFromJwt('Bearer a.!!!.c')).toBe('')
+})
+
+test('isServiceRoleCaller: only the service role may invoke the mail function', () => {
+  expect(isServiceRoleCaller(jwtWithRole('service_role'))).toBe(true)
+  // The public anon key and ordinary user sessions are refused: before
+  // this gate, the anon key alone could send arbitrary mail from
+  // hello@launchsession.co.uk (security quick-check H1, 10 Dec 2026).
+  expect(isServiceRoleCaller(jwtWithRole('anon'))).toBe(false)
+  expect(isServiceRoleCaller(jwtWithRole('authenticated'))).toBe(false)
+  expect(isServiceRoleCaller(undefined)).toBe(false)
+})
 
 test('isRetryable: rate limits, server errors and network failures retry; bad addresses do not', () => {
   expect(isRetryable({ ok: false, status: 429 })).toBe(true)
