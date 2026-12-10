@@ -1,6 +1,6 @@
 import React from 'react'
-import { render, screen } from '@testing-library/react'
-import PublicChildRegistration from './PublicChildRegistration'
+import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import PublicChildRegistration, { ageOn } from './PublicChildRegistration'
 
 const SID = '5a3b1e27-27a0-41d7-8652-3a57374f8259'
 const mockRpc = jest.fn()
@@ -39,4 +39,53 @@ test('a closed or unknown session is simply not shown', async () => {
   render(<PublicChildRegistration slug="solidarity-sports" />)
   expect(await screen.findByText('Register a young person')).toBeInTheDocument()
   expect(screen.queryByTestId('signup-session')).not.toBeInTheDocument()
+})
+
+test('ageOn counts whole years, birthday or not', () => {
+  expect(ageOn('2008-12-10', '2026-12-10')).toBe(18)
+  expect(ageOn('2008-12-11', '2026-12-10')).toBe(17)
+  expect(ageOn('', '2026-12-10')).toBeNull()
+})
+
+const YEARS_AGO = n => { const d = new Date(); d.setFullYear(d.getFullYear() - n); return d.toISOString().slice(0, 10) }
+
+test('the 18-and-over link asks the person about themselves and sends them as one self sign-up', async () => {
+  window.history.pushState({}, '', `/register-child/solidarity-sports?s=${SID}&self=1`)
+  mockRpc.mockImplementation(name => Promise.resolve(name === 'public_session_for_signup'
+    ? { data: { id: SID, title: 'Christmas meeting', session_date: '2026-12-10' }, error: null }
+    : { data: 1, error: null }))
+  render(<PublicChildRegistration slug="solidarity-sports" />)
+  expect(await screen.findByText('Sign up · 18 or over')).toBeInTheDocument()
+  expect(screen.queryByText(/Parent \/ carer/)).not.toBeInTheDocument()
+  await screen.findByTestId('signup-session')
+
+  fireEvent.change(screen.getByLabelText('First name *'), { target: { value: 'Sam' } })
+  fireEvent.change(screen.getByLabelText('Last name'), { target: { value: 'Lee' } })
+  fireEvent.change(screen.getByLabelText('Mobile'), { target: { value: '07700900123' } })
+  const next = screen.getByRole('button', { name: /Continue/ })
+
+  // Under 18 cannot go on.
+  fireEvent.change(screen.getByLabelText('Date of birth *'), { target: { value: YEARS_AGO(16) } })
+  expect(screen.getByRole('alert')).toHaveTextContent('18 or over')
+  expect(next).toBeDisabled()
+
+  fireEvent.change(screen.getByLabelText('Date of birth *'), { target: { value: YEARS_AGO(40) } })
+  expect(next).toBeEnabled()
+  fireEvent.click(next)
+  expect(screen.getByText('A bit more about you')).toBeInTheDocument()
+  expect(screen.getByText(/I consent to photos of me/)).toBeInTheDocument()
+  expect(screen.queryByText(/travel home independently/)).not.toBeInTheDocument()
+  expect(screen.queryByText(/free school meals/i)).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /Add another/ })).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: /Continue/ }))
+  fireEvent.click(screen.getByRole('button', { name: 'Sign me up' }))
+
+  await waitFor(() => expect(mockRpc).toHaveBeenCalledWith('submit_child_registrations', expect.anything()))
+  const args = mockRpc.mock.calls.find(c => c[0] === 'submit_child_registrations')[1]
+  expect(args.p_parent_name).toBe('Sam Lee')
+  expect(args.p_parent_phone).toBe('07700900123')
+  expect(args.p_session_id).toBe(SID)
+  expect(args.p_children).toHaveLength(1)
+  expect(args.p_children[0]).toMatchObject({ first_name: 'Sam', self_registered: true, travel_consent: true })
+  expect(await screen.findByText("You're signed up")).toBeInTheDocument()
 })

@@ -1068,6 +1068,9 @@ export default async function handler(req, res) {
     // Hobby plan's 12-serverless-functions-per-deployment limit) ──
     if (req.body?.type === 'registration') {
       const { emails, parent_name, session_id } = req.body || {}
+      // The 18-and-over version: the person signs themselves up (&self=1),
+      // and the email speaks to them rather than to a parent.
+      const selfSignup = req.body?.self === true
       if (!Array.isArray(emails) || emails.length === 0) return res.status(400).json({ error: 'Missing emails' })
 
       const cleanEmails = [...new Set(emails.map(e => String(e).trim().toLowerCase()).filter(e => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)))]
@@ -1090,6 +1093,7 @@ export default async function handler(req, res) {
         if (forSession.closed_at) return res.status(409).json({ error: 'This register is closed, so nobody can sign up to it now.' })
         registrationUrl += `?s=${encodeURIComponent(forSession.id)}`
       }
+      if (selfSignup) registrationUrl += `${registrationUrl.includes('?') ? '&' : '?'}self=1`
 
       const sentAt = new Date().toISOString()
       const results = await Promise.allSettled(cleanEmails.map(email =>
@@ -1108,6 +1112,7 @@ export default async function handler(req, res) {
             registration_url: registrationUrl,
             sender_name: profile.full_name,
             parent_name: parent_name || null,
+            self_signup: selfSignup,
           },
         })
       ))

@@ -56,14 +56,17 @@ function QR({ url, size, label }) {
 export default function InviteSheet({ org, session, onClose, origin = typeof window !== 'undefined' ? window.location.origin : '' }) {
   const isMobile = useIsMobile()
   const [way, setWay] = useState('qr')
+  // Who fills in the form: a parent for a young person, or someone 18 or
+  // over signing themselves up (a shorter form about "you").
+  const [self, setSelf] = useState(false)
   const [big, setBig] = useState(false)
   const [copied, setCopied] = useState(false)
   const [phone, setPhone] = useState('')
   const [emails, setEmails] = useState('')
   const [sending, setSending] = useState(false)
   const [result, setResult] = useState(null)
-  const url = signupInviteUrl(origin, org?.slug, session?.id)
-  const message = inviteMessage({ orgName: org?.name, session, url })
+  const url = signupInviteUrl(origin, org?.slug, session?.id, { self })
+  const message = inviteMessage({ orgName: org?.name, session, url, self })
   const when = sessionWhen(session)
 
   useEffect(() => {
@@ -94,7 +97,7 @@ export default function InviteSheet({ org, session, onClose, origin = typeof win
       const res = await fetch('/api/send-form-email', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${auth?.access_token}` },
-        body: JSON.stringify({ type: 'registration', emails: valid, session_id: session.id }),
+        body: JSON.stringify({ type: 'registration', emails: valid, session_id: session.id, ...(self ? { self: true } : {}) }),
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok || data.error) setResult({ error: data.error || 'Could not send — please try again.' })
@@ -122,6 +125,19 @@ export default function InviteSheet({ org, session, onClose, origin = typeof win
           <button type="button" onClick={onClose} aria-label="Close invite" style={{ width: 44, height: 44, flexShrink: 0, borderRadius: 12, border: '1px solid var(--border)', background: 'var(--surface2)', color: 'var(--text)', fontSize: 20, cursor: 'pointer' }}>×</button>
         </div>
 
+        <div role="radiogroup" aria-label="Who is signing up" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 12 }}>
+          {[[false, 'Under 18', 'A parent or carer fills it in'], [true, '18 or over', 'They sign themselves up']].map(([value, title, sub]) => {
+            const on = self === value
+            return (
+              <button key={title} type="button" role="radio" aria-checked={on} onClick={() => { setSelf(value); setResult(null) }}
+                style={{ minHeight: 56, padding: '8px 12px', borderRadius: 12, textAlign: 'left', cursor: 'pointer', fontFamily: 'inherit', border: on ? '2px solid var(--org-solid, #2563EB)' : '1.5px solid var(--border)', background: on ? 'var(--org-a10, rgba(37,99,235,0.08))' : 'var(--surface)', color: 'var(--text)' }}>
+                <span style={{ display: 'block', fontSize: 14, fontWeight: 900 }}>{title}</span>
+                <span style={{ display: 'block', fontSize: 12, color: 'var(--text3)', marginTop: 2 }}>{sub}</span>
+              </button>
+            )
+          })}
+        </div>
+
         <div role="tablist" aria-label="How to invite" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4, padding: 4, borderRadius: 14, background: 'var(--surface2)', marginBottom: 16 }}>
           {WAYS.map(w => (
             <button key={w.key} type="button" role="tab" aria-selected={way === w.key} onClick={() => { setWay(w.key); setResult(null) }}
@@ -134,7 +150,7 @@ export default function InviteSheet({ org, session, onClose, origin = typeof win
         {way === 'qr' && (
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center' }}>
             <QR url={url} size={isMobile ? 220 : 240} label={qrLabel} />
-            <p style={{ ...hint, textAlign: 'center', maxWidth: 320 }}>Parents scan this with their phone camera, fill in the sign-up form, and it comes to you to approve. Approved, they join this register.</p>
+            <p style={{ ...hint, textAlign: 'center', maxWidth: 320 }}>{self ? 'They scan this with their phone camera' : 'Parents scan this with their phone camera'}, fill in the sign-up form, and it comes to you to approve. Approved, they join this register.</p>
             <button type="button" onClick={() => setBig(true)} style={{ ...solid, marginTop: 12, width: '100%' }}>Show it big for the door</button>
           </div>
         )}
@@ -162,7 +178,7 @@ export default function InviteSheet({ org, session, onClose, origin = typeof win
         {way === 'email' && (
           <div>
             <label htmlFor="invite-emails" style={{ display: 'block', fontSize: 13.5, fontWeight: 800, marginBottom: 8 }}>Email addresses</label>
-            <textarea id="invite-emails" rows={3} value={emails} onChange={e => { setEmails(e.target.value); setResult(null) }} placeholder="parent@example.com" autoComplete="off" style={{ ...field, resize: 'vertical' }} />
+            <textarea id="invite-emails" rows={3} value={emails} onChange={e => { setEmails(e.target.value); setResult(null) }} placeholder={self ? 'name@example.com' : 'parent@example.com'} autoComplete="off" style={{ ...field, resize: 'vertical' }} />
             <p style={hint}>One or more, separated by commas or new lines. They get {org?.name || 'your organisation'}'s sign-up email with a link for this session.</p>
             {invalid.length > 0 && <p role="alert" style={{ ...hint, color: 'var(--danger-text)' }}>Not an email address: {invalid.join(', ')}</p>}
             <button type="button" onClick={sendEmails} disabled={!valid.length || sending}
@@ -182,7 +198,8 @@ export default function InviteSheet({ org, session, onClose, origin = typeof win
       {big && (
         <div role="dialog" aria-modal="true" aria-label="Sign-up QR code" onClick={() => setBig(false)}
           style={{ position: 'fixed', inset: 0, zIndex: 10310, background: '#fff', color: '#0f172a', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 18, padding: 24, textAlign: 'center', cursor: 'pointer' }}>
-          <div style={{ fontSize: 'clamp(22px, 4vw, 36px)', fontWeight: 900, letterSpacing: -0.5 }}>Scan to sign up</div>
+          <div style={{ fontSize: 'clamp(22px, 4vw, 36px)', fontWeight: 900, letterSpacing: -0.5 }}>{self ? 'Scan to sign yourself up' : 'Scan to sign up'}</div>
+          {self && <div style={{ fontSize: 'clamp(13px, 1.8vw, 18px)', color: '#334155', fontWeight: 700 }}>18 or over</div>}
           <div style={{ fontSize: 'clamp(14px, 2vw, 20px)', color: '#334155', fontWeight: 600, maxWidth: 560 }}>{org?.name} · {session?.title}</div>
           <QR url={url} size={Math.max(200, Math.min(typeof window !== 'undefined' ? Math.min(window.innerWidth - 60, window.innerHeight - 220) : 360, 520))} label={qrLabel} />
           <button type="button" onClick={() => setBig(false)} style={{ ...btn, border: '1.5px solid #CBD5E1', background: '#fff', color: '#0f172a' }}>Done</button>

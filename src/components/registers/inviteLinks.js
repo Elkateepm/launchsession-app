@@ -7,10 +7,25 @@
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-/** The sign-up form for one session. */
-export function signupInviteUrl(origin, slug, sessionId) {
+/**
+ * The sign-up form for one session. `self` makes it the 18-and-over version,
+ * filled in by the person themselves rather than a parent (&self=1).
+ */
+export function signupInviteUrl(origin, slug, sessionId, { self = false } = {}) {
   const base = `${String(origin || '').replace(/\/$/, '')}/register-child/${encodeURIComponent(slug || '')}`
-  return sessionId && UUID.test(sessionId) ? `${base}?s=${sessionId}` : base
+  const params = []
+  if (sessionId && UUID.test(sessionId)) params.push(`s=${sessionId}`)
+  if (self) params.push('self=1')
+  return params.length ? `${base}?${params.join('&')}` : base
+}
+
+/** True when the link is the 18-and-over version. */
+export function inviteIsSelf(search) {
+  try {
+    return new URLSearchParams(search || '').get('self') === '1'
+  } catch {
+    return false
+  }
 }
 
 /** The session id an invite link carries, or null. */
@@ -36,10 +51,12 @@ export function sessionWhen(session) {
 }
 
 /** What lands in a text, WhatsApp or the device's share sheet. */
-export function inviteMessage({ orgName, session, url }) {
+export function inviteMessage({ orgName, session, url, self = false }) {
   const when = sessionWhen(session)
   const about = session?.title ? ` for ${session.title}${when ? ` (${when})` : ''}` : ''
-  return `Hello from ${orgName || 'us'}! Please sign up${about} here: ${url}`
+  return self
+    ? `Hello from ${orgName || 'us'}! Please sign yourself up${about} here: ${url}`
+    : `Hello from ${orgName || 'us'}! Please sign your young person up${about} here: ${url}`
 }
 
 /**
