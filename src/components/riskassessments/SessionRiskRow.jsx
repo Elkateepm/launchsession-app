@@ -142,9 +142,9 @@ export function riskChipTarget(session, assessment, { canPlan = true } = {}) {
  * The session's risk assessment as a chip, to sit with the card's other
  * actions. Same colours and states as RiskRow, in one short line.
  */
-export function SessionRiskChip({ session, orgId, onNavigate, canPlan = true }) {
+export function SessionRiskChip({ session, orgId, onNavigate, canPlan = true, readOnly = false }) {
   const [assessment] = useSessionRisk(session?.id, orgId)
-  if (assessment === undefined || !onNavigate) return null
+  if (assessment === undefined || (!onNavigate && !readOnly)) return null
   const required = session?.risk_assessment_required !== false
   const { state, short } = riskStateLabel(assessment)
   const tone = TONES[assessment ? state : required ? 'none' : 'optional']
@@ -152,6 +152,23 @@ export function SessionRiskChip({ session, orgId, onNavigate, canPlan = true }) 
   const title = assessment
     ? `${assessment.name}: ${riskStateLabel(assessment).label}. Opens it on Risk Assessments.`
     : required ? 'This session needs a risk assessment. Attach or create one.' : 'Optional for this session. Add one.'
+  // readOnly: the same chip as a plain label, for cards that only report
+  // (Home's session cards); the change is made on the session's own card.
+  if (readOnly) {
+    return (
+      <span
+        aria-label={`Risk assessment: ${assessment ? `${assessment.name}, ${riskStateLabel(assessment).label}` : required ? 'needed, none attached' : 'none attached'}`}
+        style={{
+          display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 10.5, fontWeight: 800, color: tone.fg,
+          background: tone.bg, border: `1px ${assessment || required ? 'solid' : 'dashed'} ${tone.border}`, borderRadius: 99,
+          padding: '5px 10px', whiteSpace: 'nowrap',
+        }}>
+        <Icon name="🛡️" />
+        {assessment ? `Risk · ${short}` : required ? 'Risk assessment needed' : 'No risk assessment'}
+        {assessment && tone.icon !== '✓' && <span aria-hidden="true" style={{ fontWeight: 900 }}>{tone.icon}</span>}
+      </span>
+    )
+  }
   return (
     <button
       type="button"

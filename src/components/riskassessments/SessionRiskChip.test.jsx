@@ -46,3 +46,10 @@ test('with none attached the chip offers one', async () => {
   fireEvent.click(await screen.findByRole('button', { name: /needed, none attached/ }))
   expect(onNavigate).toHaveBeenCalledWith('planner', { editSessionId: 's1', editStep: 'risk' })
 })
+
+test('read only, it is a label that says what is needed and is not a button', async () => {
+  mockLinked(null)
+  render(<SessionRiskChip session={{ id: 's1' }} orgId="o1" readOnly />)
+  expect(await screen.findByText('Risk assessment needed')).toBeInTheDocument()
+  expect(screen.queryByRole('button')).not.toBeInTheDocument()
+})

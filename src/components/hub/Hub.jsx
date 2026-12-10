@@ -8,7 +8,6 @@ import { useRealtimeTable } from "../../lib/useRealtimeTable";
 import { useCoalescedReload } from "../../lib/coalescedReload";
 import { useOrgSettings } from "../../hooks/useOrgSettings";
 import CauseForConcernForm from "../safeguarding/CauseForConcernForm";
-import ReportChips from "../incidents/ReportChips";
 import ReportShareSheet from "../incidents/ReportShareSheet";
 import QuickActionsPanel from './QuickActionsPanel';
 import LiveRegister from "../registers/LiveRegister";
@@ -20,7 +19,6 @@ import AddPeopleToRegister from "../registers/AddPeopleToRegister";
 import { InviteParentModal, AddChildQuickModal } from "../children/ChildrenDirectory";
 import AddPersonChooser from "../children/AddPersonChooser";
 import HandoverRegistration from "../children/HandoverRegistration";
-import AddVolunteersToSessionModal from "../volunteers/AddVolunteersToSessionModal";
 import { isPushSupported, getNotificationPermission, subscribeToPush } from "../../services/pushNotifications";
 import { notifyEvent } from "../../services/notifyEvent";
 import { makeModuleLevel, makeHasModule, trialDaysRemaining, planLabel } from '../../lib/moduleAccess'
@@ -3167,14 +3165,7 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
     loadSessionStaff(todaySessionIdsKey ? todaySessionIdsKey.split(',') : []);
   }, [todaySessionIdsKey, loadSessionStaff]);
 
-  const [addVolunteersSessionId, setAddVolunteersSessionId] = useState(null);
-  // Volunteers are added on the Volunteers page, with this session's picker
-  // already open. Without that page (module off, or no access to it) the
-  // picker opens here as before, so nobody loses the way to add them.
-  const addVolunteers = (s) => {
-    if (typeof onNavigate === 'function' && canEdit('volunteers')) onNavigate('volunteers', { addToSessionId: s.id })
-    else setAddVolunteersSessionId(s.id)
-  };
+
 
   // Search, the week list, closed cards and "Review register" open the same
   // register as today's session cards, through the dashboard (RegisterSheet).
@@ -3770,6 +3761,13 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
             const volunteerList = staffList.filter(p => p.type === 'volunteer')
             const visibleStaff = staffOnly.slice(0, 2)
             const extraStaff = staffOnly.length - visibleStaff.length
+            // Home's session cards say how the session stands and offer two
+            // things: the register and the Quick review. Staff, volunteers,
+            // the risk assessment, kiosk, paper entry and closing are all done
+            // on the session's own card on the Sessions page, one tap away.
+            const canQuickReview = hasModule('forms') && !!userProfile && ['admin', 'owner', 'staff'].includes(userProfile.role)
+            const canManage = moduleLevel('planner') !== 'none'
+            const manageInSessions = () => go('planner', { focusSessionId: s.id })
 
             return (
               <React.Fragment key={s.id}>
@@ -3789,9 +3787,8 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
                 {hasEnded && !isClosed && !expandedEndedIds.has(s.id) ? (
                   <OverrunRow session={s} stats={stats} staffCount={staffList.length} end={endDT}
                     onOpen={() => setOpenLiveSessionId(s.id)}
-                    onPaper={canEdit('registers') ? () => setOpenLiveSessionId(s.id, true) : undefined}
-                    onReview={canEdit('registers') && ['admin', 'owner', 'staff'].includes(userProfile?.role) ? () => setClosingSession(s) : undefined}
-                    onExpand={() => toggleEndedExpanded(s.id)} />
+                    onQuickReview={canQuickReview ? () => setQuickReviewFor(s) : undefined}
+                    onManage={canManage ? manageInSessions : undefined} />
                 ) : <motion.div
                   onClick={() => (isClosed ? openRegisterForSession(s.id) : setOpenLiveSessionId(s.id))}
                   className="ls-livecard"
@@ -3887,21 +3884,6 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
                       )}
                     </div>
 
-                    {!isClosed && (
-                      <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
-                        <button
-                          onClick={(e) => { e.stopPropagation(); setKioskRequestSessionId(s.id); setOpenLiveSessionId(s.id) }}
-                          title="Self sign-in kiosk (PIN to exit)"
-                          className="ls-tap"
-                          style={{
-                            display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 10.5, fontWeight: 800, color: 'rgba(255,255,255,0.7)',
-                            background: 'transparent', border: '1px dashed rgba(255,255,255,0.24)', borderRadius: 99, minHeight: 44, padding: '0 14px',
-                            cursor: 'pointer', whiteSpace: 'nowrap',
-                          }}>
-                          ⛶ Kiosk
-                        </button>
-                      </div>
-                    )}
 
                     <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px 10px', marginTop: 14, paddingTop: 14, borderTop: '1px solid rgba(255,255,255,0.08)' }}>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
@@ -3925,93 +3907,45 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
                           )}
                         </div>
                       )}
-                      {/* The card's to-dos as chips beside Open register, each
-                          going to the page where that job is done: the risk
-                          assessment (or the session's Risk step when none is
-                          attached), the session's People step for staff, and
-                          the Volunteers page with this session's picker open. */}
+                      {/* What is set up for the session, as plain labels: to change
+                          any of it, Manage in Sessions opens the session's card. */}
+                      {!isClosed && <SessionRiskChip session={s} orgId={org?.id} readOnly />}
                       {!isClosed && (
-                        <SessionRiskChip session={s} orgId={org?.id} onNavigate={go} canPlan={canEdit('planner')} />
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 10.5, fontWeight: 800, borderRadius: 99, padding: '5px 10px', whiteSpace: 'nowrap', color: staffOnly.length > 0 ? '#7DD3FC' : 'rgba(255,255,255,0.6)', background: staffOnly.length > 0 ? 'rgba(14,165,233,0.12)' : 'transparent', border: staffOnly.length > 0 ? '1px solid rgba(56,189,248,0.3)' : '1px dashed rgba(255,255,255,0.24)' }}>
+                          {staffOnly.length > 0 ? `👥 ${staffOnly.length} staff` : 'No staff yet'}
+                        </span>
                       )}
-                      {!isClosed && canEdit('planner') && (
-                        <button
-                          className="ls-tap"
-                          onClick={(e) => { e.stopPropagation(); go('planner', { editSessionId: s.id, editStep: 'people' }) }}
-                          title="Choose staff for this session"
-                          style={{
-                            display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 10.5, fontWeight: 800, color: staffOnly.length > 0 ? '#7DD3FC' : 'rgba(255,255,255,0.65)',
-                            background: staffOnly.length > 0 ? 'rgba(14,165,233,0.12)' : 'transparent',
-                            border: staffOnly.length > 0 ? '1px solid rgba(56,189,248,0.3)' : '1px dashed rgba(255,255,255,0.24)', borderRadius: 99, padding: '5px 10px', cursor: 'pointer',
-                          }}>
-                          {staffOnly.length > 0 ? `👥 ${staffOnly.length} staff · Add` : '+ Add staff'}
-                        </button>
-                      )}
-                      {volunteerList.length > 0 ? (
-                        <button
-                          className="ls-tap"
-                          onClick={(e) => { e.stopPropagation(); addVolunteers(s) }}
-                          style={{
-                            display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 10.5, fontWeight: 800, color: '#FDA4AF',
-                            background: 'rgba(244,63,94,0.12)', border: '1px solid rgba(244,63,94,0.28)', borderRadius: 99, padding: '5px 10px', cursor: 'pointer',
-                          }}>
-                          ❤️ {volunteerList.length} volunteer{volunteerList.length > 1 ? 's' : ''}
-                        </button>
-                      ) : (
-                        <button
-                          className="ls-tap"
-                          onClick={(e) => { e.stopPropagation(); addVolunteers(s) }}
-                          style={{
-                            display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 10.5, fontWeight: 800, color: 'rgba(255,255,255,0.65)',
-                            background: 'transparent', border: '1px dashed rgba(255,255,255,0.24)', borderRadius: 99, padding: '5px 10px', cursor: 'pointer',
-                          }}>
-                          + Add volunteers
-                        </button>
+                      {!isClosed && (
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 10.5, fontWeight: 800, borderRadius: 99, padding: '5px 10px', whiteSpace: 'nowrap', color: volunteerList.length > 0 ? '#FDA4AF' : 'rgba(255,255,255,0.6)', background: volunteerList.length > 0 ? 'rgba(244,63,94,0.12)' : 'transparent', border: volunteerList.length > 0 ? '1px solid rgba(244,63,94,0.28)' : '1px dashed rgba(255,255,255,0.24)' }}>
+                          {volunteerList.length > 0 ? `❤️ ${volunteerList.length} volunteer${volunteerList.length > 1 ? 's' : ''}` : 'No volunteers'}
+                        </span>
                       )}
                       {/* A QR code for the end of the session: people answer
                           three taps on their phone and each reply counts on
                           this session's review in Forms -> Reviews. */}
-                      {hasModule('forms') && userProfile && ['admin', 'owner', 'staff'].includes(userProfile.role) && (
+                      {canQuickReview && (
                         <button
                           className="ls-tap"
                           onClick={(e) => { e.stopPropagation(); setQuickReviewFor(s) }}
                           title="Show a QR code for a short survey about this session"
                           style={{
-                            display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 10.5, fontWeight: 800, color: '#FDE68A',
-                            background: 'rgba(250,204,21,0.14)', border: '1px solid rgba(250,204,21,0.38)', borderRadius: 99, padding: '5px 10px', cursor: 'pointer',
+                            display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, fontWeight: 800, color: '#FDE68A', minHeight: 44,
+                            background: 'rgba(250,204,21,0.14)', border: '1px solid rgba(250,204,21,0.38)', borderRadius: 99, padding: '0 14px', cursor: 'pointer', fontFamily: 'inherit',
                           }}>
                           ⭐ Quick review
                         </button>
                       )}
-                      {hasEnded && !isClosed && userProfile && ['admin', 'owner', 'staff'].includes(userProfile.role) && (
+                      {canManage && (
                         <button
-                          onClick={(e) => { e.stopPropagation(); setClosingSession(s) }}
+                          className="ls-tap"
+                          onClick={(e) => { e.stopPropagation(); manageInSessions() }}
+                          aria-label={`Manage ${s.title} in Sessions`}
                           style={{
-                            display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11.5, fontWeight: 900, color: '#fff',
-                            background: 'rgba(248,113,113,0.22)', border: '1px solid rgba(248,113,113,0.5)', borderRadius: 99, padding: '6px 12px', cursor: 'pointer',
+                            display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, fontWeight: 800, color: 'rgba(255,255,255,0.85)', minHeight: 44,
+                            background: 'transparent', border: '1px solid rgba(255,255,255,0.24)', borderRadius: 99, padding: '0 14px', cursor: 'pointer', fontFamily: 'inherit',
                           }}>
-                          🔒 Close register
+                          Manage in Sessions <Icon name="→" />
                         </button>
-                      )}
-                      {/* While the session is running, reporting starts here.
-                          The session goes down with the report, so an injury or
-                          a concern raised from this card is filed against the
-                          session it happened in rather than depending on
-                          somebody remembering to attach it afterwards. The
-                          chips stop their own clicks: the whole card is a
-                          button that opens the register. */}
-                      {isLiveNow && (
-                        <ReportChips
-                          org={org}
-                          userProfile={userProfile}
-                          people={children}
-                          linkedSession={s}
-                          canRaiseConcern={canRaiseConcern}
-                          onRaiseConcern={raiseConcern}
-                          isMobile={isMobile}
-                          onOpenAccidentBook={hasModule('safeguarding') ? openAccidentBook : null}
-                          variant="onDark"
-                          compact
-                        />
                       )}
                       {/* The card's own action, drawn as one: the whole card opens the
                           register, but on a phone this was the smallest chip at the
@@ -4030,21 +3964,6 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
                   </RegisterFrame>
                 )}
 
-                {addVolunteersSessionId === s.id && (
-                  <AddVolunteersToSessionModal
-                    session={s}
-                    orgId={org?.id}
-                    primary={primary}
-                    secondary={secondary}
-                    alreadyAssignedIds={(sessionStaffList[s.id] || []).filter(p => p.type === 'volunteer').map(p => p.id)}
-                    isMobile={isMobile}
-                    onClose={() => setAddVolunteersSessionId(null)}
-                    onDone={() => {
-                      setAddVolunteersSessionId(null)
-                      loadSessionStaff(todaySessionIdsKey ? todaySessionIdsKey.split(',') : [])
-                    }}
-                  />
-                )}
               </React.Fragment>
             )
           }

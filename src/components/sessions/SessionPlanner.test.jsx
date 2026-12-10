@@ -179,3 +179,16 @@ test('the external share action follows the staff roles used by Share today', as
   await screen.findByRole('button', { name: 'View session details for Football' })
   expect(screen.queryByRole('button', { name: /share session/i })).not.toBeInTheDocument()
 })
+
+test('Manage in Sessions from Home clears a search that would hide the session and rings its card', async () => {
+  supabase.rpc.mockResolvedValue({ data: [], error: null })
+  sessionStorage.setItem('ls_planner_view_o1', JSON.stringify({ tab: 'cancelled', search: 'nothing matches this' }))
+  const scroll = jest.fn()
+  Element.prototype.scrollIntoView = scroll
+  serve([{ id: 's9', org_id: 'o1', title: 'Swimming Session', session_date: tomorrow, start_time: '16:30:00', end_time: '17:30:00', status: 'scheduled' }])
+  const { container } = render(<SessionPlanner org={org} onNavigate={() => {}} initialFocusSessionId="s9" />)
+  await waitFor(() => expect(container.querySelector('[data-session-card="s9"]')).toHaveClass('ls-session-card-focus'))
+  expect(screen.getByRole('searchbox', { name: /Search/ })).toHaveValue('')
+  await waitFor(() => expect(scroll).toHaveBeenCalled())
+  expect(document.activeElement).toBe(container.querySelector('[data-session-card="s9"]'))
+})
