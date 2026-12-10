@@ -1081,6 +1081,7 @@ export default async function handler(req, res) {
 
       const registrationUrl = `https://app.launchsession.co.uk/register-child/${org.slug}`
 
+      const sentAt = new Date().toISOString()
       const results = await Promise.allSettled(cleanEmails.map(email =>
         adminClient.functions.invoke('send-registration-invite', {
           body: {
@@ -1102,8 +1103,16 @@ export default async function handler(req, res) {
       ))
 
       const failed = []
-      results.forEach((r, i) => { if (r.status === 'rejected' || r.value?.error) failed.push(cleanEmails[i]) })
-      return res.status(200).json({ success: true, sent: cleanEmails.length - failed.length, failed })
+      const sent = []
+      results.forEach((r, i) => {
+        if (r.status === 'rejected' || r.value?.error || r.value?.data?.success !== true) failed.push(cleanEmails[i])
+        else sent.push({ org_id: profile.org_id, email: cleanEmails[i], sent_at: sentAt })
+      })
+      if (sent.length) {
+        const { error } = await adminClient.from('registration_invites').upsert(sent, { onConflict: 'org_id,email' })
+        if (error) return res.status(500).json({ error: 'Email sent but the status could not be saved. Check before resending.' })
+      }
+      return res.status(200).json({ success: true, sent: sent.length, failed })
     }
 
     // ── Existing form-email flow ──

@@ -1,3 +1,4 @@
+import { callInviteApi } from '../../lib/invitations'
 import { supabase } from '../../lib/supabase'
 import { inviteAccessBody } from '../../lib/accessModel'
 
@@ -20,20 +21,8 @@ export const canManageTeam = role => ['owner', 'admin', 'manager'].includes(role
 
 export const joinLinkUrl = code => `${window.location.origin}/join-team/${code}`
 
-async function inviteApi(body) {
-  const { data: { session } } = await supabase.auth.getSession()
-  const res = await fetch('/api/invite-volunteer', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token}` },
-    body: JSON.stringify(body),
-  })
-  const json = await res.json().catch(() => ({ error: 'Something went wrong. Try again.' }))
-  if (json.error) throw new Error(json.error)
-  return json
-}
-
 // Sends the same invite email again, with the same link.
-export const resendTeamInvite = ({ org, inviteId }) => inviteApi({ org_id: org.id, org_slug: org.slug, resend_invite_id: inviteId })
+export const resendTeamInvite = ({ org, inviteId }) => callInviteApi({ org_id: org.id, org_slug: org.slug, resend_invite_id: inviteId })
 
 // Withdraws an invite: its link stops working. RLS allows admins of the org.
 export async function cancelTeamInvite(inviteId) {
@@ -43,15 +32,6 @@ export async function cancelTeamInvite(inviteId) {
   if (!data || !data.length) throw new Error('Only an owner or admin can cancel an invite.')
 }
 
-// Returns { existingUser } or throws with the API's own message.
-export async function sendTeamInvite({ org, email, name, role, accessChoice }) {
-  const { data: { session } } = await supabase.auth.getSession()
-  const res = await fetch('/api/invite-volunteer', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token}` },
-    body: JSON.stringify({ email, name, org_id: org.id, org_slug: org.slug, role, ...inviteAccessBody(accessChoice) }),
-  })
-  const json = await res.json()
-  if (json.error) throw new Error(json.error)
-  return { existingUser: !!json.existing_user }
+export function sendTeamInvite({ org, email, name, role, accessChoice }) {
+  return callInviteApi({ email, name, org_id: org.id, org_slug: org.slug, role, ...inviteAccessBody(accessChoice) })
 }

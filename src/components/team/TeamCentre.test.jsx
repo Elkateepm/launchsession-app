@@ -6,7 +6,7 @@ const mockRows = {
   user_profiles: [
     { id: 'a1', full_name: 'Mohammed Elkateep', email: 'm@example.org', role: 'admin', approval_status: 'approved', status: 'active', photo_url: 'staff/a1.jpg' },
     { id: 'v1', full_name: 'Moe', email: 'moe@example.org', role: 'volunteer', approval_status: 'approved', status: 'active' },
-    { id: 'v2', full_name: 'Jo Bloggs', email: 'jo@example.org', role: 'volunteer', approval_status: 'approved', status: 'pending_invite' },
+    { id: 'v2', full_name: 'Jo Bloggs', email: 'jo@example.org', role: 'volunteer', approval_status: 'approved', status: 'pending_invite', invite_email_status: 'sent' },
   ],
   admin_invites: [], team_join_requests: [],
 }
@@ -29,7 +29,7 @@ test('the banner, signed photos, and an invited volunteer marked as invited', as
   render(<TeamCentre org={org} session={{ user: { id: 'a1' } }} userProfile={me} hasHR={false} />)
   expect(await screen.findByText('Jo Bloggs')).toBeInTheDocument()
   expect(screen.getByRole('heading', { name: 'Team' })).toBeInTheDocument()
-  expect(screen.getByText('Invited', { selector: 'span' })).toBeInTheDocument()
+  expect(screen.getByText('Sent · Awaiting response')).toBeInTheDocument()
   expect(screen.getAllByTestId('signed')).toHaveLength(1)
   // Invited people are not active accounts.
   expect(screen.getByRole('button', { name: /2\s*Active accounts/ })).toBeInTheDocument()
@@ -40,7 +40,7 @@ test('the banner, signed photos, and an invited volunteer marked as invited', as
 test('the stat cards filter the list', async () => {
   render(<TeamCentre org={org} session={{ user: { id: 'a1' } }} userProfile={me} hasHR={false} />)
   await screen.findByText('Jo Bloggs')
-  fireEvent.click(screen.getByRole('button', { name: /1\s*Invites out/ }))
+  fireEvent.click(screen.getByRole('button', { name: /1\s*Pending invites/ }))
   expect(screen.queryByText('Moe')).not.toBeInTheDocument()
   expect(screen.getByText('Jo Bloggs')).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: /Volunteers.*delivery team/ }))

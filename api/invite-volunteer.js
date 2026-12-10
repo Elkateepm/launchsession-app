@@ -1,3 +1,4 @@
+import { deliverInvite, sendInviteEmail, InviteReceiptError } from '../src/server/inviteDelivery.js'
 import { createClient } from '@supabase/supabase-js'
 import { canChooseInviteAccess, cleanInviteAccess, cleanPresetLabel, applyInviteAccess } from '../src/server/inviteAccess.js'
 import { refuseIfReadOnly } from '../src/server/orgLock.js'
@@ -168,23 +169,18 @@ export default async function handler(req, res) {
       }
       const { data: o } = await adminClient
         .from('organisations').select('name, slug, primary_color, email_logo_url, logo_url').eq('id', org_id).maybeSingle()
-      const { error: fnError } = await adminClient.functions.invoke('send-invite-email', {
-        body: {
-          email: invite.email,
-          full_name: invite.full_name,
-          org_name: o?.name || 'your organisation',
-          org_slug: o?.slug || org_slug,
-          org_color: o?.primary_color || '#3B82F6',
-          org_logo: o?.email_logo_url || o?.logo_url || null,
-          role: invite.role,
-          token: invite.token,
-        },
+      const sent = await deliverInvite(adminClient, org_id, 'admin_invites', invite.id, {
+        email: invite.email,
+        full_name: invite.full_name,
+        org_name: o?.name || 'your organisation',
+        org_slug: o?.slug || org_slug,
+        org_color: o?.primary_color || '#3B82F6',
+        org_logo: o?.email_logo_url || o?.logo_url || null,
+        role: invite.role,
+        token: invite.token,
       })
-      if (fnError) {
-        console.error('invite-volunteer: resend failed', fnError)
-        return res.status(502).json({ error: 'The email could not be sent. Try again in a minute.' })
-      }
-      return res.status(200).json({ success: true, resent: true })
+      if (!sent) return res.status(502).json({ error: 'The email could not be sent. Try again in a minute.' })
+      return res.status(200).json({ success: true, resent: true, email_sent: true })
     }
 
     if (!canInvite.includes(inviteRole)) {
@@ -291,25 +287,16 @@ export default async function handler(req, res) {
 
       const orgDataForExisting = await fetchOrgData()
 
-      let existingUserEmailSent = true
-      try {
-        const { error: fnError } = await adminClient.functions.invoke('send-invite-email', {
-          body: {
-            email: cleanEmail,
-            full_name: fullName,
-            org_name: orgDataForExisting?.name || 'your organisation',
-            org_slug: orgDataForExisting?.slug || org_slug,
-            org_color: orgDataForExisting?.primary_color || '#3B82F6',
-            org_logo: orgDataForExisting?.email_logo_url || orgDataForExisting?.logo_url || null,
-            role: inviteRole,
-            existing_user: true, // lets the Edge Function pick an "added to org" template instead of "welcome, set your password"
-          }
-        })
-        if (fnError) throw fnError
-      } catch (emailErr) {
-        existingUserEmailSent = false
-        console.error('invite-volunteer: send-invite-email failed for existing user (non-fatal)', emailErr)
-      }
+      const existingUserEmailSent = await sendInviteEmail(adminClient, {
+        email: cleanEmail,
+        full_name: fullName,
+        org_name: orgDataForExisting?.name || 'your organisation',
+        org_slug: orgDataForExisting?.slug || org_slug,
+        org_color: orgDataForExisting?.primary_color || '#3B82F6',
+        org_logo: orgDataForExisting?.email_logo_url || orgDataForExisting?.logo_url || null,
+        role: inviteRole,
+        existing_user: true, // lets the Edge Function pick an "added to org" template instead of "welcome, set your password"
+      })
 
       return res.status(200).json({
         success: true,
@@ -345,6 +332,7 @@ export default async function handler(req, res) {
         org_id,
         role: inviteRole,
         status: 'pending_invite',
+        invite_email_status: null,
       }, { onConflict: 'id' })
       if (profileErr) {
         console.error('invite-volunteer: user_profiles upsert failed', profileErr)
@@ -353,21 +341,17 @@ export default async function handler(req, res) {
       await linkVolunteerRecord(adminClient, { applicationId: application_id, orgId: org_id, userId: link.user.id, reviewerId: user.id })
 
       const orgData = await fetchOrgData()
-      const { error: fnError } = await adminClient.functions.invoke('send-invite-email', {
-        body: {
-          email: cleanEmail,
-          full_name: fullName,
-          org_name: orgData?.name || 'your organisation',
-          org_slug: orgData?.slug || org_slug,
-          org_color: orgData?.primary_color || '#3B82F6',
-          org_logo: orgData?.email_logo_url || orgData?.logo_url || null,
-          role: inviteRole,
-          redirect_to: actionLink,
-        },
+      const sent = await deliverInvite(adminClient, org_id, 'user_profiles', link.user.id, {
+        email: cleanEmail,
+        full_name: fullName,
+        org_name: orgData?.name || 'your organisation',
+        org_slug: orgData?.slug || org_slug,
+        org_color: orgData?.primary_color || '#3B82F6',
+        org_logo: orgData?.email_logo_url || orgData?.logo_url || null,
+        role: inviteRole,
+        redirect_to: actionLink,
       })
-      // This is now the only email, so a failure is the caller's to know about.
-      if (fnError) {
-        console.error('invite-volunteer: send-invite-email failed', fnError)
+      if (!sent) {
         return res.status(502).json({ error: 'The invite is saved but the email did not send. Use Resend in a minute.', user_id: link.user.id })
       }
       return res.status(200).json({ success: true, user_id: link.user.id, email_sent: true, resent: !!existingUserId })
@@ -379,6 +363,13 @@ export default async function handler(req, res) {
     // it creates the auth user itself (via signUp) once the person sets a password.
     // Calling inviteUserByEmail here would pre-create a passwordless auth user and
     // break that signUp step, so we deliberately skip it for this path.
+    // A second token can stay pending after the first is accepted. Keep
+    // resends on the existing token, including retries after email failures.
+    const { data: pending, error: pendingErr } = await adminClient.from('admin_invites')
+      .select('id').eq('org_id', org_id).eq('email', cleanEmail).eq('status', 'pending').limit(1)
+    if (pendingErr) return res.status(500).json({ error: 'Could not check existing invites. Please try again.' })
+    if (pending?.length) return res.status(409).json({ error: 'This address has a pending invite. Use Resend in Team or cancel it first.' })
+
     const { data: adminInvite, error: inviteErr } = await adminClient
       .from('admin_invites')
       .insert({
@@ -400,28 +391,20 @@ export default async function handler(req, res) {
 
     const orgData = await fetchOrgData()
 
-    let emailSent = true
-    try {
-      const { error: fnError } = await adminClient.functions.invoke('send-invite-email', {
-        body: {
-          email: cleanEmail,
-          full_name: fullName,
-          org_name: orgData?.name || 'your organisation',
-          org_slug: orgData?.slug || org_slug,
-          org_color: orgData?.primary_color || '#3B82F6',
-          org_logo: orgData?.email_logo_url || orgData?.logo_url || null,
-          role: inviteRole,
-          token: adminInvite.token, // the real, DB-generated token CreatePassword.jsx will look up
-        }
-      })
-      if (fnError) throw fnError
-    } catch (emailErr) {
-      emailSent = false
-      console.error('invite-volunteer: send-invite-email failed for admin/staff invite (non-fatal)', emailErr)
-    }
-
-    return res.status(200).json({ success: true, invite_id: adminInvite.id, email_sent: emailSent })
+    const sent = await deliverInvite(adminClient, org_id, 'admin_invites', adminInvite.id, {
+      email: cleanEmail,
+      full_name: fullName,
+      org_name: orgData?.name || 'your organisation',
+      org_slug: orgData?.slug || org_slug,
+      org_color: orgData?.primary_color || '#3B82F6',
+      org_logo: orgData?.email_logo_url || orgData?.logo_url || null,
+      role: inviteRole,
+      token: adminInvite.token, // the real, DB-generated token CreatePassword.jsx will look up
+    })
+    if (!sent) return res.status(502).json({ error: 'Invite saved but the email failed. Use Resend in Team.', invite_id: adminInvite.id })
+    return res.status(200).json({ success: true, invite_id: adminInvite.id, email_sent: true })
   } catch (err) {
+    if (err instanceof InviteReceiptError) return res.status(500).json({ error: err.message })
     // Catch-all: guarantees we ALWAYS return valid JSON, never Vercel's HTML error page
     console.error('invite-volunteer: unhandled exception', err)
     return res.status(500).json({ error: 'Internal server error', detail: err?.message || String(err) })
