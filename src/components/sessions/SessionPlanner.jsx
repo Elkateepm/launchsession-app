@@ -28,9 +28,14 @@ import { PeopleStrip, SessionPeopleSheet, usePeopleAccess } from './SessionPeopl
 import { teamCounts, youngTile } from '../../lib/sessionPeople'
 import { countRegister, countsBySession, loadRegisterRows } from '../../lib/sessionCounts'
 import { headcountTotal, loadHeadcounts } from '../../lib/headcount'
-import { Share2 } from 'lucide-react'
+import { Share2, Megaphone } from 'lucide-react'
 import ShareSessionSheet from './share/ShareSessionSheet'
 import SessionCardPreview, { useCardLogo } from './share/SessionCardPreview'
+import BroadcastSheet from './broadcast/BroadcastSheet'
+import BroadcastHistory from './broadcast/BroadcastHistory'
+import { makeHasModule } from '../../lib/moduleAccess'
+import { useModuleAccess } from '../../context/ModuleAccessContext'
+import { canSendBroadcast } from '../../lib/sessionBroadcast'
 import { reflectionMarkedDone, canMarkReflectionsDone, withReflectionsMarked } from '../../lib/reflectionsDone'
 import MarkReflectionsDone from '../shared/MarkReflectionsDone'
 
@@ -470,7 +475,7 @@ function Chipline({ icon, text }) {
   )
 }
 
-function SessionDetailDrawer({ session, org, onClose, onEdit, onVolunteers, volCount, attendanceCounts, hasReflection, project, onOpenProject, onOpenRegister, onReflect, hasRiskAssessment, onRisk, onPlan, onAskFeedback, onReport }) {
+function SessionDetailDrawer({ session, org, onClose, onEdit, onVolunteers, volCount, attendanceCounts, hasReflection, project, onOpenProject, onOpenRegister, onReflect, hasRiskAssessment, onRisk, onPlan, onAskFeedback, onReport, onBroadcast }) {
   const terms = useTerms(), primary = org?.primary_color || '#1B9AAA'
   const phase = sessionPhase(session), isPast = phase === 'completed'
   const needed = session.volunteer_limit || 0, covered = needed === 0 || volCount >= needed
@@ -571,6 +576,13 @@ function SessionDetailDrawer({ session, org, onClose, onEdit, onVolunteers, volC
             </div>
           )}
 
+          {onBroadcast && (
+            <div style={{ marginBottom: 14 }}>
+              <div style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--text-faint)', letterSpacing: 0.4, marginBottom: 7 }}>BROADCASTS</div>
+              <BroadcastHistory sessionId={session.id} />
+            </div>
+          )}
+
           {isPast && absentees && absentees.length > 0 && (
             <div style={{ padding: '14px 0 4px' }}>
               <div style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--danger-text)', textTransform: 'uppercase', letterSpacing: 0.4, marginBottom: 8 }}>⚠️ Didn't Attend ({absentees.length})</div>
@@ -588,7 +600,7 @@ function SessionDetailDrawer({ session, org, onClose, onEdit, onVolunteers, volC
             </div>
           )}
 
-    <div style={{ borderTop: '1px solid var(--border)', paddingTop: 16, marginTop: 16, display: 'grid', gap: 10 }}><div style={{ fontSize: 13, fontWeight: 800 }}>Next steps</div><button onClick={() => { onVolunteers(session); onClose() }} style={{ ...flowButton, textAlign: 'left' }}>Manage volunteer cover · {volCount} assigned →</button>{session.risk_assessment_required && <button onClick={onRisk} style={{ ...flowButton, textAlign: 'left' }}>{hasRiskAssessment ? 'View linked risk assessment' : 'Add a risk assessment'} →</button>}{isPast && <button onClick={() => { onReflect(session); onClose() }} style={{ ...flowButton, textAlign: 'left' }}>{hasReflection ? 'View or update reflection' : `Reflect on this ${terms.session}`} →</button>}{isPast && onAskFeedback && <button onClick={() => { onClose(); onAskFeedback(session) }} style={{ ...flowButton, textAlign: 'left' }}>Ask people how it went →</button>}{isPast && onReport && <button onClick={() => { onClose(); onReport(session) }} style={{ ...flowButton, textAlign: 'left' }}>{terms.Session} report · print or share →</button>}</div>
+    <div style={{ borderTop: '1px solid var(--border)', paddingTop: 16, marginTop: 16, display: 'grid', gap: 10 }}><div style={{ fontSize: 13, fontWeight: 800 }}>Next steps</div>{onBroadcast && <button onClick={() => { onClose(); onBroadcast(session) }} style={{ ...flowButton, textAlign: 'left', display: 'inline-flex', alignItems: 'center', gap: 8 }}><Megaphone size={16} aria-hidden="true" /> Broadcast to everyone involved →</button>}<button onClick={() => { onVolunteers(session); onClose() }} style={{ ...flowButton, textAlign: 'left' }}>Manage volunteer cover · {volCount} assigned →</button>{session.risk_assessment_required && <button onClick={onRisk} style={{ ...flowButton, textAlign: 'left' }}>{hasRiskAssessment ? 'View linked risk assessment' : 'Add a risk assessment'} →</button>}{isPast && <button onClick={() => { onReflect(session); onClose() }} style={{ ...flowButton, textAlign: 'left' }}>{hasReflection ? 'View or update reflection' : `Reflect on this ${terms.session}`} →</button>}{isPast && onAskFeedback && <button onClick={() => { onClose(); onAskFeedback(session) }} style={{ ...flowButton, textAlign: 'left' }}>Ask people how it went →</button>}{isPast && onReport && <button onClick={() => { onClose(); onReport(session) }} style={{ ...flowButton, textAlign: 'left' }}>{terms.Session} report · print or share →</button>}</div>
   </SessionSheet>
 }
 
@@ -977,7 +989,17 @@ function ShareButton({ session, onShare, compact = false }) {
   </button>
 }
 
-function SessionRowCard({ focused = false, s, org, logo, compact, onShare, status, counts, volCount, hasReflection, issues, project, onOpenProject, isMobile, onView, onEdit, onDelete, onDuplicate, onSaveTemplate, onVolunteers, onReflect, onOpenRegister, primary, brandGradient, hasRiskAssessment, requests, names, userId, onRequestsChanged, onPlan, onAskFeedback, onReport, staffNames = [], volunteerNames = [], canEditPeople, canEditAfter, onPeople }) {
+function BroadcastButton({ session, onBroadcast, compact = false }) {
+  const terms = useTerms()
+  if (!onBroadcast) return null
+  return <button type="button" aria-label={`Broadcast ${terms.session} · ${session.title}`} onClick={() => onBroadcast(session)}
+    style={{ ...flowButton, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 7,
+      ...(compact ? { width: '100%', marginTop: 6, padding: '8px 3px', fontSize: 12 } : {}) }}>
+    <Megaphone size={compact ? 15 : 17} aria-hidden="true" />Broadcast
+  </button>
+}
+
+function SessionRowCard({ focused = false, s, org, logo, compact, onShare, onBroadcast, status, counts, volCount, hasReflection, issues, project, onOpenProject, isMobile, onView, onEdit, onDelete, onDuplicate, onSaveTemplate, onVolunteers, onReflect, onOpenRegister, primary, brandGradient, hasRiskAssessment, requests, names, userId, onRequestsChanged, onPlan, onAskFeedback, onReport, staffNames = [], volunteerNames = [], canEditPeople, canEditAfter, onPeople }) {
   const [menuOpen, setMenuOpen] = useState(false)
   const terms = useTerms()
   const past = status === 'completed' || status === 'review'
@@ -1019,7 +1041,7 @@ function SessionRowCard({ focused = false, s, org, logo, compact, onShare, statu
       : <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', padding: '14px 0', marginTop: 10, borderTop: '1px solid var(--border-soft)' }}><MetaStat value={status === 'live' || past ? (counts?.signedIn || 0) + (counts?.counted || 0) : counts?.total || 0} label={status === 'live' ? 'signed in' : past ? 'attended' : 'expected'} />{status === 'live' && <MetaStat value={counts?.expected || 0} label="to arrive" />}<MetaStat value={volCount} label={volCount === 1 ? 'volunteer' : 'volunteers'} />{past && <MetaStat value={counts?.absent || 0} label="absent" />}</div>}
     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: issues?.length || needsVols || s.risk_assessment_required ? 12 : 0 }}>{(issues || []).map((issue, i) => <span key={i} style={{ fontSize: 12, color: (REVIEW_TONES[issue.kind] || REVIEW_TONES.admin).color, background: (REVIEW_TONES[issue.kind] || REVIEW_TONES.admin).bg, padding: '5px 8px', borderRadius: 6 }}>{issue.label}</span>)}{!past && needsVols && <StatusPill tone="amber">{s.volunteer_limit - volCount} {s.volunteer_limit - volCount === 1 ? 'volunteer' : 'volunteers'} needed</StatusPill>}{!past && s.risk_assessment_required && !hasRiskAssessment && <StatusPill tone="amber">Risk assessment needed</StatusPill>}</div>
     {!past && status !== 'cancelled' && <VolunteerRequestStrip session={s} requests={requests} names={names} userId={userId} onChanged={onRequestsChanged} full={!!s.volunteer_limit && volCount >= s.volunteer_limit} />}
-    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{status !== 'cancelled' && <button onClick={action} style={{ ...flowButton, flex: isMobile ? '1 1 auto' : undefined, background: brandGradient || primary, borderColor: 'transparent', color: '#fff' }}>{actionLabel} →</button>}{onPlan && status !== 'cancelled' && (() => { const p = planSummary(s); return (p.count || !past) ? <button onClick={onPlan} aria-label={p.count ? `Session plan for ${s.title}: ${p.count} activities` : `Build a plan for ${s.title}`} style={flowButton}><Icon name="📋" /> {p.count ? `Plan · ${p.count}` : 'Build plan'}</button> : null })()}{past && onAskFeedback && status !== 'cancelled' && <button onClick={onAskFeedback} aria-label={`Ask the people at ${s.title} how it went`} style={flowButton}><Icon name="📤" /> Ask how it went</button>}<button onClick={onView} aria-label={`View ${terms.session} details for ${s.title}`} style={flowButton}>Details</button><ShareButton session={s} onShare={onShare} />{!isMobile && !past && needsVols && <button onClick={onVolunteers} style={flowButton}>Assign volunteers</button>}</div>
+    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{status !== 'cancelled' && <button onClick={action} style={{ ...flowButton, flex: isMobile ? '1 1 auto' : undefined, background: brandGradient || primary, borderColor: 'transparent', color: '#fff' }}>{actionLabel} →</button>}{onPlan && status !== 'cancelled' && (() => { const p = planSummary(s); return (p.count || !past) ? <button onClick={onPlan} aria-label={p.count ? `Session plan for ${s.title}: ${p.count} activities` : `Build a plan for ${s.title}`} style={flowButton}><Icon name="📋" /> {p.count ? `Plan · ${p.count}` : 'Build plan'}</button> : null })()}{past && onAskFeedback && status !== 'cancelled' && <button onClick={onAskFeedback} aria-label={`Ask the people at ${s.title} how it went`} style={flowButton}><Icon name="📤" /> Ask how it went</button>}<button onClick={onView} aria-label={`View ${terms.session} details for ${s.title}`} style={flowButton}>Details</button><ShareButton session={s} onShare={onShare} /><BroadcastButton session={s} onBroadcast={onBroadcast} />{!isMobile && !past && needsVols && <button onClick={onVolunteers} style={flowButton}>Assign volunteers</button>}</div>
   </div>
   return <article data-session-card={s.id} tabIndex={focused ? -1 : undefined} aria-label={focused ? `${s.title}, from Home` : undefined}
     className={focused ? 'ls-session-card-focus' : undefined}
@@ -1097,6 +1119,13 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
   const [reflectingSession, setReflectingSession] = useState(null)
   const [reportingSession, setReportingSession] = useState(null)
   const [sharingId, setSharingId] = useState(null)
+  const [broadcasting, setBroadcasting] = useState(null)
+  const { levels: accessLevels } = useModuleAccess() || {}
+  const canBroadcast = canSendBroadcast({
+    role: userRole,
+    hasMessagingModule: makeHasModule(org)('messaging'),
+    messagingLevel: accessLevels?.messaging || 'edit',
+  })
   // Match Home's Share today access. Resolve from the current organisation's
   // rows so a refreshed or cancelled session cannot leave a stale card open.
   const shareSession = ['owner', 'admin', 'manager', 'staff'].includes(userRole) ? setSharingId : null
@@ -1857,6 +1886,7 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
                     logo={cardLogo}
                     compact={compactPreview}
                     onShare={s.org_id === orgId ? shareSession : null}
+                    onBroadcast={s.org_id === orgId && canBroadcast ? setBroadcasting : null}
                     key={s.id}
                     s={s}
                     focused={focusId === s.id}
@@ -1934,7 +1964,7 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
                       <button onClick={() => openNew(dateStr)} style={{ width: '100%', border: '1.5px dashed var(--border)', borderRadius: 12, background: 'none', padding: isMobile ? '13px 0' : '24px 0', minHeight: isMobile ? 44 : 0, cursor: 'pointer', color: 'var(--text-faint)', fontSize: 12, fontWeight: 700 }}>+ Add</button>
                     ) : daySessions.map(s => {
                       const phase = sessionPhase(s, clock)
-                      return <div key={s.id} style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 12, padding: 12, marginBottom: 8 }}><button onClick={() => setViewingSession(s)} style={{ ...flowButton, border: 0, padding: 0, textAlign: 'left', width: '100%', overflowWrap: 'anywhere' }}>{s.title}</button><div style={{ fontSize: 12, color: 'var(--text3)', margin: '6px 0', lineHeight: 1.7 }}>{(s.start_time || '').slice(0, 5)}{s.end_time ? `–${s.end_time.slice(0, 5)}` : ''}<br />{s.location}</div>{phase !== 'cancelled' && <button onClick={() => { if (phase === 'draft') { openWizard({ edit: s }) } else if (onNavigate) onNavigate('registers', { sessionId: s.id, closed: !!s.closed_at, returnTo: 'planner' }) }} style={{ ...flowButton, width: '100%', padding: '8px 5px', fontSize: 12, color: 'var(--org-ink)' }}>{phase === 'draft' ? 'Continue plan' : 'Open register'} →</button>}<ShareButton session={s} onShare={shareSession} compact /></div>
+                      return <div key={s.id} style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 12, padding: 12, marginBottom: 8 }}><button onClick={() => setViewingSession(s)} style={{ ...flowButton, border: 0, padding: 0, textAlign: 'left', width: '100%', overflowWrap: 'anywhere' }}>{s.title}</button><div style={{ fontSize: 12, color: 'var(--text3)', margin: '6px 0', lineHeight: 1.7 }}>{(s.start_time || '').slice(0, 5)}{s.end_time ? `–${s.end_time.slice(0, 5)}` : ''}<br />{s.location}</div>{phase !== 'cancelled' && <button onClick={() => { if (phase === 'draft') { openWizard({ edit: s }) } else if (onNavigate) onNavigate('registers', { sessionId: s.id, closed: !!s.closed_at, returnTo: 'planner' }) }} style={{ ...flowButton, width: '100%', padding: '8px 5px', fontSize: 12, color: 'var(--org-ink)' }}>{phase === 'draft' ? 'Continue plan' : 'Open register'} →</button>}<ShareButton session={s} onShare={shareSession} compact /><BroadcastButton session={s} onBroadcast={canBroadcast ? setBroadcasting : null} compact /></div>
                     })}
                   </div>
                 )
@@ -2061,6 +2091,7 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
             onPlan={(sess) => { setViewingSession(null); setBuildingSession(sess) }}
             onAskFeedback={onNavigate && (sess => onNavigate('forms', { feedbackSessionId: sess.id }))}
             onReport={setReportingSession}
+            onBroadcast={canBroadcast ? setBroadcasting : null}
           />
         )}
       </AnimatePresence>
@@ -2090,6 +2121,7 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
           onClose={() => setPeopleSheet(null)} onChanged={loadData} />
       )}
       {sharing && <ShareSessionSheet key={sharing.id} org={org} logo={cardLogo} session={sharing} phase={sessionPhase(sharing, clock)} onClose={() => setSharingId(null)} />}
+      {broadcasting && canBroadcast && <BroadcastSheet key={broadcasting.id} org={org} session={broadcasting} onClose={() => setBroadcasting(null)} />}
       {reportingSession && (
         <SessionReport
           org={org}

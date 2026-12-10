@@ -1,0 +1,132 @@
+import {
+  audienceCounts, broadcastBodyHtml, buildShareMessage, canSendBroadcast,
+  isIncluded, normaliseUkPhone, pickerRows, sessionFacts, templatePrefill,
+  validateBroadcast, whatsappPersonLink, whatsappShareLink,
+} from './sessionBroadcast'
+
+const session = {
+  id: 's1', title: 'Swimming Session', session_date: '2026-12-10',
+  start_time: '16:30:00', end_time: '17:30:00', location: 'Watford Leisure Centre',
+}
+
+const parent = (id, over = {}) => ({
+  person_key: `child:${id}`, email: `${id}@example.org`, first_name: 'Pat',
+  display_name: `Child ${id}`, source: 'parent', child_id: id,
+  child_name: `Child ${id}`, parent_name: 'Pat Parent', parent_phone: '07700 900123',
+  register_status: 'expected', has_email: true, suppressed: false, included: true, ...over,
+})
+const team = (id, source = 'staff', over = {}) => ({
+  person_key: `staff:${id}`, email: `${id}@example.org`, first_name: 'Sam',
+  display_name: `Team ${id}`, source, child_id: null, child_name: null,
+  parent_name: null, parent_phone: null, register_status: 'team',
+  has_email: true, suppressed: false, included: true, ...over,
+})
+
+const people = [
+  parent('c1'),
+  parent('c2', { register_status: 'signed_in' }),
+  parent('c3', { email: null, has_email: false }),
+  parent('c4', { email: 'c1@example.org' }), // sibling sharing an inbox
+  parent('c5', { suppressed: true }),
+  parent('c6', { register_status: 'absent' }),
+  team('t1'),
+  team('t2', 'volunteer'),
+]
+
+test('canSendBroadcast: sender roles only, messaging module at edit level', () => {
+  for (const role of ['owner', 'admin', 'manager', 'staff']) {
+    expect(canSendBroadcast({ role, hasMessagingModule: true, messagingLevel: 'edit' })).toBe(true)
+  }
+  expect(canSendBroadcast({ role: 'volunteer', hasMessagingModule: true, messagingLevel: 'edit' })).toBe(false)
+  expect(canSendBroadcast({ role: 'staff', hasMessagingModule: false, messagingLevel: 'edit' })).toBe(false)
+  expect(canSendBroadcast({ role: 'staff', hasMessagingModule: true, messagingLevel: 'view' })).toBe(false)
+  expect(canSendBroadcast({ role: 'staff', hasMessagingModule: true })).toBe(true)
+})
+
+test('sessionFacts formats date and time from the parts', () => {
+  expect(sessionFacts(session)).toEqual({
+    title: 'Swimming Session', date: 'Thursday, 10 December 2026',
+    time: '16:30–17:30', venue: 'Watford Leisure Centre',
+  })
+})
+
+test('templates prefill subject and body with the session facts', () => {
+  const cancelled = templatePrefill('cancelled', session)
+  expect(cancelled.subject).toContain('Swimming Session cancelled')
+  expect(cancelled.body).toContain('Thursday, 10 December 2026')
+  expect(cancelled.body).toContain('16:30–17:30')
+  const reminder = templatePrefill('reminder', session)
+  expect(reminder.body).toContain('Watford Leisure Centre')
+  expect(templatePrefill('custom', session)).toEqual({ subject: '', body: '' })
+})
+
+test('isIncluded mirrors the audience rules, added people always in', () => {
+  expect(isIncluded(parent('x'), 'expected')).toBe(true)
+  expect(isIncluded(parent('x'), 'staff')).toBe(false)
+  expect(isIncluded(parent('x', { register_status: 'signed_in' }), 'signed_in')).toBe(true)
+  expect(isIncluded(parent('x'), 'signed_in')).toBe(false)
+  expect(isIncluded(team('x'), 'staff')).toBe(true)
+  expect(isIncluded(team('x'), 'expected')).toBe(false)
+  expect(isIncluded(parent('x'), 'staff', ['child:x'])).toBe(true)
+})
+
+test('audienceCounts deduplicates inboxes and separates skips', () => {
+  const c = audienceCounts(people, 'everyone')
+  expect(c.familyCount).toBe(6)
+  expect(c.staffCount).toBe(1)
+  expect(c.volunteerCount).toBe(1)
+  // c1 + c2 + c6 + t1 + t2 (c4 shares c1's inbox, c5 opted out, c3 no email)
+  expect(c.willReceive).toBe(5)
+  expect(c.optedOutCount).toBe(1)
+  expect(c.noEmailCount).toBe(1)
+  expect(c.noEmail[0].child_id).toBe('c3')
+})
+
+test('audienceCounts: signed-in only and staff only narrow correctly', () => {
+  expect(audienceCounts(people, 'signed_in').willReceive).toBe(1)
+  expect(audienceCounts(people, 'staff').willReceive).toBe(2)
+  const withAdded = audienceCounts(people, 'staff', ['child:c3'])
+  expect(withAdded.noEmailCount).toBe(1)
+  expect(withAdded.addedCount).toBe(1)
+})
+
+test('pickerRows marks already-included people instead of double-counting', () => {
+  const rows = pickerRows(people, 'everyone', ['child:c3'])
+  expect(rows.find(r => r.person_key === 'child:c1').alreadyIncluded).toBe(true)
+  expect(rows.find(r => r.person_key === 'child:c3').added).toBe(true)
+  expect(rows.find(r => r.person_key === 'child:c3').alreadyIncluded).toBe(false)
+})
+
+test('WhatsApp links: share link encodes, person link normalises UK numbers', () => {
+  expect(whatsappShareLink('Hello world & co')).toBe('https://wa.me/?text=Hello%20world%20%26%20co')
+  expect(normaliseUkPhone('07700 900123')).toBe('447700900123')
+  expect(normaliseUkPhone('+44 7700 900123')).toBe('447700900123')
+  expect(normaliseUkPhone('00447700900123')).toBe('447700900123')
+  expect(normaliseUkPhone('12345')).toBeNull()
+  expect(normaliseUkPhone('')).toBeNull()
+  expect(whatsappPersonLink('07700 900123', 'Hi')).toBe('https://wa.me/447700900123?text=Hi')
+  expect(whatsappPersonLink('not a number', 'Hi')).toBeNull()
+})
+
+test('buildShareMessage joins subject and body, omits blanks', () => {
+  expect(buildShareMessage({ subject: 'Hi', body: 'There' })).toBe('Hi\n\nThere')
+  expect(buildShareMessage({ subject: '', body: 'There' })).toBe('There')
+})
+
+test('validateBroadcast guards the send', () => {
+  const counts = audienceCounts(people, 'everyone')
+  expect(validateBroadcast({ channel: 'email', subject: 'S', body: 'B', counts })).toBeNull()
+  expect(validateBroadcast({ channel: 'email', subject: '', body: 'B', counts })).toMatch(/subject/)
+  expect(validateBroadcast({ channel: 'email', subject: 'S', body: ' ', counts })).toMatch(/message/)
+  expect(validateBroadcast({ channel: 'whatsapp', subject: '', body: 'B', counts })).toBeNull()
+  const none = audienceCounts([parent('c3', { email: null, has_email: false })], 'everyone')
+  expect(validateBroadcast({ channel: 'email', subject: 'S', body: 'B', counts: none })).toMatch(/email address/)
+})
+
+test('broadcastBodyHtml escapes markup and keeps paragraphs', () => {
+  const html = broadcastBodyHtml('Hello <script>x</script>\n\n**Bold** line\nsecond line')
+  expect(html).not.toContain('<script>')
+  expect(html).toContain('&lt;script&gt;')
+  expect(html).toContain('<strong>Bold</strong>')
+  expect(html).toContain('<br />')
+})

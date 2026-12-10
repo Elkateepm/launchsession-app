@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
 import { refuseIfReadOnly, orgIsReadOnly } from '../src/server/orgLock.js'
 import { renderBlocks } from '../src/lib/newsletterRender.js'
+import { sendSessionBroadcast } from '../src/server/sessionBroadcast.js'
 
 // This route serves two senders, not one.
 //
@@ -331,9 +332,13 @@ export default async function handler(req, res) {
     // Newsletter branch. Auth is resolved below in exactly the same way, so
     // this is dispatched after the profile lookup rather than here.
     const isNewsletter = !!(req.body || {}).newsletterId
+    // Session broadcasts branch in here too, for the same function-cap
+    // reason: POST { type: 'session_broadcast', sessionId, audience,
+    // addedKeys, subject, body, channel }.
+    const isSessionBroadcast = (req.body || {}).type === 'session_broadcast'
 
     const { org_id, channel, subject, body_html, audience, audience_label } = req.body || {}
-    if (!isNewsletter) {
+    if (!isNewsletter && !isSessionBroadcast) {
       if (!org_id || !body_html) return res.status(400).json({ error: 'Missing org_id or message body' })
       if (channel && !['email', 'portal', 'notes'].includes(channel)) {
         return res.status(400).json({ error: `Unsupported channel: ${channel}` })
@@ -353,6 +358,11 @@ export default async function handler(req, res) {
     if (await refuseIfReadOnly(res, adminClient, profile.org_id, user.id)) return
 
     if (isNewsletter) return await handleNewsletter(req, res, { adminClient, profile })
+
+    if (isSessionBroadcast) {
+      const out = await sendSessionBroadcast(adminClient, profile, user.id, req.body || {})
+      return res.status(out.status).json(out.body)
+    }
 
     if (profile.org_id !== org_id) return res.status(403).json({ error: 'You do not have access to this organisation' })
 
