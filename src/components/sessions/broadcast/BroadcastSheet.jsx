@@ -4,10 +4,11 @@ import { supabase } from '../../../lib/supabase'
 import { useTerms } from '../../../context/OrgContext'
 import SessionSheet, { flowButton, flowInput } from '../SessionSheet'
 import BroadcastHistory, { BroadcastLog } from './BroadcastHistory'
-import { sendSessionBroadcast } from './broadcastApi'
+import { retrySessionBroadcast, sendSessionBroadcast } from './broadcastApi'
 import {
   AUDIENCES, REGISTER_STATUS_LABEL, TEMPLATES,
-  audienceCounts, broadcastPreviewHtml, buildShareMessage, pickerRows,
+  audienceCounts, broadcastPreviewHtml, broadcastTimeLabel, buildShareMessage,
+  findDuplicateBroadcast, pickerRows,
   recipientLine, sessionFacts, templatePrefill, validateBroadcast, whatsappShareLink,
 } from '../../../lib/sessionBroadcast'
 
@@ -59,6 +60,7 @@ export default function BroadcastSheet({ org, session, onClose }) {
   const [pickerQuery, setPickerQuery] = useState('')
   const [sendError, setSendError] = useState('')
   const [result, setResult] = useState(null)
+  const [recentBroadcasts, setRecentBroadcasts] = useState([])
   const [copied, setCopied] = useState('')
   const previewFrame = useRef(null)
   const [previewHeight, setPreviewHeight] = useState(520)
@@ -169,6 +171,34 @@ export default function BroadcastSheet({ org, session, onClose }) {
       setResult({ channel: 'copy', sent: 0, failed: 0, skippedNoEmail: counts.noEmail, skippedOptedOut: counts.optedOutCount })
       setView('done')
     }
+  }
+
+  // The confirm sheet warns when this exact message already went out
+  // minutes ago: "Send another" pre-fills it, and one tired tap at the
+  // end of a session should not mail every family twice. The server
+  // separately refuses an identical send inside 2 minutes.
+  useEffect(() => {
+    if (view !== 'confirm') return undefined
+    let cancelled = false
+    const since = new Date(Date.now() - 10 * 60 * 1000).toISOString()
+    supabase.from('session_broadcasts')
+      .select('audience, channel, subject, body, created_at')
+      .eq('session_id', session.id)
+      .gte('created_at', since)
+      .order('created_at', { ascending: false })
+      .limit(10)
+      .then(({ data }) => { if (!cancelled) setRecentBroadcasts(data || []) })
+      .catch(() => { if (!cancelled) setRecentBroadcasts([]) })
+    return () => { cancelled = true }
+  }, [view, session.id])
+
+  const duplicate = view === 'confirm'
+    ? findDuplicateBroadcast(recentBroadcasts, { audience, channel, subject, body })
+    : null
+
+  const retryFailed = async () => {
+    const out = await retrySessionBroadcast(result.broadcastId)
+    setResult({ ...out, channel: 'email' })
   }
 
   const summaryLine = people && (
@@ -413,6 +443,14 @@ export default function BroadcastSheet({ org, session, onClose }) {
           {counts.optedOutCount ? ` · ${counts.optedOutCount} unsubscribed` : ''}
         </p>
       </div>
+      {duplicate && (
+        <div role="alert" style={{ padding: '12px 14px', borderRadius: 12, background: 'var(--warn-bg)', border: '1px solid var(--warn-border)', color: 'var(--warn-text)', fontSize: 13.5, fontWeight: 700, lineHeight: 1.5 }}>
+          You sent this exact message at {broadcastTimeLabel(duplicate.created_at)} — send again?
+          <span style={{ display: 'block', fontWeight: 600, marginTop: 3 }}>
+            Everyone in this audience would get it a second time. Go back and change the words if this is a new message.
+          </span>
+        </div>
+      )}
       <div>
         <div style={sectionLabel}>Message</div>
         <div style={{ padding: '12px 14px', borderRadius: 12, border: '1px solid var(--border)', background: 'var(--surface)', fontSize: 13.5, lineHeight: 1.6, color: 'var(--text)', whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>
@@ -503,9 +541,11 @@ export default function BroadcastSheet({ org, session, onClose }) {
         : view === 'confirm' || view === 'sending' ? confirm
         : view === 'done' ? (
           <div style={{ display: 'grid', gap: 14 }}>
-            <div style={{ fontSize: 16, fontWeight: 900, color: 'var(--text)' }}>Broadcast sent</div>
+            <div style={{ fontSize: 16, fontWeight: 900, color: result?.failed || result?.pending ? 'var(--warn-text)' : 'var(--text)' }}>
+              {result?.channel === 'email' && (result.failed || result.pending) ? 'Some emails did not go through' : 'Broadcast sent'}
+            </div>
             {sendError && <p role="alert" style={{ margin: 0, fontSize: 13, color: 'var(--warn-text)', lineHeight: 1.5 }}>{sendError}</p>}
-            {result && <BroadcastLog result={result} shareText={shareText} />}
+            {result && <BroadcastLog result={result} shareText={shareText} onRetry={result.channel === 'email' && result.broadcastId ? retryFailed : undefined} />}
           </div>
         ) : compose}
     </SessionSheet>
