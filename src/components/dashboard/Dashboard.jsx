@@ -12,7 +12,7 @@ import React, { useState, useEffect, lazy, Suspense } from 'react'
 import { pendingTour, clearTour } from '../tour/tourStorage'
 import { supabase } from '../../lib/supabase'
 import { redirectToSignIn } from '../../lib/authRedirect'
-import { makeModuleLevel, ACCESS_MODULES } from '../../lib/moduleAccess'
+import { makeModuleLevel, ACCESS_MODULES, planLabel } from '../../lib/moduleAccess'
 import { useModuleAccess } from '../../context/ModuleAccessContext'
 import Registers from '../registers/Registers'
 import RegisterSheet from '../registers/RegisterSheet'
@@ -931,7 +931,8 @@ export default function Dashboard({ session, org }) {
               <div style={{ fontSize: 13, fontWeight: 800, color: '#fff', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontFamily: 'var(--font-display, sans-serif)' }}>{orgName}</div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: 2 }}>
                 <div style={{ width: 5, height: 5, borderRadius: '50%', background: '#22C55E', flexShrink: 0, boxShadow: '0 0 4px #22C55E' }} />
-                <span style={{ background: primary + '25', color: 'var(--org-ink)', borderRadius: 6, padding: '1px 7px', fontSize: 9.5, fontWeight: 800, textTransform: 'uppercase', letterSpacing: 0.8, border: `1px solid var(--org-a20)` }}>{plan}</span>
+                {/* The plan's name, not its key: this showed PLATFORM_OFFICE_BRANDI… */}
+                <span title={planLabel(plan)} style={{ background: primary + '25', color: 'var(--org-ink)', borderRadius: 6, padding: '1px 7px', fontSize: 9.5, fontWeight: 800, textTransform: 'uppercase', letterSpacing: 0.8, border: `1px solid var(--org-a20)`, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{planLabel(plan)}</span>
               </div>
             </div>}
           </div>
