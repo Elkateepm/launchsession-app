@@ -1,6 +1,7 @@
 import {
-  audienceCounts, broadcastBodyHtml, buildShareMessage, canSendBroadcast,
-  isIncluded, normaliseUkPhone, pickerRows, sessionFacts, templatePrefill,
+  audienceCounts, broadcastBodyHtml, broadcastCountsLine, buildShareMessage,
+  canSendBroadcast, findDuplicateBroadcast, isIncluded, normaliseUkPhone,
+  pickerRows, plainFailureReason, sessionFacts, templatePrefill,
   validateBroadcast, whatsappPersonLink, whatsappShareLink,
 } from './sessionBroadcast'
 
@@ -129,4 +130,46 @@ test('broadcastBodyHtml escapes markup and keeps paragraphs', () => {
   expect(html).toContain('&lt;script&gt;')
   expect(html).toContain('<strong>Bold</strong>')
   expect(html).toContain('<br />')
+})
+
+test('plainFailureReason turns mail-service errors into actions', () => {
+  expect(plainFailureReason('429: {"message":"Too many requests. You can only make 10 requests per second."}')).toMatch(/mail service was busy/)
+  expect(plainFailureReason('503: service unavailable')).toMatch(/mail service had a problem/)
+  expect(plainFailureReason('422: invalid email address')).toMatch(/looks invalid/)
+  expect(plainFailureReason('No result returned')).toMatch(/did not confirm/)
+  expect(plainFailureReason('')).toMatch(/could not be delivered/)
+})
+
+test('broadcastCountsLine always reconciles to the recipient count', () => {
+  // The Riverside test broadcast: 74 recipients, 10 emailed, 52 failed,
+  // 12 skipped. The old history line dropped the 52.
+  expect(broadcastCountsLine({
+    channel: 'email', recipient_count: 74, emailed_count: 10, failed_count: 52, skipped_count: 12,
+  })).toBe('10 emailed · 52 failed · 12 skipped')
+  expect(broadcastCountsLine({
+    channel: 'email', recipient_count: 62, emailed_count: 62, failed_count: 0, skipped_count: 0,
+  })).toBe('62 emailed')
+  expect(broadcastCountsLine({
+    channel: 'email', recipient_count: 74, emailed_count: 60, failed_count: 2, skipped_count: 12,
+  })).toBe('60 emailed · 2 failed · 12 skipped')
+  expect(broadcastCountsLine({
+    channel: 'email', recipient_count: 10, emailed_count: 4, failed_count: 0, skipped_count: 1,
+  })).toBe('4 emailed · 1 skipped · 5 still to send')
+  expect(broadcastCountsLine({ channel: 'whatsapp', recipient_count: 74 })).toBe('74 people')
+})
+
+test('findDuplicateBroadcast spots an identical send inside 10 minutes', () => {
+  const now = new Date('2026-12-10T20:35:00Z').getTime()
+  const rows = [{
+    audience: 'everyone', channel: 'email',
+    subject: 'Reminder: Tuesday Youth Club', body: 'See you there.',
+    created_at: '2026-12-10T20:33:19Z',
+  }]
+  const same = { audience: 'everyone', channel: 'email', subject: 'Reminder: Tuesday Youth Club', body: 'See you there.' }
+  expect(findDuplicateBroadcast(rows, same, now)).toBe(rows[0])
+  expect(findDuplicateBroadcast(rows, { ...same, body: 'Different words.' }, now)).toBeNull()
+  expect(findDuplicateBroadcast(rows, { ...same, audience: 'expected' }, now)).toBeNull()
+  expect(findDuplicateBroadcast(rows, { ...same, channel: 'whatsapp' }, now)).toBeNull()
+  expect(findDuplicateBroadcast(rows, same, now + 11 * 60 * 1000)).toBeNull()
+  expect(findDuplicateBroadcast([], same, now)).toBeNull()
 })

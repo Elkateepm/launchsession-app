@@ -2,7 +2,7 @@
 // One row per inbox, skips recorded rather than dropped, and a retry can
 // never mail anyone twice because rows are claimed before sending.
 
-import { buildRecipientRows } from './sessionBroadcast'
+import { buildRecipientRows, selectRetryable, summariseRecipients } from './sessionBroadcast'
 
 const person = (over = {}) => ({
   person_key: 'child:c1', email: 'pat@example.org', first_name: 'Pat',
@@ -35,4 +35,31 @@ test('buildRecipientRows: siblings share one inbox row', () => {
 test('buildRecipientRows: WhatsApp and copy record shared, not pending', () => {
   const rows = buildRecipientRows([person()], { broadcastId: 'b1', orgId: 'o1', channel: 'whatsapp' })
   expect(rows[0].status).toBe('shared')
+})
+
+test('summariseRecipients lists failures with reasons and both skip kinds', () => {
+  const s = summariseRecipients([
+    { person_key: 'child:c1', status: 'sent', email: 'a@example.org' },
+    { person_key: 'child:c2', status: 'failed', email: 'b@example.org', child_name: 'Child Two', error: '429: Too many requests' },
+    { person_key: 'child:c3', status: 'skipped_no_email', email: null, child_name: 'Child Three', parent_phone: '07700 900123' },
+    { person_key: 'child:c4', status: 'skipped_opted_out', email: 'd@example.org', child_name: 'Child Four' },
+    { person_key: 'child:c5', status: 'pending', email: 'e@example.org' },
+  ])
+  expect(s.failedRecipients).toEqual([expect.objectContaining({ person_key: 'child:c2', error: '429: Too many requests' })])
+  expect(s.skippedNoEmail.map(r => r.person_key)).toEqual(['child:c3'])
+  expect(s.skippedOptedOut.map(r => r.person_key)).toEqual(['child:c4'])
+})
+
+test('selectRetryable: failures and unheld pendings only, never sent or in-flight', () => {
+  const now = new Date('2026-12-10T20:40:00Z').getTime()
+  const rows = [
+    { id: 'sent', status: 'sent', claimed_at: '2026-12-10T20:33:00Z' },
+    { id: 'failed', status: 'failed', claimed_at: null },
+    { id: 'pending-free', status: 'pending', claimed_at: null },
+    { id: 'pending-fresh-claim', status: 'pending', claimed_at: '2026-12-10T20:39:00Z' },
+    { id: 'pending-stale-claim', status: 'pending', claimed_at: '2026-12-10T20:20:00Z' },
+    { id: 'skipped', status: 'skipped_no_email', claimed_at: null },
+    { id: 'opted-out', status: 'skipped_opted_out', claimed_at: null },
+  ]
+  expect(selectRetryable(rows, now).map(r => r.id)).toEqual(['failed', 'pending-free', 'pending-stale-claim'])
 })

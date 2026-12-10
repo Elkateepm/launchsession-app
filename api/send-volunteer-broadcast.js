@@ -1,7 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
 import { refuseIfReadOnly, orgIsReadOnly } from '../src/server/orgLock.js'
 import { renderBlocks } from '../src/lib/newsletterRender.js'
-import { sendSessionBroadcast } from '../src/server/sessionBroadcast.js'
+import { sendSessionBroadcast, retrySessionBroadcast } from '../src/server/sessionBroadcast.js'
 
 // This route serves two senders, not one.
 //
@@ -336,9 +336,12 @@ export default async function handler(req, res) {
     // reason: POST { type: 'session_broadcast', sessionId, audience,
     // addedKeys, subject, body, channel }.
     const isSessionBroadcast = (req.body || {}).type === 'session_broadcast'
+    // Retrying a session broadcast's failed recipients branches in here
+    // too: POST { type: 'session_broadcast_retry', broadcastId }.
+    const isSessionBroadcastRetry = (req.body || {}).type === 'session_broadcast_retry'
 
     const { org_id, channel, subject, body_html, audience, audience_label } = req.body || {}
-    if (!isNewsletter && !isSessionBroadcast) {
+    if (!isNewsletter && !isSessionBroadcast && !isSessionBroadcastRetry) {
       if (!org_id || !body_html) return res.status(400).json({ error: 'Missing org_id or message body' })
       if (channel && !['email', 'portal', 'notes'].includes(channel)) {
         return res.status(400).json({ error: `Unsupported channel: ${channel}` })
@@ -361,6 +364,11 @@ export default async function handler(req, res) {
 
     if (isSessionBroadcast) {
       const out = await sendSessionBroadcast(adminClient, profile, user.id, req.body || {})
+      return res.status(out.status).json(out.body)
+    }
+
+    if (isSessionBroadcastRetry) {
+      const out = await retrySessionBroadcast(adminClient, profile, user.id, req.body || {})
       return res.status(out.status).json(out.body)
     }
 

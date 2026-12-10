@@ -1,7 +1,7 @@
 import React from 'react'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import BroadcastSheet from './BroadcastSheet'
-import { sendSessionBroadcast } from './broadcastApi'
+import { retrySessionBroadcast, sendSessionBroadcast } from './broadcastApi'
 import { supabase } from '../../../lib/supabase'
 
 const mockPeople = [
@@ -14,12 +14,24 @@ jest.mock('../../../lib/supabase', () => ({
   supabase: {
     rpc: jest.fn(() => Promise.resolve({ data: mockPeople, error: null })),
     auth: { getUser: jest.fn(() => Promise.resolve({ data: { user: { id: 'u1' } } })) },
-    from: jest.fn(() => ({
-      select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data: { full_name: 'Moe Test' } }) }) }),
-    })),
+    from: jest.fn(),
   },
 }))
-jest.mock('./broadcastApi', () => ({ sendSessionBroadcast: jest.fn() }))
+jest.mock('./broadcastApi', () => ({ sendSessionBroadcast: jest.fn(), retrySessionBroadcast: jest.fn() }))
+
+// A chainable query stub: profile lookups end in maybeSingle, the
+// recent-broadcasts lookup ends in limit.
+let recentBroadcasts = []
+const fromStub = () => ({
+  select: () => ({
+    eq: () => ({
+      maybeSingle: () => Promise.resolve({ data: { full_name: 'Moe Test' } }),
+      gte: () => ({
+        order: () => ({ limit: () => Promise.resolve({ data: recentBroadcasts, error: null }) }),
+      }),
+    }),
+  }),
+})
 
 const org = { id: 'org-1', name: 'Solidarity Sports', primary_color: '#0e7490' }
 const session = {
@@ -29,11 +41,11 @@ const session = {
 
 beforeEach(() => {
   sendSessionBroadcast.mockReset()
+  retrySessionBroadcast.mockReset()
+  recentBroadcasts = []
   supabase.rpc.mockResolvedValue({ data: mockPeople, error: null })
   supabase.auth.getUser.mockResolvedValue({ data: { user: { id: 'u1' } } })
-  supabase.from.mockReturnValue({
-    select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data: { full_name: 'Moe Test' } }) }) }),
-  })
+  supabase.from.mockImplementation(fromStub)
   Object.assign(navigator, { clipboard: { writeText: jest.fn().mockResolvedValue(undefined) } })
 })
 
@@ -65,9 +77,10 @@ test('add from register: picker annotates, adding updates the audience', async (
 
 test('email send: confirm, send, delivery log with WhatsApp follow-up', async () => {
   sendSessionBroadcast.mockResolvedValue({
-    success: true, broadcastId: 'b1', sent: 2, failed: 0, recipientCount: 3,
+    success: true, broadcastId: 'b1', sent: 2, failed: 0, pending: 0, recipientCount: 3,
+    failedRecipients: [],
     skippedNoEmail: [{ person_key: 'child:c2', child_name: 'Amara Osei', parent_name: null, parent_phone: '07700 900456', source: 'parent' }],
-    skippedOptedOut: 0,
+    skippedOptedOut: [],
   })
   render(<BroadcastSheet org={org} session={session} onClose={jest.fn()} />)
   await screen.findByText(/will receive email/)
@@ -84,7 +97,7 @@ test('email send: confirm, send, delivery log with WhatsApp follow-up', async ()
 })
 
 test('WhatsApp channel shows the prefilled link and records the share', async () => {
-  sendSessionBroadcast.mockResolvedValue({ success: true, broadcastId: 'b2', sent: 0, failed: 0, recipientCount: 3, skippedNoEmail: [], skippedOptedOut: 0 })
+  sendSessionBroadcast.mockResolvedValue({ success: true, broadcastId: 'b2', sent: 0, failed: 0, pending: 0, recipientCount: 3, failedRecipients: [], skippedNoEmail: [], skippedOptedOut: [] })
   const open = jest.fn()
   window.open = open
   render(<BroadcastSheet org={org} session={session} onClose={jest.fn()} />)
@@ -96,4 +109,55 @@ test('WhatsApp channel shows the prefilled link and records the share', async ()
   await waitFor(() => expect(open).toHaveBeenCalledWith(expect.stringContaining('https://wa.me/?text='), '_blank', 'noopener,noreferrer'))
   await waitFor(() => expect(sendSessionBroadcast).toHaveBeenCalledWith(expect.objectContaining({ channel: 'whatsapp' })))
   expect(await screen.findByText(/WhatsApp link opened/)).toBeTruthy()
+})
+
+test('failed emails: amber log names who failed and why, Retry failed re-sends only them', async () => {
+  sendSessionBroadcast.mockResolvedValue({
+    success: true, broadcastId: 'b3', sent: 1, failed: 1, pending: 0, recipientCount: 3,
+    failedRecipients: [{
+      person_key: 'staff:t1', child_name: null, parent_name: null, email: 'sam@example.org',
+      error: '429: {"message":"Too many requests. You can only make 10 requests per second."}',
+    }],
+    skippedNoEmail: [{ person_key: 'child:c2', child_name: 'Amara Osei', parent_name: null, parent_phone: '07700 900456', source: 'parent' }],
+    skippedOptedOut: [{ person_key: 'child:c9', child_name: 'Opted Out Kid', parent_name: null, email: 'out@example.org' }],
+  })
+  retrySessionBroadcast.mockResolvedValue({
+    success: true, broadcastId: 'b3', sent: 2, failed: 0, pending: 0, recipientCount: 3, retried: 1,
+    failedRecipients: [],
+    skippedNoEmail: [{ person_key: 'child:c2', child_name: 'Amara Osei', parent_name: null, parent_phone: '07700 900456', source: 'parent' }],
+    skippedOptedOut: [{ person_key: 'child:c9', child_name: 'Opted Out Kid', parent_name: null, email: 'out@example.org' }],
+  })
+  render(<BroadcastSheet org={org} session={session} onClose={jest.fn()} />)
+  await screen.findByText(/will receive email/)
+  fireEvent.click(screen.getByRole('button', { name: /Review & send · 2 emails/ }))
+  fireEvent.click(await screen.findByRole('button', { name: /Send email/ }))
+
+  // No green success styling when someone failed: the heading and banner
+  // say so plainly, with the reason in words, not a raw 429.
+  expect(await screen.findByText('Some emails did not go through')).toBeTruthy()
+  expect(screen.getByText(/1 emailed · 1 failed/)).toBeTruthy()
+  expect(screen.getByText(/mail service was busy/)).toBeTruthy()
+  expect(screen.queryByText(/429/)).toBeNull()
+  expect(screen.getByText(/Unsubscribed from email — not emailed \(1\)/)).toBeTruthy()
+  expect(screen.getByText('Opted Out Kid')).toBeTruthy()
+
+  fireEvent.click(screen.getByRole('button', { name: /Retry failed \(1\)/ }))
+  await waitFor(() => expect(retrySessionBroadcast).toHaveBeenCalledWith('b3'))
+  expect(await screen.findByText(/Emailed individually to 2 people/)).toBeTruthy()
+  expect(screen.getByText('Broadcast sent')).toBeTruthy()
+})
+
+test('confirm sheet warns when this exact message was sent minutes ago', async () => {
+  recentBroadcasts = [{
+    audience: 'everyone', channel: 'email',
+    subject: 'Reminder: Swimming Session — Thursday, 10 December 2026',
+    body: 'A quick reminder that Swimming Session is on Thursday, 10 December 2026, 16:30–17:30 at Watford Leisure Centre.\n\nWe look forward to seeing you there.',
+    created_at: new Date(Date.now() - 2 * 60 * 1000).toISOString(),
+  }]
+  render(<BroadcastSheet org={org} session={session} onClose={jest.fn()} />)
+  await screen.findByText(/will receive email/)
+  fireEvent.click(screen.getByRole('button', { name: /Review & send · 2 emails/ }))
+  expect(await screen.findByText(/You sent this exact message at \d{2}:\d{2} — send again\?/)).toBeTruthy()
+  // The warning informs; it does not block a deliberate resend.
+  expect(screen.getByRole('button', { name: /Send email/ })).toBeTruthy()
 })

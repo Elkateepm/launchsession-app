@@ -59,11 +59,41 @@ export function buildRecipientRows(people, { broadcastId, orgId, channel }) {
   return rows
 }
 
-const skippedSummary = rows => ({
-  skippedNoEmail: rows.filter(r => r.status === 'skipped_no_email')
-    .map(r => ({ person_key: r.person_key, child_name: r.child_name, parent_name: r.parent_name, parent_phone: r.parent_phone, source: r.source })),
-  skippedOptedOut: rows.filter(r => r.status === 'skipped_opted_out').length,
+const recipientSummary = r => ({
+  person_key: r.person_key, child_name: r.child_name, parent_name: r.parent_name,
+  parent_phone: r.parent_phone, source: r.source, email: r.email || null,
 })
+
+/**
+ * The delivery log's lists, from recipient rows: who failed (with the
+ * recorded reason), who has no email, and who unsubscribed. Every row is
+ * in exactly one list or counted as sent, so the log always reconciles.
+ */
+export function summariseRecipients(rows) {
+  const list = rows || []
+  return {
+    failedRecipients: list.filter(r => r.status === 'failed')
+      .map(r => ({ ...recipientSummary(r), error: r.error || null })),
+    skippedNoEmail: list.filter(r => r.status === 'skipped_no_email').map(recipientSummary),
+    skippedOptedOut: list.filter(r => r.status === 'skipped_opted_out').map(recipientSummary),
+  }
+}
+
+/**
+ * Rows a retry may send to: failures, and pendings nobody is holding
+ * (never claimed, or a claim gone stale because the invocation that held
+ * it died). A freshly claimed pending is an in-flight send and is left
+ * alone — mailing it again is exactly what the claim exists to prevent.
+ */
+export const STALE_CLAIM_MS = 10 * 60 * 1000
+export function selectRetryable(rows, now = Date.now()) {
+  return (rows || []).filter(r => {
+    if (r.status === 'failed') return true
+    if (r.status !== 'pending') return false
+    if (!r.claimed_at) return true
+    return now - new Date(r.claimed_at).getTime() > STALE_CLAIM_MS
+  })
+}
 
 async function recipientTotals(adminClient, broadcastId) {
   const count = async (status) => {
@@ -71,8 +101,104 @@ async function recipientTotals(adminClient, broadcastId) {
       .select('id', { count: 'exact', head: true }).eq('broadcast_id', broadcastId).eq('status', status)
     return n || 0
   }
-  const [sent, failed, pending, shared] = await Promise.all([count('sent'), count('failed'), count('pending'), count('shared')])
-  return { sent, failed, pending, shared }
+  const [sent, failed, pending, shared, skippedNoEmail, skippedOptedOut] = await Promise.all([
+    count('sent'), count('failed'), count('pending'), count('shared'),
+    count('skipped_no_email'), count('skipped_opted_out'),
+  ])
+  return { sent, failed, pending, shared, skippedNoEmail, skippedOptedOut, skipped: skippedNoEmail + skippedOptedOut }
+}
+
+/** Broadcast counts always come from the recipient rows, never from a
+ * running tally: a chunked or retried send would otherwise report only
+ * its last chunk. */
+async function applyTotals(adminClient, broadcast, totals) {
+  await adminClient.from('session_broadcasts').update({
+    status: totals.pending ? 'sending' : (totals.sent === 0 && totals.failed > 0 ? 'failed' : 'sent'),
+    recipient_count: totals.sent + totals.failed + totals.pending + totals.shared + totals.skipped,
+    emailed_count: totals.sent,
+    failed_count: totals.failed,
+    skipped_count: totals.skipped,
+    sent_at: broadcast.sent_at || new Date().toISOString(),
+  }).eq('id', broadcast.id)
+}
+
+const SEND_CHUNK = 100
+
+/**
+ * Send to claimed recipients through the edge function, in chunks, writing
+ * each chunk's outcomes before starting the next. Chunking bounds every
+ * edge invocation (a 500-person broadcast is five ~8-second calls, not one
+ * 40-second one) and means a dead invocation leaves truthful rows behind:
+ * sent stays sent, the rest stay pending for Retry failed.
+ */
+async function dispatchClaimed(adminClient, { broadcast, claimed, org, profile, subject, body }) {
+  let dispatchError = null
+  for (let i = 0; i < claimed.length; i += SEND_CHUNK) {
+    const chunk = claimed.slice(i, i + SEND_CHUNK)
+    let results = []
+    try {
+      const { data: fnResult, error: fnError } = await adminClient.functions.invoke('send-volunteer-broadcast', {
+        body: {
+          // The recipient id travels through so the edge function builds a
+          // per-person unsubscribe link; unsubscribe_newsletter understands
+          // session broadcast recipients as well as newsletter ones.
+          recipients: chunk.map(c => ({ id: c.id, email: c.email, first_name: c.first_name })),
+          app_url: process.env.PUBLIC_APP_URL || 'https://app.launchsession.co.uk',
+          subject,
+          body_html: broadcastBodyHtml(body),
+          org_name: org?.name || 'Your organisation',
+          org_color: org?.primary_color,
+          org_logo: org?.email_logo_url || org?.logo_url,
+          sender_name: profile.full_name,
+          ...orgEmailIdentity(org),
+        },
+      })
+      if (fnError) throw fnError
+      results = fnResult?.results || []
+    } catch (sendErr) {
+      console.error('session broadcast: edge function invoke failed', sendErr)
+      // Release this chunk's claims so Retry failed can pick them up
+      // rather than stranding them as claimed-but-never-sent.
+      await adminClient.from('session_broadcast_recipients')
+        .update({ claimed_at: null, status: 'pending' })
+        .in('id', chunk.map(c => c.id))
+      dispatchError = sendErr
+      break
+    }
+
+    const byEmail = new Map(results.map(r => [String(r.email).toLowerCase(), r]))
+    await Promise.all(chunk.map(async (c) => {
+      const r = byEmail.get(String(c.email).toLowerCase())
+      const ok = !!r?.ok
+      await adminClient.from('session_broadcast_recipients').update({
+        status: ok ? 'sent' : 'failed',
+        error: ok ? null : (r?.error || 'No result returned'),
+        sent_at: ok ? new Date().toISOString() : null,
+        claimed_at: ok ? new Date().toISOString() : null,
+      }).eq('id', c.id)
+    }))
+  }
+  return { dispatchError }
+}
+
+async function deliveryResult(adminClient, broadcast, extra = {}) {
+  const [{ data: recips }, totals] = await Promise.all([
+    adminClient.from('session_broadcast_recipients')
+      .select('person_key, child_name, parent_name, parent_phone, source, email, status, error')
+      .eq('broadcast_id', broadcast.id),
+    recipientTotals(adminClient, broadcast.id),
+  ])
+  await applyTotals(adminClient, broadcast, totals)
+  return {
+    success: true,
+    broadcastId: broadcast.id,
+    sent: totals.sent,
+    failed: totals.failed,
+    pending: totals.pending,
+    recipientCount: totals.sent + totals.failed + totals.pending + totals.shared + totals.skipped,
+    ...summariseRecipients(recips || []),
+    ...extra,
+  }
 }
 
 /**
@@ -110,22 +236,13 @@ export async function sendSessionBroadcast(adminClient, profile, userId, input =
   // broadcast, so hand its result back instead of starting another.
   const since = new Date(Date.now() - 2 * 60 * 1000).toISOString()
   const { data: recent } = await adminClient.from('session_broadcasts')
-    .select('id, status, emailed_count, failed_count, skipped_count, recipient_count')
+    .select('id, status, emailed_count, failed_count, skipped_count, recipient_count, sent_at')
     .eq('session_id', sessionId).eq('sender_id', userId).eq('channel', channel)
     .eq('subject', subject).eq('body', body).gte('created_at', since)
     .order('created_at', { ascending: false }).limit(1)
   if (recent?.length) {
-    const b = recent[0]
-    const { data: recips } = await adminClient.from('session_broadcast_recipients')
-      .select('person_key, child_name, parent_name, parent_phone, source, status').eq('broadcast_id', b.id)
-    return {
-      status: 200,
-      body: {
-        success: true, already: true, broadcastId: b.id,
-        sent: b.emailed_count, failed: b.failed_count, recipientCount: b.recipient_count,
-        ...skippedSummary(recips || []),
-      },
-    }
+    const body = await deliveryResult(adminClient, recent[0], { already: true })
+    return { status: 200, body }
   }
 
   const { data: people, error: resolveErr } = await adminClient
@@ -175,7 +292,6 @@ export async function sendSessionBroadcast(adminClient, profile, userId, input =
       return { status: 500, body: { error: 'Could not prepare recipients: ' + seedErr.message } }
     }
   }
-  const skipped = skippedSummary(rows)
   const skippedCount = rows.filter(r => r.status.startsWith('skipped')).length
 
   if (channel !== 'email') {
@@ -185,7 +301,7 @@ export async function sendSessionBroadcast(adminClient, profile, userId, input =
     await adminClient.from('session_broadcasts').update({
       recipient_count: rows.length, skipped_count: skippedCount, sent_at: new Date().toISOString(),
     }).eq('id', broadcast.id)
-    return { status: 200, body: { success: true, broadcastId: broadcast.id, sent: 0, failed: 0, recipientCount: rows.length, ...skipped } }
+    return { status: 200, body: { success: true, broadcastId: broadcast.id, sent: 0, failed: 0, pending: 0, recipientCount: rows.length, ...summariseRecipients(rows) } }
   }
 
   const { data: org } = await adminClient
@@ -195,60 +311,71 @@ export async function sendSessionBroadcast(adminClient, profile, userId, input =
     .rpc('claim_session_broadcast_recipients', { p_broadcast_id: broadcast.id, p_limit: MAX_RECIPIENTS })
   if (claimErr) return { status: 500, body: { error: 'Could not claim recipients: ' + claimErr.message } }
 
-  let results = []
-  try {
-    const { data: fnResult, error: fnError } = await adminClient.functions.invoke('send-volunteer-broadcast', {
-      body: {
-        // The recipient id travels through so the edge function builds a
-        // per-person unsubscribe link; unsubscribe_newsletter understands
-        // session broadcast recipients as well as newsletter ones.
-        recipients: (claimed || []).map(c => ({ id: c.id, email: c.email, first_name: c.first_name })),
-        app_url: process.env.PUBLIC_APP_URL || 'https://app.launchsession.co.uk',
-        subject,
-        body_html: broadcastBodyHtml(body),
-        org_name: org?.name || 'Your organisation',
-        org_color: org?.primary_color,
-        org_logo: org?.email_logo_url || org?.logo_url,
-        sender_name: profile.full_name,
-        ...orgEmailIdentity(org),
-      },
-    })
-    if (fnError) throw fnError
-    results = fnResult?.results || []
-  } catch (sendErr) {
-    console.error('session broadcast: edge function invoke failed', sendErr)
-    await adminClient.from('session_broadcast_recipients')
-      .update({ claimed_at: null, status: 'pending' })
-      .in('id', (claimed || []).map(c => c.id))
-    await adminClient.from('session_broadcasts')
-      .update({ status: 'failed', recipient_count: rows.length, skipped_count: skippedCount })
-      .eq('id', broadcast.id)
+  const { dispatchError } = await dispatchClaimed(adminClient, {
+    broadcast, claimed: claimed || [], org, profile, subject, body,
+  })
+
+  const result = await deliveryResult(adminClient, broadcast)
+  if (dispatchError && result.sent === 0 && result.failed === 0) {
+    await adminClient.from('session_broadcasts').update({ status: 'failed' }).eq('id', broadcast.id)
     return { status: 502, body: { error: 'Could not reach the mail service. Nothing was sent — try again.' } }
   }
+  return { status: 200, body: result }
+}
 
-  const byEmail = new Map(results.map(r => [String(r.email).toLowerCase(), r]))
-  let sent = 0, failed = 0
-  await Promise.all((claimed || []).map(async (c) => {
-    const r = byEmail.get(String(c.email).toLowerCase())
-    const ok = !!r?.ok
-    if (ok) sent++; else failed++
-    await adminClient.from('session_broadcast_recipients').update({
-      status: ok ? 'sent' : 'failed',
-      error: ok ? null : (r?.error || 'No result returned'),
-      sent_at: ok ? new Date().toISOString() : null,
-      claimed_at: ok ? new Date().toISOString() : null,
-    }).eq('id', c.id)
-  }))
+/**
+ * Retry the failed (and never-attempted) recipients of one email
+ * broadcast. Only those rows go round again: anyone already emailed is
+ * never touched, so a retry cannot double-mail. Counts are recomputed
+ * from the rows afterwards, so the log reconciles after every attempt.
+ */
+export async function retrySessionBroadcast(adminClient, profile, userId, input = {}) {
+  const broadcastId = input.broadcastId
+  if (!broadcastId) return { status: 400, body: { error: 'Missing broadcast' } }
 
-  const t = await recipientTotals(adminClient, broadcast.id)
-  await adminClient.from('session_broadcasts').update({
-    status: t.pending ? 'sending' : (t.sent === 0 && t.failed > 0 ? 'failed' : 'sent'),
-    recipient_count: rows.length,
-    emailed_count: t.sent,
-    failed_count: t.failed,
-    skipped_count: skippedCount,
-    sent_at: new Date().toISOString(),
-  }).eq('id', broadcast.id)
+  const { data: broadcast, error: bErr } = await adminClient
+    .from('session_broadcasts').select('*').eq('id', broadcastId).single()
+  if (bErr || !broadcast) return { status: 404, body: { error: 'Broadcast not found' } }
+  if (broadcast.org_id !== profile.org_id) return { status: 403, body: { error: 'You do not have access to this broadcast' } }
+  if (broadcast.channel !== 'email') {
+    return { status: 400, body: { error: 'Only email broadcasts can be retried — WhatsApp and copied messages are sent from your own phone.' } }
+  }
 
-  return { status: 200, body: { success: true, broadcastId: broadcast.id, sent, failed, recipientCount: rows.length, ...skipped } }
+  const { data: recips, error: rErr } = await adminClient
+    .from('session_broadcast_recipients')
+    .select('id, status, claimed_at')
+    .eq('broadcast_id', broadcast.id)
+  if (rErr) return { status: 500, body: { error: 'Could not load recipients: ' + rErr.message } }
+
+  const retryable = selectRetryable(recips || [])
+  if (!retryable.length) {
+    const inFlight = (recips || []).some(r => r.status === 'pending' && r.claimed_at)
+    if (inFlight) return { status: 409, body: { error: 'This broadcast is still sending — give it a moment, then check the log again.' } }
+    const body = await deliveryResult(adminClient, broadcast, { already: true, retried: 0 })
+    return { status: 200, body }
+  }
+
+  await adminClient.from('session_broadcast_recipients')
+    .update({ status: 'pending', claimed_at: null, error: null })
+    .in('id', retryable.map(r => r.id))
+  await adminClient.from('session_broadcasts').update({ status: 'sending' }).eq('id', broadcast.id)
+
+  const { data: claimed, error: claimErr } = await adminClient
+    .rpc('claim_session_broadcast_recipients', { p_broadcast_id: broadcast.id, p_limit: MAX_RECIPIENTS })
+  if (claimErr) return { status: 500, body: { error: 'Could not claim recipients: ' + claimErr.message } }
+
+  const { data: org } = await adminClient
+    .from('organisations').select(ORG_EMAIL_COLUMNS).eq('id', profile.org_id).single()
+
+  const { dispatchError } = await dispatchClaimed(adminClient, {
+    broadcast, claimed: claimed || [], org, profile,
+    subject: broadcast.subject || '', body: broadcast.body || '',
+  })
+
+  const result = await deliveryResult(adminClient, broadcast, { retried: (claimed || []).length })
+  if (dispatchError) {
+    result.incomplete = true
+    result.error = 'The mail service could not be reached part-way through. Anyone already emailed is safe — press Retry failed again to finish the rest.'
+  }
+  return { status: 200, body: result }
 }

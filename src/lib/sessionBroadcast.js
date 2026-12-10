@@ -222,6 +222,79 @@ export function broadcastBodyHtml(body) {
     .join('')
 }
 
+/**
+ * A delivery failure in words a session leader can act on. The raw error
+ * ("429: {\"message\":\"Too many requests…\"}") stays in the database for
+ * diagnosis; the log shows this instead.
+ */
+export function plainFailureReason(error) {
+  const e = String(error || '')
+  if (/^429\b|too many requests|rate limit/i.test(e)) {
+    return 'The mail service was busy and turned it away — Retry failed usually fixes this.'
+  }
+  if (/^5\d\d\b/.test(e)) {
+    return 'The mail service had a problem — Retry failed usually fixes this.'
+  }
+  if (/invalid|not a valid|unprocessable|422/i.test(e)) {
+    return 'This email address looks invalid — check it on their record, then retry.'
+  }
+  if (/no result returned/i.test(e)) {
+    return 'The mail service did not confirm this one — Retry failed is safe; anyone already emailed is skipped.'
+  }
+  return 'It could not be delivered — Retry failed is safe to try.'
+}
+
+/**
+ * The one-line delivery summary, from the broadcast row's counts. Every
+ * recipient is accounted for: emailed + failed + skipped + pending always
+ * adds up to recipient_count, so the history line can never quietly drop
+ * the failures the way "10 emailed · 12 skipped" dropped 52.
+ */
+export function broadcastCountsLine(b) {
+  if (!b) return ''
+  if (b.channel && b.channel !== 'email') return `${b.recipient_count || 0} people`
+  const emailed = b.emailed_count || 0
+  const failed = b.failed_count || 0
+  const skipped = b.skipped_count || 0
+  const pending = Math.max(0, (b.recipient_count || 0) - emailed - failed - skipped)
+  const parts = [`${emailed} emailed`]
+  if (failed) parts.push(`${failed} failed`)
+  if (skipped) parts.push(`${skipped} skipped`)
+  if (pending) parts.push(`${pending} still to send`)
+  return parts.join(' · ')
+}
+
+/** How far back the confirm sheet looks for an identical send. The server
+ * separately refuses an identical send inside 2 minutes; this wider
+ * window is the human-facing "you just sent this" warning. */
+export const DUPLICATE_WINDOW_MS = 10 * 60 * 1000
+
+/**
+ * The most recent broadcast identical to the one being confirmed (same
+ * audience, channel, subject and body) inside the warning window, or
+ * null. `rows` are recent session_broadcasts for the session.
+ */
+export function findDuplicateBroadcast(rows, { audience, channel, subject, body }, now = Date.now()) {
+  const s = String(subject || '').trim()
+  const b = String(body || '').trim()
+  return (rows || []).find(r => (
+    r.audience === audience
+    && r.channel === channel
+    && String(r.subject || '').trim() === s
+    && String(r.body || '').trim() === b
+    && now - new Date(r.created_at).getTime() <= DUPLICATE_WINDOW_MS
+    && now - new Date(r.created_at).getTime() >= 0
+  )) || null
+}
+
+/** "20:33" in Europe/London, for the duplicate warning. */
+export function broadcastTimeLabel(iso) {
+  if (!iso) return ''
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).format(new Date(iso))
+}
+
 /** A faithful preview of the wrapped email, for the composer's Preview tab. */
 export function broadcastPreviewHtml({ org, senderName, subject, body }) {
   const primary = org?.primary_color || '#1B9AAA'
