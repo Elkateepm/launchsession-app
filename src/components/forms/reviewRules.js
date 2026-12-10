@@ -8,21 +8,11 @@
 
 import { audienceOf } from './sessionFeedback'
 import { londonDate } from '../../lib/sessionPhase'
+import { QUICK_PURPOSE, QUICK_TEMPLATE, reviewFields } from '../../lib/quickReview'
 
 // ─── the Quick review ────────────────────────────────────────────────
 
-// Three taps on a phone at the end of a session. `purpose` is what finds it
-// again, so renaming the form keeps it working.
-export const QUICK_PURPOSE = 'Quick review'
-export const QUICK_TEMPLATE = {
-  name: 'Quick review',
-  desc: 'Three quick taps on how today went. No sign-in, no names needed.',
-  fields: [
-    { type: 'select', label: 'How was today?', required: true, options: ['Loved it', 'Liked it', 'It was OK', 'Not for me'] },
-    { type: 'select', label: 'Would you come again?', options: ['Yes', 'Maybe', 'No'] },
-    { type: 'textarea', label: 'The best bit, or one thing to change (optional)' },
-  ],
-}
+export { QUICK_PURPOSE, QUICK_TEMPLATE }
 
 /** The live, public Quick review form, or null when there is none to use. */
 export function quickReviewForm(forms = [], today = londonDate()) {
@@ -119,7 +109,7 @@ export function buildReviews({ sessions = [], forms = [], submissions = [], refl
       const score = replyScore(r, form)
       if (score != null) { scores.push(score); tones[toneOf(score).key] += 1 }
       if (!quote) {
-        const written = (form?.fields || []).filter(f => f.type === 'textarea' && !isName(f.label))
+        const written = reviewFields(form).filter(f => f.type === 'textarea' && !isName(f.label))
         const pick = written.find(f => GOOD_Q.test(f.label) && clean(r.data?.[f.label]).length >= 8)
           || written.find(f => clean(r.data?.[f.label]).length >= 8)
         if (pick) quote = { text: clean(r.data[pick.label]), who }
@@ -197,7 +187,7 @@ export function commonWords(reviews = [], forms = [], limit = 10) {
   const tally = new Map()
   for (const r of reviews) {
     for (const reply of r.replies) {
-      const written = (formById.get(reply.form_id)?.fields || []).filter(f => f.type === 'textarea' && !isName(f.label))
+      const written = reviewFields(formById.get(reply.form_id)).filter(f => f.type === 'textarea' && !isName(f.label))
       const seen = new Set()
       for (const f of written) {
         for (const w of clean(reply.data?.[f.label]).toLowerCase().replace(/[^a-z\s'-]/g, ' ').split(/\s+/)) {

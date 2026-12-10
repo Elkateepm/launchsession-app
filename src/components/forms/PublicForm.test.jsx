@@ -2,6 +2,7 @@ import React from 'react'
 import { render, screen, fireEvent } from '@testing-library/react'
 import PublicForm, { minutesFor } from './PublicForm'
 import { supabase } from '../../lib/supabase'
+import { quickReviewRow } from './reviewRules'
 import { REPORT_FORMS } from '../incidents/reportForms'
 
 jest.mock('../../lib/supabase', () => ({ supabase: { rpc: jest.fn(), from: jest.fn() } }))
@@ -101,3 +102,57 @@ test('the emergency contact question says what it is for', async () => {
   expect(input).toHaveAccessibleDescription(EMERGENCY_HINT_TEXT)
 })
 const EMERGENCY_HINT_TEXT = "If something happens at a session and we can't reach you, this is who we'll call next. Please choose someone other than you."
+
+function openQuickReview() {
+  window.history.pushState({}, '', `/forms/riverside/qr?s=${SESSION}`)
+  supabase.rpc.mockClear()
+  supabase.rpc.mockImplementation(async fn => {
+    if (fn === 'get_public_form') return { data: [{ ...quickReviewRow({ orgId: 'o' }), id: 'qr', org_name: 'Riverside' }] }
+    if (fn === 'get_public_form_session') return { data: [{ title: 'Multi-sport', session_date: '2026-12-09' }] }
+    return { data: 'reply', error: null }
+  })
+  render(<PublicForm />)
+}
+
+test('the QR opens directly and saves the chosen name, rating, outcomes and suggestions against the session', async () => {
+  openQuickReview()
+  await screen.findByText('Multi-sport')
+  const name = screen.getByLabelText(/Your first name/)
+  expect(name).toHaveAccessibleDescription(/team can see your name/)
+  fireEvent.change(name, { target: { value: '  Jo  ' } })
+  for (const choice of ['Liked it', 'Sometimes', 'Make friends', 'Maybe']) {
+    const button = screen.getByRole('button', { name: choice })
+    fireEvent.click(button)
+    expect(button).toHaveAttribute('aria-pressed', 'true')
+  }
+  fireEvent.change(screen.getByLabelText('What was the best part?'), { target: { value: 'The relay' } })
+  fireEvent.change(screen.getByLabelText(/What should we change/), { target: { value: 'Try basketball' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Send feedback' }))
+  await screen.findByText('Thank you')
+  expect(supabase.rpc).toHaveBeenCalledWith('submit_public_form', {
+    p_form_id: 'qr', p_session_id: SESSION, p_recipient_id: null, p_name: 'Jo',
+    p_data: {
+      'Your first name or nickname (optional)': 'Jo', 'How was today?': 'Liked it',
+      'Did you feel included?': 'Sometimes', 'What did today help you do most?': 'Make friends',
+      'Would you come again?': 'Maybe', 'What was the best part?': 'The relay',
+      'What should we change or try next time?': 'Try basketball',
+    },
+  })
+})
+
+test('a rating alone is enough and clearing optional answers leaves no name', async () => {
+  openQuickReview()
+  const send = await screen.findByRole('button', { name: 'Send feedback' })
+  fireEvent.click(send)
+  expect(screen.getByText(/Please answer.*How was today/)).toBeInTheDocument()
+  fireEvent.change(screen.getByLabelText(/Your first name/), { target: { value: '   ' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Loved it' }))
+  const maybe = screen.getByRole('button', { name: 'Maybe' })
+  fireEvent.click(maybe)
+  fireEvent.click(maybe)
+  fireEvent.click(send)
+  await screen.findByText('Thank you')
+  expect(supabase.rpc).toHaveBeenCalledWith('submit_public_form', expect.objectContaining({
+    p_session_id: SESSION, p_name: null, p_data: { 'How was today?': 'Loved it' },
+  }))
+})

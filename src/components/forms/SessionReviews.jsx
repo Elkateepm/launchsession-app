@@ -224,7 +224,8 @@ function ReviewCard({ review, index, terms, onOpen, onAsk, onQuick }) {
 // Colours down a scale, best first; a question that is not a scale keeps one hue.
 const shade = (i, n) => (n <= 1 ? TONES[0].color : TONES[Math.round((i * (TONES.length - 1)) / (n - 1))].color)
 
-function QuestionBars({ q, options }) {
+function QuestionBars({ q, field }) {
+  const options = field?.options
   const order = options?.length ? options : q.rows.map(r => r.label)
   const max = Math.max(...q.rows.map(r => r.n), 1)
   return (
@@ -233,10 +234,10 @@ function QuestionBars({ q, options }) {
       <div style={{ display: 'grid', gap: 5 }}>
         {q.rows.map(r => {
           const i = order.indexOf(r.label)
-          const color = /not sure/i.test(r.label) ? '#94A3B8' : shade(i < 0 ? 0 : i, order.length)
+          const color = field?.quickReview === 'outcome' ? 'var(--org-solid)' : /not sure/i.test(r.label) ? '#94A3B8' : shade(i < 0 ? 0 : i, order.length)
           return (
             <div key={r.label} style={{ display: 'grid', gridTemplateColumns: 'minmax(80px, 34%) minmax(0, 1fr) 28px', gap: 8, alignItems: 'center', fontSize: 12.5 }}>
-              <span style={{ color: 'var(--text2, var(--text))', fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.label}</span>
+              <span style={{ color: 'var(--text2, var(--text))', fontWeight: 700, overflowWrap: 'anywhere' }}>{r.label}</span>
               <span style={{ height: 14, borderRadius: 99, background: 'var(--surface-hover)', overflow: 'hidden' }}>
                 <motion.span initial={{ width: 0 }} animate={{ width: `${(r.n / max) * 100}%` }} transition={{ duration: 0.6, ease: 'easeOut' }}
                   style={{ display: 'block', height: '100%', borderRadius: 99, background: color }} />
@@ -288,7 +289,7 @@ export function ReviewSheet({ review, forms, onClose, onAsk, onQuick, onReport, 
             return (
               <section key={g.name} style={{ ...CARD, padding: 14, marginBottom: 12 }}>
                 <h3 style={{ margin: '0 0 12px', fontSize: 14.5, fontWeight: 900, color: 'var(--text)' }}>{g.name} <span style={{ fontWeight: 600, fontSize: 12.5, color: 'var(--text3)' }}>· {g.replies} {g.replies === 1 ? 'reply' : 'replies'}</span></h3>
-                {g.counts.map(q => <QuestionBars key={q.question} q={q} options={(form?.fields || []).find(f => f.label === q.question)?.options} />)}
+                {g.counts.map(q => <QuestionBars key={q.question} q={q} field={(form?.fields || []).find(f => f.label === q.question)} />)}
                 {g.counts.length === 0 && <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text3)' }}>Only written answers on this form.</p>}
               </section>
             )
@@ -328,9 +329,8 @@ export function ReviewSheet({ review, forms, onClose, onAsk, onQuick, onReport, 
         {onReport && <button type="button" onClick={() => onReport(session)} style={BTN_BRAND}><Icon name="📄" /> Full report</button>}
         <button type="button" onClick={() => onAsk(session)} style={BTN}><Icon name="📤" /> Ask more people</button>
         <button type="button" onClick={() => onQuick(session)} style={BTN}><Icon name="📱" /> Quick review QR</button>
-        {!reflection && onReflect
-          ? <button type="button" onClick={() => onReflect(session.id)} style={BTN}><Icon name="✏️" /> Write reflection</button>
-          : onReplies && <button type="button" onClick={() => onReplies(session)} style={BTN}><Icon name="📬" /> Read replies</button>}
+        {!reflection && onReflect && <button type="button" onClick={() => onReflect(session.id)} style={BTN}><Icon name="✏️" /> Write reflection</button>}
+        {onReplies && replies.length > 0 && <button type="button" onClick={() => onReplies(session)} style={{ ...BTN, gridColumn: '1 / -1' }}><Icon name="📬" /> Read replies</button>}
       </div>
     </FormSheet>
   )

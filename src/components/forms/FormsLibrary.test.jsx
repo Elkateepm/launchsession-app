@@ -164,6 +164,21 @@ describe('the replies inbox', () => {
     expect(screen.getByRole('button', { name: /^New/ })).toHaveTextContent('1')
   })
 
+  test('opening replies from a review limits the query to that session and respects form access', async () => {
+    const query = {
+      select: jest.fn().mockReturnThis(), eq: jest.fn().mockReturnThis(), order: jest.fn().mockReturnThis(),
+      limit: jest.fn().mockResolvedValue({ data: rows.map(r => ({ ...r, session_id: 's1' })) }),
+    }
+    supabase.from.mockReturnValue(query)
+    render(<ResponseInbox org={org} forms={[expense]} initialSessionId="s1"
+      sessions={[{ id: 's1', title: 'Club', session_date: '2026-12-09' }]} />)
+    await screen.findByText('Moe')
+    expect(query.eq).toHaveBeenCalledWith('org_id', org.id)
+    expect(query.eq).toHaveBeenCalledWith('session_id', 's1')
+    expect(screen.getByLabelText('Replies about')).toHaveValue('s1')
+    expect(screen.queryByText('Sam')).not.toBeInTheDocument()
+  })
+
   test('opening a reply marks it read, and shows answers in the form’s order', async () => {
     const onChanged = jest.fn()
     const form = { ...expense, fields: [{ label: 'Name' }, { label: 'Amount' }, { label: 'Receipt' }] }

@@ -767,8 +767,8 @@ export default function Forms({ org, session, isAdmin, askAbout, onNavigate, ini
 
   const openForEdit = (form) => { setSelectedForm({ ...form, fields: form.fields || [] }); setView('builder') }
   const openBlank = () => { setSelectedForm(null); setView('builder') }
-  const openReplies = ({ filter = 'all', formId = null, openId = null } = {}) => {
-    setReplyTarget(t => ({ filter, formId, openId, n: t.n + 1 }))
+  const openReplies = ({ filter = 'all', formId = null, sessionId = null, openId = null } = {}) => {
+    setReplyTarget(t => ({ filter, formId, sessionId, openId, n: t.n + 1 }))
     setSection('replies')
   }
 
@@ -875,7 +875,7 @@ export default function Forms({ org, session, isAdmin, askAbout, onNavigate, ini
           onQuick={setQuickFor}
           onReport={s => setReportFor(s)}
           onReflect={onNavigate && (id => onNavigate('planner', { reflectSessionId: id }))}
-          onReplies={() => openReplies({})}
+          onReplies={s => openReplies({ sessionId: s.id })}
         />
       )}
       {section === 'reviews' && !loading && (
@@ -892,6 +892,7 @@ export default function Forms({ org, session, isAdmin, askAbout, onNavigate, ini
           sessions={sessions}
           initialFilter={replyTarget.filter}
           initialFormId={replyTarget.formId}
+          initialSessionId={replyTarget.sessionId}
           initialOpenId={replyTarget.openId}
           onChanged={refreshQuietly}
           onDownload={setFeedbackReport}

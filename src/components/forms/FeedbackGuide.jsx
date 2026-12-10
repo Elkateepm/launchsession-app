@@ -4,6 +4,7 @@ import Icon from '../../lib/icons'
 import { withAlpha } from '../../lib/withAlpha'
 import { CARD, BTN, BTN_BRAND } from './FormsLibrary'
 import { AUDIENCES, sessionFormFor } from './sessionFeedback'
+import { QUICK_TEMPLATE } from '../../lib/quickReview'
 
 // Forms → Feedback, the parts around the reviews: how asking works, what good
 // feedback looks like, and the questions each group is asked.
@@ -17,7 +18,7 @@ const readClosed = () => { try { return window.localStorage.getItem(SEEN_KEY) ==
 const saveClosed = v => { try { window.localStorage.setItem(SEEN_KEY, v ? '1' : '0') } catch (e) { /* private mode */ } }
 
 const STEPS = [
-  { icon: '📱', color: '#0D9488', title: 'At the end: Quick review', body: t => `Put the QR code up as the ${t.session} finishes. Anyone there answers three taps, with no account.` },
+  { icon: '📱', color: '#0D9488', title: 'At the end: Quick review', body: t => `Put the QR code up as the ${t.session} finishes. Anyone there can give feedback without signing in.` },
   { icon: '📤', color: '#7C3AED', title: 'After: Ask how it went', body: t => `Send a short form to the team, volunteers, parents or ${t.people} by email, WhatsApp, link or QR code.` },
   { icon: '📊', color: '#2563EB', title: 'Replies land on the review', body: t => `Each reply is kept with that ${t.session}, so its review fills in and the mood line moves.` },
   { icon: '📝', color: '#B45309', title: 'The lead reflects', body: () => 'The lead writes what went well and what to change. It sits beside everyone else’s view.' },
@@ -74,7 +75,7 @@ export function FeedbackGuide({ isMobile }) {
 
 const GROUPS = [
   ...AUDIENCES.map(a => ({ key: a.key, label: a.label, hint: a.hint, color: a.color, icon: a.icon, template: a.template })),
-  { key: 'quick', label: () => 'Quick review QR', hint: 'Three taps at the end, for anyone there', color: '#0D9488', icon: '📱', template: null },
+  { key: 'quick', label: () => 'Quick review QR', hint: 'Feedback from anyone who was there', color: '#0D9488', icon: '📱', template: QUICK_TEMPLATE },
 ]
 
 /**
