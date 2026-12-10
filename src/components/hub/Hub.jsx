@@ -48,6 +48,9 @@ import { MobileShortcutsBar, BackToTopPill, Reveal, usePrefersReducedMotion } fr
 import ActivityShuffle from './ActivityShuffle'
 import OrbitPlayCorner from './OrbitPlayCorner'
 import WeatherSheet from './WeatherSheet'
+import { weatherLabel } from './WeatherStrip'
+import { HeroFacts, HeroSeasonDecor, HeroSeasonTag } from './HeroIntroParts'
+import { greetingFor, heroDate, heroFacts, personalLine, seasonFor } from './heroIntro'
 import DaySnapshot from './DaySnapshot'
 import AppHeader from '../header/AppHeader'
 import NotificationBell from '../header/NotificationBell'
@@ -59,7 +62,7 @@ import RegisterNameSearch from './RegisterNameSearch'
 import WalkInComposer from './WalkInComposer'
 import { exactNameMatches, walkInRecord } from '../../lib/walkIn'
 import HeadcountTally from '../registers/HeadcountTally'
-import { weekStrip, birthdaysSoon, comingUp, weeklyArrivals } from './homeWidgetData'
+import { weekStrip, birthdaysSoon, comingUp, weeklyArrivals, nextSession } from './homeWidgetData'
 import { monthAttendance as calcMonthAttendance, reachedThisMonth as calcReachedThisMonth } from './glanceStats'
 import { useTerms } from '../../context/OrgContext'
 import SignedImg from '../shared/SignedImg'
@@ -2627,12 +2630,7 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
   const [addPersonWay, setAddPersonWay] = React.useState(null)
   const [showReflectionsModal, setShowReflectionsModal] = React.useState(false)
 
-  const getGreeting = () => {
-    const h = new Date().getHours()
-    if (h < 12) return 'Good morning'
-    if (h < 17) return 'Good afternoon'
-    return 'Good evening'
-  }
+  const getGreeting = () => greetingFor(new Date().getHours())
 
   React.useEffect(() => {
     if (!session?.user?.id) return
@@ -3075,8 +3073,9 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
     const n = strictlyTodaySessions.length
     if (n === 0) {
       const next = upcomingSessions.find(s => s.session_date > today)
+      // The intro card's Next fact names the session and its day.
       return next
-        ? `No ${terms.sessions} today. Next up: ${next.title} on ${formatDate(next.session_date)}.`
+        ? `No ${terms.sessions} today.`
         : `No ${terms.sessions} today, and nothing booked yet. A good moment to plan one.`
     }
     const expected = new Set(todayAttendance.map(a => a.child_id).filter(Boolean)).size
@@ -3217,6 +3216,37 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
   const snapshotPeopleAccess = usePeopleAccess(org, userProfile?.role);
   const widgetBirthdays = useMemo(() => hasModule('people') ? birthdaysSoon(children, today) : [], [children, today]); // eslint-disable-line react-hooks/exhaustive-deps
   const widgetComingUp = useMemo(() => comingUp(today), [today]);
+
+  // ── Intro card: the season, a line for whoever is signed in, and the
+  // facts worth knowing first. Words and rules live in heroIntro.js.
+  const heroSeason = useMemo(() => seasonFor(today), [today]);
+  const heroNowMinutes = (() => { const d = new Date(); return d.getHours() * 60 + d.getMinutes() })();
+  const myTodaySessions = useMemo(() => {
+    const me = session?.user?.id
+    if (!me) return []
+    return strictlyTodaySessions
+      .filter(s => (sessionStaffList[s.id] || []).some(p => p.id === me))
+      .sort((a, b) => String(a.start_time || '').localeCompare(String(b.start_time || '')))
+  }, [strictlyTodaySessions, sessionStaffList, session?.user?.id]);
+  const heroPersonal = personalLine({ mine: myTodaySessions, todayCount: strictlyTodaySessions.length, nowMinutes: heroNowMinutes, season: heroSeason, terms });
+  const heroFactList = useMemo(() => {
+    const d = new Date()
+    const nowLondon = `${today}T${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+    return heroFacts({
+      today,
+      live: liveNowSession && liveNowSession.session_date === today ? liveNowSession : null,
+      next: nextSession(sessions, nowLondon)?.session || null,
+      mineId: myTodaySessions[0]?.id || null,
+      nowMinutes: d.getHours() * 60 + d.getMinutes(),
+      weather, weatherLabel: weather ? weatherLabel(weather.code) : null,
+      birthdays: widgetBirthdays,
+    })
+  }, [today, liveNowSession, sessions, weather, widgetBirthdays, myTodaySessions]); // eslint-disable-line react-hooks/exhaustive-deps
+  const openHeroFact = (f) => {
+    if (f.opens === 'register' && f.session) return hasModule('registers') ? openRegisterForSession(f.session.id) : setInfoModalSession(f.session)
+    if (f.opens === 'weather') return setWeatherOpen(true)
+    if (f.opens === 'people') return go('children')
+  };
   // Post session review: recent finished sessions, and how many questionnaires
   // went out and came back for each. Counts are read for those sessions only.
   const [reviewCounts, setReviewCounts] = useState({ asked: {}, replies: {} });
@@ -3508,6 +3538,7 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
           <div aria-hidden="true" style={{ position: 'absolute', top: -70, right: -40, width: 260, height: 260, borderRadius: '50%', background: 'radial-gradient(circle, rgba(255,255,255,0.16), transparent 70%)', pointerEvents: 'none' }} />
           <div aria-hidden="true" style={{ position: 'absolute', width: 300, height: 300, right: isMobile ? -170 : -60, top: -170, borderRadius: '50%', border: `2px solid ${withAlpha(brand.secondary, 'A6')}`, pointerEvents: 'none' }} />
           <div aria-hidden="true" style={{ position: 'absolute', width: 260, height: 260, right: isMobile ? -160 : 300, bottom: -205, borderRadius: '50%', border: `2px solid ${withAlpha(brand.accent, 'B3')}`, pointerEvents: 'none' }} />
+          <HeroSeasonDecor decor={heroSeason.decor} isMobile={isMobile} />
 
           <div style={{
             display: 'flex', alignItems: isMobile ? 'stretch' : 'flex-start',
@@ -3522,7 +3553,9 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
               <h1 style={{ margin: 0, fontSize: isMobile ? 21 : 30, fontWeight: 900, lineHeight: 1.12, fontFamily: 'var(--font-display, sans-serif)', letterSpacing: '-0.4px', color: '#fff' }}>
                 {getGreeting()}, {hubUserName.split(' ')[0]} <OrbitIcon name={isChristmasSeason() ? 'christmas' : 'waving'} size={isMobile ? 34 : 46} float style={{ verticalAlign: 'middle', marginLeft: 4 }} fallback={<Orbit mood="happy" size={isMobile ? 30 : 42} bob style={{ verticalAlign: 'middle', marginLeft: 4 }} />} />
               </h1>
-              <p style={{ margin: '7px 0 0', fontSize: isMobile ? 12 : 13, color: 'rgba(255,255,255,0.9)', lineHeight: 1.6 }}>{heroSummary}</p>
+              {heroPersonal && <p data-testid="hero-personal" style={{ margin: '8px 0 0', fontSize: isMobile ? 13.5 : 15, fontWeight: 700, color: '#fff', lineHeight: 1.45 }}>{heroPersonal}</p>}
+              <p style={{ margin: heroPersonal ? '3px 0 0' : '7px 0 0', fontSize: isMobile ? 12 : 13, color: 'rgba(255,255,255,0.9)', lineHeight: 1.6 }}>{heroSummary}</p>
+              <HeroSeasonTag date={heroDate(today)} season={heroSeason} isMobile={isMobile} />
               {/* The organisation's own welcome message, set in Branding. It
                   was collected there and displayed nowhere, so the field
                   looked like it worked and did not. Sits under the day
@@ -3566,6 +3599,8 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
           {/* The ribbon earns its place when there are several things to fit
               into the day. With one, the session card below already says
               when, where and who, so the ribbon only repeated it. */}
+          <HeroFacts facts={heroFactList} onOpen={openHeroFact} isMobile={isMobile} />
+
           {strictlyTodaySessions.length > 1 && <div style={{ position: 'relative', zIndex: 2 }}>
             <DaySpine
               sessions={strictlyTodaySessions}
