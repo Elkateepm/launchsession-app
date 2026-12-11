@@ -11,10 +11,21 @@
 
 const DEFAULT_ICON = '/logo192.png'
 const DEFAULT_BADGE = '/favicon.png'
-const SHELL_CACHE = 'ls-shell-v1'
+// Bump on every change to this file. The versioned cache name is what makes
+// activate() purge the previous shell: with a fixed name, stale entries from
+// retired deploys lingered for ever and could be served after a release.
+const SW_VERSION = '2026-12-11.1'
+const SHELL_CACHE = `ls-shell-${SW_VERSION}`
 
-self.addEventListener('install', (event) => {
-  self.skipWaiting()
+// Deliberately no skipWaiting() on install. A new worker waits until the
+// page offers the user an "update available" refresh (see
+// src/services/appUpdate.js) and posts SKIP_WAITING — swapping the shell
+// mid-register could strand an in-flight screen on retired chunks. The very
+// first install has no predecessor, so it still activates immediately.
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting()
+  }
 })
 
 self.addEventListener('activate', (event) => {
@@ -42,7 +53,9 @@ self.addEventListener('fetch', (event) => {
   // try the network first for freshness, fall back to the cached shell.
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request)
+      // no-store: the HTML shell names the current build's hashed chunks,
+      // so it must never come from an HTTP cache after a deploy.
+      fetch(request, { cache: 'no-store' })
         .then((response) => {
           const copy = response.clone()
           caches.open(SHELL_CACHE).then((cache) => cache.put(request, copy))

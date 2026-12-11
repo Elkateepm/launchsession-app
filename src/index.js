@@ -4,6 +4,7 @@ import './index.css';
 import App from './App';
 import reportWebVitals from './reportWebVitals';
 import { registerServiceWorker } from './services/pushNotifications';
+import { initAppUpdates, installChunkRecovery } from './services/appUpdate';
 // Listen for Android's one-shot install offer from the first moment, before
 // anyone has signed in; the prompt card asks for it later.
 import './lib/installPrompt';
@@ -37,8 +38,15 @@ if (typeof document !== 'undefined') {
   )
 }
 
+// Recover from retired-chunk failures (a deploy replaced the hashed assets
+// this tab was built against) with a guarded one-time reload instead of a
+// blank screen. Installed immediately so it also covers lazy chunks.
+installChunkRecovery();
+
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
-  window.addEventListener('load', () => { registerServiceWorker() });
+  window.addEventListener('load', () => {
+    registerServiceWorker().then((registration) => initAppUpdates(registration));
+  });
 }
 
 // If you want to start measuring performance in your app, pass a function
