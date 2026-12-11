@@ -15,12 +15,16 @@ jest.mock('./BirthdayEmailSheet', () => {
   const React = require('react')
   return {
     __esModule: true,
-    default: () => null,
+    default: ({ onSent, onClose }) => (
+      <button type="button" onClick={() => { onSent({ channel: 'email', status: 'sent', sent_by_name: 'Sam Lee' }); onClose() }}>
+        Mock send birthday email
+      </button>
+    ),
     recordBirthdayWhatsApp: (...args) => mockRecordWhatsApp(...args),
     useBirthdaySends: () => {
       const [sends, setSends] = React.useState(mockInitialSends)
-      const markSent = React.useCallback((childId, year, row) => setSends(s => {
-        const key = `${childId}:${year}`
+      const markSent = React.useCallback((childId, year, row, channel = row?.channel || 'email') => setSends(s => {
+        const key = `${childId}:${year}:${channel}`
         if (!row) { const next = { ...s }; delete next[key]; return next }
         return { ...s, [key]: row }
       }), [])
@@ -147,22 +151,80 @@ test('birthdays: WhatsApp opens wa.me with the message typed, records shared, ne
   expect(screen.queryByRole('button', { name: /WhatsApp/ })).not.toBeInTheDocument()
 })
 
-test('birthdays: a failed WhatsApp record puts the buttons back with an explanation', async () => {
+test('birthdays: a failed WhatsApp record restores only WhatsApp and keeps the email state', async () => {
+  mockInitialSends = { [`c9:${today.slice(0, 4)}:email`]: { channel: 'email', status: 'sent', sent_by_name: 'Priya Shah' } }
   mockRecordWhatsApp.mockRejectedValue(new Error('Birthday messages are not set up yet.'))
   render(<BirthdaysCard canEmail org={org} terms={terms} onOpen={jest.fn()}
-    items={[bdayItem({ parent_phone: '07700 900123' })]} />)
+    items={[bdayItem({ parent_email: 'grace@example.org', parent_phone: '07700 900123' })]} />)
   fireEvent.click(screen.getByRole('button', { name: /birthday WhatsApp/ }))
   expect(await screen.findByRole('alert')).toHaveTextContent('Birthday messages are not set up yet.')
   expect(screen.getByRole('button', { name: /birthday WhatsApp/ })).toBeInTheDocument()
+  expect(screen.getByText('✓ Emailed')).toBeInTheDocument()
 })
 
-test('birthdays: an already-wished family shows who wished, by channel', () => {
-  mockInitialSends = { [`c9:${today.slice(0, 4)}`]: { channel: 'whatsapp', status: 'shared', sent_by_name: 'Priya Shah' } }
+test('birthdays: WhatsApp already opened leaves email available', () => {
+  mockInitialSends = { [`c9:${today.slice(0, 4)}:whatsapp`]: { channel: 'whatsapp', status: 'shared', sent_by_name: 'Priya Shah' } }
   render(<BirthdaysCard canEmail org={org} terms={terms} onOpen={jest.fn()}
     items={[bdayItem({ parent_email: 'grace@example.org', parent_phone: '07700 900123' })]} />)
   const pill = screen.getByText('✓ WhatsApp opened')
   expect(pill).toHaveAttribute('title', 'WhatsApp opened by Priya Shah')
+  expect(screen.getByRole('button', { name: /birthday email/ })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /birthday WhatsApp/ })).not.toBeInTheDocument()
+  expect(screen.getByText(/Email, WhatsApp, or both/)).toBeInTheDocument()
+})
+
+test('birthdays: email already sent leaves WhatsApp available', () => {
+  mockInitialSends = { [`c9:${today.slice(0, 4)}:email`]: { channel: 'email', status: 'sent', sent_by_name: 'Priya Shah' } }
+  render(<BirthdaysCard canEmail org={org} terms={terms} onOpen={jest.fn()}
+    items={[bdayItem({ parent_email: 'grace@example.org', parent_phone: '07700 900123' })]} />)
+  const pill = screen.getByText('✓ Emailed')
+  expect(pill).toHaveAttribute('title', 'Emailed by Priya Shah')
+  expect(screen.getByRole('button', { name: /birthday WhatsApp/ })).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: /birthday email/ })).not.toBeInTheDocument()
+})
+
+test('birthdays: both channels completed show both states and no action buttons', () => {
+  const year = today.slice(0, 4)
+  mockInitialSends = {
+    [`c9:${year}:email`]: { channel: 'email', status: 'sent', sent_by_name: 'Priya Shah' },
+    [`c9:${year}:whatsapp`]: { channel: 'whatsapp', status: 'shared', sent_by_name: 'Sam Lee' },
+  }
+  render(<BirthdaysCard canEmail org={org} terms={terms} onOpen={jest.fn()}
+    items={[bdayItem({ parent_email: 'grace@example.org', parent_phone: '07700 900123' })]} />)
+  expect(screen.getByText('✓ Emailed')).toBeInTheDocument()
+  expect(screen.getByText('✓ WhatsApp opened')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /birthday email/ })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /birthday WhatsApp/ })).not.toBeInTheDocument()
+})
+
+test('birthdays: email first, then WhatsApp, records both channels', async () => {
+  mockRecordWhatsApp.mockResolvedValue({ channel: 'whatsapp', status: 'shared', sent_at: 'x', sent_by_name: 'Sam Lee' })
+  render(<BirthdaysCard canEmail org={org} senderName="Sam Lee" terms={terms} onOpen={jest.fn()}
+    items={[bdayItem({ parent_email: 'grace@example.org', parent_phone: '07700 900123' })]} />)
+
+  fireEvent.click(screen.getByRole('button', { name: /birthday email/ }))
+  fireEvent.click(screen.getByRole('button', { name: 'Mock send birthday email' }))
+  expect(await screen.findByText('✓ Emailed')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: /birthday WhatsApp/ })).toBeInTheDocument()
+
+  fireEvent.click(screen.getByRole('button', { name: /birthday WhatsApp/ }))
+  expect(await screen.findByText('✓ WhatsApp opened')).toBeInTheDocument()
+  expect(screen.getByText('✓ Emailed')).toBeInTheDocument()
+})
+
+test('birthdays: WhatsApp first, then email, records both channels', async () => {
+  mockRecordWhatsApp.mockResolvedValue({ channel: 'whatsapp', status: 'shared', sent_at: 'x', sent_by_name: 'Sam Lee' })
+  render(<BirthdaysCard canEmail org={org} senderName="Sam Lee" terms={terms} onOpen={jest.fn()}
+    items={[bdayItem({ parent_email: 'grace@example.org', parent_phone: '07700 900123' })]} />)
+
+  fireEvent.click(screen.getByRole('button', { name: /birthday WhatsApp/ }))
+  expect(await screen.findByText('✓ WhatsApp opened')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: /birthday email/ })).toBeInTheDocument()
+
+  fireEvent.click(screen.getByRole('button', { name: /birthday email/ }))
+  fireEvent.click(screen.getByRole('button', { name: 'Mock send birthday email' }))
+  expect(await screen.findByText('✓ Emailed')).toBeInTheDocument()
+  expect(screen.getByText('✓ WhatsApp opened')).toBeInTheDocument()
 })
 
 // ── Post-session review ────────────────────────────────────────────────

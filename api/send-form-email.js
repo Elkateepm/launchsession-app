@@ -3,6 +3,7 @@ import { safeError, secretEquals } from '../src/server/apiGuards.js'
 import webpush from 'web-push'
 import { refuseIfReadOnly } from '../src/server/orgLock.js'
 import { birthdayEmail, canWishNow, cleanNote, hasParentEmail, hasParentPhone, londonToday, nextBirthday } from '../src/lib/birthdayEmail.js'
+import { birthdayAlreadyError, claimBirthdayChannel } from '../src/server/birthdayMessages.js'
 import { handleWhatsapp } from '../src/lib/whatsappCloud.js'
 import { DEFAULT_SUPPORT_INBOX, cleanSupportMessage, supportEmail } from '../src/lib/supportMessage.js'
 import { sendPublicEnquiry } from '../src/server/publicEnquiry.js'
@@ -897,21 +898,21 @@ export default async function handler(req, res) {
         return res.status(400).json({ error: 'Birthday emails can be sent in the week of the birthday.' })
       }
 
-      // Claim first. The unique (child_id, birthday_year) is what stops a
-      // double-tap or a second member of staff sending the family two.
-      const { data: claim, error: claimErr } = await adminClient.from('birthday_emails').insert({
-        org_id: profile.org_id, child_id: child.id, birthday_year: birthday.year, birthday_date: birthday.date,
-        channel: 'email', status: 'sending', sent_by: user.id, sent_by_name: profile.full_name || null,
-      }).select('id').single()
-      if (claimErr) {
-        if (claimErr.code === '23505') {
-          const { data: prior } = await adminClient.from('birthday_emails')
-            .select('channel, status, sent_at, sent_by_name').eq('child_id', child.id).eq('birthday_year', birthday.year).maybeSingle()
-          return res.status(409).json({ error: 'A birthday message has already gone to this family.', already: true, ...(prior || {}) })
-        }
-        console.error('send-form-email(birthday_email): claim failed', claimErr.message)
+      // Claim the email channel first. The unique
+      // (child_id, birthday_year, channel) stops a double-tap or a second
+      // member of staff sending two emails, while leaving WhatsApp free.
+      const claimResult = await claimBirthdayChannel(adminClient, {
+        orgId: profile.org_id, childId: child.id, birthday, channel: 'email', status: 'sending',
+        sentBy: user.id, sentByName: profile.full_name || null,
+      })
+      if (claimResult.already) {
+        return res.status(409).json({ error: birthdayAlreadyError('email'), already: true, ...(claimResult.prior || {}) })
+      }
+      if (claimResult.error) {
+        console.error('send-form-email(birthday_email): claim failed', claimResult.error.message)
         return res.status(500).json({ error: 'Birthday emails are not set up yet.' })
       }
+      const claim = claimResult.claim
 
       const { data: org } = await adminClient.from('organisations')
         .select('name, primary_color, logo_url, email_logo_url, branding_enabled, email_sender_name, email_footer_text, contact_email')
@@ -960,9 +961,9 @@ export default async function handler(req, res) {
       // Records that a staff member opened WhatsApp with the birthday
       // message typed. Nothing is sent from here — the wa.me link opens on
       // their phone and they press send — so the row is 'shared', the same
-      // honest state Broadcast uses, never 'sent'. Claiming the row first
-      // is what stops a second member of staff wishing the same family
-      // twice, by either channel.
+      // honest state Broadcast uses, never 'sent'. The WhatsApp claim is
+      // independent of email: either channel may be used, or both, but a
+      // second member of staff cannot record the same WhatsApp twice.
       if (await refuseIfReadOnly(res, adminClient, profile.org_id, user.id)) return
       const childId = String(req.body.child_id || '')
       if (!/^[0-9a-f-]{36}$/i.test(childId)) return res.status(400).json({ error: 'Missing child_id' })
@@ -994,17 +995,15 @@ export default async function handler(req, res) {
       }
 
       const sharedAt = new Date().toISOString()
-      const { error: claimErr } = await adminClient.from('birthday_emails').insert({
-        org_id: profile.org_id, child_id: child.id, birthday_year: birthday.year, birthday_date: birthday.date,
-        channel: 'whatsapp', status: 'shared', sent_at: sharedAt, sent_by: user.id, sent_by_name: profile.full_name || null,
+      const claimResult = await claimBirthdayChannel(adminClient, {
+        orgId: profile.org_id, childId: child.id, birthday, channel: 'whatsapp', status: 'shared', sentAt: sharedAt,
+        sentBy: user.id, sentByName: profile.full_name || null,
       })
-      if (claimErr) {
-        if (claimErr.code === '23505') {
-          const { data: prior } = await adminClient.from('birthday_emails')
-            .select('channel, status, sent_at, sent_by_name').eq('child_id', child.id).eq('birthday_year', birthday.year).maybeSingle()
-          return res.status(409).json({ error: 'A birthday message has already gone to this family.', already: true, ...(prior || {}) })
-        }
-        console.error('send-form-email(birthday_whatsapp): claim failed', claimErr.message)
+      if (claimResult.already) {
+        return res.status(409).json({ error: birthdayAlreadyError('whatsapp'), already: true, ...(claimResult.prior || {}) })
+      }
+      if (claimResult.error) {
+        console.error('send-form-email(birthday_whatsapp): claim failed', claimResult.error.message)
         return res.status(500).json({ error: 'Birthday messages are not set up yet.' })
       }
       return res.status(200).json({ success: true, channel: 'whatsapp', status: 'shared', sent_at: sharedAt, sent_by_name: profile.full_name || null })
