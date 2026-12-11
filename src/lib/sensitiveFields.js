@@ -90,7 +90,8 @@ export const CHILD_MASKED_COLUMNS = {
 }
 
 // The private details kept off user_profiles (member_private_details).
-export const MEMBER_PRIVATE_FIELDS = ['date_of_birth', 'address', 'postcode', 'medical_conditions', 'dietary_requirements',
+export const MEMBER_PRIVATE_FIELDS = ['home_town', 'occupation', 'referral_source', 'referral_detail', 'volunteer_motivation',
+  'date_of_birth', 'address', 'postcode', 'medical_conditions', 'dietary_requirements',
   'emergency_contact_name', 'emergency_contact_phone', 'emergency_contact_relationship', 'dbs_number', 'application_notes']
 
 /** Merge member_private_details rows onto profiles (by user_id); rows the caller can't read simply aren't there. */

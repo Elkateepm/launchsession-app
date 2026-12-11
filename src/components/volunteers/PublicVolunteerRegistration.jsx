@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react'
 import { supabase } from '../../lib/supabase'
 import { jurisdictionFor, localiseVetting } from '../../lib/jurisdiction'
+import { VolunteerDetailFields } from './VolunteerDetails'
+import { detailRows, detailValues } from '../../lib/volunteerDetails'
 import Icon from '../../lib/icons'
 
 const ORG_SLUG = window.location.pathname.split('/register-volunteer/')[1]?.split('/').filter(Boolean)[0]
@@ -31,7 +33,7 @@ export default function PublicVolunteerRegistration() {
   const [error, setError] = useState('')
   const [form, setForm] = useState({
     first_name: '', last_name: '', date_of_birth: '', email: '', phone: '',
-    address: '', postcode: '',
+    ...detailValues(),
     emergency_contact_name: '', emergency_contact_phone: '',
     skills: [], availability: [],
     dbs_number: '', dbs_expiry: '', notes: '',
@@ -67,7 +69,7 @@ export default function PublicVolunteerRegistration() {
       p_skills: form.skills.length ? form.skills : null, p_availability: form.availability.length ? form.availability : null,
       p_dbs_number: form.dbs_number || null, p_dbs_expiry: form.dbs_expiry || null,
       p_notes: form.notes || null,
-      p_address: form.address.trim() || null, p_postcode: form.postcode.trim() || null,
+      ...Object.fromEntries(Object.entries(detailValues(form)).map(([key, v]) => ['p_' + key, v.trim() || null])),
     })
     if (err) {
       setSubmitting(false)
@@ -146,8 +148,14 @@ export default function PublicVolunteerRegistration() {
             <Field><label style={label}>Phone</label><input type="tel" style={inp} value={form.phone} onChange={e => set('phone', e.target.value)} /></Field>
             <Field><label style={label}>Email</label><input type="email" style={inp} value={form.email} onChange={e => set('email', e.target.value)} /></Field>
             <div style={{ fontSize: 11.5, color: 'var(--text-faint)', marginBottom: 14 }}>Please provide at least a phone number or email so we can reach you.</div>
-            <Field><label style={label} htmlFor="vol-address">Home address</label><textarea id="vol-address" autoComplete="street-address" rows={2} style={{ ...inp, resize: 'vertical' }} value={form.address} onChange={e => set('address', e.target.value)} placeholder="House number, street, town" /></Field>
-            <Field><label style={label} htmlFor="vol-postcode">Postcode</label><input id="vol-postcode" autoComplete="postal-code" style={{ ...inp, maxWidth: 200, textTransform: 'uppercase' }} value={form.postcode} onChange={e => set('postcode', e.target.value)} /></Field>
+          </div>
+        )}
+
+        {step === 1 && (
+          <div style={section}>
+            <div style={sectionTitle}>A little more about you</div>
+            <p style={{ fontSize: 13, lineHeight: 1.5, margin: '0 0 18px', color: 'var(--text3)' }}>These questions are optional. If you join, you can review your answers in your volunteer profile.</p>
+            <VolunteerDetailFields value={form} set={set} />
           </div>
         )}
 
@@ -208,14 +216,14 @@ export default function PublicVolunteerRegistration() {
               ['Name', `${form.first_name} ${form.last_name}`.trim()],
               ['Date of birth', form.date_of_birth],
               ['Contact', [form.phone, form.email].filter(Boolean).join(' · ')],
-              ['Address', [form.address.trim(), form.postcode.trim().toUpperCase()].filter(Boolean).join(', ')],
+              ...detailRows(form, true),
               ['Emergency contact', form.emergency_contact_name],
               ['Skills', form.skills.join(', ') || 'None selected'],
               ['Availability', form.availability.join(', ') || 'None selected'],
               [vet.number, form.dbs_number || 'Not provided'],
             ].map(([k, v]) => v ? (
               <div key={k} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '7px 0', borderBottom: '1px solid var(--border-soft)', fontSize: 13 }}>
-                <span style={{ color: 'var(--text3)' }}>{k}</span><span style={{ fontWeight: 700, color: 'var(--text)', textAlign: 'right' }}>{v}</span>
+                <span style={{ color: 'var(--text3)' }}>{k}</span><span style={{ fontWeight: 700, color: 'var(--text)', textAlign: 'right', overflowWrap: 'anywhere', whiteSpace: 'pre-line' }}>{v}</span>
               </div>
             ) : null)}
             {error && <div style={{ marginTop: 14, color: 'var(--danger-text)', fontSize: 12.5, fontWeight: 600 }}>{error}</div>}

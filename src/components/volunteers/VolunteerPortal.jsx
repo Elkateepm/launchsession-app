@@ -4,7 +4,9 @@ import { useSafeguardingPolicy } from '../policies/useSafeguardingPolicy'
 import { openPolicy } from '../../lib/policies'
 import { motion, AnimatePresence } from 'framer-motion'
 import { supabase } from '../../lib/supabase'
-import { withPrivate, saveProfileAndPrivate } from '../../lib/memberPrivate'
+import { withPrivate, savePrivateDetails, splitPrivate } from '../../lib/memberPrivate'
+import { detailValues, changedDetails } from '../../lib/volunteerDetails'
+import { VolunteerDetailFields } from './VolunteerDetails'
 import { requestPasswordReset } from '../../lib/passwordReset'
 import { useRealtimeTable } from '../../lib/useRealtimeTable'
 import { useCoalescedReload } from '../../lib/coalescedReload'
@@ -81,7 +83,8 @@ function ProgressBar({ step, total, color }) {
 }
 
 // ─── ONBOARDING WIZARD ───────────────────────────────────────────────────────
-function OnboardingWizard({ user, org, onComplete }) {
+export function OnboardingWizard({ user, org, profile, onComplete }) {
+  const [saveError, setSaveError] = useState('')
   const vet = useVetting()
   const [step, setStep] = useState(0)
   // The safeguarding policy they agree to can be opened right where they tick it.
@@ -89,26 +92,31 @@ function OnboardingWizard({ user, org, onComplete }) {
   const [saving, setSaving] = useState(false)
   const [photoUploading, setPhotoUploading] = useState(false)
   const [photoUrl, setPhotoUrl] = useState(null)
-  const [photoPath, setPhotoPath] = useState(null)
+  const [photoPath, setPhotoPath] = useState(profile.photo_url || null)
   const photoRef = useRef(null)
   const brand = orgBrand(org)
   const primary = brand.ink
   const TOTAL = 12
 
-  const [f, setF] = useState({
-    first_name:'', last_name:'', preferred_name:'', phone:'', date_of_birth:'',
-    emergency_contact_name:'', emergency_contact_relationship:'', emergency_contact_phone:'',
-    postcode:'', address:'', city:'',
-    availability:{ days:[], times:[] },
-    interests:[], experience:[], volunteered_before:null,
-    qualifications:[],
-    age_groups:[], group_size:'',
-    medical_conditions:'', accessibility_requirements:'', dietary_requirements:'', languages:'',
-    preferred_contact:'Email',
+  const names = (profile.full_name || '').trim().split(/\s+/)
+  const [f, setF] = useState(() => ({
+    first_name: profile.first_name || names[0], last_name: profile.last_name || names.slice(1).join(' '),
+    preferred_name: profile.preferred_name || '', phone: profile.phone || '', date_of_birth: profile.date_of_birth || '',
+    emergency_contact_name: profile.emergency_contact_name || '',
+    emergency_contact_relationship: profile.emergency_contact_relationship || '',
+    emergency_contact_phone: profile.emergency_contact_phone || '',
+    ...detailValues(profile),
+    availability: { days: profile.availability?.days || [], times: profile.availability?.times || [] },
+    interests: profile.interests || [], experience: profile.experience || [], volunteered_before: profile.volunteered_before ?? null,
+    qualifications: profile.qualifications || [],
+    age_groups: profile.age_groups || [], group_size: profile.group_size || '',
+    medical_conditions: profile.medical_conditions || '', accessibility_requirements: profile.accessibility_requirements || '',
+    dietary_requirements: profile.dietary_requirements || '', languages: (profile.languages || []).join(', '),
+    preferred_contact: profile.preferred_contact || 'Email',
     notification_prefs:{ session_reminders:true, new_opportunities:true, announcements:true, mentoring_updates:true },
     agreements:{ volunteer_agreement:false, safeguarding_policy:false, privacy_policy:false, photo_consent:false },
     signature:'',
-  })
+  }))
 
   const set = (k,v) => setF(p => ({...p,[k]:v}))
   const tog = (k,v) => setF(p => ({...p,[k]: p[k].includes(v)?p[k].filter(x=>x!==v):[...p[k],v]}))
@@ -135,16 +143,18 @@ function OnboardingWizard({ user, org, onComplete }) {
   async function finish() {
     setSaving(true)
     const full_name = `${f.first_name} ${f.last_name}`.trim()
-    // Private details go to member_private_details (see lib/memberPrivate).
-    await saveProfileAndPrivate(user.id, {
+    setSaveError('')
+    const { profile: publicFields, privateRow } = splitPrivate({
       first_name: f.first_name, last_name: f.last_name, full_name,
       preferred_name: f.preferred_name, phone: f.phone, date_of_birth: f.date_of_birth||null,
       photo_url: photoPath || null,
       emergency_contact_name: f.emergency_contact_name,
       emergency_contact_relationship: f.emergency_contact_relationship,
       emergency_contact_phone: f.emergency_contact_phone,
-      address: f.address, city: f.city, postcode: f.postcode,
-      availability: f.availability, interests: f.interests, skills: f.interests,
+      ...changedDetails(profile, f),
+      ...(f.availability.days.length || f.availability.times.length || profile.availability?.days
+        ? { availability: { ...(Array.isArray(profile.availability) ? {} : profile.availability), ...f.availability } } : {}),
+      interests: f.interests, skills: [...new Set([...(profile.skills || []), ...f.interests])],
       experience: f.experience, volunteered_before: f.volunteered_before,
       qualifications: f.qualifications, age_groups: f.age_groups, group_size: f.group_size,
       medical_conditions: f.medical_conditions, accessibility_requirements: f.accessibility_requirements,
@@ -154,8 +164,21 @@ function OnboardingWizard({ user, org, onComplete }) {
       agreements: f.agreements, signature: f.signature, signed_at: new Date().toISOString(),
       profile_setup_complete: true, onboarding_step: 12,
     })
-    setSaving(false)
-    onComplete()
+    // Completing the profile takes the volunteer out of this wizard. Save
+    // the private answers first so a failed write can be retried here.
+    try {
+      const patch = Object.fromEntries(Object.entries(privateRow).filter(([key, v]) => (profile[key] || null) !== v))
+      const { error } = await savePrivateDetails(user.id, patch)
+      if (error) throw error
+      const result = await supabase.from('user_profiles').update(publicFields)
+        .eq('id', user.id).eq('org_id', org.id).select('id').single()
+      if (result.error) throw result.error
+      onComplete()
+    } catch {
+      setSaveError('We could not save your profile. Your answers are still here. Please try again.')
+    } finally {
+      setSaving(false)
+    }
   }
 
   const steps = [
@@ -207,16 +230,12 @@ function OnboardingWizard({ user, org, onComplete }) {
       <button onClick={()=>setStep(3)} disabled={!f.emergency_contact_name.trim()||!f.emergency_contact_phone.trim()} style={s.btn(primary)}>Continue <Icon name="→" /></button>
     </div>,
 
-    // 3: Address
     <div key={3} style={s.body}>
-      <div style={{ fontSize:18, fontWeight:900, color:'var(--text)', marginBottom:4 }}>Your Address</div>
-      <div style={{ fontSize:13, color: 'var(--text3)', marginBottom:20 }}>Useful for trips and emergencies</div>
-      <label style={s.label}>Postcode</label>
-      <input style={s.inp} value={f.postcode} onChange={e=>set('postcode',e.target.value)} placeholder="SW1A 1AA" />
-      <label style={s.label}>Address</label>
-      <input style={s.inp} value={f.address} onChange={e=>set('address',e.target.value)} placeholder="123 High Street" />
-      <label style={s.label}>City</label>
-      <input style={s.inp} value={f.city} onChange={e=>set('city',e.target.value)} placeholder="London" />
+      <p style={{ fontSize: 14, color: 'var(--text3)', lineHeight: 1.5, margin: '0 0 20px' }}>
+        Check anything already filled in and add what you’d like to share with {org.name}.
+        Everything here is optional. You can update it later under Me.
+      </p>
+      <div style={{ marginBottom: 18 }}><VolunteerDetailFields value={f} set={set} /></div>
       <button onClick={()=>setStep(4)} style={s.btn(primary)}>Continue <Icon name="→" /></button>
     </div>,
 
@@ -346,6 +365,7 @@ function OnboardingWizard({ user, org, onComplete }) {
       <label style={s.label}>Electronic signature</label>
       <input style={s.inp} value={f.signature} onChange={e=>set('signature',e.target.value)} placeholder="Type your full name to sign" />
       <div style={{ fontSize:12, color: 'var(--text-faint)', marginBottom:14 }}>Date: {new Date().toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'})}</div>
+      {saveError && <p role="alert" style={{ color: 'var(--danger-text)' }}>{saveError}</p>}
       <button onClick={finish} disabled={saving||!f.agreements.volunteer_agreement||!f.agreements.safeguarding_policy||!f.agreements.privacy_policy||!f.signature.trim()} style={s.btn(primary)}>{saving?'Saving...':'Complete setup →'}</button>
     </div>,
   ]
@@ -375,7 +395,7 @@ function OnboardingWizard({ user, org, onComplete }) {
           </div>
           {step > 0 && <motion.button whileTap={{ scale:0.95 }} onClick={()=>setStep(s=>s-1)} style={s.back}><Icon name="←" /> Back</motion.button>}
           <div style={{ fontSize:20, fontWeight:900, position:'relative', zIndex:1 }}>
-            {['Welcome','About You','Emergency Contact','Your Address','Availability','Interests','Experience','Qualifications','Preferences','Health','Communication','Agreements'][step]}
+            {['Welcome','About You','Emergency Contact','Address & background','Availability','Interests','Experience','Qualifications','Preferences','Health','Communication','Agreements'][step]}
           </div>
           {step > 0 && <ProgressBar step={step} total={TOTAL - 1} color={primary} />}
         </div>
@@ -480,7 +500,7 @@ export default function VolunteerPortal() {
     </div>
   )
 
-  if(view==='onboarding') return <OnboardingWizard user={authUser} org={org} onComplete={()=>{ validateAndLoad() }} />
+  if(view==='onboarding') return <OnboardingWizard key={authUser.id} profile={profile} user={authUser} org={org} onComplete={()=>{ validateAndLoad() }} />
 
   if(view==='pending') return (
     <div style={s.wrap(brand)}>

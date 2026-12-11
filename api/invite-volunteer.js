@@ -2,6 +2,7 @@ import { deliverInvite, sendInviteEmail, InviteReceiptError } from '../src/serve
 import { createClient } from '@supabase/supabase-js'
 import { safeError } from '../src/server/apiGuards.js'
 import { canChooseInviteAccess, cleanInviteAccess, cleanPresetLabel, applyInviteAccess } from '../src/server/inviteAccess.js'
+import { cleanDetails, detailLimits } from '../src/lib/volunteerDetails.js'
 import { refuseIfReadOnly } from '../src/server/orgLock.js'
 
 // Where an invited volunteer lands to choose a password. Only this app's own
@@ -13,46 +14,6 @@ export function volunteerAcceptUrl(origin, requested) {
     if (r && ok(r.origin) && r.pathname === '/volunteer/accept-invite') return `${r.origin}/volunteer/accept-invite`
   } catch (_e) { /* fall through */ }
   return `${ok(origin) ? origin : 'https://app.launchsession.co.uk'}/volunteer/accept-invite`
-}
-
-// A volunteer the organisation already had on record (volunteer_applications,
-// status 'approved' or 'pending') has just been given an account. Mark the
-// record accepted and pointing at the account, and copy what they told the
-// organisation onto the profile -- only into fields still empty, so nothing
-// the person typed themselves is overwritten. Never fatal: the invite has
-// already gone out, and the list also hides anyone whose email has an account.
-export async function linkVolunteerRecord(adminClient, { applicationId, orgId, userId, reviewerId }) {
-  if (!applicationId || !userId) return false
-  try {
-    const { data: app } = await adminClient.from('volunteer_applications')
-      .select('id, org_id, status, phone, dob, emergency_contact_name, emergency_contact_phone, skills')
-      .eq('id', applicationId).maybeSingle()
-    if (!app || app.org_id !== orgId || !['approved', 'pending'].includes(app.status)) return false
-    const { data: profile } = await adminClient.from('user_profiles')
-      .select('org_id, role, phone, date_of_birth, emergency_contact_name, emergency_contact_phone, skills')
-      .eq('id', userId).maybeSingle()
-    if (!profile || profile.org_id !== orgId || profile.role !== 'volunteer') return false
-    // Date of birth and emergency contacts are kept in member_private_details,
-    // never on the profile row; read them there so nothing typed is overwritten.
-    const { data: kept } = await adminClient.from('member_private_details')
-      .select('date_of_birth, emergency_contact_name, emergency_contact_phone')
-      .eq('user_id', userId).maybeSingle()
-    if (kept) for (const key of ['date_of_birth', 'emergency_contact_name', 'emergency_contact_phone']) profile[key] = profile[key] || kept[key]
-    const fill = {}
-    if (!profile.phone && app.phone) fill.phone = app.phone
-    if (!profile.date_of_birth && app.dob) fill.date_of_birth = app.dob
-    if (!profile.emergency_contact_name && app.emergency_contact_name) fill.emergency_contact_name = app.emergency_contact_name
-    if (!profile.emergency_contact_phone && app.emergency_contact_phone) fill.emergency_contact_phone = app.emergency_contact_phone
-    if (!(profile.skills || []).length && (app.skills || []).length) fill.skills = app.skills
-    if (Object.keys(fill).length) await adminClient.from('user_profiles').update(fill).eq('id', userId)
-    await adminClient.from('volunteer_applications').update({
-      status: 'accepted', resulting_volunteer_id: userId, reviewed_by: reviewerId || null, reviewed_at: new Date().toISOString(),
-    }).eq('id', app.id).eq('org_id', orgId)
-    return true
-  } catch (err) {
-    console.error('invite-volunteer: linking the volunteer record failed (non-fatal)', err)
-    return false
-  }
 }
 
 export default async function handler(req, res) {
@@ -188,6 +149,51 @@ export default async function handler(req, res) {
       return res.status(403).json({ error: `Your role can't invite someone as ${inviteRole}` })
     }
 
+    // Check access with the sender's JWT before creating an account or
+    // copying any private details with the service client.
+    const supplied = req.body.volunteer_details
+    const attach = inviteRole === 'volunteer' && (application_id || supplied)
+    let details = {}
+    if (attach) {
+      const scoped = createClient(REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_ANON_KEY, {
+        global: { headers: { Authorization: 'Bearer ' + token } },
+      })
+      const { data: levels } = await scoped.rpc('my_module_access')
+      if (levels?.personal_details !== 'edit' || levels?.volunteers !== 'edit') {
+        return res.status(403).json({ error: 'You need permission to edit volunteers and personal details to include this information.' })
+      }
+      if (application_id) {
+        const { data: application } = await scoped.from('volunteer_applications')
+          .select('email, status').eq('org_id', org_id).eq('id', application_id).maybeSingle()
+        if (!application || !['pending', 'approved'].includes(application.status)) {
+          return res.status(409).json({ error: 'This application is no longer available. Refresh the volunteer list.' })
+        }
+        const original = application.email?.trim().toLowerCase()
+        if (original && original !== cleanEmail) {
+          return res.status(409).json({ error: 'The email must match the application before private details can be shared.' })
+        }
+      } else {
+        if (typeof supplied !== 'object' || Array.isArray(supplied) || Object.entries(supplied).some(([key, value]) =>
+          !Object.hasOwn(detailLimits, key) || typeof value !== 'string' || value.length > detailLimits[key])) {
+          return res.status(400).json({ error: 'Check the volunteer details and try again.' })
+        }
+        details = cleanDetails(supplied)
+      }
+    }
+    const saveInviteProfile = (userId, status) => {
+      // Save the profile and link together. A failed copy must leave the
+      // application available to retry, rather than hiding it behind an account.
+      if (attach) return adminClient.rpc('attach_volunteer_details', {
+        p_org_id: org_id, p_user_id: userId, p_reviewer_id: user.id,
+        p_email: cleanEmail, p_name: fullName, p_status: status,
+        p_application_id: application_id || null, p_details: details,
+      })
+      return adminClient.from('user_profiles').upsert({
+        id: userId, email: cleanEmail, full_name: fullName, org_id, role: inviteRole, status,
+        ...(status === 'pending_invite' ? { invite_email_status: null } : {}),
+      }, { onConflict: 'id' })
+    }
+
     // What they will be able to open, if an admin chose it while inviting a
     // manager or staff member. Anyone else's choice is ignored, not refused:
     // the invite still goes out with the role's own access.
@@ -266,21 +272,11 @@ export default async function handler(req, res) {
 
     // ── Existing user: reassign to this org/role and notify, regardless of role ──
     if (existingUserId && !existingUserNeverSignedIn) {
-      const { error: reassignErr } = await adminClient.from('user_profiles').upsert({
-        id: existingUserId,
-        email: cleanEmail,
-        full_name: fullName,
-        org_id,
-        role: inviteRole,
-        status: 'active',
-      }, { onConflict: 'id' })
-
+      const { error: reassignErr } = await saveInviteProfile(existingUserId, 'active')
       if (reassignErr) {
-        console.error('invite-volunteer: existing-user profile update failed', reassignErr)
-        return safeError(res, 500, 'Failed to update existing user profile', reassignErr, 'invite-volunteer')
+        return safeError(res, 500, 'Failed to update existing user profile', { code: reassignErr.code }, 'invite-volunteer')
       }
 
-      if (inviteRole === 'volunteer') await linkVolunteerRecord(adminClient, { applicationId: application_id, orgId: org_id, userId: existingUserId, reviewerId: user.id })
       if (chosenAccess) {
         const accessErr = await applyInviteAccess(adminClient, { orgId: org_id, userId: existingUserId, access: chosenAccess, actorId: user.id })
         if (accessErr) console.error('invite-volunteer: applying chosen access failed (non-fatal)', accessErr)
@@ -326,20 +322,10 @@ export default async function handler(req, res) {
         return res.status(400).json({ error: error?.message || 'Could not create the invite link' })
       }
 
-      const { error: profileErr } = await adminClient.from('user_profiles').upsert({
-        id: link.user.id,
-        email: cleanEmail,
-        full_name: fullName,
-        org_id,
-        role: inviteRole,
-        status: 'pending_invite',
-        invite_email_status: null,
-      }, { onConflict: 'id' })
+      const { error: profileErr } = await saveInviteProfile(link.user.id, 'pending_invite')
       if (profileErr) {
-        console.error('invite-volunteer: user_profiles upsert failed', profileErr)
-        return safeError(res, 500, 'Could not save the invite', profileErr, 'invite-volunteer')
+        return safeError(res, 500, 'Could not save the invite. No email was sent.', { code: profileErr.code }, 'invite-volunteer')
       }
-      await linkVolunteerRecord(adminClient, { applicationId: application_id, orgId: org_id, userId: link.user.id, reviewerId: user.id })
 
       const orgData = await fetchOrgData()
       const sent = await deliverInvite(adminClient, org_id, 'user_profiles', link.user.id, {
