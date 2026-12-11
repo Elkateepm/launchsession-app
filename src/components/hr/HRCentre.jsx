@@ -7,6 +7,8 @@ import MemberAccess from './MemberAccess'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import Icon from '../../lib/icons'
 import JoinLinkPanel from '../team/JoinLinkPanel'
+import { VolunteerInviteDetails } from '../volunteers/VolunteerDetails'
+import { detailValues } from '../../lib/volunteerDetails'
 import { INVITABLE, ROLE_NAMES, canManageTeam, sendTeamInvite } from '../team/teamJoin'
 import InviteAccessChoice from '../settings/access/InviteAccessChoice'
 import { useVetting, localiseVetting } from '../../lib/jurisdiction'
@@ -787,6 +789,7 @@ export function InviteStaffModal({ org, primary, onClose, onSent, inviterRole = 
   const [firstName, setFirstName] = useState('')
   const [lastName, setLastName] = useState('')
   const [email, setEmail] = useState('')
+  const [volunteerDetails, setVolunteerDetails] = useState(detailValues)
   const [role, setRole] = useState(roles.includes('staff') ? 'staff' : roles[0] || 'volunteer')
   // What they will be able to open: the role's own access unless an admin
   // picks something else for a manager or staff member.
@@ -824,7 +827,7 @@ export function InviteStaffModal({ org, primary, onClose, onSent, inviterRole = 
     }
 
     try {
-      const result = await sendTeamInvite({ org, email: clean, name: fullName, role, accessChoice: choosingAccess ? accessChoice : 'role' })
+      const result = await sendTeamInvite({ org, email: clean, name: fullName, role, volunteerDetails, accessChoice: choosingAccess ? accessChoice : 'role' })
       setSent(inviteReceipt(result, clean))
     } catch (err) {
       setError(err.message || 'Could not send the invite.')
@@ -860,7 +863,7 @@ export function InviteStaffModal({ org, primary, onClose, onSent, inviterRole = 
             <div style={{ display: 'flex', gap: 10 }}>
               {/* Inviting a whole team is several of these in a row. Keeps the
                   role, since the next person is usually the same kind. */}
-              <button onClick={() => { setSent(false); setFirstName(''); setLastName(''); setEmail('') }} style={{
+              <button onClick={() => { setSent(false); setFirstName(''); setLastName(''); setEmail(''); setVolunteerDetails(detailValues()) }} style={{
                 flex: 1, padding: '13px', borderRadius: 12, border: '1px solid var(--border)',
                 background: 'var(--surface)', color: 'var(--text2)', fontSize: 14, fontWeight: 700,
                 cursor: 'pointer', fontFamily: 'inherit',
@@ -914,12 +917,13 @@ export function InviteStaffModal({ org, primary, onClose, onSent, inviterRole = 
               </div>
               <div>
                 <label htmlFor={`${fieldId}-role`} style={label}>ROLE</label>
-                <select id={`${fieldId}-role`} value={role} onChange={e => setRole(e.target.value)} style={input}>
+                <select id={`${fieldId}-role`} value={role} onChange={e => { setRole(e.target.value); setVolunteerDetails(detailValues()) }} style={input}>
                   {roles.map(r => <option key={r} value={r}>{ROLE_NAMES[r]}</option>)}
                 </select>
                 {ROLE_HELP[role] && <div style={{ fontSize: 12.5, color: 'var(--text3)', marginTop: 6, lineHeight: 1.5 }}>{ROLE_HELP[role]}</div>}
               </div>
 
+              {role === 'volunteer' && <VolunteerInviteDetails value={volunteerDetails} onChange={setVolunteerDetails} disabled={busy} />}
               {choosingAccess && <InviteAccessChoice role={role} value={accessChoice} onChange={setAccessChoice} name={`${fieldId}-access`} />}
 
               {error && (

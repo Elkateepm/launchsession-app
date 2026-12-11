@@ -3,6 +3,8 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { supabase } from '../../lib/supabase'
 import { teamMinutes, isVolunteerRow, signedInMonth } from '../../lib/volunteerHours'
 import { Card, SectionTitle, Badge, Avatar, CountUp, daysUntil, statusStyle, inputStyle, btnBrand, btnGhost, glass, PURPLE, PAGE_BG } from './vh_shared'
+import { VolunteerInviteDetails } from './VolunteerDetails'
+import { inviteDetailBody, detailValues } from '../../lib/volunteerDetails'
 import VolunteerDirectory from './VolunteerDirectory'
 import VolunteersApplications from './VolunteersApplications'
 import VolunteersCoverage from './VolunteersCoverage'
@@ -84,6 +86,7 @@ export default function VolunteersMain({ org, autoOpenInvite, addToSession }) {
   const [showQR, setShowQR] = useState(false)
   const [showSignUpQR, setShowSignUpQR] = useState(false)
   const [application, setApplication] = useState(null)
+  const [inviteDetails, setInviteDetails] = useState(detailValues)
   const [inviteEmail, setInviteEmail] = useState('')
   const [inviteName, setInviteName] = useState('')
   const [inviting, setInviting] = useState(false)
@@ -161,6 +164,7 @@ export default function VolunteersMain({ org, autoOpenInvite, addToSession }) {
 
   function approvePublicApplication(app) {
     setApplication(app)
+    setInviteDetails(detailValues())
     setInviteMsg('')
     setInviteName(`${app.first_name} ${app.last_name || ''}`.trim())
     setInviteEmail(app.email || '')
@@ -236,12 +240,13 @@ export default function VolunteersMain({ org, autoOpenInvite, addToSession }) {
     if (inviting || !confirmInvite(org, { email: inviteEmail, name: inviteName, role: 'volunteer' })) return false
     setInviting(true); setInviteMsg('')
     try {
-      const result = await callInviteApi({ email: inviteEmail.trim().toLowerCase(), name: inviteName.trim() || inviteEmail.split('@')[0], org_id: org.id, org_slug: org.slug, redirect_to: portalUrl, role: 'volunteer' })
-      if (application) {
-        const { error } = await supabase.from('volunteer_applications').update({ status: 'accepted' }).eq('id', application.id).eq('org_id', org.id)
-        if (error) throw new Error('The account was added but the application could not be updated. Check it before resending.')
-        setApplication(null)
-      }
+      const result = await callInviteApi({
+        email: inviteEmail.trim().toLowerCase(), name: inviteName.trim() || inviteEmail.split('@')[0],
+        org_id: org.id, org_slug: org.slug, redirect_to: portalUrl, role: 'volunteer',
+        ...(application ? { application_id: application.id } : inviteDetailBody(inviteDetails)),
+      })
+      setApplication(null)
+      setInviteDetails(detailValues())
       setInviteMsg(inviteReceipt(result, inviteEmail.trim()))
       setInviteEmail(''); setInviteName('')
       await loadAll(true)
@@ -322,7 +327,7 @@ export default function VolunteersMain({ org, autoOpenInvite, addToSession }) {
         subtitle="Invite your volunteers, keep them in the loop and make sure every session is covered."
         label="Today" detail={todaySessions.length === 0 ? 'No sessions running' : needCoverToday > 0 ? `${needCoverToday} of ${todaySessions.length} need cover` : `${todaySessions.length} session${todaySessions.length === 1 ? '' : 's'}, all covered`}
         actions={<>
-          <button onClick={() => { setApplication(null); setInviteEmail(''); setInviteName(''); setInviteMsg(''); setShowInviteModal(true) }} style={{ ...onHero.main, flex: isMobile ? '1 1 100%' : undefined }}>+ Invite a volunteer</button>
+          <button onClick={() => { setApplication(null); setInviteDetails(detailValues()); setInviteEmail(''); setInviteName(''); setInviteMsg(''); setShowInviteModal(true) }} style={{ ...onHero.main, flex: isMobile ? '1 1 100%' : undefined }}>+ Invite a volunteer</button>
           <button onClick={() => setShowBroadcastModal(true)} style={{ ...onHero.quiet, flex: isMobile ? 1 : undefined }}><Icon name="📢" /> Message volunteers</button>
           <div style={{ position: 'relative', display: 'flex', flex: isMobile ? 1 : undefined }}>
             <button aria-expanded={shareOpen} onClick={() => setShareOpen(v => !v)} style={{ ...onHero.quiet, width: '100%' }}><Icon name="🔗" /> Share the portal</button>
@@ -554,7 +559,7 @@ export default function VolunteersMain({ org, autoOpenInvite, addToSession }) {
           {tab === 'directory' && (<>
             <VolunteersToInvite org={org} people={toInvite} invited={invited} onChanged={() => loadAll(true)} personalLocked={personalLocked} />
             <VolunteerDirectory org={org} volunteers={volunteers} sessionStaff={sessionStaff} sessions={sessions}
-              training={training} recognition={recognition} onMessageVolunteer={openComposerFor} onDataChange={loadAll} personalLocked={personalLocked} />
+              training={training} recognition={recognition} onMessageVolunteer={openComposerFor} onDataChange={() => loadAll(true)} personalLocked={personalLocked} />
           </>)}
           {tab === 'applications' && personalLocked && (
             <AskAdminLock title="Volunteer applications are personal details" style={{ marginBottom: 16 }}>{lockMessage({ details: true })}</AskAdminLock>
@@ -603,19 +608,22 @@ export default function VolunteersMain({ org, autoOpenInvite, addToSession }) {
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => { if (!inviting) setShowInviteModal(false) }}
             style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
             <motion.div initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} onClick={e => e.stopPropagation()}
-              style={{ background: 'var(--surface)', borderRadius: 20, padding: 28, width: '100%', maxWidth: 420, boxShadow: '0 20px 60px rgba(0,0,0,0.2)' }}>
+              style={{ background: 'var(--surface)', borderRadius: 20, padding: 28, width: '100%', maxWidth: 480, boxSizing: 'border-box', maxHeight: 'calc(100dvh - 40px)', overflowY: 'auto', boxShadow: '0 20px 60px rgba(0,0,0,0.2)' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
                 <div style={{ fontSize: 16, fontWeight: 800, color: 'var(--text)' }}>Invite a volunteer</div>
                 <button onClick={() => { if (!inviting) setShowInviteModal(false) }} style={{ background: 'none', border: 'none', fontSize: 20, cursor: 'pointer', color: 'var(--text-faint)' }}>×</button>
               </div>
               <form onSubmit={async e => { const ok = await handleInvite(e); if (ok) setTimeout(() => setShowInviteModal(false), 1800) }}>
                 <div style={{ marginBottom: 14 }}>
-                  <label style={{ fontSize: 12, fontWeight: 600, color: 'var(--text3)', display: 'block', marginBottom: 5 }}>Full name (optional)</label>
-                  <input disabled={inviting} value={inviteName} onChange={e => setInviteName(e.target.value)} placeholder="Jane Smith" style={inputStyle} />
+                  <label htmlFor="vol-invite-name" style={{ fontSize: 12, fontWeight: 600, color: 'var(--text3)', display: 'block', marginBottom: 5 }}>Full name (optional)</label>
+                  <input id="vol-invite-name" disabled={inviting} value={inviteName} onChange={e => setInviteName(e.target.value)} placeholder="Jane Smith" style={inputStyle} />
                 </div>
                 <div style={{ marginBottom: 18 }}>
-                  <label style={{ fontSize: 12, fontWeight: 600, color: 'var(--text3)', display: 'block', marginBottom: 5 }}>Email address</label>
-                  <input type="email" disabled={inviting} value={inviteEmail} onChange={e => setInviteEmail(e.target.value)} placeholder="jane@email.com" required style={inputStyle} />
+                  <label htmlFor="vol-invite-email" style={{ fontSize: 12, fontWeight: 600, color: 'var(--text3)', display: 'block', marginBottom: 5 }}>Email address</label>
+                  <input id="vol-invite-email" type="email" disabled={inviting} readOnly={!!application?.email?.trim()} value={inviteEmail} onChange={e => setInviteEmail(e.target.value)} placeholder="jane@email.com" required style={inputStyle} />
+                </div>
+                <div style={{ marginBottom: 16 }}>
+                  <VolunteerInviteDetails application={application} disabled={inviting} value={inviteDetails} onChange={setInviteDetails} />
                 </div>
                 {inviteMsg && (
                   <div style={{
