@@ -10,6 +10,7 @@ import { sendPublicEnquiry } from '../src/server/publicEnquiry.js'
 import { sendDetailsChecks } from '../src/server/detailsCheckSend.js'
 import { BULK_MAX } from '../src/lib/detailsCheck.js'
 import { donationReceiptEmail, thankYouEmail, declarationRequestEmail } from '../src/lib/fundraisingEmail.js'
+import { buildNotificationUrl, isUuid } from '../src/server/notificationUrl.js'
 
 
 // Server-generated notification copy — the frontend only ever sends an
@@ -22,7 +23,7 @@ const EVENT_TEMPLATES = {
   SAFEGUARDING_ACTION_REQUIRED: { title: 'Action required', body: 'A safeguarding item requires your attention in LaunchSession.', category: 'safeguarding', priority: 'critical', url: '/?tab=safeguarding' },
   NEW_MESSAGE:                  { title: 'New message', body: 'You have a new message in LaunchSession.', category: 'messaging', priority: 'normal', url: '/?tab=messaging' },
   SESSION_STARTING_SOON:        { title: 'Session starting soon', body: "A session you're assigned to starts in 30 minutes.", category: 'sessions', priority: 'high', url: '/?tab=registers' },
-  SESSION_CANCELLED:            { title: 'Session cancelled', body: 'A session you were assigned to has been cancelled.', category: 'sessions', priority: 'high', url: '/?tab=sessions' },
+  SESSION_CANCELLED:            { title: 'Session cancelled', body: 'A session you were assigned to has been cancelled.', category: 'sessions', priority: 'high', url: '/?tab=planner' },
   REGISTER_INCOMPLETE:          { title: 'Register needs attention', body: 'A session has ended with attendance still unresolved.', category: 'registers', priority: 'high', url: '/?tab=registers' },
   REGISTER_LEFT_OPEN:          { title: 'Register still open', body: "A session ended a while ago but its register hasn't been closed yet.", category: 'registers', priority: 'high', url: '/?tab=registers' },
   VOLUNTEER_COVER_REQUIRED:     { title: 'Volunteer cover needed', body: 'A session needs more volunteer cover.', category: 'volunteers', priority: 'normal', url: '/?tab=volunteers' },
@@ -33,7 +34,7 @@ const EVENT_TEMPLATES = {
   RESOURCE_BOOKING_UPDATE:      { title: 'Resource booking update', body: 'A resource booking has been approved or changed.', category: 'resources', priority: 'low', url: '/?tab=resources' },
   REFLECTION_DUE:                { title: 'Reflection due', body: 'A session is ready for its reflection to be written up.', category: 'reflections', priority: 'low', url: '/?tab=registers' },
   INVITATION_ACCEPTED:          { title: 'Invitation accepted', body: 'Someone has accepted your invitation.', category: 'volunteers', priority: 'low', url: '/?tab=volunteers' },
-  STAFF_ADDED_TO_SESSION:       { title: 'Added to a session', body: "You've been added to a session.", category: 'sessions', priority: 'normal', url: '/?tab=sessions' },
+  STAFF_ADDED_TO_SESSION:       { title: 'Added to a session', body: "You've been added to a session.", category: 'sessions', priority: 'normal', url: '/?tab=registers' },
   SESSION_CREATED:              { title: 'New session created', body: 'A new session has been created.', category: 'sessions', priority: 'normal', url: '/?tab=registers' },
   SESSION_EDITED:                { title: 'Session updated', body: 'A session you\u2019re assigned to has been updated.', category: 'sessions', priority: 'normal', url: '/?tab=registers' },
   SECURITY_ALERT:                { title: 'Security alert', body: 'A security-related event needs your attention.', category: 'security', priority: 'critical', url: '/?tab=settings' },
@@ -298,6 +299,7 @@ export default async function handler(req, res) {
 
       if (session_id) {
         // Session-scoped events: SESSION_CREATED, SESSION_EDITED, REFLECTION_DUE.
+        if (!isUuid(session_id)) return res.status(400).json({ error: 'Invalid session_id' })
         const { data: sessionRow, error: sessionErr } = await adminClient.from('sessions').select('id, org_id, title, lead_staff_id').eq('id', session_id).maybeSingle()
         if (sessionErr || !sessionRow) return res.status(404).json({ error: 'Session not found' })
         orgId = sessionRow.org_id
@@ -306,14 +308,14 @@ export default async function handler(req, res) {
           // Only the lead needs to write the reflection — not the whole team.
           recipientIds = [sessionRow.lead_staff_id].filter(Boolean)
           notifBody = `The session "${sessionRow.title}" is ready for its reflection to be written up.`
-          notifUrl = `/?tab=registers&session=${sessionRow.id}`
+          notifUrl = buildNotificationUrl(template.url, event_type, { sessionId: sessionRow.id })
         } else {
           const { data: staffRows } = await adminClient.from('session_staff').select('user_id').eq('session_id', session_id).not('user_id', 'is', null)
           // Never notify whoever just made the change about their own action.
           recipientIds = [sessionRow.lead_staff_id, ...(staffRows || []).map(r => r.user_id)].filter(id => id && id !== actor_user_id)
           const verb = event_type === 'SESSION_CREATED' ? 'created' : 'updated'
           notifBody = `"${sessionRow.title}" has been ${verb}.`
-          notifUrl = `/?tab=registers&session=${sessionRow.id}`
+          notifUrl = buildNotificationUrl(template.url, event_type, { sessionId: sessionRow.id })
         }
       } else if (bodyOrgId && Array.isArray(recipient_ids)) {
         // Org-wide events with no single session to hang off, e.g. SECURITY_ALERT.
@@ -406,7 +408,7 @@ export default async function handler(req, res) {
           category: startingSoonTemplate.category,
           title: startingSoonTemplate.title,
           body: `"${session.title}" starts in 30 minutes.`,
-          url: `/?tab=registers&session=${session.id}`,
+          url: buildNotificationUrl(startingSoonTemplate.url, 'SESSION_STARTING_SOON', { sessionId: session.id }),
           priority: startingSoonTemplate.priority,
           recipientIds,
         })
@@ -475,7 +477,7 @@ export default async function handler(req, res) {
           category: openTemplate.category,
           title: openTemplate.title,
           body: `"${session.title}" ended at ${String(session.end_time).slice(0, 5)} but its register is still open.${autoCloseOrgs.has(session.org_id) ? " If nobody closes it, it will close itself overnight without changing anyone's marks." : ''}`,
-          url: `/?tab=registers&session=${session.id}`,
+          url: buildNotificationUrl(openTemplate.url, 'REGISTER_LEFT_OPEN', { sessionId: session.id }),
           priority: openTemplate.priority,
           recipientIds,
         })
@@ -607,7 +609,7 @@ export default async function handler(req, res) {
           category: vcTemplate.category,
           title: vcTemplate.title,
           body: `"${session.title}" has ${count || 0}/${session.volunteer_limit} volunteers signed up and starts soon.`,
-          url: `/?tab=registers&session=${session.id}`,
+          url: buildNotificationUrl('/?tab=registers', 'VOLUNTEER_COVER_REQUIRED', { sessionId: session.id }),
           priority: vcTemplate.priority,
           recipientIds,
         })
@@ -1108,18 +1110,18 @@ export default async function handler(req, res) {
         if (requested.length === 0) return res.status(400).json({ error: 'Missing target_user_ids' })
         const { data: members } = await adminClient.from('user_profiles').select('id').eq('org_id', profile.org_id).in('id', requested)
         recipientIds = (members || []).map(m => m.id).filter(id => id !== user.id)
-        if (thread_id) notifUrl = `/?tab=messaging&thread=${thread_id}`
+        notifUrl = buildNotificationUrl(template.url, event_type, { threadId: thread_id })
       } else if (event_type === 'STAFF_ADDED_TO_SESSION') {
         const requested = Array.isArray(target_user_ids) ? target_user_ids.slice(0, 200) : []
         if (requested.length === 0) return res.status(400).json({ error: 'Missing target_user_ids' })
         // Re-filter by org — a client can't push a colleague from another org this way.
         const { data: members } = await adminClient.from('user_profiles').select('id').eq('org_id', profile.org_id).in('id', requested)
         recipientIds = (members || []).map(m => m.id)
-        if (session_id) {
+        if (isUuid(session_id)) {
           const { data: sessionRow } = await adminClient.from('sessions').select('id, title').eq('id', session_id).eq('org_id', profile.org_id).maybeSingle()
           if (sessionRow) {
             notifBody = `You've been added to "${sessionRow.title}".`
-            notifUrl = `/?tab=registers&session=${sessionRow.id}`
+            notifUrl = buildNotificationUrl(template.url, event_type, { sessionId: sessionRow.id })
           }
         }
       }

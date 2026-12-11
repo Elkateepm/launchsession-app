@@ -14,7 +14,7 @@ const DEFAULT_BADGE = '/favicon.png'
 // Bump on every change to this file. The versioned cache name is what makes
 // activate() purge the previous shell: with a fixed name, stale entries from
 // retired deploys lingered for ever and could be served after a release.
-const SW_VERSION = '2026-12-11.1'
+const SW_VERSION = '2026-12-11.2'
 const SHELL_CACHE = `ls-shell-${SW_VERSION}`
 
 // Deliberately no skipWaiting() on install. A new worker waits until the
@@ -123,17 +123,27 @@ self.addEventListener('notificationclick', (event) => {
 
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
-      // Focus an existing LaunchSession tab if one is open, and navigate it.
+      // Focus an existing LaunchSession tab if one is open. The tap is
+      // handed to the app as a message so it can open the associated page
+      // in place — navigate() would reload the whole app (and is ignored
+      // by some iOS PWA builds), losing whatever register was open. Only
+      // when the message cannot be posted at all do we fall back to
+      // navigating the window.
       for (const client of clientList) {
         try {
           const clientUrl = new URL(client.url)
-          if (clientUrl.origin === self.location.origin && 'focus' in client) {
-            client.postMessage({ type: 'PUSH_NOTIFICATION_CLICK', url: targetUrl })
-            if ('navigate' in client) {
-              client.navigate(targetUrl).catch(() => {})
-            }
-            return client.focus()
+          if (clientUrl.origin !== self.location.origin || !('focus' in client)) continue
+          let posted = false
+          if ('postMessage' in client) {
+            try {
+              client.postMessage({ type: 'PUSH_NOTIFICATION_CLICK', url: targetUrl })
+              posted = true
+            } catch (e) {}
           }
+          if (!posted && 'navigate' in client) {
+            client.navigate(targetUrl).catch(() => {})
+          }
+          return client.focus()
         } catch (e) {}
       }
       // No LaunchSession window open — open a new one.
