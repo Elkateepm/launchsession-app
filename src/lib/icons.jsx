@@ -51,7 +51,7 @@ const ICONS = {
   insights: ChartColumn, reports: TrendingUp, impact: Sprout, fundraising: PoundSterling,
   // Operations
   operations: Wrench, payments: CreditCard, resources: CalendarDays, events: Plane,
-  messaging: MessageSquare, gallery: ImageIcon, hr: Briefcase, parents: UsersRound,
+  messaging: MessageSquare, messageslog: Scroll, gallery: ImageIcon, hr: Briefcase, parents: UsersRound,
   templates: Files, policies: BookOpen,
   // Chrome
   home: Home, today: Zap, settings: Settings, branding: Palette,
