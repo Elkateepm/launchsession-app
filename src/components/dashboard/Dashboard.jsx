@@ -46,6 +46,7 @@ import ResourceCentre from '../resources/ResourceCentre'
 import MobileBottomNav from './mobilenav/MobileBottomNav'
 import { ClipboardIcon } from './mobilenav/icons'
 import { focusRows, focusWords, registerTarget } from './mobilenav/launchFocus'
+import { parseDeepLink, hasEntityParams, resolveDeepLinkTab, decideSessionOpen } from '../../lib/deepLink'
 import {
   dockDestinations, moreSections, itemLabel, badgeCount, totalBadges,
 } from './mobilenav/mobileNav'
@@ -456,7 +457,9 @@ export default function Dashboard({ session, org }) {
   //
   // 'team' used to alias to 'hr'. It is a screen of its own again -- account
   // approvals, roles and module access -- so the alias is gone.
-  const TAB_ALIASES = { case_management: 'safeguarding' }
+  // 'sessions' was the planner's name in older notification urls; stored
+  // bell rows still carry it, so it aliases rather than landing blank.
+  const TAB_ALIASES = { case_management: 'safeguarding', sessions: 'planner' }
 
   // Which module governs each tab, for the per-member access layer. Tabs
   // absent from this map are ungoverned (Home, Today, Settings, Branding,
@@ -545,6 +548,100 @@ export default function Dashboard({ session, org }) {
     persistTab(t)
     if (isTablet && !keepNavOpen) setTabletNavOpen(false)
   }
+
+  // ── Deep links ──────────────────────────────────────────────────────────
+  // One applier for every way a notification can be opened: a push tap
+  // (service-worker message below), a cold start on a notification url
+  // (mount effect), and a bell click. Before this, the service worker
+  // posted PUSH_NOTIFICATION_CLICK to nobody and relied on navigate(), and
+  // ?session= was never read — taps landed on the tab, not the record.
+  const writeDeepLinkParams = (link, tabKey) => {
+    try {
+      const params = new URLSearchParams(window.location.search)
+      if (tabKey) params.set('tab', tabKey)
+      // Entity params describe exactly where this link lands; stale ones
+      // from an earlier link would reopen the wrong record on refresh.
+      const setOrDelete = (key, value) => { if (value) params.set(key, value); else params.delete(key) }
+      setOrDelete('session', link.sessionId)
+      setOrDelete('register', link.registerId)
+      setOrDelete('thread', link.threadId)
+      setOrDelete('sub', link.sub)
+      setOrDelete('section', link.section)
+      window.history.replaceState(null, '', `${window.location.pathname}?${params.toString()}`)
+    } catch (e) { /* best-effort, as persistTab */ }
+  }
+
+  // Org-scoped on purpose: a foreign org's session id (or a deleted one)
+  // finds nothing here and the link degrades to the tab — never another
+  // organisation's register.
+  const fetchOrgSession = async (id) => {
+    if (!org?.id || !id) return null
+    try {
+      const { data } = await supabase.from('sessions').select('id, closed_at, status')
+        .eq('id', id).eq('org_id', org.id).maybeSingle()
+      return data || null
+    } catch (e) { return null }
+  }
+
+  const applyDeepLink = async (urlString) => {
+    const link = parseDeepLink(urlString)
+    const resolved = resolveDeepLinkTab(link)
+    const tabKey = resolved ? (TAB_ALIASES[resolved] || resolved) : null
+    if (!tabKey && !hasEntityParams(link)) return
+    writeDeepLinkParams(link, tabKey)
+
+    if (link.registerId) {
+      const row = await fetchOrgSession(link.registerId)
+      handleSetTab('registers')
+      if (row) openPastRegister(link.registerId, backLabelFor('registers'))
+      return
+    }
+    if (link.sessionId) {
+      const row = await fetchOrgSession(link.sessionId)
+      if (!row) { handleSetTab(tabKey || 'registers'); return }
+      if (tabKey === 'planner') { handleSetTab('planner', { viewSessionId: link.sessionId }); return }
+      if (tabKey === 'volunteers') { handleSetTab('volunteers', { addToSessionId: link.sessionId }); return }
+      handleSetTab('registers')
+      if (decideSessionOpen(row) === 'past') openPastRegister(link.sessionId, backLabelFor('registers'))
+      else if (hasModule('registers') && moduleLevel('registers') === 'edit') setRegisterSheetId(link.sessionId)
+      return
+    }
+    if (link.sub === 'requests') { handleSetTab('children', { openRegistrationRequests: true }); return }
+    if (link.threadId) { handleSetTab('messaging', { initialThreadId: link.threadId }); return }
+    if (tabKey === 'safeguarding' && link.sub) { handleSetTab('safeguarding', { subTab: link.sub }); return }
+    if (link.section && tabKey) { handleSetTab(tabKey, { section: link.section }); return }
+    if (tabKey) handleSetTab(tabKey)
+  }
+
+  // The service-worker listener is registered once; the ref keeps it
+  // calling the current render's applier (current tab, org, permissions).
+  const applyDeepLinkRef = React.useRef(null)
+  applyDeepLinkRef.current = applyDeepLink
+
+  React.useEffect(() => {
+    if (!('serviceWorker' in navigator)) return undefined
+    const onMessage = (event) => {
+      if (event.data?.type === 'PUSH_NOTIFICATION_CLICK' && event.data.url) {
+        applyDeepLinkRef.current?.(event.data.url)
+      }
+    }
+    navigator.serviceWorker.addEventListener('message', onMessage)
+    return () => navigator.serviceWorker.removeEventListener('message', onMessage)
+  }, [])
+
+  // Cold start on a notification url (the service worker's openWindow, or a
+  // shared link): the tab and register= params are restored by the state
+  // initialisers above; the record-level params are applied here, once the
+  // org is known so the session fetch can be org-scoped.
+  const deepLinkAppliedRef = React.useRef(false)
+  React.useEffect(() => {
+    if (deepLinkAppliedRef.current || !org?.id) return
+    const link = parseDeepLink(window.location.href)
+    if (hasEntityParams(link)) {
+      deepLinkAppliedRef.current = true
+      applyDeepLinkRef.current?.(window.location.href)
+    }
+  }, [org?.id])
 
   // Radial dial: press-and-slide-to-select gesture. Started from the FAB's onPointerDown;
   // tracked here via window listeners so the finger can move anywhere on screen while held.
@@ -1143,7 +1240,7 @@ export default function Dashboard({ session, org }) {
               userId={session?.user?.id} userProfile={userProfile} userName={userName}
               avatar={userProfile?.photo_url ? <SignedImg bucket="staff-photos" src={userProfile.photo_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : null}
               onAvatarClick={() => setShowProfile(true)}
-              bell={<NotificationBell userId={session?.user?.id} orgId={org?.id} primary={primary} onNavigate={handleSetTab} />}
+              bell={<NotificationBell userId={session?.user?.id} orgId={org?.id} primary={primary} onNavigate={handleSetTab} onDeepLink={applyDeepLink} />}
               search={headerSearch} onPick={pickHeaderResult}
             />
           )}
@@ -1459,7 +1556,7 @@ export default function Dashboard({ session, org }) {
         <RegisterSheet key={registerSheetId} sessionId={registerSheetId} org={org}
           authUserId={session?.user?.id} userRole={userProfile?.role} onNavigate={handleSetTab}
           onClosedRegister={id => openPastRegister(id, backLabelFor(tab))}
-          onClose={() => { setRegisterSheetId(null); bumpSessions(); setRegistersKey(k => k + 1) }} />
+          onClose={() => { setRegisterSheetId(null); try { const params = new URLSearchParams(window.location.search); params.delete('session'); window.history.replaceState(null, '', `${window.location.pathname}?${params.toString()}`) } catch (e) {} bumpSessions(); setRegistersKey(k => k + 1) }} />
       )}
       {pastRegister && hasModule('registers') && moduleLevel('registers') === 'edit' && (
         <PastRegisterPage key={pastRegister.id} sessionId={pastRegister.id} org={org}
