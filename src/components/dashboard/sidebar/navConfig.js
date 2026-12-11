@@ -87,6 +87,9 @@ export const NAV_GROUPS = [
     icon: 'operations',
     items: [
       { id: 'messaging', label: 'Messaging', icon: 'messaging', tab: 'messaging', moduleKey: 'messaging' },
+      // Read-only audit view of everything sent to families (Broadcasts and
+      // birthday wishes). Same purchase as Messaging, so the same moduleKey.
+      { id: 'messages_log', label: 'Messages log', icon: 'messageslog', tab: 'messages_log', moduleKey: 'messaging' },
       // Events & Trips is deliberately absent. An event or trip is a session
       // carrying an event session_type, so it already shows up in Sessions and
       // in Calendar -- the dedicated page was a third view of the same rows.
