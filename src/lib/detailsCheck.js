@@ -6,7 +6,7 @@
 // The family's answers never change a record by themselves. "Nothing has
 // changed" counts as checked straight away; any change waits for staff to
 // accept or dismiss it (public.apply_details_check). See the migration
-// 20261210220000_details_check.sql for why.
+// 20261211090000_details_check.sql for why.
 
 export const LINK_DAYS = 30
 export const YEAR_MS = 365 * 86400000

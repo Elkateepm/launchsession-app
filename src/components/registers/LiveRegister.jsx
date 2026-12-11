@@ -24,6 +24,9 @@ import { useScrollFade } from '../../hooks/useScrollFade'
 import SessionRiskRow from '../riskassessments/SessionRiskRow'
 import { useModuleAccess } from '../../context/ModuleAccessContext'
 import { displayTitle } from '../../lib/sessionForm'
+import BroadcastSheet from '../sessions/broadcast/BroadcastSheet'
+import { makeHasModule } from '../../lib/moduleAccess'
+import { canSendBroadcast } from '../../lib/sessionBroadcast'
 
 const COLLECTION_TYPES = [
   { key: 'approved_adult', label: 'Approved adult' },
@@ -119,6 +122,12 @@ export default function LiveRegister({ session: initialSession, org, authUserId,
   const [signOutChild, setSignOutChild] = useState(null)
   const [absentChild, setAbsentChild] = useState(null)
   const [showWalkIn, setShowWalkIn] = useState(false)
+  const [showBroadcast, setShowBroadcast] = useState(false)
+  const canBroadcast = canSendBroadcast({
+    role: userRole,
+    hasMessagingModule: makeHasModule(org)('messaging'),
+    messagingLevel: accessLevels?.messaging || 'edit',
+  })
   const [showClosure, setShowClosure] = useState(false)
   const [showNotes, setShowNotes] = useState(false)
   const [toast, setToast] = useState(null)
@@ -527,6 +536,7 @@ export default function LiveRegister({ session: initialSession, org, authUserId,
       {(search || groupFilter !== 'all') && <button style={ghostBtn} onClick={() => { setSearch(''); setGroupFilter('all') }}>Clear filters</button>}
       {/* A walk-in makes a new young person's record, which stays with staff. */}
       {!isVolunteerView && <button onClick={() => setShowWalkIn(true)} style={ghostBtn}>+ Walk-in</button>}
+      {canBroadcast && <button onClick={() => setShowBroadcast(true)} style={ghostBtn}>📣 Broadcast</button>}
       {/* On a phone the tab strip scrolls and Team sits at its far end. */}
       {isMobile && <button onClick={() => { setTab('team'); setSearch('') }} aria-pressed={tab === 'team'} style={ghostBtn}>👥 Team {signedInStaffCount}/{staffRows.length}</button>}
       <button onClick={() => setShowNotes(true)} style={ghostBtn}>📝 Notes {notes.length > 0 && <span style={{ color: 'var(--violet-text)' }}>({notes.length})</span>}</button>
@@ -653,6 +663,9 @@ export default function LiveRegister({ session: initialSession, org, authUserId,
       )}
       {showWalkIn && (
         <WalkInModal org={org} session={session} allChildren={children.filter(child => child.active !== false)} onClose={() => setShowWalkIn(false)} onDone={() => { setShowWalkIn(false); load() }} onSignIn={handleSignIn} />
+      )}
+      {showBroadcast && canBroadcast && (
+        <BroadcastSheet org={org} session={session} onClose={() => setShowBroadcast(false)} />
       )}
       {showNotes && (
         <NotesPanel notes={notes} onClose={() => setShowNotes(false)} onAdd={handleAddNote} onRaiseSafeguarding={handleRaiseSafeguardingConcern} children={children} />

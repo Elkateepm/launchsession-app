@@ -49,6 +49,31 @@ export function canWishNow(dob, today) {
   return !!b && b.daysAway < SEND_WINDOW_DAYS
 }
 
+/**
+ * Birthday sends are claimed independently by channel: using email must not
+ * block WhatsApp, or the other way round, because a family may be easier to
+ * reach on either one. The database unique key mirrors this shape.
+ */
+export function birthdaySendKey(childId, year, channel = 'email') {
+  return `${childId}:${year}:${channel || 'email'}`
+}
+
+export function indexBirthdaySends(rows) {
+  const map = {}
+  for (const row of rows || []) {
+    if (!row?.child_id || !row?.birthday_year) continue
+    map[birthdaySendKey(row.child_id, row.birthday_year, row.channel || 'email')] = row
+  }
+  return map
+}
+
+export function birthdayChannelStates(sends, childId, year) {
+  return {
+    email: sends?.[birthdaySendKey(childId, year, 'email')] || null,
+    whatsapp: sends?.[birthdaySendKey(childId, year, 'whatsapp')] || null,
+  }
+}
+
 /** "1st", "2nd", "11th", "17th", "22nd". */
 export function ordinal(n) {
   const v = n % 100
@@ -73,6 +98,67 @@ export function cleanNote(note) {
 /** True when the parent address on file looks like an email address. */
 export function hasParentEmail(person) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(person?.parent_email || '').trim())
+}
+
+/**
+ * A phone number as WhatsApp needs it: country code then number, digits
+ * only, no plus. UK mobiles (07…) gain the 44; numbers already carrying a
+ * country code (+44…, 0044…, +1…) keep it. Anything else — a UK landline,
+ * a short code, free text — returns null, because a WhatsApp button that
+ * opens a dead chat is worse than no button.
+ */
+export function normaliseWhatsAppNumber(phone) {
+  const raw = String(phone || '').trim()
+  if (!raw) return null
+  const international = raw.startsWith('+') || raw.startsWith('00')
+  let digits = raw.replace(/\D/g, '')
+  if (raw.startsWith('00')) digits = digits.slice(2)
+  if (!international) {
+    // A bare UK number: only mobiles can receive WhatsApp.
+    if (!/^07\d{9}$/.test(digits)) return null
+    return `44${digits.slice(1)}`
+  }
+  if (digits.length < 10 || digits.length > 15 || digits.startsWith('0')) return null
+  // A UK number written internationally must still be a mobile.
+  if (digits.startsWith('44') && !/^447\d{9}$/.test(digits)) return null
+  return digits
+}
+
+/** True when the parent phone on file can receive a WhatsApp message. */
+export function hasParentPhone(person) {
+  return normaliseWhatsAppNumber(person?.parent_phone) !== null
+}
+
+/** The wa.me link that opens a chat with the message already typed. */
+export function whatsAppUrl(phone, text) {
+  const number = normaliseWhatsAppNumber(phone)
+  if (!number) return null
+  return `https://wa.me/${number}?text=${encodeURIComponent(String(text || ''))}`
+}
+
+function weekdayWords(b) {
+  if (!b || b.isToday) return 'today'
+  if (b.daysAway === 1) return 'tomorrow'
+  return `on ${new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'long' }).format(new Date(`${b.date}T00:00:00Z`))}`
+}
+
+/**
+ * The WhatsApp birthday message: the email's words, shortened for a chat.
+ * Name, age and day only — the same facts the email carries, nothing else
+ * about the young person ever goes into a message.
+ */
+export function birthdayWhatsApp({ child, orgName, today }) {
+  const name = firstWord(child?.first_name) || 'your young person'
+  const org = String(orgName || '').trim() || 'us'
+  const b = nextBirthday(child?.date_of_birth, today)
+  const parent = firstWord(child?.parent_name)
+  const hello = parent ? `Hi ${parent}, it's ${org} 🎂` : `Hello! It's ${org} 🎂`
+  const when = weekdayWords(b)
+  const turns = b ? `${name} turns ${b.age} ${when}` : `${name} has a birthday ${when}`
+  const wish = b && !b.isToday
+    ? `sending a very happy birthday ahead of the big day from all of us!`
+    : `wishing ${name} a very happy birthday from all of us!`
+  return `${hello} ${turns} — ${wish} Please pass on our best wishes. We hope ${name} has a brilliant day.`
 }
 
 export function esc(v) {

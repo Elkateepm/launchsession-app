@@ -1,6 +1,9 @@
 import { createClient } from '@supabase/supabase-js'
 import { refuseIfReadOnly, orgIsReadOnly } from '../src/server/orgLock.js'
+import { secretEquals, userScopedClient, isActiveProfile, moduleCanEdit, safeError } from '../src/server/apiGuards.js'
 import { renderBlocks } from '../src/lib/newsletterRender.js'
+import { sendSessionBroadcast, retrySessionBroadcast } from '../src/server/sessionBroadcast.js'
+import { attachUnsubscribeTokens } from '../src/server/unsubscribeTokens.js'
 
 // This route serves two senders, not one.
 //
@@ -122,7 +125,7 @@ async function sendNewsletter(adminClient, nl, profile, { testTo, retryFailed } 
         p_manual_emails: nl.manual_emails || [],
         p_excluded_emails: nl.excluded_emails || [],
       })
-    if (resolveErr) return { status: 500, body: { error: 'Could not work out the audience: ' + resolveErr.message } }
+    if (resolveErr) { console.error('newsletter: audience resolve failed', resolveErr); return { status: 500, body: { error: 'Could not work out the audience' } } }
 
     // Suppressed addresses are resolved and then dropped here rather than being
     // filtered out in SQL, so the composer can show "3 people have unsubscribed"
@@ -149,7 +152,7 @@ async function sendNewsletter(adminClient, nl, profile, { testTo, retryFailed } 
         .upsert(audience.map(a => ({
           newsletter_id: nl.id, org_id: nl.org_id, email: a.email, first_name: a.first_name,
         })), { onConflict: 'newsletter_id,email', ignoreDuplicates: true })
-      if (seedErr) return { status: 500, body: { error: 'Could not prepare recipients: ' + seedErr.message } }
+      if (seedErr) { console.error('newsletter: recipient seed failed', seedErr); return { status: 500, body: { error: 'Could not prepare recipients' } } }
     }
 
     const { count: seeded } = await adminClient.from('newsletter_recipients')
@@ -160,7 +163,7 @@ async function sendNewsletter(adminClient, nl, profile, { testTo, retryFailed } 
 
   const { data: claimed, error: claimErr } = await adminClient
     .rpc('claim_newsletter_recipients', { p_newsletter_id: nl.id, p_limit: 500 })
-  if (claimErr) return { status: 500, body: { error: 'Could not claim recipients: ' + claimErr.message } }
+  if (claimErr) { console.error('newsletter: recipient claim failed', claimErr); return { status: 500, body: { error: 'Could not claim recipients' } } }
 
   if (!claimed || claimed.length === 0) {
     const t = await recipientTotals(adminClient, nl.id)
@@ -170,13 +173,14 @@ async function sendNewsletter(adminClient, nl, profile, { testTo, retryFailed } 
     return { status: 200, body: { success: true, sent: 0, failed: 0, already: true, remaining: t.pending } }
   }
 
+  const withTokens = await attachUnsubscribeTokens(adminClient, 'newsletter_recipients', claimed)
   let results = []
   try {
     const { data: fnResult, error: fnError } = await adminClient.functions.invoke('send-volunteer-broadcast', {
       body: {
-        // id travels through so the edge function can build a per-person
-        // unsubscribe link rather than a shared mailto nobody reads.
-        recipients: claimed.map(c => ({ id: c.id, email: c.email, first_name: c.first_name })),
+        // An opaque per-person unsubscribe token (only its hash is
+        // stored) rather than a shared mailto nobody reads.
+        recipients: withTokens.map(c => ({ unsub_token: c.unsub_token, email: c.email, first_name: c.first_name })),
         app_url: process.env.PUBLIC_APP_URL || 'https://app.launchsession.co.uk',
         subject: nl.subject,
         preheader: nl.preheader || '',
@@ -315,7 +319,7 @@ export default async function handler(req, res) {
     // secret instead, so it is dispatched before the token check.
     if ((req.body || {}).type === 'scheduled_newsletters') {
       const { DB_EVENT_SECRET } = process.env
-      if (!DB_EVENT_SECRET || req.headers['x-db-event-secret'] !== DB_EVENT_SECRET) return res.status(401).json({ error: 'Unauthorized' })
+      if (!DB_EVENT_SECRET || !secretEquals(req.headers['x-db-event-secret'], DB_EVENT_SECRET)) return res.status(401).json({ error: 'Unauthorized' })
       const adminClient = createClient(REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_SERVICE_KEY)
       return res.status(200).json(await handleScheduled(adminClient))
     }
@@ -331,9 +335,16 @@ export default async function handler(req, res) {
     // Newsletter branch. Auth is resolved below in exactly the same way, so
     // this is dispatched after the profile lookup rather than here.
     const isNewsletter = !!(req.body || {}).newsletterId
+    // Session broadcasts branch in here too, for the same function-cap
+    // reason: POST { type: 'session_broadcast', sessionId, audience,
+    // addedKeys, subject, body, channel }.
+    const isSessionBroadcast = (req.body || {}).type === 'session_broadcast'
+    // Retrying a session broadcast's failed recipients branches in here
+    // too: POST { type: 'session_broadcast_retry', broadcastId }.
+    const isSessionBroadcastRetry = (req.body || {}).type === 'session_broadcast_retry'
 
     const { org_id, channel, subject, body_html, audience, audience_label } = req.body || {}
-    if (!isNewsletter) {
+    if (!isNewsletter && !isSessionBroadcast && !isSessionBroadcastRetry) {
       if (!org_id || !body_html) return res.status(400).json({ error: 'Missing org_id or message body' })
       if (channel && !['email', 'portal', 'notes'].includes(channel)) {
         return res.status(400).json({ error: `Unsupported channel: ${channel}` })
@@ -343,16 +354,35 @@ export default async function handler(req, res) {
     const adminClient = createClient(REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_SERVICE_KEY)
 
     const { data: profile, error: profileErr } = await adminClient
-      .from('user_profiles').select('org_id, role, full_name, email, first_name').eq('id', user.id).single()
+      .from('user_profiles').select('org_id, role, status, full_name, email, first_name').eq('id', user.id).single()
     if (profileErr || !profile) return res.status(403).json({ error: 'No profile found for this user' })
+    // A pending or suspended profile can still hold a valid JWT (invites
+    // create the auth row early); role alone must not let it send mail.
+    if (!isActiveProfile(profile)) return res.status(403).json({ error: 'Your account is not active yet' })
     // Owners and managers rank above staff, who could already send; leaving
     // them out meant an owner adding volunteers to a session could not email them.
     if (!['owner', 'admin', 'manager', 'staff'].includes(profile.role)) return res.status(403).json({ error: 'Only staff, managers, admins or owners can send broadcasts' })
+    // The messaging module + edit level the UI enforces, checked with the
+    // caller's own JWT through the same predicate RLS uses. This route
+    // runs with the service key, so without this a view-only staff
+    // account could broadcast by calling the API directly.
+    const userClient = userScopedClient(REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_ANON_KEY, authHeader)
+    if (!await moduleCanEdit(userClient, 'messaging')) return res.status(403).json({ error: 'You do not have permission to send messages for this organisation' })
     // Broadcasts and newsletters are sent and logged with the service key,
     // which skips the database's read-only lock, so it is checked here.
     if (await refuseIfReadOnly(res, adminClient, profile.org_id, user.id)) return
 
     if (isNewsletter) return await handleNewsletter(req, res, { adminClient, profile })
+
+    if (isSessionBroadcast) {
+      const out = await sendSessionBroadcast(adminClient, profile, user.id, req.body || {})
+      return res.status(out.status).json(out.body)
+    }
+
+    if (isSessionBroadcastRetry) {
+      const out = await retrySessionBroadcast(adminClient, profile, user.id, req.body || {})
+      return res.status(out.status).json(out.body)
+    }
 
     if (profile.org_id !== org_id) return res.status(403).json({ error: 'You do not have access to this organisation' })
 
@@ -365,7 +395,7 @@ export default async function handler(req, res) {
     if (Array.isArray(filter.volunteer_ids) && filter.volunteer_ids.length) query = query.in('id', filter.volunteer_ids)
 
     const { data: recipients, error: recErr } = await query
-    if (recErr) return res.status(500).json({ error: 'Failed to resolve audience: ' + recErr.message })
+    if (recErr) return safeError(res, 500, 'Failed to resolve audience', recErr, 'send-volunteer-broadcast')
     if (!recipients || recipients.length === 0) return res.status(400).json({ error: 'No volunteers match this audience' })
 
     // Log the broadcast up front (portal/notes channels don't need external delivery)
@@ -380,7 +410,7 @@ export default async function handler(req, res) {
       sent_count: 0,
       failed_count: 0,
     }).select().single()
-    if (insertErr) return res.status(500).json({ error: 'Failed to log broadcast: ' + insertErr.message })
+    if (insertErr) return safeError(res, 500, 'Failed to log broadcast', insertErr, 'send-volunteer-broadcast')
 
     if (channel === 'portal' || channel === 'notes') {
       // No external delivery — the row itself is the record volunteers/staff will see
@@ -417,6 +447,6 @@ export default async function handler(req, res) {
     return res.status(200).json({ success: true, recipient_count: recipients.length, sent, failed })
   } catch (err) {
     console.error('send-volunteer-broadcast: unhandled exception', err)
-    return res.status(500).json({ error: 'Internal server error', detail: err?.message || String(err) })
+    return safeError(res, 500, 'Internal server error', err, 'send-volunteer-broadcast')
   }
 }

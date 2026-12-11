@@ -1,7 +1,9 @@
 import { createClient } from '@supabase/supabase-js'
+import { safeError, secretEquals } from '../src/server/apiGuards.js'
 import webpush from 'web-push'
 import { refuseIfReadOnly } from '../src/server/orgLock.js'
-import { birthdayEmail, canWishNow, cleanNote, hasParentEmail, londonToday, nextBirthday } from '../src/lib/birthdayEmail.js'
+import { birthdayEmail, canWishNow, cleanNote, hasParentEmail, hasParentPhone, londonToday, nextBirthday } from '../src/lib/birthdayEmail.js'
+import { birthdayAlreadyError, claimBirthdayChannel } from '../src/server/birthdayMessages.js'
 import { handleWhatsapp } from '../src/lib/whatsappCloud.js'
 import { DEFAULT_SUPPORT_INBOX, cleanSupportMessage, supportEmail } from '../src/lib/supportMessage.js'
 import { sendPublicEnquiry } from '../src/server/publicEnquiry.js'
@@ -168,7 +170,7 @@ export default async function handler(req, res) {
     if (req.body?.type === 'signup_invite_email') {
       const providedSecret = req.headers['x-db-event-secret']
       const { DB_EVENT_SECRET } = process.env
-      if (!DB_EVENT_SECRET || providedSecret !== DB_EVENT_SECRET) return res.status(401).json({ error: 'Unauthorized' })
+      if (!DB_EVENT_SECRET || !secretEquals(providedSecret, DB_EVENT_SECRET)) return res.status(401).json({ error: 'Unauthorized' })
 
       const { REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_SERVICE_KEY } = process.env
       if (!REACT_APP_SUPABASE_URL || !REACT_APP_SUPABASE_SERVICE_KEY) {
@@ -219,7 +221,7 @@ export default async function handler(req, res) {
     if (req.body?.type === 'trial_reminders') {
       const providedSecret = req.headers['x-db-event-secret']
       const { DB_EVENT_SECRET, REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_SERVICE_KEY } = process.env
-      if (!DB_EVENT_SECRET || providedSecret !== DB_EVENT_SECRET) return res.status(401).json({ error: 'Unauthorized' })
+      if (!DB_EVENT_SECRET || !secretEquals(providedSecret, DB_EVENT_SECRET)) return res.status(401).json({ error: 'Unauthorized' })
       if (!REACT_APP_SUPABASE_URL || !REACT_APP_SUPABASE_SERVICE_KEY) {
         console.error('send-form-email(trial_reminders): missing Supabase env vars')
         return res.status(500).json({ error: 'Server misconfiguration' })
@@ -237,7 +239,7 @@ export default async function handler(req, res) {
         const { data: due, error: dueErr } = await adminClient.rpc('orgs_due_trial_reminder', { p_kind: kind })
         if (dueErr) {
           console.error(`send-form-email(trial_reminders): failed to list ${kind}`, dueErr)
-          results.push({ kind, error: dueErr.message })
+          console.error('send-form-email(trial_reminders): due lookup failed', dueErr); results.push({ kind, error: 'lookup failed' })
           continue
         }
 
@@ -275,7 +277,7 @@ export default async function handler(req, res) {
     if (req.body?.type === 'db_event_push') {
       const providedSecret = req.headers['x-db-event-secret']
       const { DB_EVENT_SECRET, REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_SERVICE_KEY, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT } = process.env
-      if (!DB_EVENT_SECRET || providedSecret !== DB_EVENT_SECRET) return res.status(401).json({ error: 'Unauthorized' })
+      if (!DB_EVENT_SECRET || !secretEquals(providedSecret, DB_EVENT_SECRET)) return res.status(401).json({ error: 'Unauthorized' })
       if (!REACT_APP_SUPABASE_URL || !REACT_APP_SUPABASE_SERVICE_KEY) {
         console.error('send-form-email(db_event_push): missing Supabase env vars')
         return res.status(500).json({ error: 'Server misconfiguration: missing Supabase credentials' })
@@ -344,7 +346,7 @@ export default async function handler(req, res) {
     if (req.body?.type === 'cron_reminders') {
       const providedSecret = req.headers['x-cron-secret']
       const { CRON_SECRET, REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_SERVICE_KEY, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT } = process.env
-      if (!CRON_SECRET || providedSecret !== CRON_SECRET) return res.status(401).json({ error: 'Unauthorized' })
+      if (!CRON_SECRET || !secretEquals(providedSecret, CRON_SECRET)) return res.status(401).json({ error: 'Unauthorized' })
       if (!REACT_APP_SUPABASE_URL || !REACT_APP_SUPABASE_SERVICE_KEY) {
         console.error('send-form-email(cron_reminders): missing Supabase env vars')
         return res.status(500).json({ error: 'Server misconfiguration: missing Supabase credentials' })
@@ -963,21 +965,21 @@ export default async function handler(req, res) {
         return res.status(400).json({ error: 'Birthday emails can be sent in the week of the birthday.' })
       }
 
-      // Claim first. The unique (child_id, birthday_year) is what stops a
-      // double-tap or a second member of staff sending the family two.
-      const { data: claim, error: claimErr } = await adminClient.from('birthday_emails').insert({
-        org_id: profile.org_id, child_id: child.id, birthday_year: birthday.year, birthday_date: birthday.date,
-        status: 'sending', sent_by: user.id, sent_by_name: profile.full_name || null,
-      }).select('id').single()
-      if (claimErr) {
-        if (claimErr.code === '23505') {
-          const { data: prior } = await adminClient.from('birthday_emails')
-            .select('status, sent_at, sent_by_name').eq('child_id', child.id).eq('birthday_year', birthday.year).maybeSingle()
-          return res.status(409).json({ error: 'A birthday email has already gone to this family.', already: true, ...(prior || {}) })
-        }
-        console.error('send-form-email(birthday_email): claim failed', claimErr.message)
+      // Claim the email channel first. The unique
+      // (child_id, birthday_year, channel) stops a double-tap or a second
+      // member of staff sending two emails, while leaving WhatsApp free.
+      const claimResult = await claimBirthdayChannel(adminClient, {
+        orgId: profile.org_id, childId: child.id, birthday, channel: 'email', status: 'sending',
+        sentBy: user.id, sentByName: profile.full_name || null,
+      })
+      if (claimResult.already) {
+        return res.status(409).json({ error: birthdayAlreadyError('email'), already: true, ...(claimResult.prior || {}) })
+      }
+      if (claimResult.error) {
+        console.error('send-form-email(birthday_email): claim failed', claimResult.error.message)
         return res.status(500).json({ error: 'Birthday emails are not set up yet.' })
       }
+      const claim = claimResult.claim
 
       const { data: org } = await adminClient.from('organisations')
         .select('name, primary_color, logo_url, email_logo_url, branding_enabled, email_sender_name, email_footer_text, contact_email')
@@ -1019,7 +1021,59 @@ export default async function handler(req, res) {
 
       const sentAt = new Date().toISOString()
       await adminClient.from('birthday_emails').update({ status: 'sent', sent_at: sentAt }).eq('id', claim.id)
-      return res.status(200).json({ success: true, sent_at: sentAt, sent_by_name: profile.full_name || null })
+      return res.status(200).json({ success: true, channel: 'email', status: 'sent', sent_at: sentAt, sent_by_name: profile.full_name || null })
+    }
+
+    if (req.body?.type === 'birthday_whatsapp') {
+      // Records that a staff member opened WhatsApp with the birthday
+      // message typed. Nothing is sent from here — the wa.me link opens on
+      // their phone and they press send — so the row is 'shared', the same
+      // honest state Broadcast uses, never 'sent'. The WhatsApp claim is
+      // independent of email: either channel may be used, or both, but a
+      // second member of staff cannot record the same WhatsApp twice.
+      if (await refuseIfReadOnly(res, adminClient, profile.org_id, user.id)) return
+      const childId = String(req.body.child_id || '')
+      if (!/^[0-9a-f-]{36}$/i.test(childId)) return res.status(400).json({ error: 'Missing child_id' })
+
+      const userClient = createClient(REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_ANON_KEY, {
+        global: { headers: { Authorization: `Bearer ${token}` } },
+        auth: { persistSession: false, autoRefreshToken: false },
+      })
+      const [{ data: myOrg }, { data: isStaff }] = await Promise.all([
+        userClient.rpc('get_my_org_id'),
+        userClient.rpc('is_org_staff', { p_org: profile.org_id }),
+      ])
+      if (!myOrg || myOrg !== profile.org_id || isStaff !== true) {
+        return res.status(403).json({ error: 'Only staff can send birthday messages.' })
+      }
+
+      // The number is re-checked here from the child's own record, in the
+      // caller's organisation — the request never carries a phone number.
+      const { data: child } = await adminClient.from('children')
+        .select('id, org_id, first_name, date_of_birth, parent_phone')
+        .eq('id', childId).eq('org_id', profile.org_id).maybeSingle()
+      if (!child) return res.status(404).json({ error: 'Not found in your organisation.' })
+      if (!hasParentPhone(child)) return res.status(400).json({ error: 'There is no parent or carer mobile on file for WhatsApp.' })
+
+      const today = londonToday()
+      const birthday = nextBirthday(child.date_of_birth, today)
+      if (!birthday || !canWishNow(child.date_of_birth, today)) {
+        return res.status(400).json({ error: 'Birthday messages can be sent in the week of the birthday.' })
+      }
+
+      const sharedAt = new Date().toISOString()
+      const claimResult = await claimBirthdayChannel(adminClient, {
+        orgId: profile.org_id, childId: child.id, birthday, channel: 'whatsapp', status: 'shared', sentAt: sharedAt,
+        sentBy: user.id, sentByName: profile.full_name || null,
+      })
+      if (claimResult.already) {
+        return res.status(409).json({ error: birthdayAlreadyError('whatsapp'), already: true, ...(claimResult.prior || {}) })
+      }
+      if (claimResult.error) {
+        console.error('send-form-email(birthday_whatsapp): claim failed', claimResult.error.message)
+        return res.status(500).json({ error: 'Birthday messages are not set up yet.' })
+      }
+      return res.status(200).json({ success: true, channel: 'whatsapp', status: 'shared', sent_at: sharedAt, sent_by_name: profile.full_name || null })
     }
 
     // ── Push notifications (shares this function to stay within the Hobby
@@ -1283,6 +1337,6 @@ export default async function handler(req, res) {
     return res.status(200).json({ success: true, sent: cleanEmails.length - failed.length, failed })
   } catch (err) {
     console.error('send-form-email: unhandled exception', err)
-    return res.status(500).json({ error: 'Internal server error', detail: err?.message || String(err) })
+    return safeError(res, 500, 'Internal server error', err, 'send-form-email')
   }
 }

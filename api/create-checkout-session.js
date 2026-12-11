@@ -1,5 +1,6 @@
 import Stripe from 'stripe'
 import { createClient } from '@supabase/supabase-js'
+import { safeError, allowedReturnUrl } from '../src/server/apiGuards.js'
 import { FEE_ACTIONS, handleFeeAction, keyMode } from '../src/server/feePayments.js'
 import { DONATION_ACTIONS, handleDonationAction } from '../src/server/donationPayments.js'
 
@@ -140,7 +141,9 @@ export default async function handler(req, res) {
     if (orgErr || !org) return res.status(404).json({ error: 'Organisation not found' })
 
     const stripe = new Stripe(STRIPE_SECRET_KEY)
-    const origin = req.headers.origin || 'https://app.launchsession.co.uk'
+    // The Origin header is client-supplied; only our own hosts (or the
+    // exact preview origin) may become the base for Stripe return URLs.
+    const origin = new URL(allowedReturnUrl(req.headers.origin, 'https://app.launchsession.co.uk', req.headers.origin)).origin
     const charity = hasCharityDiscount(org)
 
     // Already subscribed? Change the price on the existing subscription rather
@@ -226,13 +229,13 @@ export default async function handler(req, res) {
       // ?tab= and ?section= rather than a /settings path: this app selects its
       // screen from the query string, so a path-based return URL landed the
       // customer on Home with their old plan still showing.
-      success_url: success_url || `${origin}/?tab=settings&section=billing&checkout=success`,
-      cancel_url: cancel_url || `${origin}/?tab=settings&section=billing&checkout=cancelled`,
+      success_url: allowedReturnUrl(success_url, `${origin}/?tab=settings&section=billing&checkout=success`, origin),
+      cancel_url: allowedReturnUrl(cancel_url, `${origin}/?tab=settings&section=billing&checkout=cancelled`, origin),
     })
 
     return res.status(200).json({ url: session.url })
   } catch (err) {
     console.error('create-checkout-session: unhandled exception', err)
-    return res.status(500).json({ error: 'Internal server error', detail: err?.message || String(err) })
+    return safeError(res, 500, 'Internal server error', err, 'create-checkout-session')
   }
 }

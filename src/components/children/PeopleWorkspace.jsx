@@ -146,7 +146,7 @@ function activityDate(attendance) {
 export function PeopleRoster({
   records, total, terms, primary, loading, search, onSearch, groupFilter, groups, onGroup,
   quickFilter, onFilter, sort, onSort, onClear, onOpen, onAdd, groupLabel,
-  latestAttByChild, medicalAlerts, consentIssue, age,
+  latestAttByChild, onSiteIds, medicalAlerts, consentIssue, age,
 }) {
   // The permanent sidebar leaves less space than the viewport width suggests.
   const compact = useIsMobile(1250)
@@ -210,7 +210,7 @@ export function PeopleRoster({
         const name = `${person.first_name || ''} ${person.last_name || ''}`.trim()
         const personAge = age(person.date_of_birth) ?? (Number.isInteger(person.age_years) ? person.age_years : null)
         const att = latestAttByChild[person.id]
-        const onSite = att?.status === 'signed_in'
+        const onSite = onSiteIds ? onSiteIds.has(person.id) : att?.status === 'signed_in'
         const alerts = medicalAlerts(person)
         const consentDue = consentIssue(person.id)
         return (

@@ -25,6 +25,7 @@ import { aboutLines } from '../../lib/youngPersonFields'
 import { useAreaFor } from '../../hooks/useAreaFor'
 import AskAdminLock from '../shared/AskAdminLock'
 import { anyHidden, ageOf, lockMessage } from '../../lib/sensitiveFields'
+import { onSiteAttendanceByChild } from '../../lib/onSiteToday'
 
 const CONSENT_TYPES = [
   { key: 'photo', label: 'Photo consent' },
@@ -102,7 +103,7 @@ export default function ChildrenDirectory({ org, session, onNavigate, initialOpe
     const [{ data: kids }, { data: cons }, { data: att }, { data: notes }, { data: regs }] = await Promise.all([
       supabase.from('children').select('*').eq('org_id', org.id).eq('active', true).order('first_name'),
       supabase.from('child_consents').select('*').eq('org_id', org.id),
-      supabase.from('attendance').select('*').eq('org_id', org.id).order('created_at', { ascending: false }).limit(3000),
+      supabase.from('attendance').select('*, sessions(session_date, end_date)').eq('org_id', org.id).order('created_at', { ascending: false }).limit(3000),
       supabase.from('session_notes').select('*').eq('org_id', org.id).order('created_at', { ascending: false }).limit(500),
       supabase.from('child_registration_requests').select('*').eq('org_id', org.id).order('submitted_at', { ascending: false }),
     ])
@@ -133,7 +134,8 @@ export default function ChildrenDirectory({ org, session, onNavigate, initialOpe
 
   useEffect(() => { load() }, [load])
 
-  // Latest attendance row per child — used for on-site status + last-active
+  // Latest attendance row per child — last-active display + recent sort.
+  // On-site status is today-scoped below, not derived from this.
   const latestAttByChild = useMemo(() => {
     const map = {}
     for (const a of attendance) {
@@ -141,6 +143,13 @@ export default function ChildrenDirectory({ org, session, onNavigate, initialOpe
     }
     return map
   }, [attendance])
+
+  // On site means signed in to a session taking place today. Latest-mark
+  // logic kept children "on site" for days after a register was left
+  // unsigned-out; auto-close leaves marks for staff to correct, so the
+  // date scope lives here, not in the data.
+  const onSiteAttByChild = useMemo(() => onSiteAttendanceByChild(attendance), [attendance])
+  const onSiteIds = useMemo(() => new Set(Object.keys(onSiteAttByChild)), [onSiteAttByChild])
 
   const consentsByChild = useMemo(() => {
     const map = {}
@@ -164,13 +173,13 @@ export default function ChildrenDirectory({ org, session, onNavigate, initialOpe
   const stats = useMemo(() => ({
     total: children.length,
     activeThisMonth: children.filter(c => activeThisMonthIds.has(c.id)).length,
-    onSite: children.filter(c => latestAttByChild[c.id]?.status === 'signed_in').length,
+    onSite: children.filter(c => onSiteIds.has(c.id)).length,
     incomplete: children.filter(c => c.profile_incomplete).length,
     medical: children.filter(hasMedicalAlert).length,
     consentIssues: children.filter(c => consentIssue(c.id)).length,
     pendingRegs: registrations.filter(r => r.status === 'pending').length,
     attention: children.filter(c => c.profile_incomplete || consentIssue(c.id)).length,
-  }), [children, activeThisMonthIds, latestAttByChild, consentIssue, registrations])
+  }), [children, activeThisMonthIds, onSiteIds, consentIssue, registrations])
 
   const groupLabel = (name) => (orgGroups || []).find(g => (g.label || '').toLowerCase() === (name || '').trim().toLowerCase())?.label || (name || '').trim()
   const groupOptions = useMemo(() => {
@@ -186,7 +195,7 @@ export default function ChildrenDirectory({ org, session, onNavigate, initialOpe
     let list = focus ? children.filter(c => focus.ids.has(c.id)) : children
     if (groupFilter === '__ungrouped') list = list.filter(c => !(c.group_name || '').trim())
     else if (groupFilter !== 'all') list = list.filter(c => (c.group_name || '').trim().toLowerCase() === groupFilter.toLowerCase())
-    if (quickFilter === 'onsite') list = list.filter(c => latestAttByChild[c.id]?.status === 'signed_in')
+    if (quickFilter === 'onsite') list = list.filter(c => onSiteIds.has(c.id))
     if (quickFilter === 'medical') list = list.filter(hasMedicalAlert)
     if (quickFilter === 'consent') list = list.filter(c => consentIssue(c.id))
     if (quickFilter === 'incomplete') list = list.filter(c => c.profile_incomplete)
@@ -216,7 +225,7 @@ export default function ChildrenDirectory({ org, session, onNavigate, initialOpe
       }
       return nameOf(a).localeCompare(nameOf(b), 'en-GB')
     })
-  }, [children, focus, groupFilter, quickFilter, search, latestAttByChild, consentIssue, activeThisMonthIds, sort])
+  }, [children, focus, groupFilter, quickFilter, search, latestAttByChild, onSiteIds, consentIssue, activeThisMonthIds, sort])
   // Inactive records are not in this list, so some of the map's people may
   // not be here; say so rather than let the count quietly disagree.
   const focusFound = focus ? children.filter(c => focus.ids.has(c.id)).length : 0
@@ -272,14 +281,14 @@ export default function ChildrenDirectory({ org, session, onNavigate, initialOpe
             quickFilter={quickFilter} onFilter={setQuickFilter} sort={sort} onSort={setSort}
             onClear={() => { setSearch(''); setGroupFilter('all'); setQuickFilter(null); setFocus(null) }}
             onOpen={setSelectedId} onAdd={() => setShowChooser(true)} groupLabel={groupLabel}
-            latestAttByChild={latestAttByChild} medicalAlerts={medicalAlerts} consentIssue={consentIssue} age={age}
+            latestAttByChild={latestAttByChild} onSiteIds={onSiteIds} medicalAlerts={medicalAlerts} consentIssue={consentIssue} age={age}
           />
         </>}
         {mainTab === 'onsite' && (
-          <OnSiteTab children={children} latestAttByChild={latestAttByChild} groupLabel={groupLabel} primary={primary} org={org} authUserId={authUserId} onReload={load} />
+          <OnSiteTab children={children} onSiteAttByChild={onSiteAttByChild} groupLabel={groupLabel} primary={primary} org={org} authUserId={authUserId} onReload={load} />
         )}
         {mainTab === 'groups' && (
-          <GroupsTab children={children} orgGroups={orgGroups} latestAttByChild={latestAttByChild} primary={primary} onSelectGroup={g => { setGroupFilter(g); setMainTab('directory') }} />
+          <GroupsTab children={children} orgGroups={orgGroups} onSiteIds={onSiteIds} primary={primary} onSelectGroup={g => { setGroupFilter(g); setMainTab('directory') }} />
         )}
         {mainTab === 'consents' && detailsHidden && (
           <AskAdminLock title="Consents are personal details">{lockMessage({ details: true })}</AskAdminLock>
@@ -307,7 +316,7 @@ export default function ChildrenDirectory({ org, session, onNavigate, initialOpe
           siblings={selected.family_id ? children.filter(c => c.family_id === selected.family_id && c.id !== selected.id) : []}
           onOpenChild={setSelectedId} session={session} primary={primary} authUserId={authUserId}
           groupLabel={groupLabel(selected.group_name)} consentRec={consentsByChild[selected.id] || {}}
-          latestAtt={latestAttByChild[selected.id]}
+          latestAtt={latestAttByChild[selected.id]} onSite={!!onSiteAttByChild[selected.id]}
           notes={sessionNotes.filter(n => n.child_id === selected.id).slice(0, 5)}
           attendanceForChild={attendance.filter(a => a.child_id === selected.id)}
           onNavigate={onNavigate} onConsentChanged={load} isMobile={isMobile} canOpenSafeguarding={canOpenSafeguarding} canOpenMap={canOpenMap}
@@ -333,7 +342,7 @@ export default function ChildrenDirectory({ org, session, onNavigate, initialOpe
   )
 }
 
-function ChildProfile({ child, siblings = [], onOpenChild, org, session, primary, authUserId, groupLabel, consentRec, latestAtt, notes, attendanceForChild, onNavigate, onConsentChanged, onPhotoChanged, isMobile, canOpenSafeguarding, canOpenMap = false, everyone = [], groups = [], onReload, checks = [], onChecksChanged }) {
+function ChildProfile({ child, siblings = [], onOpenChild, org, session, primary, authUserId, groupLabel, consentRec, latestAtt, onSite = false, notes, attendanceForChild, onNavigate, onConsentChanged, onPhotoChanged, isMobile, canOpenSafeguarding, canOpenMap = false, everyone = [], groups = [], onReload, checks = [], onChecksChanged }) {
   const [editing, setEditing] = useState(false)
   const area = useAreaFor(child.postcode)
   const [savingConsent, setSavingConsent] = useState(null)
@@ -424,8 +433,8 @@ function ChildProfile({ child, siblings = [], onOpenChild, org, session, primary
           </div>
           {child.has_behaviour_plan && <span style={{ display: 'inline-block', marginTop: 6, fontSize: 10.5, fontWeight: 800, background: 'var(--warn-bg)', color: 'var(--warn-text)', borderRadius: 99, padding: '2px 9px' }}>Support Plan</span>}
         </div>
-        <span style={{ fontSize: 11, fontWeight: 800, color: latestAtt?.status === 'signed_in' ? 'var(--ok-text)' : 'var(--text3)', background: latestAtt?.status === 'signed_in' ? 'var(--ok-bg)' : 'var(--border-soft)', borderRadius: 99, padding: '4px 10px' }}>
-          {latestAtt?.status === 'signed_in' ? '● Signed in' : latestAtt?.status === 'signed_out' ? 'Signed out' : latestAtt?.status === 'absent' ? 'Absent' : 'No recent activity'}
+        <span style={{ fontSize: 11, fontWeight: 800, color: onSite ? 'var(--ok-text)' : 'var(--text3)', background: onSite ? 'var(--ok-bg)' : 'var(--border-soft)', borderRadius: 99, padding: '4px 10px' }}>
+          {onSite ? '● Signed in' : latestAtt?.status === 'signed_in' ? `Signed in ${new Date(latestAtt.sessions?.session_date || latestAtt.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'Europe/London' })}` : latestAtt?.status === 'signed_out' ? 'Signed out' : latestAtt?.status === 'absent' ? 'Absent' : 'No recent activity'}
         </span>
         <button type="button" onClick={() => setEditing(true)}
           style={{ minHeight: 44, padding: '0 16px', borderRadius: 12, border: 'none', background: 'var(--org-solid)', color: 'var(--org-on-solid)', fontSize: 13, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit', display: 'inline-flex', alignItems: 'center', gap: 6, width: isMobile ? '100%' : undefined, justifyContent: 'center' }}>
@@ -623,11 +632,11 @@ export function AddChildQuickModal(props) {
   return <AddYoungPeopleModal {...props} />
 }
 
-function OnSiteTab({ children, latestAttByChild, groupLabel, primary, org, authUserId, onReload }) {
-  const onSite = children.filter(c => latestAttByChild[c.id]?.status === 'signed_in')
+function OnSiteTab({ children, onSiteAttByChild, groupLabel, primary, org, authUserId, onReload }) {
+  const onSite = children.filter(c => onSiteAttByChild[c.id])
 
   const signOut = async (childId) => {
-    const att = latestAttByChild[childId]
+    const att = onSiteAttByChild[childId]
     if (!att) return
     await supabase.from('attendance').update({ status: 'signed_out', signed_out_at: new Date().toISOString(), signed_out_by: authUserId }).eq('id', att.id)
     onReload()
@@ -641,7 +650,7 @@ function OnSiteTab({ children, latestAttByChild, groupLabel, primary, org, authU
       {onSite.length === 0 ? (
         <div style={{ padding: 40, textAlign: 'center', color: 'var(--text-faint)', fontSize: 13 }}>Nobody is currently signed in anywhere.</div>
       ) : onSite.map(c => {
-        const att = latestAttByChild[c.id]
+        const att = onSiteAttByChild[c.id]
         return (
           <div key={c.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 18px', borderBottom: '1px solid var(--border-soft)' }}>
             <Avatar name={`${c.first_name} ${c.last_name}`} photoUrl={c.photo_url} size={36} />
@@ -658,7 +667,7 @@ function OnSiteTab({ children, latestAttByChild, groupLabel, primary, org, authU
   )
 }
 
-function GroupsTab({ children, orgGroups, latestAttByChild, primary, onSelectGroup }) {
+function GroupsTab({ children, orgGroups, onSiteIds, primary, onSelectGroup }) {
   const groups = (orgGroups || [])
   const ungroupedCount = children.filter(c => !groups.some(g => (g.label || '').toLowerCase() === (c.group_name || '').toLowerCase())).length
 
@@ -666,7 +675,7 @@ function GroupsTab({ children, orgGroups, latestAttByChild, primary, onSelectGro
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 14 }}>
       {groups.map(g => {
         const members = children.filter(c => (c.group_name || '').toLowerCase() === (g.label || '').toLowerCase())
-        const onSiteCount = members.filter(c => latestAttByChild[c.id]?.status === 'signed_in').length
+        const onSiteCount = members.filter(c => onSiteIds.has(c.id)).length
         return (
           <div key={g.id || g.label} onClick={() => onSelectGroup(g.label)} style={{ ...glass({ padding: 18 }), cursor: 'pointer' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>

@@ -84,7 +84,7 @@ test('changes read as words, in form order', () => {
 })
 
 test('every field a family may change is one the database compares', () => {
-  // Mirrors public.details_check_field_kinds() in 20261210220000_details_check.sql.
+  // Mirrors public.details_check_field_kinds() in 20261211090000_details_check.sql.
   const db = ['first_name', 'last_name', 'date_of_birth', 'school', 'year_group', 'gender', 'pronouns', 'ethnicity',
     'first_language', 'religion', 'address', 'postcode', 'disability', 'free_school_meals', 'young_carer', 'looked_after',
     'parent_name', 'parent_phone', 'parent_email', 'emergency_contact_name', 'emergency_contact_phone', 'allergies',

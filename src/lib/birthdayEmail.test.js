@@ -1,4 +1,4 @@
-import { nextBirthday, canWishNow, ordinal, cleanNote, hasParentEmail, birthdayEmail, londonToday, NOTE_MAX } from './birthdayEmail'
+import { nextBirthday, canWishNow, ordinal, cleanNote, hasParentEmail, hasParentPhone, normaliseWhatsAppNumber, whatsAppUrl, birthdayWhatsApp, birthdayEmail, birthdaySendKey, indexBirthdaySends, birthdayChannelStates, londonToday, NOTE_MAX } from './birthdayEmail'
 
 describe('nextBirthday', () => {
   test('today', () => {
@@ -38,6 +38,24 @@ describe('canWishNow', () => {
     expect(canWishNow('2010-12-08', '2026-12-01')).toBe(false)
     expect(canWishNow('2010-11-30', '2026-12-01')).toBe(false)
     expect(canWishNow(null, '2026-12-01')).toBe(false)
+  })
+})
+
+describe('birthday channel states', () => {
+  const email = { child_id: 'c1', birthday_year: 2026, channel: 'email', status: 'sent' }
+  const whatsapp = { child_id: 'c1', birthday_year: 2026, channel: 'whatsapp', status: 'shared' }
+
+  test('email and WhatsApp rows index independently', () => {
+    const sends = indexBirthdaySends([email, whatsapp])
+    expect(sends[birthdaySendKey('c1', 2026, 'email')]).toBe(email)
+    expect(sends[birthdaySendKey('c1', 2026, 'whatsapp')]).toBe(whatsapp)
+    expect(birthdayChannelStates(sends, 'c1', 2026)).toEqual({ email, whatsapp })
+  })
+
+  test('one completed channel leaves the other empty', () => {
+    expect(birthdayChannelStates(indexBirthdaySends([email]), 'c1', 2026)).toEqual({ email, whatsapp: null })
+    expect(birthdayChannelStates(indexBirthdaySends([whatsapp]), 'c1', 2026)).toEqual({ email: null, whatsapp })
+    expect(birthdayChannelStates({}, 'c1', 2026)).toEqual({ email: null, whatsapp: null })
   })
 })
 
@@ -123,4 +141,80 @@ test('londonToday uses London, not UTC', () => {
   // 23:30 UTC on 30 June is 00:30 on 1 July in London (BST).
   expect(londonToday(new Date('2026-06-30T23:30:00Z'))).toBe('2026-07-01')
   expect(londonToday(new Date('2026-12-01T23:30:00Z'))).toBe('2026-12-01')
+})
+
+describe('normaliseWhatsAppNumber', () => {
+  test('UK mobiles in their usual written forms', () => {
+    expect(normaliseWhatsAppNumber('07700 900123')).toBe('447700900123')
+    expect(normaliseWhatsAppNumber('07700900123')).toBe('447700900123')
+    expect(normaliseWhatsAppNumber('(07700) 900-123')).toBe('447700900123')
+    expect(normaliseWhatsAppNumber('+44 7700 900123')).toBe('447700900123')
+    expect(normaliseWhatsAppNumber('00447700900123')).toBe('447700900123')
+    expect(normaliseWhatsAppNumber('+447700900123')).toBe('447700900123')
+  })
+
+  test('numbers already carrying another country code keep it', () => {
+    expect(normaliseWhatsAppNumber('+1 (415) 555-0132')).toBe('14155550132')
+    expect(normaliseWhatsAppNumber('+353 87 123 4567')).toBe('353871234567')
+  })
+
+  test('landlines, short codes and free text get no button', () => {
+    expect(normaliseWhatsAppNumber('020 7946 0958')).toBeNull()
+    expect(normaliseWhatsAppNumber('+44 20 7946 0958')).toBeNull()
+    expect(normaliseWhatsAppNumber('07700 90012')).toBeNull() // a digit short
+    expect(normaliseWhatsAppNumber('12345')).toBeNull()
+    expect(normaliseWhatsAppNumber('ask at the desk')).toBeNull()
+    expect(normaliseWhatsAppNumber('')).toBeNull()
+    expect(normaliseWhatsAppNumber(null)).toBeNull()
+    expect(normaliseWhatsAppNumber(undefined)).toBeNull()
+  })
+})
+
+test('hasParentPhone follows the same rule', () => {
+  expect(hasParentPhone({ parent_phone: '07700 900123' })).toBe(true)
+  expect(hasParentPhone({ parent_phone: '020 7946 0958' })).toBe(false)
+  expect(hasParentPhone({})).toBe(false)
+  expect(hasParentPhone(null)).toBe(false)
+})
+
+describe('birthdayWhatsApp', () => {
+  const child = { first_name: 'Emmanuel', date_of_birth: '2013-12-12', parent_name: 'Grace Owusu' }
+
+  test('ahead of the day: parent greeted, age and weekday named, org signed', () => {
+    // 12 Dec 2026 is a Saturday; wishing on Thursday 10 Dec.
+    const text = birthdayWhatsApp({ child, orgName: 'Riverside Youth Club', today: '2026-12-10' })
+    expect(text).toBe("Hi Grace, it's Riverside Youth Club 🎂 Emmanuel turns 13 on Saturday — sending a very happy birthday ahead of the big day from all of us! Please pass on our best wishes. We hope Emmanuel has a brilliant day.")
+  })
+
+  test('on the day, and tomorrow', () => {
+    expect(birthdayWhatsApp({ child, orgName: 'Riverside', today: '2026-12-12' })).toContain('Emmanuel turns 13 today — wishing Emmanuel a very happy birthday')
+    expect(birthdayWhatsApp({ child, orgName: 'Riverside', today: '2026-12-11' })).toContain('Emmanuel turns 13 tomorrow')
+  })
+
+  test('no parent name on file still reads warmly', () => {
+    const text = birthdayWhatsApp({ child: { ...child, parent_name: '' }, orgName: 'Riverside', today: '2026-12-10' })
+    expect(text.startsWith("Hello! It's Riverside 🎂")).toBe(true)
+  })
+})
+
+describe('whatsAppUrl', () => {
+  test('number normalised, message fully encoded', () => {
+    const url = whatsAppUrl('07700 900123', "Hi Grace, it's Riverside 🎂 Emmanuel turns 13 on Saturday!")
+    expect(url).toBe(`https://wa.me/447700900123?text=${encodeURIComponent("Hi Grace, it's Riverside 🎂 Emmanuel turns 13 on Saturday!")}`)
+    expect(url).not.toContain(' ')
+    expect(url).toContain('%F0%9F%8E%82') // the cake, encoded
+  })
+
+  test('apostrophes and ampersands cannot break the link', () => {
+    const url = whatsAppUrl('+447700900123', "Mary-Jane O'Brien & friends")
+    // The ampersand is encoded so it cannot split the query; an apostrophe
+    // is legal unescaped in a query value and wa.me reads it as-is.
+    expect(url).toContain("%20%26%20friends")
+    expect(decodeURIComponent(url.split('?text=')[1])).toBe("Mary-Jane O'Brien & friends")
+  })
+
+  test('no usable number, no link', () => {
+    expect(whatsAppUrl('020 7946 0958', 'hi')).toBeNull()
+    expect(whatsAppUrl('', 'hi')).toBeNull()
+  })
 })
