@@ -125,11 +125,89 @@
   ],
   "headers": [
     {
-      "source": "/((?!landing|packages|legal|privacy|terms|cookies|safeguarding|acceptable-use|data-processing-agreement|subprocessors).*)",
+      "source": "/((?!landing|packages|legal|privacy|terms|cookies|safeguarding|acceptable-use|data-processing-agreement|subprocessors).+)",
       "headers": [
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://ssahcqeqrxawmwtjpwvh.supabase.co https://launchsession.co.uk https://www.launchsession.co.uk; media-src 'self' data: blob:; connect-src 'self' https://ssahcqeqrxawmwtjpwvh.supabase.co wss://ssahcqeqrxawmwtjpwvh.supabase.co; worker-src 'self'; manifest-src 'self'; frame-src 'self'; frame-ancestors 'self' https://launchsession.co.uk https://*.launchsession.co.uk; base-uri 'self'; object-src 'none'; form-action 'self' https://checkout.stripe.com; upgrade-insecure-requests"
+          "value": "default-src 'self'; script-src 'self' https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; media-src 'self' data: blob:; connect-src 'self' https://ssahcqeqrxawmwtjpwvh.supabase.co wss://ssahcqeqrxawmwtjpwvh.supabase.co https://api.postcodes.io https://api.open-meteo.com https://geocoding-api.open-meteo.com; worker-src 'self'; manifest-src 'self'; frame-src 'self' blob: https://ssahcqeqrxawmwtjpwvh.supabase.co; frame-ancestors 'self' https://launchsession.co.uk https://*.launchsession.co.uk; base-uri 'self'; object-src 'none'; form-action 'self' https://checkout.stripe.com; upgrade-insecure-requests"
+        },
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "strict-origin-when-cross-origin"
+        },
+        {
+          "key": "Strict-Transport-Security",
+          "value": "max-age=63072000; includeSubDomains"
+        },
+        {
+          "key": "Permissions-Policy",
+          "value": "camera=(self), microphone=(), geolocation=(), payment=(self)"
+        },
+        {
+          "key": "Cross-Origin-Opener-Policy",
+          "value": "same-origin-allow-popups"
+        },
+        {
+          "key": "Cross-Origin-Resource-Policy",
+          "value": "same-origin"
+        }
+      ]
+    },
+    {
+      "source": "/",
+      "missing": [
+        {
+          "type": "host",
+          "value": "(www\\.)?launchsession\\.co\\.uk"
+        }
+      ],
+      "headers": [
+        {
+          "key": "Content-Security-Policy",
+          "value": "default-src 'self'; script-src 'self' https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; media-src 'self' data: blob:; connect-src 'self' https://ssahcqeqrxawmwtjpwvh.supabase.co wss://ssahcqeqrxawmwtjpwvh.supabase.co https://api.postcodes.io https://api.open-meteo.com https://geocoding-api.open-meteo.com; worker-src 'self'; manifest-src 'self'; frame-src 'self' blob: https://ssahcqeqrxawmwtjpwvh.supabase.co; frame-ancestors 'self' https://launchsession.co.uk https://*.launchsession.co.uk; base-uri 'self'; object-src 'none'; form-action 'self' https://checkout.stripe.com; upgrade-insecure-requests"
+        },
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "strict-origin-when-cross-origin"
+        },
+        {
+          "key": "Strict-Transport-Security",
+          "value": "max-age=63072000; includeSubDomains"
+        },
+        {
+          "key": "Permissions-Policy",
+          "value": "camera=(self), microphone=(), geolocation=(), payment=(self)"
+        },
+        {
+          "key": "Cross-Origin-Opener-Policy",
+          "value": "same-origin-allow-popups"
+        },
+        {
+          "key": "Cross-Origin-Resource-Policy",
+          "value": "same-origin"
+        }
+      ]
+    },
+    {
+      "source": "/",
+      "has": [
+        {
+          "type": "host",
+          "value": "(www\\.)?launchsession\\.co\\.uk"
+        }
+      ],
+      "headers": [
+        {
+          "key": "Content-Security-Policy",
+          "value": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https://ssahcqeqrxawmwtjpwvh.supabase.co https://launchsession.co.uk https://www.launchsession.co.uk; connect-src 'self' https://ssahcqeqrxawmwtjpwvh.supabase.co; frame-ancestors 'self' https://launchsession.co.uk https://*.launchsession.co.uk; base-uri 'self'; object-src 'none'; form-action 'self'; upgrade-insecure-requests"
         },
         {
           "key": "X-Content-Type-Options",
