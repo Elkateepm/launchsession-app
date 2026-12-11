@@ -411,7 +411,7 @@ export default function VolunteerPortal() {
   const primary = brand.ink
 
   useEffect(() => {
-    supabase.from('organisations').select('*').eq('slug', SLUG).single().then(({data}) => {
+    supabase.from('organisations_safe').select('*').eq('slug', SLUG).maybeSingle().then(({data}) => {
       setOrg(data)
       // The portal sits outside the dashboard, so it applies the
       // organisation's palette and font itself.
