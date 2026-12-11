@@ -13,7 +13,7 @@ import QuickActionsPanel from './QuickActionsPanel';
 import LiveRegister from "../registers/LiveRegister";
 import EndSessionFlow from "../registers/EndSessionFlow";
 import OverrunRow from './OverrunRow'
-import { londonInstant, sessionEndsAt } from '../../lib/volunteerHours'
+import { isVolunteerRow, londonInstant, sessionEndsAt } from '../../lib/volunteerHours'
 import PaperRegister from "../registers/PaperRegister";
 import AddPeopleToRegister from "../registers/AddPeopleToRegister";
 import { InviteParentModal, AddChildQuickModal } from "../children/ChildrenDirectory";
@@ -70,7 +70,7 @@ import OverlayPortal from '../shared/OverlayPortal'
 import Icon from '../../lib/icons'
 import { carryAssessmentToSession } from '../../lib/sessionRiskAssessment'
 import { withAlpha } from '../../lib/withAlpha'
-import { todayInLondon } from '../../lib/today'
+import { londonDayOffset, todayInLondon } from '../../lib/today'
 import { countRegister, loadRegisterRows, registerStates } from '../../lib/sessionCounts'
 import { autoCloseAttention } from '../registers/autoClose'
 import { printSheetHtml } from '../../lib/paperRegister'
@@ -2853,13 +2853,15 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
       supabase.from("session_volunteer_requests").select("id, session_id, user_id, created_at").eq("org_id", orgId).eq("status", "requested"),
       supabase.from("user_profiles").select("id, full_name, preferred_name").eq("org_id", orgId).eq("role", "volunteer"),
     ]);
-    // Large organisations hit the API's 1,000-row cap before today's
-    // registers. Today's are always read whole, in pages, by the same loader
-    // the Sessions page uses, so the two pages count the same rows.
+    // Home also shows overnight registers and the week ahead. The org-wide
+    // attendance response can stop partway through any of those registers.
     let homeAttendance = attendanceData || []
     {
-      const day = todayInLondon()
-      const ids = (sessionData || []).filter(s => s.session_date === day && !s.cancelled_at).map(s => s.id)
+      const firstDay = londonDayOffset(-1)
+      const lastDay = londonDayOffset(7)
+      const ids = (sessionData || []).filter(s =>
+        !s.cancelled_at && s.session_date >= firstDay && s.session_date <= lastDay
+      ).map(s => s.id)
       if (ids.length) {
         const { data, error } = await loadRegisterRows(supabase, orgId, ids, '*')
         if (!error) {
@@ -3141,15 +3143,14 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
 
   // Staff/volunteer names per session, for the compact live-session launcher cards' avatar stack
   const [sessionStaffList, setSessionStaffList] = useState({});
-  const todaySessionIdsKey = useMemo(() => todaySessions.map(s => s.id).sort().join(','), [todaySessions]);
   const loadSessionStaff = useCallback(async (ids) => {
     if (!ids || ids.length === 0) { setSessionStaffList({}); return; }
-    const { data } = await supabase.from('session_staff').select('session_id, user_id, volunteer_id').in('session_id', ids);
+    const { data } = await supabase.from('session_staff').select('session_id, user_id, volunteer_id, role').eq('org_id', orgId).in('session_id', ids);
     const rows = data || [];
     const personIds = Array.from(new Set(rows.map(r => r.user_id || r.volunteer_id).filter(Boolean)));
     let names = {};
     if (personIds.length > 0) {
-      const { data: profiles } = await supabase.from('user_profiles').select('id, full_name').in('id', personIds);
+      const { data: profiles } = await supabase.from('user_profiles').select('id, full_name').eq('org_id', orgId).in('id', personIds);
       (profiles || []).forEach(p => { names[p.id] = p.full_name; });
     }
     const list = {};
@@ -3157,13 +3158,13 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
       const pid = row.user_id || row.volunteer_id;
       if (!pid) return;
       if (!list[row.session_id]) list[row.session_id] = [];
-      list[row.session_id].push({ id: pid, name: names[pid] || 'Staff', type: row.volunteer_id ? 'volunteer' : 'staff' });
+      list[row.session_id].push({ id: pid, name: names[pid] || 'Staff', type: isVolunteerRow(row) ? 'volunteer' : 'staff' });
     });
     setSessionStaffList(list);
-  }, []);
+  }, [orgId]);
   useEffect(() => {
-    loadSessionStaff(todaySessionIdsKey ? todaySessionIdsKey.split(',') : []);
-  }, [todaySessionIdsKey, loadSessionStaff]);
+    loadSessionStaff(todaySessions.map(s => s.id));
+  }, [todaySessions, loadSessionStaff]);
 
 
 
@@ -3290,7 +3291,7 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
   const canCloseRegisters = canEdit('registers') && ['admin', 'owner', 'staff'].includes(userProfile?.role)
   // After assigning staff from the quick actions, reload the staff lists so
   // the Team-on count and the session cards update without a full reload.
-  const reloadSessionStaff = () => loadSessionStaff(todaySessionIdsKey ? todaySessionIdsKey.split(',') : [])
+  const reloadSessionStaff = () => loadSessionStaff(todaySessions.map(s => s.id))
   const railQuickActions = (
     (canCloseRegisters && todaySessions.some(s => !s.closed_at)) ||
     (canEdit('planner') && todaySessions.some(s => !s.closed_at)) ||
@@ -3891,7 +3892,7 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
                         <span style={{ fontSize: 11, fontWeight: 700, color: 'rgba(255,255,255,0.72)', textTransform: 'uppercase', letterSpacing: 0.4 }}>{cardStatus === 'ended' ? 'Attended' : 'Signed in'}</span>
                       </div>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                        <span style={{ fontSize: 14, fontWeight: 900, color: '#fff' }}>{cardStatus === 'upcoming' ? stats.expected : stats.absent}</span>
+                        <span style={{ fontSize: 14, fontWeight: 900, color: '#fff' }}>{cardStatus === 'upcoming' ? attendeeTotal : stats.absent}</span>
                         <span style={{ fontSize: 11, fontWeight: 700, color: 'rgba(255,255,255,0.72)', textTransform: 'uppercase', letterSpacing: 0.4 }}>{cardStatus === 'upcoming' ? 'Expected' : 'Absent'}</span>
                       </div>
                       <div style={{ flex: 1 }} />
