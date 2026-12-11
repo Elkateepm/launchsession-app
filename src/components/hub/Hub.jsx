@@ -3620,7 +3620,7 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
           seven columns as the days above, so the two cards line up. */}
       {quickJumpActions.length > 0 && <Reveal enabled={isMobile}>
       <div {...rise(1)} style={{ ...rise(1).style, padding: `${isMobile ? 12 : 16}px ${pad}px 0` }}>
-        <Panel title="Shortcuts"><QuickJump isMobile={isMobile} primary={primary} actions={quickJumpActions} columns={isMobile ? null : 7} row={isMobile} /></Panel>
+        <Panel title="Shortcuts"><QuickJump isMobile={isMobile} primary={primary} actions={quickJumpActions} columns={isMobile ? null : quickJumpActions.length} row={isMobile} /></Panel>
       </div>
       </Reveal>}
 
