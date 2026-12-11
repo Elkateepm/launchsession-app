@@ -7,6 +7,8 @@ import { birthdayAlreadyError, claimBirthdayChannel } from '../src/server/birthd
 import { handleWhatsapp } from '../src/lib/whatsappCloud.js'
 import { DEFAULT_SUPPORT_INBOX, cleanSupportMessage, supportEmail } from '../src/lib/supportMessage.js'
 import { sendPublicEnquiry } from '../src/server/publicEnquiry.js'
+import { sendDetailsChecks } from '../src/server/detailsCheckSend.js'
+import { BULK_MAX } from '../src/lib/detailsCheck.js'
 import { donationReceiptEmail, thankYouEmail, declarationRequestEmail } from '../src/lib/fundraisingEmail.js'
 
 
@@ -691,6 +693,32 @@ export default async function handler(req, res) {
       return res.status(410).json({ error: 'Passkey sign-in has been removed. Please sign in with your email and password.' })
     }
 
+    // ── Yearly details checks — the details-check-yearly pg_cron job posts
+    // here once a day with the shared vault secret, only when someone is due.
+    // children_due_details_check() owns the rule (a year since the last
+    // request, an email on file, the organisation's switch on, not
+    // read-only). Capped per run; the rest go the next day. ──
+    if (req.body?.type === 'details_check_yearly') {
+      const providedSecret = req.headers['x-db-event-secret']
+      const { DB_EVENT_SECRET, REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_SERVICE_KEY } = process.env
+      if (!DB_EVENT_SECRET || providedSecret !== DB_EVENT_SECRET) return res.status(401).json({ error: 'Unauthorized' })
+      if (!REACT_APP_SUPABASE_URL || !REACT_APP_SUPABASE_SERVICE_KEY) return res.status(500).json({ error: 'Server misconfiguration' })
+      const adminClient = createClient(REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_SERVICE_KEY)
+      const { data: due, error: dueErr } = await adminClient.rpc('children_due_details_check', { p_limit: 150 })
+      if (dueErr) {
+        console.error('send-form-email(details_check_yearly): could not list who is due', dueErr.message)
+        return res.status(500).json({ error: 'Could not list who is due' })
+      }
+      const byOrg = new Map()
+      for (const row of due || []) byOrg.set(row.org_id, [...(byOrg.get(row.org_id) || []), row.child_id])
+      const totals = { sent: 0, failed: 0, skipped: 0 }
+      for (const [orgId, childIds] of byOrg) {
+        const r = await sendDetailsChecks(adminClient, { orgId, childIds, reason: 'yearly' })
+        totals.sent += r.sent; totals.failed += r.failed; totals.skipped += r.skipped
+      }
+      return res.status(200).json({ ok: true, orgs: byOrg.size, ...totals })
+    }
+
     const authHeader = req.headers.authorization
     if (!authHeader) return res.status(401).json({ error: 'Unauthorized' })
 
@@ -857,6 +885,45 @@ export default async function handler(req, res) {
         detail: { supporter_id: supporter.id },
       })
       return res.status(200).json({ success: true, sent_at: sentAt })
+    }
+
+    // ── Request updated details: one record, or many from the bulk sheet.
+    // The family gets a link to a form filled in with what the record holds;
+    // what they send back waits for staff (public.apply_details_check). ──
+    if (req.body?.type === 'details_check') {
+      if (await refuseIfReadOnly(res, adminClient, profile.org_id, user.id)) return
+      const ids = Array.isArray(req.body.child_ids) ? req.body.child_ids.map(String) : []
+      if (!ids.length) return res.status(400).json({ error: 'Choose who to send it to.' })
+      if (ids.length > BULK_MAX) return res.status(400).json({ error: `Send to up to ${BULK_MAX} people at a time.` })
+
+      // Checked as the caller, so every database rule applies (suspended,
+      // two-step owed, awaiting approval). Sending reveals nothing, but it
+      // uses the email address on file, which is a personal detail.
+      const userClient = createClient(REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_ANON_KEY, {
+        global: { headers: { Authorization: `Bearer ${token}` } },
+        auth: { persistSession: false, autoRefreshToken: false },
+      })
+      const [{ data: myOrg }, { data: isStaff }, { data: seesDetails }, { data: editsPeople }] = await Promise.all([
+        userClient.rpc('get_my_org_id'),
+        userClient.rpc('is_org_staff', { p_org: profile.org_id }),
+        userClient.rpc('child_field_visible', { p_key: 'personal_details' }),
+        userClient.rpc('module_can_edit', { p_module: 'people' }),
+      ])
+      if (!myOrg || myOrg !== profile.org_id || isStaff !== true || seesDetails !== true || editsPeople !== true) {
+        return res.status(403).json({ error: 'You need access to personal details to send this. Ask an admin.' })
+      }
+
+      const result = await sendDetailsChecks(adminClient, {
+        orgId: profile.org_id, childIds: ids, reason: ids.length > 1 ? 'bulk' : 'staff',
+        sentBy: user.id, sentByName: profile.full_name || null,
+      })
+      if (ids.length === 1 && result.sent === 0) {
+        const why = result.results[0]?.why
+        if (why === 'no_email') return res.status(400).json({ error: 'There is no email address on this record.' })
+        if (why === 'already_sending') return res.status(409).json({ error: 'Someone is sending this right now.' })
+        return res.status(502).json({ error: 'The email could not be sent. Please try again in a minute.' })
+      }
+      return res.status(200).json({ success: true, sent: result.sent, failed: result.failed, skipped: result.skipped })
     }
 
     if (req.body?.type === 'birthday_email') {

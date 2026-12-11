@@ -18,6 +18,9 @@ import { readableDbError } from '../../lib/dbErrors'
 import { approveRegistration, contactLabel } from '../../lib/registrationApproval'
 import { uploadChildPhoto } from '../../lib/childPhoto'
 import AddYoungPeopleModal from './AddYoungPeopleModal'
+import EditYoungPersonSheet from './EditYoungPersonSheet'
+import DetailsCheckCard from './DetailsCheckCard'
+import DetailsCheckBulkSheet from './DetailsCheckBulkSheet'
 import { aboutLines } from '../../lib/youngPersonFields'
 import { useAreaFor } from '../../hooks/useAreaFor'
 import AskAdminLock from '../shared/AskAdminLock'
@@ -63,6 +66,8 @@ export default function ChildrenDirectory({ org, session, onNavigate, initialOpe
   const [attendance, setAttendance] = useState([])
   const [sessionNotes, setSessionNotes] = useState([])
   const [registrations, setRegistrations] = useState([])
+  const [checks, setChecks] = useState([])
+  const [showChecks, setShowChecks] = useState(false)
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
   const [groupFilter, setGroupFilter] = useState('all')
@@ -109,6 +114,23 @@ export default function ChildrenDirectory({ org, session, onNavigate, initialOpe
     setRegistrations(regs || [])
     setLoading(false)
   }, [org.id])
+
+  // Details checks: when each family last checked their details, and any
+  // changes they sent back. Read on its own so the page still loads if it
+  // fails; staff without access get none back.
+  const loadChecks = useCallback(async () => {
+    const { data } = await supabase.from('details_check_requests')
+      .select('id, child_id, status, reason, created_at, sent_at, expires_at, submitted_at, reviewed_at, changed_count')
+      .eq('org_id', org.id).order('created_at', { ascending: false }).limit(5000)
+    setChecks(data || [])
+  }, [org.id])
+  useEffect(() => { loadChecks() }, [loadChecks])
+  const checksByChild = useMemo(() => {
+    const map = {}
+    for (const r of checks) (map[r.child_id] = map[r.child_id] || []).push(r)
+    return map
+  }, [checks])
+  const checksWaiting = checks.filter(r => r.status === 'submitted').length
 
   useEffect(() => { load() }, [load])
 
@@ -237,12 +259,20 @@ export default function ChildrenDirectory({ org, session, onNavigate, initialOpe
               {canOpenMap && <button type="button" onClick={() => onNavigate?.('reports', { mapFocus: { back: true } })} style={{ ...btnGhost, minHeight: 40 }}>Back to the map</button>}
               <button type="button" onClick={() => setFocus(null)} style={{ ...btnGhost, minHeight: 40 }}>Show everyone</button>
             </div>
-          ) : canOpenMap && (
-            <div style={{ display: 'flex', justifyContent: 'flex-end', margin: '-6px 0 10px' }}>
-              <button type="button" onClick={() => onNavigate?.('reports', { mapFocus: { back: true } })}
-                style={{ border: 'none', background: 'none', color: 'var(--org-ink)', fontSize: 12.5, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit', display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 36, padding: '0 4px' }}>
-                <Icon name="location" size={15} />Where your {terms.people} live, on the map
-              </button>
+          ) : (canOpenMap || !detailsHidden) && (
+            <div style={{ display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 6, margin: '-6px 0 10px' }}>
+              {!detailsHidden && (
+                <button type="button" onClick={() => setShowChecks(true)}
+                  style={{ border: 'none', background: 'none', color: 'var(--org-ink)', fontSize: 12.5, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit', display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 44, padding: '0 4px' }}>
+                  <Icon name="📋" />Check details{checksWaiting ? <span style={{ fontSize: 11, fontWeight: 800, background: 'var(--warn-bg)', color: 'var(--warn-text)', borderRadius: 99, padding: '2px 8px' }}>{checksWaiting} to review</span> : null}
+                </button>
+              )}
+              {canOpenMap && (
+                <button type="button" onClick={() => onNavigate?.('reports', { mapFocus: { back: true } })}
+                  style={{ border: 'none', background: 'none', color: 'var(--org-ink)', fontSize: 12.5, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit', display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 44, padding: '0 4px' }}>
+                  <Icon name="location" size={15} />Where your {terms.people} live, on the map
+                </button>
+              )}
             </div>
           )}
           <PeopleRoster
@@ -291,6 +321,8 @@ export default function ChildrenDirectory({ org, session, onNavigate, initialOpe
           attendanceForChild={attendance.filter(a => a.child_id === selected.id)}
           onNavigate={onNavigate} onConsentChanged={load} isMobile={isMobile} canOpenSafeguarding={canOpenSafeguarding} canOpenMap={canOpenMap}
           onPhotoChanged={(id, path) => setChildren(prev => prev.map(c => (c.id === id ? { ...c, photo_url: path } : c)))}
+          everyone={children} groups={groupOptions} onReload={load}
+          checks={checksByChild[selected.id] || []} onChecksChanged={() => { loadChecks(); load() }}
         />
       </PeopleProfileDrawer>}
       {showChooser && <AddPersonChooser terms={terms} onClose={() => setShowChooser(false)} onPick={way => {
@@ -305,11 +337,13 @@ export default function ChildrenDirectory({ org, session, onNavigate, initialOpe
       {showAdd && <AddChildQuickModal org={org} groups={groupOptions} onClose={() => setShowAdd(false)} onAdded={() => { setShowAdd(false); load() }} />}
       {showInvite && <InviteParentModal org={org} onClose={() => setShowInvite(false)} />}
       {showQR && <QRShareSheet org={org} onClose={() => setShowQR(false)} />}
+      {showChecks && <DetailsCheckBulkSheet records={children} requestsByChild={checksByChild} onClose={() => setShowChecks(false)} onSent={loadChecks} />}
     </div>
   )
 }
 
-function ChildProfile({ child, siblings = [], onOpenChild, org, session, primary, authUserId, groupLabel, consentRec, latestAtt, onSite = false, notes, attendanceForChild, onNavigate, onConsentChanged, onPhotoChanged, isMobile, canOpenSafeguarding, canOpenMap = false }) {
+function ChildProfile({ child, siblings = [], onOpenChild, org, session, primary, authUserId, groupLabel, consentRec, latestAtt, onSite = false, notes, attendanceForChild, onNavigate, onConsentChanged, onPhotoChanged, isMobile, canOpenSafeguarding, canOpenMap = false, everyone = [], groups = [], onReload, checks = [], onChecksChanged }) {
+  const [editing, setEditing] = useState(false)
   const area = useAreaFor(child.postcode)
   const [savingConsent, setSavingConsent] = useState(null)
   const [uploadingPhoto, setUploadingPhoto] = useState(false)
@@ -402,6 +436,10 @@ function ChildProfile({ child, siblings = [], onOpenChild, org, session, primary
         <span style={{ fontSize: 11, fontWeight: 800, color: onSite ? 'var(--ok-text)' : 'var(--text3)', background: onSite ? 'var(--ok-bg)' : 'var(--border-soft)', borderRadius: 99, padding: '4px 10px' }}>
           {onSite ? '● Signed in' : latestAtt?.status === 'signed_in' ? `Signed in ${new Date(latestAtt.sessions?.session_date || latestAtt.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'Europe/London' })}` : latestAtt?.status === 'signed_out' ? 'Signed out' : latestAtt?.status === 'absent' ? 'Absent' : 'No recent activity'}
         </span>
+        <button type="button" onClick={() => setEditing(true)}
+          style={{ minHeight: 44, padding: '0 16px', borderRadius: 12, border: 'none', background: 'var(--org-solid)', color: 'var(--org-on-solid)', fontSize: 13, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit', display: 'inline-flex', alignItems: 'center', gap: 6, width: isMobile ? '100%' : undefined, justifyContent: 'center' }}>
+          <Icon name="✏️" /> Edit details
+        </button>
       </div>
 
       {(medicalHidden || detailsHidden) && (
@@ -571,7 +609,16 @@ function ChildProfile({ child, siblings = [], onOpenChild, org, session, primary
 
         {/* Payments */}
         <ChildPaymentsCard org={org} session={session} child={child} />
+
+        {/* Asking the family to check their details, and what they sent back */}
+        {!detailsHidden && <DetailsCheckCard child={child} requests={checks} onChanged={onChecksChanged} />}
       </div>
+
+      {editing && (
+        <EditYoungPersonSheet child={child} consentRec={consentRec} siblings={siblings} everyone={everyone} groups={groups} orgId={org.id}
+          onClose={() => setEditing(false)}
+          onSaved={opts => { onReload?.(); if (!opts?.keepOpen) setEditing(false) }} />
+      )}
 
       {child.parent_phone && (
         <a href={`sms:${child.parent_phone}`} style={{ display: 'inline-block', marginTop: 16, padding: '10px 18px', borderRadius: 10, textDecoration: 'none', ...btnPrimary('var(--org-solid)'), color: 'var(--org-on-solid)' }}><Icon name="✉️" /> Message parent</a>
