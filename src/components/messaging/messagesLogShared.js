@@ -165,12 +165,38 @@ export function birthdayContents({ row, child, orgName, primaryColor }) {
   return { subject: built.subject, body: htmlToText(built.html), rebuilt: true }
 }
 
+/**
+ * Per-broadcast recipient search text, built once from the recipient rows
+ * of the broadcasts currently loaded. Names and emails stay apart because
+ * they follow different visibility rules: names are searchable by anyone
+ * who can open the log, emails only by viewers who can see personal
+ * details. filterEntries enforces that split, so the index stays dumb.
+ */
+export function buildRecipientSearchIndex(recipients) {
+  const slots = new Map()
+  for (const r of recipients || []) {
+    if (!r?.broadcast_id) continue
+    let slot = slots.get(r.broadcast_id)
+    if (!slot) { slot = { names: [], emails: [] }; slots.set(r.broadcast_id, slot) }
+    for (const name of [r.display_name, r.parent_name, r.child_name, r.first_name]) {
+      if (name) slot.names.push(String(name).toLowerCase())
+    }
+    if (r.email) slot.emails.push(String(r.email).toLowerCase())
+  }
+  const index = new Map()
+  for (const [id, slot] of slots) {
+    index.set(id, { names: slot.names.join(' '), emails: slot.emails.join(' ') })
+  }
+  return index
+}
+
 /** One list entry per sent message, whichever table it came from. */
-export function toLogEntries({ broadcasts = [], birthdays = [], sessionsById = {}, childrenById = {}, senderNames = {}, orgName = '', primaryColor = '' }) {
+export function toLogEntries({ broadcasts = [], birthdays = [], sessionsById = {}, childrenById = {}, senderNames = {}, orgName = '', primaryColor = '', recipientSearchById = null }) {
   const entries = []
   for (const b of broadcasts) {
     const session = sessionsById[b.session_id] || {}
     const problems = (b.failed_count || 0) + (b.skipped_count || 0)
+    const recipientSearch = recipientSearchById?.get(b.id) || {}
     entries.push({
       id: `broadcast:${b.id}`,
       kind: 'broadcast',
@@ -191,6 +217,8 @@ export function toLogEntries({ broadcasts = [], birthdays = [], sessionsById = {
       skippedCount: b.skipped_count || 0,
       problems,
       searchText: [b.subject, session.title, senderNames[b.sender_id]].filter(Boolean).join(' ').toLowerCase(),
+      recipientNamesText: recipientSearch.names || '',
+      recipientEmailsText: recipientSearch.emails || '',
     })
   }
   for (const row of birthdays) {
@@ -220,12 +248,14 @@ export function toLogEntries({ broadcasts = [], birthdays = [], sessionsById = {
       child,
       row,
       searchText: [contents.subject, childName, child.parent_name, row.sent_by_name].filter(Boolean).join(' ').toLowerCase(),
+      recipientNamesText: [childName, child.parent_name].filter(Boolean).join(' ').toLowerCase(),
+      recipientEmailsText: [child.parent_email, child.young_person_email].filter(Boolean).join(' ').toLowerCase(),
     })
   }
   return entries.sort((a, b) => new Date(b.at) - new Date(a.at))
 }
 
-export function filterEntries(entries, { kind = 'all', status = 'all', search = '', recipientMatchIds = null } = {}) {
+export function filterEntries(entries, { kind = 'all', status = 'all', search = '', recipientMatchIds = null, canSeeContacts = false } = {}) {
   const q = String(search || '').trim().toLowerCase()
   return (entries || []).filter(entry => {
     if (kind !== 'all' && entry.kind !== kind) return false
@@ -233,8 +263,15 @@ export function filterEntries(entries, { kind = 'all', status = 'all', search = 
     if (status === 'delivered' && entry.problems > 0) return false
     if (!q) return true
     if (entry.searchText.includes(q)) return true
-    // Broadcast recipient names live in another table; the caller resolves
-    // them to broadcast ids so a parent's name still finds the message.
+    // Recipient names come from the search index built at load time, so a
+    // parent's name finds their broadcast without opening its delivery log.
+    if ((entry.recipientNamesText || '').includes(q)) return true
+    // Email matching follows the same permission as seeing the address: a
+    // viewer who only ever sees "j•••@example.org" must not be able to
+    // confirm a full address by searching for it.
+    if (canSeeContacts && (entry.recipientEmailsText || '').includes(q)) return true
+    // Legacy path: ids resolved by the caller. The screen now builds the
+    // index above instead, but the parameter stays harmless if passed.
     return !!(recipientMatchIds && entry.broadcastId && recipientMatchIds.has(entry.broadcastId))
   })
 }

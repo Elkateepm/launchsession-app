@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { Copy, Download } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { useIsMobile } from '../../hooks/useIsMobile'
@@ -11,7 +11,7 @@ import Icon from '../../lib/icons'
 import {
   PAGE_SIZE, toLogEntries, filterEntries, summariseEntries, deliverySummary,
   sortRecipientsProblemsFirst, recipientStatusLabel, recipientProblemReason,
-  contactLine, buildRecipientsCsv,
+  contactLine, buildRecipientsCsv, buildRecipientSearchIndex,
 } from './messagesLogShared'
 
 // Messages log: every Broadcast and birthday message the organisation has
@@ -34,6 +34,12 @@ const STATUS_CHIPS = [
 
 const BROADCAST_COLUMNS = 'id, session_id, sender_id, audience, subject, body, channel, status, recipient_count, emailed_count, failed_count, skipped_count, created_at, sent_at, last_sent_at'
 const RECIPIENT_COLUMNS = 'person_key, display_name, first_name, child_name, parent_name, parent_phone, source, email, status, error, sent_at'
+// Payload guard for the recipient search index. The index only covers the
+// broadcasts currently loaded (25 at a time), and a broadcast rarely
+// exceeds a few hundred recipients, so this cap is generous headroom; rows
+// load newest-first so if it ever bites, the oldest broadcasts lose search
+// coverage rather than the recent ones people actually search for.
+const RECIPIENT_INDEX_CAP = 10000
 
 function StatCard({ label, value, tone }) {
   return (
@@ -257,11 +263,9 @@ export default function MessagesLog({ org, session: authSession, userProfile }) 
   const [kind, setKind] = useState('all')
   const [status, setStatus] = useState('all')
   const [search, setSearch] = useState('')
-  const [recipientMatchIds, setRecipientMatchIds] = useState(null)
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE)
   const [openId, setOpenId] = useState(null)
   const [hasMore, setHasMore] = useState(false)
-  const searchTimer = useRef(null)
 
   const load = useCallback(async (count) => {
     setError('')
@@ -321,7 +325,25 @@ export default function MessagesLog({ org, session: authSession, userProfile }) 
       orgName: org.name,
       primaryColor: org.primary_color,
     }
-    setEntries(toLogEntries({ broadcasts, birthdays: birthdayRows, ...shared }))
+
+    // Recipient search index for the loaded broadcasts, fetched once with
+    // the list so recipient name/email search is instant and local rather
+    // than a debounced lookup per keystroke. The broadcast ids come from
+    // the org-scoped query above (RLS on the recipients table is the
+    // backstop), and "Load more" re-runs this load, extending coverage to
+    // older broadcasts as they arrive. A failed index load degrades search
+    // to subjects, sessions and senders -- it must not take the whole log
+    // down with it.
+    let recipientSearchById = null
+    if (broadcasts.length) {
+      const { data: indexRows } = await supabase.from('session_broadcast_recipients')
+        .select('broadcast_id, display_name, parent_name, child_name, first_name, email')
+        .in('broadcast_id', broadcasts.map(b => b.id))
+        .order('sent_at', { ascending: false, nullsFirst: false })
+        .limit(RECIPIENT_INDEX_CAP)
+      recipientSearchById = buildRecipientSearchIndex(indexRows || [])
+    }
+    setEntries(toLogEntries({ broadcasts, birthdays: birthdayRows, recipientSearchById, ...shared }))
 
     // Header numbers come from a dedicated 30-day window, with the problems
     // count read from recipient rows so "no email on file" is exact rather
@@ -340,27 +362,9 @@ export default function MessagesLog({ org, session: authSession, userProfile }) 
 
   useEffect(() => { load(visibleCount) }, [load, visibleCount])
 
-  // Recipient-name search resolves through the recipients table so a
-  // parent's name finds their broadcast even before its log is opened.
-  useEffect(() => {
-    const q = search.trim()
-    if (searchTimer.current) window.clearTimeout(searchTimer.current)
-    if (q.length < 2) { setRecipientMatchIds(null); return undefined }
-    searchTimer.current = window.setTimeout(async () => {
-      const pattern = `%${q.replace(/[%_]/g, '')}%`
-      const { data } = await supabase.from('session_broadcast_recipients')
-        .select('broadcast_id')
-        .eq('org_id', org.id)
-        .or(`display_name.ilike.${pattern},parent_name.ilike.${pattern},child_name.ilike.${pattern}`)
-        .limit(200)
-      setRecipientMatchIds(new Set((data || []).map(r => r.broadcast_id)))
-    }, 300)
-    return () => { if (searchTimer.current) window.clearTimeout(searchTimer.current) }
-  }, [search, org.id])
-
   const visible = useMemo(
-    () => filterEntries(entries || [], { kind, status, search, recipientMatchIds }),
-    [entries, kind, status, search, recipientMatchIds],
+    () => filterEntries(entries || [], { kind, status, search, canSeeContacts }),
+    [entries, kind, status, search, canSeeContacts],
   )
 
   return (
