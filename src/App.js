@@ -35,6 +35,7 @@ const PublicForm = lazy(() => import('./components/forms/PublicForm'))
 const PublicDonationPage = lazy(() => import('./components/fundraising/PublicDonationPage'))
 const PublicFeePage = lazy(() => import('./components/payments/PublicFeePage'))
 const PublicChildRegistration = lazy(() => import('./components/children/PublicChildRegistration'))
+const PublicDetailsCheck = lazy(() => import('./components/children/PublicDetailsCheck'))
 const PublicTeamJoin = lazy(() => import('./components/team/PublicTeamJoin'))
 const Unsubscribe = lazy(() => import('./components/messaging/Unsubscribe'))
 const PublicVolunteerRegistration = lazy(() => import('./components/volunteers/PublicVolunteerRegistration'))
@@ -541,6 +542,7 @@ export default function App() {
   if (pathname.startsWith('/fees/')) return <Suspense fallback={<RouteLoading />}><PublicFeePage /></Suspense>
   if (pathname.startsWith('/unsubscribe/')) return <Suspense fallback={<RouteLoading />}><Unsubscribe /></Suspense>
   if (pathname.startsWith('/register-child/')) return <Suspense fallback={<RouteLoading />}><PublicChildRegistration /></Suspense>
+  if (pathname.startsWith('/update-details/')) return <Suspense fallback={<RouteLoading />}><PublicDetailsCheck /></Suspense>
   if (pathname.startsWith('/join-team/')) return <Suspense fallback={<RouteLoading />}><PublicTeamJoin /></Suspense>
   if (pathname.startsWith('/register-volunteer/')) return <Suspense fallback={<RouteLoading />}><PublicVolunteerRegistration /></Suspense>
   if (pathname === '/verify-volunteer') return <Suspense fallback={<RouteLoading />}><VerifyVolunteerApplication /></Suspense>
