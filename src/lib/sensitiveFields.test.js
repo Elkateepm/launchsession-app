@@ -58,7 +58,7 @@ test('whoever runs a register keeps the collection details; the rest stays hidde
 
 test('the masked column lists match the database', () => {
   // The latest definitions of the view and the masked lists.
-  const sql = fs.readFileSync(path.join(__dirname, '../../supabase/migrations/20261209190000_register_collection_fields.sql'), 'utf8')
+  const sql = fs.readFileSync(path.join(__dirname, '../../supabase/migrations/20261210235500_birthday_direct_recipient.sql'), 'utf8')
   const list = key => {
     const m = sql.match(new RegExp(`when '${key}' then array\\[([^\\]]*)\\]`))
     return m[1].match(/'([a-z_]+)'/g).map(s => s.slice(1, -1))
