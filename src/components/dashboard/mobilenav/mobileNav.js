@@ -82,6 +82,14 @@ export function moreSections(ctx, { exclude = [], officeTabCount = 0 } = {}) {
       // The Office row is visible only when at least one thing behind it is.
       items: s.id === 'office' && officeTabCount === 0 ? [] : [
         ...keep(s.items),
+        // Sign-up QR is a sheet, not a tab, but it is one of the things
+        // staff reach for on a phone (poster on the wall, link to share)
+        // and the concept lists it as an area. It rides here as an action
+        // row -- Dashboard opens the existing QR sheet -- wherever Office
+        // itself is reachable.
+        ...(s.id === 'office'
+          ? [{ id: 'signup_qr', label: 'Sign-up QR', icon: 'qr', tab: 'signup_qr', action: 'qr' }]
+          : []),
         // The accident book lives inside the Safeguarding Hub, which made
         // it unfindable from a phone. It gets its own row under Safety —
         // same screen, named the way staff look for it. Only where the
