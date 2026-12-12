@@ -69,17 +69,17 @@ test('the record line says what is happening, waiting changes first', () => {
 
 test('changes read as words, in form order', () => {
   const rows = changeRows({
-    'consent:photo': { from: false, to: true },
+    'consent:photo_public': { from: false, to: true },
     allergies: { from: null, to: 'Peanuts' },
     first_name: { from: 'Sam', to: 'Samuel' },
     date_of_birth: { from: '2014-03-02', to: '2014-03-12' },
     free_school_meals: { from: 'no', to: 'yes' },
   })
-  expect(rows.map(r => r.key)).toEqual(['first_name', 'date_of_birth', 'free_school_meals', 'allergies', 'consent:photo'])
+  expect(rows.map(r => r.key)).toEqual(['first_name', 'date_of_birth', 'free_school_meals', 'allergies', 'consent:photo_public'])
   expect(rows[1]).toMatchObject({ from: '2 Mar 2014', to: '12 Mar 2014' })
   expect(rows[2]).toMatchObject({ from: 'No', to: 'Yes' })
   expect(rows[3]).toMatchObject({ label: 'Allergies', from: '(blank)', to: 'Peanuts' })
-  expect(rows[4]).toMatchObject({ label: 'Photos', from: 'No', to: 'Yes' })
+  expect(rows[4]).toMatchObject({ label: 'Photos — public use (website, social media)', from: 'No', to: 'Yes' })
   expect(valueWords('has_asthma', null)).toBe('No')
 })
 

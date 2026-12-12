@@ -32,7 +32,10 @@ export function formFromChild(child, consentRec = {}) {
   form.collection_contacts = Array.isArray(child?.collection_contacts)
     ? child.collection_contacts.map(c => ({ name: c?.name || '', relationship: c?.relationship || '', phone: c?.phone || '', ...c }))
     : []
-  form.consents = Object.fromEntries(CONSENTS.map(([k]) => [k, consentRec?.[k]?.status === 'granted']))
+  // Records from before the photo split only have the old 'photo' consent,
+  // which was for the organisation's own use: it reads as internal.
+  form.consents = Object.fromEntries(CONSENTS.map(([k]) => [k,
+    (consentRec?.[k] || (k === 'photo_internal' ? consentRec?.photo : null))?.status === 'granted']))
   return form
 }
 
@@ -82,7 +85,7 @@ export function patchFromForm(form, child, consentRec = {}) {
   }
   const consents = CONSENTS
     .map(([k]) => [k, form.consents?.[k] === true])
-    .filter(([k, on]) => on !== (consentRec?.[k]?.status === 'granted'))
+    .filter(([k, on]) => on !== ((consentRec?.[k] || (k === 'photo_internal' ? consentRec?.photo : null))?.status === 'granted'))
   return { patch: withoutHidden(changed, child, CHILD_MASKED_COLUMNS), consents: child?.details_hidden ? [] : consents }
 }
 

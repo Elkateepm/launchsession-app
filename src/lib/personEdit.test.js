@@ -14,7 +14,8 @@ test('the form starts from the record, with older medication flags read', () => 
   expect(form.first_name).toBe('Ada')
   expect(form.takes_medication).toBe(true)
   expect(form.allergies).toBe('')
-  expect(form.consents).toEqual({ photo: true, trip: false, medical: false, data_sharing: false })
+  // The old single photo consent reads as internal use; public stays off.
+  expect(form.consents).toEqual({ photo_internal: true, photo_public: false, trip: false, medical: false, data_sharing: false })
   expect(form.collection_contacts[0]).toMatchObject({ name: 'Gran', relationship: 'Grandmother', phone: '' })
 })
 
@@ -26,13 +27,13 @@ test('an untouched form sends nothing', () => {
 })
 
 test('only changed fields are sent, tidied', () => {
-  const form = { ...formFromChild(child, consents), allergies: ' Peanuts ', postcode: 'w106aa', parent_email: 'Sam@Example.org', consents: { photo: false, trip: true } }
+  const form = { ...formFromChild(child, consents), allergies: ' Peanuts ', postcode: 'w106aa', parent_email: 'Sam@Example.org', consents: { photo_internal: false, trip: true } }
   const { patch, consents: changed } = patchFromForm(form, child, consents)
   expect(patch.allergies).toBe('Peanuts')
   // Only the case differs from what is stored, so it is not a change.
   expect(patch.parent_email).toBeUndefined()
   expect(patch.postcode).toBeUndefined()
-  expect(changed).toEqual([['photo', false], ['trip', true]])
+  expect(changed).toEqual([['photo_internal', false], ['trip', true]])
 })
 
 test('turning medication off clears its details', () => {
@@ -54,7 +55,7 @@ test('collection contacts drop blank rows', () => {
 test('hidden parts are never sent, and consents stay put without personal details', () => {
   const masked = { ...child, allergies: null, medication_details: null, has_medication: null, date_of_birth: null, parent_phone: null, parent_email: null, postcode: null,
     medical_hidden: true, details_hidden: true }
-  const form = { ...formFromChild(masked, {}), first_name: 'Adah', consents: { photo: true } }
+  const form = { ...formFromChild(masked, {}), first_name: 'Adah', consents: { photo_internal: true } }
   const { patch, consents: changed } = patchFromForm(form, masked, {})
   expect(patch).toEqual({ first_name: 'Adah' })
   expect(changed).toEqual([])

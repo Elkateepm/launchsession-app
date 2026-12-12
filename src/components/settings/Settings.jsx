@@ -487,7 +487,7 @@ function NationCard({ org }) {
 }
 
 const profileFromOrg = org => ({
-  ...Object.fromEntries(['name', 'charity_number', 'website', 'address', 'contact_email', 'contact_phone', 'description'].map(key => [key, org?.[key] || ''])),
+  ...Object.fromEntries(['name', 'charity_number', 'website', 'privacy_url', 'address', 'contact_email', 'contact_phone', 'description'].map(key => [key, org?.[key] || ''])),
   show_sign_in_profile: org?.show_sign_in_profile === true,
 })
 
@@ -552,6 +552,8 @@ function OrgSection({ org, onDirtyChange }) {
               <Field label="Charity number (optional)"><input style={inp} value={form.charity_number} onChange={e => set('charity_number', e.target.value)} placeholder="e.g. 1234567" /></Field>
             </div>
             <Field label="Website"><input autoComplete="url" inputMode="url" style={inp} value={form.website} onChange={e => set('website', e.target.value)} placeholder="https://your-organisation.org" /></Field>
+            <Field label="Privacy page (optional)"><input autoComplete="url" inputMode="url" style={inp} value={form.privacy_url} onChange={e => set('privacy_url', e.target.value)} placeholder="https://your-organisation.org/privacy" /></Field>
+            <div style={{ fontSize: 12, color: 'var(--text3)', margin: '-6px 0 14px', lineHeight: 1.5 }}>Linked as “How we use your information” on your sign-up forms. Leave blank to use the LaunchSession privacy page.</div>
             <Field label="Address"><textarea autoComplete="street-address" rows={2} style={{ ...inp, resize: 'vertical' }} value={form.address} onChange={e => set('address', e.target.value)} placeholder="Street, town and postcode" /></Field>
             <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'minmax(0, 1fr)' : 'repeat(2, minmax(0, 1fr))', columnGap: 20 }}>
               <Field label="Contact email"><input autoComplete="email" style={inp} type="email" value={form.contact_email} onChange={e => set('contact_email', e.target.value)} placeholder="hello@your-organisation.org" /></Field>

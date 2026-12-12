@@ -16,6 +16,9 @@ export function childFromRequest(req, orgId) {
     disability: req.disability, free_school_meals: req.free_school_meals, young_carer: req.young_carer, looked_after: req.looked_after,
     sen: req.sen, family_id: req.family_id,
     parent_name: req.parent_name, parent_phone: req.parent_phone, parent_email: req.parent_email,
+    parent_relationship: req.parent_relationship || null,
+    authorised_collectors: req.authorised_collectors || null,
+    marketing_consent: !!req.marketing_consent,
     emergency_contact_name: req.emergency_contact_name, emergency_contact_phone: req.emergency_contact_phone,
     allergies: req.allergies, medical_notes: req.medical_notes, has_asthma: req.has_asthma,
     has_diabetes: req.has_diabetes, takes_medication: req.takes_medication, medication_details: req.medication_details,
@@ -25,8 +28,15 @@ export function childFromRequest(req, orgId) {
 }
 
 export function consentRows(req, orgId, childId, authUserId, nowIso) {
+  // Photo consent is split: internal use and public use. Requests from
+  // before the split only have the old single consent, which was for the
+  // organisation's own use -- it maps to internal, public stays off. The
+  // legacy 'photo' row is kept in step with internal for older readers.
+  const photoInternal = req.consent_photo_internal ?? req.consent_photo
   return [
-    { consent_type: 'photo', status: req.consent_photo ? 'granted' : 'not_granted' },
+    { consent_type: 'photo_internal', status: photoInternal ? 'granted' : 'not_granted' },
+    { consent_type: 'photo_public', status: req.consent_photo_public ? 'granted' : 'not_granted' },
+    { consent_type: 'photo', status: photoInternal ? 'granted' : 'not_granted' },
     { consent_type: 'trip', status: req.consent_trip ? 'granted' : 'not_granted' },
     { consent_type: 'medical', status: req.consent_medical ? 'granted' : 'not_granted' },
     { consent_type: 'data_sharing', status: req.consent_data_sharing ? 'granted' : 'not_granted' },

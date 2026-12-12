@@ -10,7 +10,7 @@ const open = {
   state: 'open', adult: false, org: { name: 'Riverside', primary_color: '#1B9AAA' },
   person: { first_name: 'Ada', last_name: 'Lovelace', date_of_birth: '2014-03-02', parent_name: 'Sam', parent_phone: '0700', parent_email: 'sam@example.org',
     allergies: null, has_asthma: null, takes_medication: false, medication_details: null, travel_consent: true, free_school_meals: 'no' },
-  consents: { photo: true },
+  consents: { photo_internal: true },
 }
 
 beforeEach(() => mockRpc.mockReset())
@@ -22,7 +22,8 @@ test('opens filled in with what is held', async () => {
   expect(mockRpc).toHaveBeenCalledWith('get_details_check', { p_token: TOKEN })
   expect(screen.getByLabelText('Phone')).toHaveValue('0700')
   expect(screen.getByRole('switch', { name: /Can travel home on their own/ })).toHaveAttribute('aria-checked', 'true')
-  expect(screen.getByRole('switch', { name: 'I agree to: Photos' })).toHaveAttribute('aria-checked', 'true')
+  expect(screen.getByRole('switch', { name: 'I agree to: Photos — internal use' })).toHaveAttribute('aria-checked', 'true')
+  expect(screen.getByRole('switch', { name: 'I agree to: Photos — public use' })).toHaveAttribute('aria-checked', 'false')
 })
 
 test('"Everything is correct" sends back exactly what was held', async () => {

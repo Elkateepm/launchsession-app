@@ -24,7 +24,7 @@ test('adds two siblings in one go with shared family details and their own conse
   typeIn('Date of birth', '2015-02-01')
   expect(screen.getByLabelText('School year')).toHaveValue('Year 7')
   fireEvent.change(screen.getByLabelText('Ethnicity'), { target: { value: 'Pakistani' } })
-  fireEvent.click(screen.getByRole('switch', { name: 'Photos' }))
+  fireEvent.click(screen.getByRole('switch', { name: 'Photos — internal use' }))
 
   fireEvent.click(screen.getByRole('button', { name: /Add a brother or sister/ }))
   // The new card opens with the surname already filled in.
@@ -39,7 +39,7 @@ test('adds two siblings in one go with shared family details and their own conse
   expect(kids[0].family_id).toBe(kids[1].family_id)
   expect(kids.every(k => k.parent_phone === '07700 900123')).toBe(true)
   expect(kids[0]).toMatchObject({ ethnicity: 'Pakistani', year_group: 'Year 7' })
-  const photo = inserts.child_consents.filter(c => c.consent_type === 'photo')
+  const photo = inserts.child_consents.filter(c => c.consent_type === 'photo_internal')
   expect(photo.map(c => c.status)).toEqual(['granted', 'not_granted'])
   expect(photo[0].child_id).toBe(kids[0].id)
 })

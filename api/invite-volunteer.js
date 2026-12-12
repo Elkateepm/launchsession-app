@@ -25,7 +25,7 @@ export async function linkVolunteerRecord(adminClient, { applicationId, orgId, u
   if (!applicationId || !userId) return false
   try {
     const { data: app } = await adminClient.from('volunteer_applications')
-      .select('id, org_id, status, phone, dob, emergency_contact_name, emergency_contact_phone, skills')
+      .select('id, org_id, status, phone, dob, emergency_contact_name, emergency_contact_phone, skills, referral_source, referral_detail, ethnicity')
       .eq('id', applicationId).maybeSingle()
     if (!app || app.org_id !== orgId || !['approved', 'pending'].includes(app.status)) return false
     const { data: profile } = await adminClient.from('user_profiles')
@@ -35,7 +35,7 @@ export async function linkVolunteerRecord(adminClient, { applicationId, orgId, u
     // Date of birth and emergency contacts are kept in member_private_details,
     // never on the profile row; read them there so nothing typed is overwritten.
     const { data: kept } = await adminClient.from('member_private_details')
-      .select('date_of_birth, emergency_contact_name, emergency_contact_phone')
+      .select('date_of_birth, emergency_contact_name, emergency_contact_phone, referral_source, referral_detail, ethnicity')
       .eq('user_id', userId).maybeSingle()
     if (kept) for (const key of ['date_of_birth', 'emergency_contact_name', 'emergency_contact_phone']) profile[key] = profile[key] || kept[key]
     const fill = {}
@@ -45,6 +45,15 @@ export async function linkVolunteerRecord(adminClient, { applicationId, orgId, u
     if (!profile.emergency_contact_phone && app.emergency_contact_phone) fill.emergency_contact_phone = app.emergency_contact_phone
     if (!(profile.skills || []).length && (app.skills || []).length) fill.skills = app.skills
     if (Object.keys(fill).length) await adminClient.from('user_profiles').update(fill).eq('id', userId)
+    // "How did you find us?" follows them onto their volunteer record.
+    const referral = {}
+    if (!kept?.referral_source && app.referral_source) referral.referral_source = app.referral_source
+    if (!kept?.referral_detail && app.referral_detail) referral.referral_detail = app.referral_detail
+    if (!kept?.ethnicity && app.ethnicity) referral.ethnicity = app.ethnicity
+    if (Object.keys(referral).length) {
+      await adminClient.from('member_private_details')
+        .upsert({ user_id: userId, org_id: orgId, ...referral }, { onConflict: 'user_id' })
+    }
     await adminClient.from('volunteer_applications').update({
       status: 'accepted', resulting_volunteer_id: userId, reviewed_by: reviewerId || null, reviewed_at: new Date().toISOString(),
     }).eq('id', app.id).eq('org_id', orgId)

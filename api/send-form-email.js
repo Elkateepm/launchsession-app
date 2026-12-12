@@ -39,6 +39,7 @@ const EVENT_TEMPLATES = {
   SESSION_EDITED:                { title: 'Session updated', body: 'A session you\u2019re assigned to has been updated.', category: 'sessions', priority: 'normal', url: '/?tab=registers' },
   SECURITY_ALERT:                { title: 'Security alert', body: 'A security-related event needs your attention.', category: 'security', priority: 'critical', url: '/?tab=settings' },
   CHILD_REGISTRATION_SUBMITTED: { title: 'New registration to authorise', body: 'A parent has submitted a new registration awaiting approval.', category: 'children', priority: 'high', url: '/?tab=children&sub=requests' },
+  VOLUNTEER_APPLICATION_SUBMITTED: { title: 'New volunteer application', body: 'Someone has applied to volunteer and is awaiting review.', category: 'volunteers', priority: 'high', url: '/?tab=volunteers' },
 }
 
 
@@ -76,6 +77,10 @@ const EVENT_TEMPLATES = {
 // (a user promoted to admin/owner) — org-wide rather than session-scoped, so
 // it passes an explicit recipient_ids array to db_event_push instead of a
 // session_id.
+// VOLUNTEER_APPLICATION_SUBMITTED is raised by
+// trg_notify_volunteer_application when an application becomes visible
+// (status 'pending': straight away, or on email verification). Same shape
+// as CHILD_REGISTRATION_SUBMITTED below.
 // CHILD_REGISTRATION_SUBMITTED is raised by trg_notify_child_registration on
 // child_registration_requests (INSERT). Submitted by a parent on the public
 // registration form with no logged-in session, so — like SECURITY_ALERT —
@@ -100,7 +105,7 @@ const IMPLEMENTED_EVENTS = new Set(['TEST_NOTIFICATION', 'SAFEGUARDING_ACTION_RE
 // still can't silence these.
 const CRITICAL_EVENT_TYPES = new Set(['SAFEGUARDING_ACTION_REQUIRED', 'SECURITY_ALERT'])
 
-async function deliverSweepPush(adminClient, { org_id, event_type, category, title, body, url, priority, recipientIds }) {
+async function deliverSweepPush(adminClient, { org_id, event_type, category, title, body, url, priority, recipientIds, bellAlreadyWritten = false }) {
   const ids = [...new Set(recipientIds)].filter(Boolean)
   if (ids.length === 0) return 0
 
@@ -121,9 +126,13 @@ async function deliverSweepPush(adminClient, { org_id, event_type, category, tit
     return true
   })
 
-  await adminClient.from('notifications').insert(ids.map(id => ({
-    org_id, user_id: id, category, event_type, title, body, target_url: url, priority,
-  })))
+  // DB triggers that already wrote the bell rows (so they land even without
+  // push configured) say so, and the rows are not written twice.
+  if (!bellAlreadyWritten) {
+    await adminClient.from('notifications').insert(ids.map(id => ({
+      org_id, user_id: id, category, event_type, title, body, target_url: url, priority,
+    })))
+  }
 
   if (eligibleIds.length === 0) return 0
 
@@ -288,7 +297,7 @@ export default async function handler(req, res) {
         return res.status(500).json({ error: 'Push notifications are not configured on the server yet' })
       }
 
-      const { event_type, session_id, actor_user_id, recipient_ids, org_id: bodyOrgId, body_override } = req.body || {}
+      const { event_type, session_id, actor_user_id, recipient_ids, org_id: bodyOrgId, body_override, bell_already_written } = req.body || {}
       if (!event_type || !EVENT_TEMPLATES[event_type]) return res.status(400).json({ error: 'Unknown or missing event_type' })
 
       const adminClient = createClient(REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_SERVICE_KEY)
@@ -336,6 +345,7 @@ export default async function handler(req, res) {
         url: notifUrl,
         priority: template.priority,
         recipientIds,
+        bellAlreadyWritten: bell_already_written === true,
       })
 
       return res.status(200).json({ success: true, recipients: recipientIds.length, pushes_sent: sent })
