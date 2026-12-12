@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { supabase } from '../../lib/supabase'
+import { useTurnstile, verificationMessage } from './useTurnstile'
 import Icon from '../../lib/icons'
 
 const ROLE_CONTENT = {
@@ -81,6 +82,7 @@ export default function CreatePassword() {
   const [confirm, setConfirm] = useState('')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const { verify, widget } = useTurnstile('staff_invite')
   const [error, setError] = useState('')
   const [showPw, setShowPw] = useState(false)
 
@@ -144,6 +146,7 @@ export default function CreatePassword() {
 
   const createAccount = async e => {
     e.preventDefault()
+    if (saving) return
     setError('')
     if (password.length < 8) { setError('Password must be at least 8 characters.'); return }
     if (password !== confirm) { setError('Passwords do not match.'); return }
@@ -151,53 +154,56 @@ export default function CreatePassword() {
     setSaving(true)
 
     const token = new URLSearchParams(window.location.search).get('token')
-    let authData = null
-    const { data: signUpData, error: authError } = await supabase.auth.signUp({ email: invite.email, password })
-
-    if (authError && authError.message.includes('already registered')) {
-      // A stray auth account exists for this email (e.g. left over from an
-      // earlier invite attempt) with no real password ever set on it.
-      // Set one server-side via the invite token instead of a client-side
-      // sign-in attempt, which would only ever fail here.
-      try {
+    let authData
+    try {
+      const proof = await verify()
+      const { data, error } = await supabase.auth.signUp({ email: invite.email, password, ...proof })
+      if (error?.message?.includes('already registered')) {
+        // An earlier invite left an account without a usable password.
+        // The invite token authorises this recovery on the server.
         const res = await fetch('/api/complete-invite-account', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ email: invite.email, password, invite_token: token }),
         })
-        const json = await res.json()
-        if (!res.ok) { setError(json.error || 'Could not set up this account. Please contact support.'); setSaving(false); return }
-      } catch (fixErr) {
-        setError('Could not set up this account. Please contact support.'); setSaving(false); return
+        if (!res.ok) {
+          const json = await res.json()
+          setError(json.error || 'Could not set up this account. Please contact support.')
+          setSaving(false)
+          return
+        }
+      } else if (error) {
+        setError(verificationMessage(error) || error.message)
+        setSaving(false)
+        return
+      } else {
+        authData = data
       }
-      const { data: signInData, error: signInError } = await supabase.auth.signInWithPassword({ email: invite.email, password })
-      if (signInError) { setError('Account exists. Try signing in directly.'); setSaving(false); return }
-      authData = signInData
-    } else if (authError) {
-      setError(authError.message); setSaving(false); return
-    } else {
-      authData = signUpData
-    }
 
-    // The profile write and the invite acceptance both happen inside
-    // claim_invite_profile(), for two reasons. The role now comes from the
-    // invite row server-side rather than being posted by this screen, which is
-    // what a client should never get to decide. And the two writes are one
-    // statement, so an account can no longer end up existing with a consumed
-    // invite and no organisation.
-    //
-    // It needs a session, so sign in first rather than assuming signUp
-    // returned one.
-    const { data: signedIn, error: signInErr } =
-      await supabase.auth.signInWithPassword({ email: invite.email, password })
-    if (signInErr) {
-      setError("Your password was set, but we couldn't sign you in. Please try signing in directly.")
+      // A session returned by signUp is already usable. If we still need
+      // to sign in, get a new token because Supabase consumed the first one.
+      if (!authData?.session?.access_token) {
+        const nextProof = await verify()
+        const { data: signedIn, error: signInError } = await supabase.auth.signInWithPassword({
+          email: invite.email, password, ...nextProof,
+        })
+        if (signInError || !signedIn?.session?.access_token) {
+          setError(verificationMessage(signInError) || "Your password was set, but we couldn't sign you in. Please try signing in directly.")
+          setSaving(false)
+          return
+        }
+        authData = signedIn
+      }
+    } catch (err) {
+      setError(verificationMessage(err) || 'Could not set up this account. Please try again or contact support.')
       setSaving(false)
       return
     }
 
-    const uid = signedIn?.user?.id || authData?.user?.id || authData?.session?.user?.id
+    const uid = authData.user?.id || authData.session.user.id
 
+    // The server derives the role from the invite and writes the profile
+    // and invite acceptance together in one statement.
     const { error: claimErr } = await supabase.rpc('claim_invite_profile', { p_token: token })
     if (claimErr) {
       setError("We couldn't finish setting up your account. Please try again, or ask your organisation to resend the invite.")
@@ -428,6 +434,7 @@ export default function CreatePassword() {
                     {confirm && confirm === password && <div style={{ fontSize: 11, color: '#4ADE80', marginTop: 6, fontWeight: 600 }}><Icon name="✓" /> Passwords match</div>}
                   </div>
 
+                  {widget}
                   <motion.button whileHover={{ y: saving || !password || !confirm ? 0 : -2 }} type="submit" disabled={saving || !password || !confirm}
                     style={{
                       width: '100%', padding: 15, borderRadius: 12, border: 'none',

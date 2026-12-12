@@ -129,7 +129,7 @@
       "headers": [
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; script-src 'self' https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; media-src 'self' data: blob:; connect-src 'self' https://ssahcqeqrxawmwtjpwvh.supabase.co wss://ssahcqeqrxawmwtjpwvh.supabase.co https://api.postcodes.io https://api.open-meteo.com https://geocoding-api.open-meteo.com; worker-src 'self'; manifest-src 'self'; frame-src 'self' blob: https://ssahcqeqrxawmwtjpwvh.supabase.co; frame-ancestors 'self' https://launchsession.co.uk https://*.launchsession.co.uk; base-uri 'self'; object-src 'none'; form-action 'self' https://checkout.stripe.com; upgrade-insecure-requests"
+          "value": "default-src 'self'; script-src 'self' https://cdnjs.cloudflare.com https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; media-src 'self' data: blob:; connect-src 'self' https://ssahcqeqrxawmwtjpwvh.supabase.co wss://ssahcqeqrxawmwtjpwvh.supabase.co https://api.postcodes.io https://api.open-meteo.com https://geocoding-api.open-meteo.com; worker-src 'self'; manifest-src 'self'; frame-src 'self' blob: https://ssahcqeqrxawmwtjpwvh.supabase.co https://challenges.cloudflare.com; frame-ancestors 'self' https://launchsession.co.uk https://*.launchsession.co.uk; base-uri 'self'; object-src 'none'; form-action 'self' https://checkout.stripe.com; upgrade-insecure-requests"
         },
         {
           "key": "X-Content-Type-Options",
@@ -168,7 +168,7 @@
       "headers": [
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; script-src 'self' https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; media-src 'self' data: blob:; connect-src 'self' https://ssahcqeqrxawmwtjpwvh.supabase.co wss://ssahcqeqrxawmwtjpwvh.supabase.co https://api.postcodes.io https://api.open-meteo.com https://geocoding-api.open-meteo.com; worker-src 'self'; manifest-src 'self'; frame-src 'self' blob: https://ssahcqeqrxawmwtjpwvh.supabase.co; frame-ancestors 'self' https://launchsession.co.uk https://*.launchsession.co.uk; base-uri 'self'; object-src 'none'; form-action 'self' https://checkout.stripe.com; upgrade-insecure-requests"
+          "value": "default-src 'self'; script-src 'self' https://cdnjs.cloudflare.com https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; media-src 'self' data: blob:; connect-src 'self' https://ssahcqeqrxawmwtjpwvh.supabase.co wss://ssahcqeqrxawmwtjpwvh.supabase.co https://api.postcodes.io https://api.open-meteo.com https://geocoding-api.open-meteo.com; worker-src 'self'; manifest-src 'self'; frame-src 'self' blob: https://ssahcqeqrxawmwtjpwvh.supabase.co https://challenges.cloudflare.com; frame-ancestors 'self' https://launchsession.co.uk https://*.launchsession.co.uk; base-uri 'self'; object-src 'none'; form-action 'self' https://checkout.stripe.com; upgrade-insecure-requests"
         },
         {
           "key": "X-Content-Type-Options",
