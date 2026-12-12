@@ -1,11 +1,11 @@
 import { fontByKey } from '../../../lib/brandTheme'
-import { hexToRgb, contrastRatio } from '../../../lib/brandColors'
+import { hexToRgb, contrastRatio, brandPalette } from '../../../lib/brandColors'
 
 export const DEFAULTS = {
   name: '', slogan: '', primary_color: '#1B9AAA', secondary_color: '#0EA5E9', accent_color: '#F59E0B',
   brand_font: 'default', ui_density: 'rounded', login_background_style: 'cover',
   welcome_message: '', email_footer_text: '', email_sender_name: '',
-  logo_url: '', icon_url: '', login_background_url: '', email_logo_url: '',
+  logo_url: '', icon_url: '', login_background_url: '', email_logo_url: '', logo_padding: 6,
 }
 export const ASSETS = [
   { key: 'logo_url', label: 'Primary logo', note: 'Your workspace, sign-in screen and public forms.', suffix: 'logo', options: { trim: true, maxDim: 1024 } },
@@ -57,4 +57,113 @@ export function downloadGuide(draft) {
   a.href = url; a.download = `${draft.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'organisation'}-brand-guide.html`
   document.body.appendChild(a); a.click(); a.remove()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+// --- Draft vs published, made provable -------------------------------------
+// The centre's promise is that an admin can always answer "what is live,
+// and what have I changed?" These helpers are that answer, computed from
+// the two snapshots rather than narrated, so the banner, the changes list
+// and the publish summary can never disagree with each other.
+
+export const FIELD_LABELS = {
+  name: 'Organisation name', slogan: 'Strapline',
+  primary_color: 'Main colour', secondary_color: 'Secondary colour', accent_color: 'Accent colour',
+  brand_font: 'Typeface', ui_density: 'Shape & spacing', login_background_style: 'Sign-in background style',
+  welcome_message: 'Workspace welcome', email_sender_name: 'Email sender name', email_footer_text: 'Email footer',
+  logo_url: 'Primary logo', icon_url: 'App icon', login_background_url: 'Sign-in photograph',
+  email_logo_url: 'Email logo', logo_padding: 'Logo safe space',
+}
+const COLOUR_FIELDS = ['primary_color', 'secondary_color', 'accent_color']
+const IMAGE_FIELDS = ['logo_url', 'icon_url', 'login_background_url', 'email_logo_url']
+
+function displayValue(key, value) {
+  if (value === '' || value === null || value === undefined) return '(empty)'
+  if (IMAGE_FIELDS.includes(key)) return 'Image'
+  if (key === 'logo_padding') return `${value}%`
+  if (key === 'brand_font') return fontByKey(value).label
+  return String(value)
+}
+
+/** Every field where draft differs from published, old -> new. */
+export function brandChanges(published, draft) {
+  return Object.keys(DEFAULTS)
+    .filter(key => String(published?.[key] ?? '') !== String(draft?.[key] ?? ''))
+    .map(key => ({
+      key,
+      label: FIELD_LABELS[key] || key,
+      from: displayValue(key, published?.[key]),
+      to: displayValue(key, draft?.[key]),
+      colour: COLOUR_FIELDS.includes(key),
+      fromColour: COLOUR_FIELDS.includes(key) ? published?.[key] : null,
+      toColour: COLOUR_FIELDS.includes(key) ? draft?.[key] : null,
+    }))
+}
+
+/**
+ * The saved draft as it may be stored: pending uploads exist only as
+ * blob: URLs in this browser, so an image field pointing at one falls
+ * back to the published image rather than persisting a dead link that
+ * would greet the next admin as a broken logo.
+ */
+export function draftForStorage(draft, published) {
+  const stored = {}
+  for (const key of Object.keys(DEFAULTS)) {
+    const value = draft?.[key]
+    stored[key] = IMAGE_FIELDS.includes(key) && typeof value === 'string' && value.startsWith('blob:')
+      ? (published?.[key] || '')
+      : value
+  }
+  return stored
+}
+
+/** A stored draft, merged over published so missing/new fields stay sane. */
+export function sanitiseDraft(saved, published) {
+  if (!saved || typeof saved !== 'object') return null
+  const draft = { ...published }
+  for (const key of Object.keys(DEFAULTS)) {
+    if (saved[key] !== undefined && saved[key] !== null) draft[key] = saved[key]
+  }
+  if (!/^#[\da-f]{6}$/i.test(draft.primary_color)) draft.primary_color = published.primary_color
+  draft.logo_padding = Math.min(40, Math.max(0, Number(draft.logo_padding) || 0))
+  return draft
+}
+
+/**
+ * Contrast guardrail for the main colour. Headers and buttons carry
+ * white text, so a pale brand colour is deepened for those surfaces by
+ * the same brandPalette logic the shipped app already uses -- this just
+ * says so out loud, with both colours and both ratios, instead of
+ * quietly substituting a colour the organisation did not pick.
+ */
+export function contrastGuardrail(primary) {
+  const palette = brandPalette(primary, false)
+  const exactRatio = contrastRatio(palette.primary, '#FFFFFF')
+  const deepenedRatio = contrastRatio(palette.solid, '#FFFFFF')
+  return {
+    exact: palette.primary,
+    deepened: palette.solid,
+    exactRatio,
+    deepenedRatio,
+    deepenedNeeded: palette.solid.toLowerCase() !== palette.primary.toLowerCase(),
+    passes: exactRatio >= 4.5,
+  }
+}
+
+/** Honest setup checklist, computed from the draft's real fields. */
+export function brandChecklist(draft) {
+  return [
+    { key: 'logo', title: 'Logo uploaded', done: !!draft.logo_url, target: 'identity',
+      why: 'Your logo sits in the Launch button, on sign-in and on posters. Without one, your initials stand in.' },
+    // "Chosen" means moved off the LaunchSession default teal. An org
+    // whose brand really is that teal can ignore this one line; claiming
+    // to know better would be inventing completeness.
+    { key: 'colours', title: 'Colours chosen', done: String(draft.primary_color).toLowerCase() !== DEFAULTS.primary_color.toLowerCase(), target: 'colours',
+      why: 'Headers, buttons and icon tiles carry your main colour. The guardrail below keeps white text readable on it.' },
+    { key: 'tagline', title: 'Strapline written', done: !!String(draft.slogan || '').trim(), target: 'identity',
+      why: 'It appears under your name on Home, sign-in and the sign-up poster.' },
+    { key: 'welcome', title: 'Welcome message written', done: !!String(draft.welcome_message || '').trim(), target: 'touchpoints',
+      why: 'Shown on Home beneath the daily summary, in your words.' },
+    { key: 'email', title: 'Email identity set', done: !!(draft.email_logo_url || draft.email_sender_name || draft.email_footer_text), target: 'touchpoints',
+      why: 'Sender name, logo and footer on invitations, forms and broadcasts.' },
+  ]
 }

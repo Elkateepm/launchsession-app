@@ -274,7 +274,7 @@ export default function MobileBottomNav({
             open={menuOpen}
             onClick={() => setMenuOpen(v => !v)}
             reducedMotion={reducedMotion}
-            logoUrl={org?.logo_url || org?.icon_url || null}
+            logoUrl={org?.logo_url || org?.icon_url || null} logoPadding={org?.logo_padding ?? 6}
           />
 
           {renderDestination(right, PeopleIcon)}
