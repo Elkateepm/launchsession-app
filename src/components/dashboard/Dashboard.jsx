@@ -44,8 +44,11 @@ import TeamCentre from '../team/TeamCentre'
 import Payments from '../payments/Payments'
 import ResourceCentre from '../resources/ResourceCentre'
 import MobileBottomNav from './mobilenav/MobileBottomNav'
-import { ClipboardIcon } from './mobilenav/icons'
-import { focusRows, focusWords, registerTarget } from './mobilenav/launchFocus'
+import { registerTarget } from './mobilenav/launchFocus'
+import { classifySessions, badgeState } from './mobilenav/bottomBarModel'
+import InjuryForm from '../incidents/InjuryForm'
+import BroadcastSheet from '../sessions/broadcast/BroadcastSheet'
+import { canSendBroadcast } from '../../lib/sessionBroadcast'
 import { parseDeepLink, hasEntityParams, resolveDeepLinkTab, decideSessionOpen } from '../../lib/deepLink'
 import {
   dockDestinations, moreSections, itemLabel, badgeCount, totalBadges,
@@ -294,7 +297,6 @@ const HelpCentre = lazy(() => import('../help/HelpCentre'))
 
 // Launch's "Happening today" rows: green while live, amber once it has ended
 // with the register still open, blue when it is about to start.
-const FOCUS_COLOURS = { live: '#22C55E', finish: '#F59E0B', soon: '#60A5FA' }
 
 // One line under each area in the phone's More sheet, so a tile says what is
 // behind it. Icons and one-word names were all a newcomer had to go on.
@@ -309,6 +311,7 @@ const MORE_HINTS = {
   volunteers: () => 'Rota, cover and training',
   office: () => 'Forms, newsletters, HR, payments',
   safeguarding: () => 'Concerns and cases',
+  accident_book: () => 'Injuries and first aid, logged',
   risk_assessments: () => 'Assessments and reviews',
   medical_alerts: () => 'Allergies and conditions',
   reports: () => 'Reports for funders and the team',
@@ -421,6 +424,12 @@ export default function Dashboard({ session, org }) {
   const [showReportIncident, setShowReportIncident] = React.useState(false);
   const [navBadges, setNavBadges] = React.useState({ registers: 0, mentoring: 0, volunteers: 0 })
   const [todaySessions, setTodaySessions] = React.useState(null) // null until first read
+  const [nextBarSession, setNextBarSession] = React.useState(null)
+  // Home's Attention count, reported up by Hub from the same list its
+  // Attention pill badges, so the bar's Home badge cannot disagree with it.
+  const [homeAttention, setHomeAttention] = React.useState(0)
+  const [injurySession, setInjurySession] = React.useState(undefined) // undefined closed; null = general
+  const [broadcastSession, setBroadcastSession] = React.useState(null)
   const isMobileBottomNav = useMobileBottomNav()
   const { isTablet } = useBreakpoint()
   const [tabletNavOpen, setTabletNavOpen] = React.useState(false)
@@ -649,11 +658,16 @@ export default function Dashboard({ session, org }) {
     if (!org?.id) return
     const load = async () => {
       const todayStr = todayInLondon()
-      const [{ data: sess }, { count: mentoringCount }, { data: asks }] = await Promise.all([
-        // Enough of each row to tell live from ended (see launchFocus.js).
-        supabase.from('sessions').select('id, title, session_date, end_date, start_time, end_time, status, cancelled_at, closed_at, session_type').eq('org_id', org.id).eq('session_date', todayStr),
+      const [{ data: sess }, { count: mentoringCount }, { data: asks }, { data: ahead }] = await Promise.all([
+        // Enough of each row for the bottom bar to name the moment: live,
+        // just ended or quiet, at which venue, and whether you are on it
+        // (see mobilenav/bottomBarModel.js).
+        supabase.from('sessions').select('id, title, session_date, end_date, start_time, end_time, status, cancelled_at, closed_at, session_type, location, venue_id, lead_staff_id, opened_at, register_opened_at, max_capacity').eq('org_id', org.id).eq('session_date', todayStr),
         supabase.from('mentoring_referrals').select('id', { count: 'exact', head: true }).eq('org_id', org.id).eq('status', 'awaiting_match'),
         supabase.from('session_volunteer_requests').select('session_id').eq('org_id', org.id).eq('status', 'requested'),
+        supabase.from('sessions').select('id, title, session_date, start_time, end_time, location, status, cancelled_at')
+          .eq('org_id', org.id).gte('session_date', todayStr).is('cancelled_at', null)
+          .order('session_date').order('start_time').limit(10),
       ])
       // Volunteers waiting for a yes or no, on sessions still to come: an
       // unanswered ask for a past session would light the badge for ever.
@@ -664,14 +678,57 @@ export default function Dashboard({ session, org }) {
         const live = new Set((ahead || []).map(s => s.id))
         volunteerAsks = asks.filter(a => live.has(a.session_id)).length
       }
-      let registerCount = 0
-      if (sess && sess.length > 0) {
-        const { count } = await supabase.from('attendance').select('id', { count: 'exact', head: true })
-          .in('session_id', sess.map(s => s.id)).eq('status', 'expected')
-        registerCount = count || 0
+      // Enrich today's sessions for the bar: register counts, venue name,
+      // whether you are staffed on it, and the last register you opened
+      // on this device (the picker's marked default).
+      let enriched = sess || []
+      if (enriched.length > 0) {
+        const ids = enriched.map(s => s.id)
+        const venueIds = [...new Set(enriched.map(s => s.venue_id).filter(Boolean))]
+        const [{ data: att }, { data: venueRows }, { data: myStaff }] = await Promise.all([
+          supabase.from('attendance').select('session_id, status').in('session_id', ids),
+          venueIds.length
+            ? supabase.from('venues').select('id, name').eq('org_id', org.id).in('id', venueIds)
+            : Promise.resolve({ data: [] }),
+          session?.user?.id
+            ? supabase.from('session_staff').select('session_id').eq('org_id', org.id).eq('user_id', session.user.id).in('session_id', ids)
+            : Promise.resolve({ data: [] }),
+        ])
+        const counts = {}
+        for (const a of att || []) {
+          const c = counts[a.session_id] || (counts[a.session_id] = { signedIn: 0, attended: 0, expected: 0, marked: 0, total: 0 })
+          c.total += 1
+          if (a.status === 'signed_in') { c.signedIn += 1; c.attended += 1; c.marked += 1 }
+          else if (a.status === 'signed_out') { c.attended += 1; c.marked += 1 }
+          else if (a.status === 'absent') { c.marked += 1 }
+          else c.expected += 1
+        }
+        const venueNames = Object.fromEntries((venueRows || []).map(v => [v.id, v.name]))
+        const mine = new Set((myStaff || []).map(r => r.session_id))
+        let lastOpenedId = null
+        try { lastOpenedId = localStorage.getItem('ls_last_register_session') } catch (e) { /* private mode */ }
+        enriched = enriched.map(s => {
+          const c = counts[s.id] || { signedIn: 0, attended: 0, expected: 0, marked: 0, total: 0 }
+          return {
+            ...s, ...c,
+            venueName: venueNames[s.venue_id] || s.location || null,
+            mine: mine.has(s.id) || s.lead_staff_id === session?.user?.id,
+            lastOpened: s.id === lastOpenedId,
+            registerTaken: !!(s.opened_at || s.register_opened_at || c.marked > 0),
+          }
+        })
       }
-      setNavBadges({ registers: registerCount, mentoring: mentoringCount || 0, volunteers: volunteerAsks })
-      setTodaySessions(sess || [])
+      // The bar's Registers badge is a job count now — registers not taken
+      // plus people still signed in after the end — not "expected today",
+      // which lit up all day and meant nothing by the evening.
+      const classified = classifySessions(enriched)
+      const stillIn = classified.finish.reduce((n, s) => n + (s.signedIn || 0), 0)
+      const registerJobs = classified.live.filter(s => !s.registerTaken).length + stillIn
+      setNavBadges({ registers: registerJobs, mentoring: mentoringCount || 0, volunteers: volunteerAsks })
+      setTodaySessions(enriched)
+      const now = new Date()
+      setNextBarSession((ahead || []).find(s => s.status !== 'draft'
+        && new Date(`${s.session_date}T${(s.start_time || '00:00:00')}`) > now) || null)
     }
     load()
     // A hidden tab has nobody looking at it; catch up when it is shown again.
@@ -679,7 +736,7 @@ export default function Dashboard({ session, org }) {
     const interval = setInterval(tick, 30000)
     document.addEventListener('visibilitychange', tick)
     return () => { clearInterval(interval); document.removeEventListener('visibilitychange', tick) }
-  }, [org?.id])
+  }, [org?.id, session?.user?.id])
 
   const plan    = org?.plan || 'trial'
   const terms   = useTerms()
@@ -879,19 +936,30 @@ export default function Dashboard({ session, org }) {
   // With several on at once, each row is named for its session; past three,
   // a last row opens Registers, where any of today's can be picked.
   const canOpenRegisters = hasModule('registers') && moduleLevel('registers') !== 'none' && !hiddenItems.includes('registers')
-  const focus = canOpenRegisters ? focusRows(todaySessions || []) : { items: [], many: false, hidden: 0, total: 0 }
-  const launchFocusActions = [
-    ...focus.items.map(f => ({
-      key: `focus:${f.session.id}`, emphasis: 'focus', kind: f.kind, ...focusWords(f, terms, { many: focus.many }),
-      icon: ClipboardIcon, color: FOCUS_COLOURS[f.kind],
-      onSelect: () => handleSetTab('registers', { sessionId: f.session.id }),
-    })),
-    ...(focus.hidden > 0 ? [{
-      key: 'focus:all', emphasis: 'focus', kind: 'more', count: focus.hidden, label: `All ${focus.total} on today`,
-      hint: `${focus.hidden} more · pick one on Registers`, icon: ClipboardIcon, color: '#94A3B8',
-      onSelect: () => handleSetTab('registers'),
-    }] : []),
-  ]
+  // The bottom bar's moment and badges, from the same enriched sessions
+  // the poll above maintains. Red is a job needing you; green is live.
+  const barClassified = React.useMemo(
+    () => classifySessions(todaySessions || []),
+    [todaySessions],
+  )
+  const barStillSignedIn = barClassified.finish.reduce((n, s) => n + (s.signedIn || 0), 0)
+  const barEndedSession = barClassified.finish[0] || barClassified.recentlyEnded || null
+  const dockBadges = badgeState({
+    attention: homeAttention,
+    live: canOpenRegisters ? barClassified.live : [],
+    stillSignedIn: canOpenRegisters ? barStillSignedIn : 0,
+  })
+  const openBarRegister = (s) => {
+    if (!s) return handleSetTab('registers')
+    try { localStorage.setItem('ls_last_register_session', s.id) } catch (e) { /* private mode */ }
+    handleSetTab('registers', { sessionId: s.id })
+  }
+  const canLogInjury = ['owner', 'admin', 'manager', 'staff'].includes(userProfile?.role)
+  const canMessageFamilies = canSendBroadcast({
+    role: userProfile?.role,
+    hasMessagingModule: hasModule('messaging'),
+    messagingLevel: accessLevels?.messaging || 'edit',
+  })
 
   // Create → Take a register: straight into the register on now; Registers
   // when there are several, or today's is later; a session for today when
@@ -1229,7 +1297,7 @@ export default function Dashboard({ session, org }) {
       )}
 
       {/* MAIN CONTENT */}
-      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', minWidth: 0, paddingTop: isMobileBottomNav ? 'env(safe-area-inset-top, 0px)' : 0, paddingBottom: isMobileBottomNav ? 'calc(76px + env(safe-area-inset-bottom, 0px))' : 0 }}>
+      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', minWidth: 0, paddingTop: isMobileBottomNav ? 'env(safe-area-inset-top, 0px)' : 0, paddingBottom: isMobileBottomNav ? 'calc(58px + env(safe-area-inset-bottom, 0px))' : 0 }}>
         <div id="ls-main-scroll" style={{ flex: 1, overflowY: 'auto', overflowX: 'hidden', display: 'flex', flexDirection: 'column', WebkitOverflowScrolling: 'touch' }}>
           {tab !== 'registers' && tab !== 'home' && (
             <AppHeader
@@ -1287,7 +1355,7 @@ export default function Dashboard({ session, org }) {
                   risk: hasModule('risk_assessments') && moduleLevel('risk_assessments') !== 'none' && !hiddenItems.includes('risk_assessments'),
                 }} />
             : <RestrictedModule label="Today" icon="⚡" onNavigate={handleSetTab} />)}
-          {effectiveTab === 'home'       && <Hub key={sessionVersion} org={org} session={session} onNavigate={handleSetTab} userProfile={userProfile} onAvatarClick={() => setShowProfile(true)} />}
+          {effectiveTab === 'home'       && <Hub key={sessionVersion} org={org} session={session} onNavigate={handleSetTab} userProfile={userProfile} onAvatarClick={() => setShowProfile(true)} onAttentionCount={setHomeAttention} />}
           {effectiveTab === 'planner'    && <SessionPlanner org={org} session={session} onSessionSaved={bumpSessions} initialReflectSessionId={reflectSessionId} autoOpenWizard={autoOpenWizard} initialEditSessionId={editSessionId} initialEditStep={editStep} initialPlanDate={planPreset?.date} initialPlanType={planPreset?.type} initialViewSessionId={viewSessionId} initialFocusSessionId={focusSessionId} autoOpenDuplicate={openDuplicate} onNavigate={handleSetTab} userRole={userProfile?.role} />}
           {effectiveTab === 'projects'   && <ProjectOverview org={org} session={session} projectId={openProjectId} onNavigate={handleSetTab} onBack={() => handleSetTab('projects_list')} />}
           {effectiveTab === 'projects_list' && <ProjectsList org={org} session={session} onNavigate={handleSetTab} />}
@@ -1480,7 +1548,7 @@ export default function Dashboard({ session, org }) {
                       return (
                         <motion.button
                           key={item.id}
-                          onClick={() => { handleSetTab(item.tab); setShowMobileMore(false) }}
+                          onClick={() => { handleSetTab(item.tab, item.subTab ? { subTab: item.subTab } : undefined); setShowMobileMore(false) }}
                           initial={prefersReducedMotion ? false : { opacity: 0, y: 12, scale: 0.97 }}
                           animate={{ opacity: 1, y: 0, scale: 1 }}
                           transition={{ delay: revealDelay, duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
@@ -1527,8 +1595,15 @@ export default function Dashboard({ session, org }) {
             onNavigate={handleSetTab}
             destinations={mobileDock}
             badges={mobileBadges}
+            dockBadges={dockBadges}
             moreBadge={mobileMoreBadge}
-            isAdmin={isAdmin}
+            org={org}
+            terms={terms}
+            moment={barClassified.moment}
+            liveSessions={canOpenRegisters ? barClassified.live : []}
+            endedSession={barEndedSession}
+            nextSession={barClassified.soon[0] || nextBarSession}
+            stillSignedIn={barStillSignedIn}
             onOpenMore={() => setShowMobileMore(true)}
             onNewSession={() => handleSetTab('planner', { autoOpenWizard: true })}
             onPayments={() => handleSetTab('payments')}
@@ -1536,10 +1611,41 @@ export default function Dashboard({ session, org }) {
             onReportIncident={() => { setShowProfile(false); setShowReportIncident(true) }}
             onAddVolunteer={() => handleSetTab('volunteers')}
             onScanQR={() => { setShowProfile(false); setShowQRSheet(true) }}
-            focusActions={launchFocusActions}
+            onOpenRegister={canOpenRegisters ? openBarRegister : null}
+            onLogInjury={(s) => { setShowProfile(false); setInjurySession(s || null) }}
+            onMessageFamilies={(s) => { if (s) setBroadcastSession(s) }}
+            onReviewSession={(s) => { if (s) handleSetTab('planner', { reflectSessionId: s.id }) }}
+            onViewAccidentBook={hasModule('safeguarding') ? () => handleSetTab('safeguarding', { subTab: 'injuries' }) : null}
+            canLogInjury={canLogInjury}
+            canMessage={canMessageFamilies}
           />
         )}
         {showQRSheet && <QRShareSheet org={org} onClose={() => setShowQRSheet(false)} />}
+        {injurySession !== undefined && (
+          <InjuryForm
+            org={org}
+            userProfile={userProfile}
+            session={injurySession ? {
+              id: injurySession.id,
+              title: injurySession.title,
+              location: injurySession.venueName || injurySession.location || null,
+            } : null}
+            onClose={() => setInjurySession(undefined)}
+            onSaved={() => {}}
+            onOpenBook={hasModule('safeguarding') ? () => {
+              setInjurySession(undefined)
+              handleSetTab('safeguarding', { subTab: 'injuries' })
+            } : undefined}
+          />
+        )}
+        {broadcastSession && (
+          <BroadcastSheet
+            key={broadcastSession.id}
+            org={org}
+            session={broadcastSession}
+            onClose={() => setBroadcastSession(null)}
+          />
+        )}
         {showReportIncident && (
           <>
             <div onClick={() => setShowReportIncident(false)} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 999, backdropFilter: 'blur(4px)' }} />
@@ -1577,7 +1683,7 @@ export default function Dashboard({ session, org }) {
           onProfileUpdate={refreshUserProfile}
           onStartTour={isAdmin ? () => { setShowProfile(false); setTourRole('owner') } : undefined}
           onOpenHelp={() => handleSetTab('help')}
-          dockClearance={isMobileBottomNav ? 'calc(76px + env(safe-area-inset-bottom, 0px))' : null}
+          dockClearance={isMobileBottomNav ? 'calc(58px + env(safe-area-inset-bottom, 0px))' : null}
         />
       )}
       </AnimatePresence>

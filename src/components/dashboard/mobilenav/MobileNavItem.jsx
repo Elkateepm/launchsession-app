@@ -17,13 +17,18 @@ const IDLE = 'rgba(255,255,255,0.58)'
 // which said nothing the capsule wasn't already saying and sat close enough to
 // the label to crowd it. One state does not need four signals.
 export default function MobileNavItem({ icon: Icon, label, active, onClick, badge }) {
+  // Badge contract: red is a job needing you, green is live state only.
+  // A bare number is the old red count; { tone, label } is the new shape,
+  // and the green live count is never capped at 9+ because the number
+  // itself is the summary.
+  const badgeObj = badge && typeof badge === 'object' ? badge : badge > 0 ? { tone: 'red', label: badge > 9 ? '9+' : String(badge) } : null
   const [pressed, setPressed] = useState(false)
   const reduced = useReducedMotion()
 
   return (
     <button
       onClick={onClick}
-      aria-label={label}
+      aria-label={badgeObj ? `${label}, ${badgeObj.tone === 'green' ? (badgeObj.label === 'LIVE' ? 'a session is live' : `${badgeObj.label} sessions live`) : `${badgeObj.label} needing attention`}` : label}
       aria-current={active ? 'page' : undefined}
       onPointerDown={() => setPressed(true)}
       onPointerUp={() => setPressed(false)}
@@ -73,24 +78,24 @@ export default function MobileNavItem({ icon: Icon, label, active, onClick, badg
         transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1], times: [0, 0.45, 1] }}
         style={{ position: 'relative', zIndex: 1, display: 'flex', color: active ? ACTIVE : IDLE }}
       >
-        <Icon width={21} height={21} strokeWidth={active ? 2.2 : 1.8} />
-        {badge > 0 && (
+        <Icon width={24} height={24} strokeWidth={active ? 2.1 : 1.8} />
+        {badgeObj && (
           <motion.span
-            // Keyed on the count so an incoming item re-pops rather than
+            // Keyed on the label so an incoming item re-pops rather than
             // silently ticking up while nobody is looking at the bar.
-            key={badge}
+            key={`${badgeObj.tone}:${badgeObj.label}`}
             initial={reduced ? false : { scale: 0.2, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
             transition={{ type: 'spring', stiffness: 640, damping: 18 }}
             style={{
               position: 'absolute', top: -5, right: -8,
-              background: '#EF4444', color: '#fff', fontSize: 10.5, fontWeight: 900,
+              background: badgeObj.tone === 'green' ? '#16A34A' : '#EF4444', color: '#fff', fontSize: 10, fontWeight: 900, letterSpacing: 0.2,
               borderRadius: 99, minWidth: 17, height: 17, padding: '0 4px',
               display: 'flex', alignItems: 'center', justifyContent: 'center',
-              border: '1.5px solid rgba(10,15,30,0.92)',
+              border: '2px solid var(--org-sidebar, #0a1e2e)',
             }}
           >
-            {badge > 9 ? '9+' : badge}
+            {badgeObj.label}
           </motion.span>
         )}
       </motion.span>
@@ -101,7 +106,7 @@ export default function MobileNavItem({ icon: Icon, label, active, onClick, badg
           position: 'relative', zIndex: 1,
           // 11px and 0.7 white (under 0.9 opacity): at 10px and 0.55 x 0.72 the
           // labels were about 3:1 against the bar.
-          fontSize: 11, fontWeight: active ? 800 : 650,
+          fontSize: 10.5, fontWeight: active ? 800 : 650,
           color: active ? '#fff' : 'rgba(255,255,255,0.78)',
           letterSpacing: -0.1,
           // Labels are the organisation's own words, so this is not a fixed set

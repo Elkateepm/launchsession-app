@@ -1,11 +1,13 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import MobileNavItem from './MobileNavItem'
 import { useKeyboardOffset } from '../../../hooks/useKeyboardOffset'
 import LaunchActionButton from './LaunchActionButton'
-import LaunchActionMenu, { DEFAULT_ACTION_ICONS } from './LaunchActionMenu'
+import LaunchActionMenu from './LaunchActionMenu'
+import SessionPicker from './SessionPicker'
+import { contextStrip, defaultSession } from './bottomBarModel'
 import {
-  HouseIcon, ClipboardIcon, PeopleIcon, MenuIcon, CalendarPlusIcon, CalendarIcon, HeartHandshakeIcon,
+  HouseIcon, ClipboardIcon, PeopleIcon, MoreDotsIcon, CalendarPlusIcon, CalendarIcon, HeartHandshakeIcon,
 } from './icons'
 
 // The dock's destinations are chosen from nav data (see mobileNav.js), which
@@ -35,17 +37,34 @@ function usePrefersReducedMotion() {
   return reduced
 }
 
-// "Mission Control Dock" — the mobile-only bottom navigation. Sits above the safe
-// area, dark navy glass background, 5 items with a centred Launch button that opens
-// a two-column quick action grid. Desktop/tablet render nothing (parent gates this
-// on isMobileBottomNav already, but the component stays self-contained regardless).
+export const BAR_HEIGHT = 58
+
+// The mobile bottom bar: five equal slots anchored flush to the screen
+// edge — Home, Sessions, Launch, Registers, More — keeping the order and
+// places staff already have in their thumbs, and fixing the signal
+// instead of the structure:
+//
+//   • badges only for things needing you (red) or live state (green,
+//     summarised), and never without a matching item on the destination
+//   • Launch carries the organisation's logo, label beneath
+//   • the sheet reorders by the moment (quiet / live / just ended)
+//   • at two or more live sessions, anything that writes to a session
+//     asks which one first — the picker is forced, the default only
+//     marked, so nothing silently targets the wrong session
 export default function MobileBottomNav({
   tab,
   onNavigate,          // = handleSetTab from Dashboard
   destinations = [],   // the two flanking slots, already access-filtered
-  badges = {},         // badgeKey -> count
+  badges = {},         // badgeKey -> count (More roll-up items)
+  dockBadges = {},     // { home, sessions, registers } -> { tone, label } | null
   moreBadge = 0,       // everything waiting behind the More sheet, summed
-  isAdmin,
+  org = null,
+  terms = {},
+  moment = 'quiet',
+  liveSessions = [],
+  endedSession = null,
+  nextSession = null,
+  stillSignedIn = 0,
   onOpenMore,           // opens the existing "More" sheet
   onNewSession,
   onPayments,
@@ -53,9 +72,17 @@ export default function MobileBottomNav({
   onReportIncident,
   onAddVolunteer,
   onScanQR,
-  focusActions = [],   // today's live / ending / starting sessions, first in Launch
+  onOpenRegister,       // (session) => open that session's register
+  onLogInjury,          // (session | null) => existing injury form, pre-filled
+  onMessageFamilies,    // (session) => broadcast sheet for that session
+  onReviewSession,      // (session) => reflection for that session
+  onViewAccidentBook,   // () => More → Safety → Accident book
+  canLogInjury = false,
+  canMessage = false,
 }) {
   const [menuOpen, setMenuOpen] = useState(false)
+  const [pickerAction, setPickerAction] = useState(null)
+  const [contextId, setContextId] = useState(null)
   const [toast, setToast] = useState('')
   const reducedMotion = usePrefersReducedMotion()
   const keyboardOffset = useKeyboardOffset()
@@ -66,106 +93,195 @@ export default function MobileBottomNav({
     return () => clearTimeout(t)
   }, [toast])
 
+  useEffect(() => { if (!menuOpen) setPickerAction(null) }, [menuOpen])
+
+  // Escape closes the sheet, same as tapping the scrim.
+  useEffect(() => {
+    if (!menuOpen) return
+    const onKey = e => { if (e.key === 'Escape') setMenuOpen(false) }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [menuOpen])
+
   const handleScanQR = () => {
     if (onScanQR) { onScanQR(); return }
-    // Fallback if no handler was wired up.
     setToast('QR codes are not available right now')
   }
 
   const [left, right] = destinations
-  // Home is always on the dock, so it is part of what "More" is not.
   const dockTabs = ['home', ...destinations.map(d => d.tab)]
 
-  const actions = [
-    ...focusActions,
-    { key: 'newSession', label: 'New Session', icon: DEFAULT_ACTION_ICONS.newSession, color: 'var(--violet-text)', onSelect: onNewSession },
-    { key: 'payments', label: 'Payments', icon: DEFAULT_ACTION_ICONS.payments, color: 'var(--ok-text)', onSelect: onPayments },
-    { key: 'scanQR', label: 'Sign-Up QR', icon: DEFAULT_ACTION_ICONS.scanQR, color: 'var(--info-text)', onSelect: handleScanQR },
-    { key: 'createForm', label: 'Create Form', icon: DEFAULT_ACTION_ICONS.createForm, color: 'var(--warn-text)', onSelect: onCreateForm },
-    { key: 'reportIncident', label: 'Report Incident', icon: DEFAULT_ACTION_ICONS.reportIncident, color: 'var(--danger-text)', onSelect: onReportIncident },
-    { key: 'addVolunteer', label: 'Add Volunteer', icon: DEFAULT_ACTION_ICONS.addVolunteer, color: '#EA580C', onSelect: onAddVolunteer },
-  ]
+  const fallback = useMemo(() => defaultSession(liveSessions), [liveSessions])
+  const context = liveSessions.find(s => s.id === contextId) || fallback
+
+  const closeAnd = fn => (...args) => { setMenuOpen(false); setPickerAction(null); fn && fn(...args) }
+
+  // Writing actions ask first when more than one session is live. One
+  // live session is named in the strip, which is confirmation enough.
+  const withSession = (action, fn, { ended = false } = {}) => () => {
+    if (liveSessions.length > 1) { setPickerAction(action); setMenuOpen(true); return }
+    if (liveSessions.length === 1) { closeAnd(fn)(liveSessions[0]); return }
+    if (ended && endedSession) { closeAnd(fn)(endedSession); return }
+    closeAnd(fn)(null)
+  }
+
+  const logInjury = withSession('injury', onLogInjury, { ended: true })
+  const messageFamilies = withSession('message', onMessageFamilies, { ended: true })
+
+  const pickerTitles = {
+    register: 'Open which register?',
+    injury: 'Log an injury for which session?',
+    message: 'Message families from which session?',
+    context: 'Which session are you working on?',
+  }
+  const pickerPick = (session) => {
+    if (pickerAction === 'context') {
+      setContextId(session?.id || null)
+      setPickerAction(null)
+      return
+    }
+    const fn = { register: onOpenRegister, injury: onLogInjury, message: onMessageFamilies }[pickerAction]
+    closeAnd(fn)(session)
+  }
+
+  const strip = contextStrip(
+    { moment, live: liveSessions, context, next: nextSession, ended: endedSession, stillSignedIn, terms },
+  )
+
+  const bigAction = moment === 'live' && context
+    ? {
+        label: `Open register — ${context.title || 'Untitled session'}`,
+        hint: [context.venueName || context.location,
+          context.total ? `${context.signedIn || 0} of ${context.total} signed in` : `${context.signedIn || 0} signed in`,
+          !context.registerTaken && 'register not taken yet'].filter(Boolean).join(' · '),
+        onClick: closeAnd(() => onOpenRegister && onOpenRegister(context)),
+      }
+    : moment === 'ended' && endedSession && stillSignedIn > 0
+      ? {
+          label: `Sign out remaining ${stillSignedIn}`,
+          hint: `${endedSession.title || 'Session'} · register still open`,
+          onClick: closeAnd(() => onOpenRegister && onOpenRegister(endedSession)),
+        }
+      : moment === 'ended' && endedSession && onReviewSession
+        ? {
+            label: 'Review this session',
+            hint: `${endedSession.title || 'Session'} · one minute`,
+            onClick: closeAnd(() => onReviewSession(endedSession)),
+          }
+        : {
+            label: `New ${terms.session || 'session'}`,
+            hint: nextSession ? undefined : 'Nothing live right now',
+            onClick: closeAnd(onNewSession),
+          }
+
+  const actions = []
+  if (moment === 'live') {
+    if (canMessage) actions.push({ key: 'messageFamilies', label: 'Message families', hint: liveSessions.length > 1 ? 'Pick the session first' : context?.title, group: 'In this session', onClick: messageFamilies })
+    actions.push({ key: 'signUpQR', label: 'Sign-up QR', group: 'In this session', onClick: closeAnd(handleScanQR) })
+    actions.push({ key: 'newSession', label: `New ${terms.session || 'session'}`, group: 'Create', onClick: closeAnd(onNewSession) })
+    actions.push({ key: 'addVolunteer', label: 'Add volunteer', group: 'Create', onClick: closeAnd(onAddVolunteer) })
+  } else if (moment === 'ended') {
+    if (stillSignedIn > 0 && onReviewSession) {
+      actions.push({ key: 'reviewSession', label: 'Review this session', hint: 'One minute', group: 'Wrap up', onClick: closeAnd(() => onReviewSession(endedSession)) })
+    }
+    if (canMessage) actions.push({ key: 'messageFamilies', label: 'Message families', group: 'Wrap up', onClick: messageFamilies })
+    actions.push({ key: 'signUpQR', label: 'Sign-up QR', group: 'Bring people in', onClick: closeAnd(handleScanQR) })
+    actions.push({ key: 'newSession', label: `New ${terms.session || 'session'}`, group: 'Create', onClick: closeAnd(onNewSession) })
+  } else {
+    actions.push({ key: 'signUpQR', label: 'Sign-up QR', group: 'Bring people in', onClick: closeAnd(handleScanQR) })
+    actions.push({ key: 'addVolunteer', label: 'Add volunteer', group: 'Bring people in', onClick: closeAnd(onAddVolunteer) })
+  }
+  actions.push({ key: 'payments', label: 'Payments', group: 'Money & admin', onClick: closeAnd(onPayments) })
+  actions.push({ key: 'createForm', label: 'Create form', group: 'Money & admin', onClick: closeAnd(onCreateForm) })
+
+  const destinationBadge = (d) => {
+    if (!d) return undefined
+    if (d.tab === 'planner') return dockBadges.sessions || undefined
+    if (d.tab === 'registers') return dockBadges.registers || undefined
+    return d.badgeKey ? badges[d.badgeKey] : undefined
+  }
+
+  const destinationTap = (d) => () => {
+    // Registers never guesses: one live opens it, several ask, and a
+    // register left open after the end is the job the badge counted.
+    if (d.tab === 'registers' && onOpenRegister) {
+      if (liveSessions.length > 1) { setPickerAction('register'); setMenuOpen(true); return }
+      if (liveSessions.length === 1) { onOpenRegister(liveSessions[0]); return }
+      if (endedSession && stillSignedIn > 0) { onOpenRegister(endedSession); return }
+    }
+    onNavigate(d.tab)
+  }
+
+  const renderDestination = (d, FallbackIcon) => d && (
+    <MobileNavItem
+      icon={DOCK_ICONS[d.icon] || FallbackIcon}
+      label={d.label}
+      active={tab === d.tab}
+      onClick={destinationTap(d)}
+      badge={destinationBadge(d)}
+    />
+  )
 
   return (
     <>
-      {/* Dock */}
       <motion.div
         role="navigation"
         aria-label="Primary"
-        // Rises into place on first paint rather than appearing fully formed,
-        // which reads as the app settling rather than snapping.
         initial={reducedMotion ? false : { y: 90 }}
         animate={{ y: 0 }}
         transition={{ type: 'spring', stiffness: 320, damping: 32, delay: 0.05 }}
         style={{
-          // Sits on top of the on-screen keyboard while it is open, and back
-          // on the screen edge once it closes.
           position: 'fixed', left: 0, right: 0, bottom: keyboardOffset,
-          background: 'linear-gradient(110deg, var(--org-sidebar), var(--org-sidebar-end))',
-          backdropFilter: 'blur(20px)', WebkitBackdropFilter: 'blur(20px)',
-          borderTop: '2px solid var(--org-primary)',
-          borderRadius: '20px 20px 0 0',
-          boxShadow: '0 -8px 28px rgba(0,0,0,0.28)',
-          // The keyboard covers the home indicator, so its inset would only
-          // leave a gap between the dock and the keys.
+          // Flush to the screen edge, solid organisation navy, hairline
+          // separator. No gradient, no floating card: the bar is part of
+          // the phone, not a widget pasted over the app.
+          background: 'var(--org-sidebar, #0a1e2e)',
+          borderTop: '1px solid rgba(255,255,255,0.10)',
+          boxShadow: '0 -6px 24px rgba(0,0,0,0.28)',
           paddingBottom: keyboardOffset ? 0 : 'env(safe-area-inset-bottom, 0px)',
           zIndex: 9999,
         }}
       >
         <div
           style={{
-            height: 76,
+            height: BAR_HEIGHT,
             display: 'grid',
-            // Built from the destinations actually present. A pared-back
-            // organisation may fill only one of the two flanking slots, and a
-            // fixed five-column template would leave a gap where the missing
-            // one used to be.
+            // Five equal slots when both flanking destinations exist; a
+            // pared-back organisation fills fewer and the rest stay equal.
             gridTemplateColumns: [
               'minmax(0,1fr)',
               left && 'minmax(0,1fr)',
-              '68px',
+              'minmax(0,1fr)',
               right && 'minmax(0,1fr)',
               'minmax(0,1fr)',
             ].filter(Boolean).join(' '),
-            alignItems: 'center',
+            alignItems: 'stretch',
             padding: '0 4px',
             maxWidth: 480,
             margin: '0 auto',
           }}
         >
-          <MobileNavItem icon={HouseIcon} label="Home" active={tab === 'home'} onClick={() => onNavigate('home')} />
-          {left && (
-            <MobileNavItem
-              icon={DOCK_ICONS[left.icon] || ClipboardIcon}
-              label={left.label}
-              active={tab === left.tab}
-              onClick={() => onNavigate(left.tab)}
-              badge={left.badgeKey ? badges[left.badgeKey] : undefined}
-            />
-          )}
-
-          <div style={{ display: 'flex', justifyContent: 'center' }}>
-            <LaunchActionButton open={menuOpen} onClick={() => setMenuOpen(v => !v)} reducedMotion={reducedMotion}
-              live={focusActions.some(a => a.kind === 'live')} />
-          </div>
-
-          {/* Destinations are picked from what this organisation and this member
-              can actually open, so the dock no longer offers a fixed pair that
-              may both land on a locked module. */}
-          {right && (
-            <MobileNavItem
-              icon={DOCK_ICONS[right.icon] || PeopleIcon}
-              label={right.label}
-              active={tab === right.tab}
-              onClick={() => onNavigate(right.tab)}
-              badge={right.badgeKey ? badges[right.badgeKey] : undefined}
-            />
-          )}
-          {/* More highlights whenever you are somewhere the dock cannot show,
-              so the bar always tells you where you are rather than going blank
-              on two thirds of the app. */}
           <MobileNavItem
-            icon={MenuIcon}
+            icon={HouseIcon}
+            label="Home"
+            active={tab === 'home'}
+            onClick={() => onNavigate('home')}
+            badge={dockBadges.home || undefined}
+          />
+          {renderDestination(left, ClipboardIcon)}
+
+          <LaunchActionButton
+            open={menuOpen}
+            onClick={() => setMenuOpen(v => !v)}
+            reducedMotion={reducedMotion}
+            logoUrl={org?.logo_url || org?.icon_url || null}
+          />
+
+          {renderDestination(right, PeopleIcon)}
+          {/* More highlights whenever you are somewhere the dock cannot show,
+              so the bar always tells you where you are. */}
+          <MobileNavItem
+            icon={MoreDotsIcon}
             label="More"
             active={!dockTabs.includes(tab)}
             onClick={onOpenMore}
@@ -174,7 +290,32 @@ export default function MobileBottomNav({
         </div>
       </motion.div>
 
-      <LaunchActionMenu open={menuOpen} onClose={() => setMenuOpen(false)} actions={actions} reducedMotion={reducedMotion} />
+      <LaunchActionMenu
+        open={menuOpen}
+        onClose={() => setMenuOpen(false)}
+        actions={actions}
+        reducedMotion={reducedMotion}
+        barHeight={BAR_HEIGHT}
+        context={{ ...strip, live: moment === 'live' }}
+        onChangeContext={() => setPickerAction('context')}
+        bigAction={bigAction}
+        safety={{
+          onLogInjury: canLogInjury ? logInjury : null,
+          onReportIncident: closeAnd(onReportIncident),
+          onViewAccidentBook: onViewAccidentBook ? closeAnd(onViewAccidentBook) : null,
+        }}
+        picker={pickerAction ? (
+          <SessionPicker
+            title={pickerTitles[pickerAction]}
+            sessions={liveSessions}
+            defaultId={context?.id || null}
+            onPick={pickerPick}
+            onBack={() => setPickerAction(null)}
+            allowGeneral={pickerAction === 'injury'}
+            terms={terms}
+          />
+        ) : null}
+      />
 
       <AnimatePresence>
       {toast && (
@@ -186,7 +327,7 @@ export default function MobileBottomNav({
           transition={{ type: 'spring', stiffness: 460, damping: 32 }}
           style={{
             position: 'fixed', left: '50%', transform: 'translateX(-50%)',
-            bottom: keyboardOffset ? keyboardOffset + 78 : 'calc(78px + env(safe-area-inset-bottom, 0px))',
+            bottom: keyboardOffset ? keyboardOffset + BAR_HEIGHT + 12 : `calc(${BAR_HEIGHT + 12}px + env(safe-area-inset-bottom, 0px))`,
             zIndex: 10003,
             background: '#111827', color: '#fff', padding: '9px 16px', borderRadius: 10,
             fontSize: 12.5, fontWeight: 700, boxShadow: '0 8px 24px rgba(0,0,0,0.3)', whiteSpace: 'nowrap',
