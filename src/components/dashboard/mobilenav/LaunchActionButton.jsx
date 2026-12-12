@@ -10,7 +10,8 @@ import { motion } from 'framer-motion'
 // An organisation with no logo uploaded gets a clean slate disc with a
 // plus — never a broken image, never LaunchSession purple. The whole
 // centre slot is the tap target, not just the disc.
-export default function LaunchActionButton({ open, onClick, reducedMotion, logoUrl = null }) {
+export default function LaunchActionButton({ open, onClick, reducedMotion, logoUrl = null, logoPadding = 6 }) {
+  const logoInset = Math.min(40, Math.max(0, Number(logoPadding) || 0))
   const [pressed, setPressed] = useState(false)
   const [logoFailed, setLogoFailed] = useState(false)
   const showLogo = !!logoUrl && !logoFailed
@@ -58,12 +59,13 @@ export default function LaunchActionButton({ open, onClick, reducedMotion, logoU
           <span style={{
             width: 44, height: 44, borderRadius: '50%', background: '#fff',
             display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden',
+            boxSizing: 'border-box', padding: `${logoInset}%`,
           }}>
             <img
               src={logoUrl}
               alt=""
               onError={() => setLogoFailed(true)}
-              style={{ width: '88%', height: '88%', objectFit: 'contain', display: 'block' }}
+              style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }}
             />
           </span>
         ) : (
