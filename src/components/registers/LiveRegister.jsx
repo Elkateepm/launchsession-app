@@ -4,6 +4,7 @@ import { supabase } from '../../lib/supabase'
 import { useOrgSettings } from '../../hooks/useOrgSettings'
 import EndSessionFlow from './EndSessionFlow'
 import OverlayPortal from '../shared/OverlayPortal'
+import { SignupQrButton } from '../shared/QRShareSheet'
 import PastSessionRegister from './PastSessionRegister'
 import RegisterPaymentBadge from '../payments/RegisterPaymentBadge'
 import AttendanceCorrectionModal from './AttendanceCorrectionModal'
@@ -414,13 +415,18 @@ export default function LiveRegister({ session: initialSession, org, authUserId,
   // Pieces of the register, arranged differently on a phone below.
   const header = (
     <RegisterHero org={org} mobile={isMobile} backLabel={backLabel} onBack={onClose} title={displayTitle(session)}
-      status={<BandPill color={STATE_BAND_COLOR[registerState]} pulse={registerState === 'live' && (
-        <motion.span
-          animate={{ opacity: [1, 0.35, 1], scale: [1, 1.25, 1] }}
-          transition={{ duration: 1.6, repeat: Infinity, ease: 'easeInOut' }}
-          style={{ width: 6, height: 6, borderRadius: 99, background: STATE_BAND_COLOR[registerState], display: 'inline-block' }}
-        />
-      )}>{STATE_LABEL[registerState]}</BandPill>}
+      status={<>
+        {(!accessLevels?.registers || accessLevels.registers === 'edit') && (
+          <SignupQrButton org={org} compact={isMobile} style={{ marginLeft: 'auto', padding: '0 14px', borderRadius: 13, border: '1px solid #ffffff38', background: '#ffffff1f', color: '#fff' }} />
+        )}
+        <BandPill color={STATE_BAND_COLOR[registerState]} pulse={registerState === 'live' && (
+          <motion.span
+            animate={{ opacity: [1, 0.35, 1], scale: [1, 1.25, 1] }}
+            transition={{ duration: 1.6, repeat: Infinity, ease: 'easeInOut' }}
+            style={{ width: 6, height: 6, borderRadius: 99, background: STATE_BAND_COLOR[registerState], display: 'inline-block' }}
+          />
+        )}>{STATE_LABEL[registerState]}</BandPill>
+      </>}
       // On a phone this line wrapped to three rows before you could see a
       // single child. The long weekday and the full month name are the first
       // things to go: if you are standing at the door running this register,

@@ -44,6 +44,30 @@ test('risk assessment picker escapes the card and has no session photo upload', 
   expect(container.querySelector('input[type="file"]')).toBeNull()
 })
 
+test('Home opens the organisation sign-up codes without navigating away, even on an empty day', async () => {
+  const onNavigate = jest.fn()
+  render(<Hub org={{ ...org, slug: 'community-club' }} userProfile={{ role: 'admin' }} onNavigate={onNavigate} />)
+  const trigger = await screen.findByRole('button', { name: 'Sign-up QR code' })
+  fireEvent.click(trigger)
+  const dialog = screen.getByRole('dialog', { name: 'Sign-up QR code' })
+  expect(dialog).toHaveTextContent('/register-child/community-club')
+  fireEvent.click(within(dialog).getByRole('button', { name: /An adult/ }))
+  expect(dialog).toHaveTextContent('/register-child/community-club?self=1')
+  fireEvent.click(within(dialog).getByRole('button', { name: /A volunteer/ }))
+  expect(dialog).toHaveTextContent('/register-volunteer/community-club')
+  fireEvent.keyDown(dialog, { key: 'Escape' })
+  expect(dialog).not.toBeInTheDocument()
+  expect(trigger).toHaveFocus()
+  expect(onNavigate).not.toHaveBeenCalled()
+})
+
+test('Home respects people access for the sign-up shortcut', async () => {
+  useModuleAccess.mockReturnValue({ levels: { people: 'none' } })
+  render(<Hub org={{ ...org, slug: 'club' }} userProfile={{ role: 'staff' }} onNavigate={jest.fn()} />)
+  await screen.findByRole('region', { name: 'Daily command centre' })
+  expect(screen.queryByRole('button', { name: 'Sign-up QR code' })).not.toBeInTheDocument()
+})
+
 test('Home renders one week-ahead list and routes its actions without the old filler banner', async () => {
   const onNavigate = jest.fn()
   render(<Hub org={org} userProfile={{ role: 'admin' }} onNavigate={onNavigate} />)

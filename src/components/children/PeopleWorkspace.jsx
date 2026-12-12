@@ -35,7 +35,7 @@ const columns = 'minmax(210px, 1.8fr) minmax(95px, .8fr) minmax(150px, 1.2fr) mi
 // logo plate and buttons as Sessions and Registers. It was a grey header with
 // a black title and LaunchSession-blue buttons, so the page people open most
 // after Home looked like it belonged to someone else.
-export function PeopleHeader({ org, terms, stats, loading, onAdd, onInvite, onQR, onOnSite }) {
+export function PeopleHeader({ org, terms, stats, loading, onAdd, onInvite, onOnSite }) {
   const mobile = useIsMobile()
   const onHero = heroButtons(orgBrand(org), button)
   const total = loading ? '…' : stats.total
@@ -47,7 +47,6 @@ export function PeopleHeader({ org, terms, stats, loading, onAdd, onInvite, onQR
       actions={<>
         <button onClick={onAdd} style={{ ...onHero.main, flex: mobile ? '1 1 100%' : undefined }}>+ Add {terms.person}</button>
         <button onClick={onInvite} style={{ ...onHero.quiet, flex: mobile ? 1 : undefined }}><Icon name="✉️" /> {mobile ? 'Invite' : 'Invite & register'}</button>
-        <button onClick={onQR} style={onHero.quiet}><Icon name="⊞" /> QR code</button>
         {/* The banner hides its shortcuts on a phone, so there the count
             joins the actions. */}
         {mobile && <OnSiteButton count={onSite} onClick={onOnSite} />}

@@ -351,6 +351,21 @@ test('without the branding package the register is a white panel on the app toke
   expect(screen.getAllByRole('button', { name: 'Sign in' })).toHaveLength(3)
 })
 
+test('the live register opens the general sign-up code separately from Invite and keeps attendance intact', () => {
+  mockSession.opened_at = new Date().toISOString()
+  renderPanel('staff', { id: 'o1', slug: 'club', name: 'Club' })
+  const trigger = screen.getByRole('button', { name: 'Sign-up QR code' })
+  fireEvent.click(trigger)
+  const dialog = screen.getByRole('dialog', { name: 'Sign-up QR code' })
+  expect(within(dialog).getByText(window.location.host + '/register-child/club')).toBeInTheDocument()
+  expect(screen.queryByRole('dialog', { name: 'Invite to sign up' })).not.toBeInTheDocument()
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+  expect(trigger).toHaveFocus()
+  expect(screen.getAllByRole('button', { name: 'Sign in' })).toHaveLength(3)
+  expect(screen.getByRole('button', { name: /Invite/ })).toBeInTheDocument()
+  expect(mockCalls.filter(call => call.op !== 'select')).toEqual([])
+})
+
 test('Invite sits beside ••• and opens the sign-up invite for this session', async () => {
   renderPanel('staff', { id: 'o1', slug: 'club', name: 'Club' })
   fireEvent.click(screen.getByRole('button', { name: /Invite/ }))
@@ -371,13 +386,15 @@ test('an empty register offers Walk-in and Add, with Invite only once at the top
   expect(screen.queryByRole('tablist', { name: 'Register lists' })).not.toBeInTheDocument()
 })
 
-test('a closed register, or an org with no public link, has no Invite', () => {
+test('a closed register, or an org with no public link, has no Invite or sign-up QR', () => {
   mockSession = { ...mockSession, opened_at: '2026-01-01T10:00:00Z', closed_at: '2026-01-01T12:00:00Z' }
   const { unmount } = renderPanel('staff', { id: 'o1', slug: 'club' })
+  expect(screen.queryByRole('button', { name: 'Sign-up QR code' })).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: /^.?\s*Invite$/ })).not.toBeInTheDocument()
   unmount()
   mockSession = { ...mockSession, closed_at: null }
   renderPanel('staff', { id: 'o1' })
+  expect(screen.queryByRole('button', { name: 'Sign-up QR code' })).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: /^.?\s*Invite$/ })).not.toBeInTheDocument()
 })
 
