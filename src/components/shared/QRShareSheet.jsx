@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { motion, useDragControls } from 'framer-motion'
+import { useTerms } from '../../context/OrgContext'
+import { audienceCopy, audiencePalette, drawSignupPoster, loadLogoImage, orgBrand, posterFilename, signupUrls } from './signupQr'
 
 // Loads the qrcodejs CDN script once and resolves when window.QRCode is ready.
 let qrLoadPromise = null
@@ -68,24 +70,100 @@ export function QRCard({ icon, title, subtitle, url, primary, size = 220 }) {
   )
 }
 
-// Bottom sheet presenting the org's public sign-up QR codes (child registration and
-// volunteer application) one at a time — showing both at once risks a scanner picking
-// up the wrong code, so a toggle switches between them instead. Reused from the Launch
-// "Sign-Up QR" quick action, and can be dropped in anywhere else (e.g. Children/Volunteers
-// pages) that wants the same picker.
+// Renders one QR code at a fixed size. The canvas qrcodejs draws is kept
+// reachable (via onCanvas) so the poster download can reuse the exact code
+// on screen instead of generating a second one that could disagree.
+function SignupQRCode({ url, alt, size = 232, onCanvas }) {
+  const qrRef = useRef(null)
+
+  useEffect(() => {
+    let cancelled = false
+    loadQRLib().then(() => {
+      if (cancelled || !qrRef.current) return
+      qrRef.current.innerHTML = ''
+      // eslint-disable-next-line no-new
+      new window.QRCode(qrRef.current, { text: url, width: size, height: size, colorDark: '#0f172a', colorLight: '#ffffff' })
+      qrRef.current.querySelectorAll('img').forEach(img => { img.alt = alt })
+      const canvas = qrRef.current.querySelector('canvas')
+      if (canvas) { canvas.setAttribute('aria-hidden', 'true'); onCanvas?.(canvas) }
+    })
+    return () => { cancelled = true }
+  }, [url, alt, size]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  return <div ref={qrRef} style={{ width: size, height: size, margin: '0 auto' }} />
+}
+
+// Bottom sheet presenting the org's public sign-up QR codes (young-person
+// registration and volunteer application) one at a time — showing both at
+// once risks a scanner picking up the wrong code. The audience is the colour:
+// sky blue for registering a young person, amber for volunteering, applied
+// across the whole sheet so the code showing is recognisable from across a
+// hall. The QR sits inside a poster card carrying the org's name, the
+// audience banner, a plain-English headline and the web address, so a print
+// or screenshot still says whose code it is and who it is for. Reused from
+// the Dashboard "Sign-Up QR" action and the Children/Volunteers pages.
 export default function QRShareSheet({ org, onClose, initial = 'child' }) {
   const isMobile = window.innerWidth < 768
   const dragControls = useDragControls()
-  const primary = org?.primary_color || '#1B9AAA'
-  const slug = org?.slug
+  const terms = useTerms()
+  const brand = orgBrand(org)
   const [which, setWhich] = useState(initial)
-  const childUrl = `${window.location.origin}/register-child/${slug}`
-  const volunteerUrl = `${window.location.origin}/register-volunteer/${slug}`
+  const [copied, setCopied] = useState(false)
+  const [posterState, setPosterState] = useState('idle') // idle | making | done | failed
+  const qrCanvasRef = useRef(null)
+  const urls = signupUrls(window.location.origin, brand.slug)
+  const url = urls[which]
+  const copy = audienceCopy(which, brand.name, terms)
+  const palette = audiencePalette(which)
+
+  const pick = (key) => { setWhich(key); setCopied(false); setPosterState('idle'); qrCanvasRef.current = null }
+
+  const copyLink = async () => {
+    try { await navigator.clipboard.writeText(url) } catch { /* clipboard can be unavailable; still show the state change attempt below */ }
+    setCopied(true)
+    setTimeout(() => setCopied(false), 2200)
+  }
+
+  const share = () => {
+    if (navigator.share) navigator.share({ title: copy.shareTitle, url }).catch(() => {})
+    else copyLink()
+  }
+
+  const downloadPoster = async () => {
+    setPosterState('making')
+    try {
+      const logoImage = await loadLogoImage(brand.logo)
+      const canvas = document.createElement('canvas')
+      drawSignupPoster(canvas, { brand, copy, palette, url, qrCanvas: qrCanvasRef.current, logoImage })
+      const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'))
+      if (!blob) throw new Error('poster render failed')
+      const href = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = href
+      a.download = posterFilename(brand.slug, which)
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      setTimeout(() => URL.revokeObjectURL(href), 4000)
+      setPosterState('done')
+      setTimeout(() => setPosterState('idle'), 3000)
+    } catch {
+      setPosterState('failed')
+    }
+  }
+
+  const stepLabel = (n, text) => (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
+      <span style={{ width: 22, height: 22, borderRadius: '50%', background: palette.base, color: palette.onBase, fontSize: 12, fontWeight: 900, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>{n}</span>
+      <span style={{ fontSize: 13.5, fontWeight: 800, color: 'var(--text)' }}>{text}</span>
+    </div>
+  )
 
   return createPortal(
     <div onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}
       style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.55)', zIndex: 10700, display: 'flex', alignItems: isMobile ? 'flex-end' : 'center', justifyContent: 'center', padding: isMobile ? 0 : 20 }}>
       <motion.div
+        role="dialog" aria-label="Sign-up QR code"
         onClick={e => e.stopPropagation()}
         drag={isMobile ? 'y' : false}
         dragListener={false}
@@ -96,35 +174,101 @@ export default function QRShareSheet({ org, onClose, initial = 'child' }) {
         initial={isMobile ? { y: '100%' } : { opacity: 0, scale: 0.96 }}
         animate={isMobile ? { y: 0 } : { opacity: 1, scale: 1 }}
         transition={{ type: 'spring', damping: 30, stiffness: 300 }}
-        style={{ background: 'var(--surface)', borderRadius: isMobile ? '24px 24px 0 0' : 22, width: '100%', maxWidth: isMobile ? '100%' : 400, maxHeight: isMobile ? '92vh' : '90vh', overflowY: 'auto', boxSizing: 'border-box', boxShadow: '0 32px 80px rgba(0,0,0,0.35)' }}
+        style={{ background: 'var(--surface)', borderRadius: isMobile ? '24px 24px 0 0' : 22, width: '100%', maxWidth: isMobile ? '100%' : 440, maxHeight: isMobile ? '92vh' : '90vh', overflowY: 'auto', boxSizing: 'border-box', boxShadow: '0 32px 80px rgba(0,0,0,0.35)' }}
       >
         {isMobile && (
           <div onPointerDown={e => dragControls.start(e)} style={{ display: 'flex', justifyContent: 'center', paddingTop: 12, paddingBottom: 4, cursor: 'grab', touchAction: 'none' }}>
             <div style={{ width: 40, height: 4, borderRadius: 99, background: 'rgba(0,0,0,0.12)' }} />
           </div>
         )}
-        <div style={{ padding: '10px 20px 24px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 14 }}>
-            <div>
-              <div style={{ fontSize: 17, fontWeight: 900, color: 'var(--text)' }}>Sign-Up QR Code</div>
-              <div style={{ fontSize: 12.5, color: 'var(--text-faint)' }}>Print, share, or display this for people to scan</div>
+
+        {/* Branded header — the organisation's own identity frames the sheet */}
+        <div style={{ background: `linear-gradient(135deg, ${brand.primary} 0%, ${brand.secondary} 100%)`, color: '#fff', padding: '18px 20px 16px', display: 'flex', gap: 12, alignItems: 'flex-start' }}>
+          {brand.logo
+            ? <img src={brand.logo} alt="" style={{ width: 48, height: 48, borderRadius: 12, objectFit: 'contain', background: '#fff', padding: 5, boxSizing: 'border-box', flexShrink: 0 }} />
+            : <div aria-hidden="true" style={{ width: 48, height: 48, borderRadius: 12, background: 'rgba(255,255,255,0.18)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 22, fontWeight: 900, flexShrink: 0 }}>{brand.initial}</div>}
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: '0.14em', textTransform: 'uppercase', opacity: 0.85 }}>{brand.name}</div>
+            <div style={{ fontSize: 18, fontWeight: 900, marginTop: 1 }}>Sign-up QR code</div>
+            <div style={{ fontSize: 12.5, opacity: 0.88, lineHeight: 1.4, marginTop: 2 }}>Show this to the person signing up — they scan it and register on their own phone.</div>
+          </div>
+          <button onClick={onClose} aria-label="Close" style={{ width: 32, height: 32, minWidth: 32, borderRadius: '50%', background: 'rgba(255,255,255,0.18)', color: '#fff', border: 'none', cursor: 'pointer', fontSize: 17, flexShrink: 0 }}>×</button>
+        </div>
+
+        <div style={{ padding: '18px 20px 22px' }}>
+          {stepLabel(1, 'Who is signing up?')}
+          <div role="group" aria-label="Choose who is signing up" style={{ display: 'flex', gap: 10, marginBottom: 20 }}>
+            {['child', 'volunteer'].map(key => {
+              const c = audienceCopy(key, brand.name, terms)
+              const p = audiencePalette(key)
+              const selected = which === key
+              return (
+                <button key={key} onClick={() => pick(key)} aria-pressed={selected}
+                  style={{ flex: 1, minHeight: 76, position: 'relative', textAlign: 'left', padding: '12px 12px 10px', borderRadius: 14, cursor: 'pointer', fontFamily: 'inherit', border: `2px solid ${selected ? p.base : 'var(--border)'}`, background: selected ? p.base : 'var(--surface)', color: selected ? p.onBase : 'var(--text)', transition: 'background 0.2s, border-color 0.2s' }}>
+                  {selected && <span aria-hidden="true" style={{ position: 'absolute', top: 8, right: 8, width: 20, height: 20, borderRadius: '50%', background: '#fff', color: p.base, fontSize: 12, fontWeight: 900, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>✓</span>}
+                  <span aria-hidden="true" style={{ fontSize: 20 }}>{c.icon}</span>
+                  <span style={{ display: 'block', fontSize: 14.5, fontWeight: 900, marginTop: 4 }}>{c.cardTitle}</span>
+                  <span style={{ display: 'block', fontSize: 11.5, lineHeight: 1.35, marginTop: 2, color: selected ? p.onBase : 'var(--text-faint)', opacity: selected ? 0.9 : 1 }}>{c.cardSub}</span>
+                </button>
+              )
+            })}
+          </div>
+
+          {stepLabel(2, 'Show them this code')}
+
+          {/* Poster card — identity inside the card so prints and screenshots
+              still say whose code this is and who it is for. */}
+          <div aria-live="polite" style={{ border: `3px solid ${palette.base}`, borderRadius: 18, overflow: 'hidden', marginBottom: 12, transition: 'border-color 0.2s' }}>
+            <div style={{ background: palette.base, color: palette.onBase, padding: '10px 14px', display: 'flex', alignItems: 'center', gap: 10 }}>
+              <span aria-hidden="true" style={{ fontSize: 20 }}>{copy.icon}</span>
+              <span>
+                <span style={{ display: 'block', fontSize: 10, fontWeight: 800, letterSpacing: '0.12em', textTransform: 'uppercase', opacity: 0.9 }}>{brand.name}</span>
+                <span style={{ display: 'block', fontSize: 17, fontWeight: 900, letterSpacing: '0.02em', textTransform: 'uppercase' }}>{copy.banner}</span>
+              </span>
             </div>
-            <button onClick={onClose} style={{ width: 28, height: 28, borderRadius: '50%', background: 'var(--surface-hover)', border: 'none', cursor: 'pointer', fontSize: 16, flexShrink: 0 }}>×</button>
+            <div style={{ padding: '16px 16px 12px', textAlign: 'center', background: '#fff' }}>
+              <div style={{ fontSize: 20, fontWeight: 900, color: '#0f172a' }}>{copy.headline}</div>
+              <div style={{ fontSize: 12.5, color: '#475569', lineHeight: 1.45, margin: '4px auto 12px', maxWidth: 300 }}>{copy.subcopy}</div>
+              <div style={{ display: 'inline-block', padding: 10, border: '1px solid #e2e8f0', borderRadius: 12 }}>
+                <SignupQRCode url={url} alt={copy.qrAlt} onCanvas={c => { qrCanvasRef.current = c }} />
+              </div>
+              <div style={{ fontSize: 12, fontWeight: 700, color: palette.ink, marginTop: 10 }}>Point your phone camera at the code</div>
+            </div>
+            <div style={{ background: palette.soft, padding: '9px 14px', textAlign: 'center' }}>
+              <div style={{ fontSize: 11.5, fontWeight: 700, color: palette.ink, wordBreak: 'break-all' }}>{url.replace(/^https?:\/\//, '')}</div>
+              {brand.slogan && <div style={{ fontSize: 11, color: '#475569', marginTop: 1 }}>{brand.slogan}</div>}
+            </div>
           </div>
 
-          {/* Toggle — only one QR renders at a time so a camera never has two codes in frame */}
-          <div style={{ display: 'flex', background: 'var(--surface-hover)', borderRadius: 11, padding: 4, marginBottom: 20 }}>
-            {[{ key: 'child', label: '🧒 Child' }, { key: 'volunteer', label: '🤝 Volunteer' }].map(t => (
-              <button key={t.key} onClick={() => setWhich(t.key)}
-                style={{ flex: 1, padding: '9px 10px', borderRadius: 8, border: 'none', cursor: 'pointer', fontSize: 13, fontWeight: 800, transition: 'background 0.15s, color 0.15s', background: which === t.key ? 'var(--surface)' : 'transparent', color: which === t.key ? 'var(--org-ink)' : 'var(--text3)', boxShadow: which === t.key ? '0 1px 4px rgba(15,23,42,0.12)' : 'none' }}>
-                {t.label}
-              </button>
-            ))}
+          {/* Confirmation — reassures staff they are showing the right code */}
+          <div style={{ display: 'flex', gap: 9, alignItems: 'flex-start', background: palette.soft, borderRadius: 12, padding: '10px 12px', marginBottom: 14 }}>
+            <span aria-hidden="true" style={{ width: 20, height: 20, borderRadius: '50%', background: palette.base, color: palette.onBase, fontSize: 12, fontWeight: 900, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, marginTop: 1 }}>✓</span>
+            <span style={{ fontSize: 12.5, lineHeight: 1.45, color: 'var(--text2)' }}>
+              <strong>{copy.confirm}</strong> <span style={{ color: 'var(--text-faint)' }}>{copy.confirmNot}</span>
+            </span>
           </div>
 
-          {which === 'child'
-            ? <QRCard icon="🧒" title="Child Sign-Up" subtitle="Parents register a young person" url={childUrl} primary={primary} />
-            : <QRCard icon="🤝" title="Volunteer Sign-Up" subtitle="New volunteers apply to help" url={volunteerUrl} primary={primary} />}
+          <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
+            <button onClick={copyLink} style={{ flex: 1, minHeight: 44, padding: '10px 8px', borderRadius: 11, border: '1.5px solid var(--border)', background: 'var(--surface)', color: 'var(--text2)', fontSize: 12.5, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>
+              {copied ? '✓ Copied' : copy.copyLabel}
+            </button>
+            <button onClick={share} style={{ flex: 1, minHeight: 44, padding: '10px 8px', borderRadius: 11, border: 'none', background: palette.base, color: palette.onBase, fontSize: 12.5, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>
+              Share
+            </button>
+          </div>
+          <button onClick={downloadPoster} disabled={posterState === 'making'}
+            style={{ width: '100%', minHeight: 52, padding: '10px 12px', borderRadius: 11, border: 'none', background: 'var(--text)', color: 'var(--surface)', cursor: posterState === 'making' ? 'wait' : 'pointer', fontFamily: 'inherit' }}>
+            <span style={{ display: 'block', fontSize: 13.5, fontWeight: 800 }}>
+              {posterState === 'making' ? 'Making your poster…' : posterState === 'done' ? '✓ Poster downloaded' : 'Download printable poster'}
+            </span>
+            <span style={{ display: 'block', fontSize: 11, opacity: 0.75, marginTop: 1 }}>A4-ready PNG — banner, headline and link built in</span>
+          </button>
+          {posterState === 'failed' && (
+            <div role="alert" style={{ fontSize: 12, color: 'var(--danger-text, #b91c1c)', marginTop: 8, textAlign: 'center' }}>
+              The poster couldn't be made on this device — the code above still works to scan or screenshot.
+            </div>
+          )}
+          <div style={{ textAlign: 'center', fontSize: 10.5, color: 'var(--text-faint)', marginTop: 14 }}>Powered by LaunchSession</div>
         </div>
       </motion.div>
     </div>,
