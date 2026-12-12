@@ -1279,6 +1279,8 @@ export default function Dashboard({ session, org }) {
                   calendar: moduleLevel('calendar') !== 'none' && !hiddenItems.includes('calendar'),
                   registers: hasModule('registers') && moduleLevel('registers') !== 'none' && !hiddenItems.includes('registers'),
                   registerEdit: hasModule('registers') && moduleLevel('registers') === 'edit' && !hiddenItems.includes('registers'),
+                  broadcasts: hasModule('messaging') && moduleLevel('messaging') !== 'none' && !hiddenItems.includes('messaging'),
+                  broadcastsSend: hasModule('messaging') && moduleLevel('messaging') === 'edit' && !hiddenItems.includes('messaging'),
                   hr: canUsePeopleHR && !hiddenItems.includes('hr'),
                   forms: visibleOfficeTabs.some(t => t.tab === 'forms'),
                   office: visibleOfficeTabs.length > 0,

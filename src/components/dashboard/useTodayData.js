@@ -3,13 +3,13 @@ import { loadTodayData } from './todayData'
 import { todayInLondon } from '../../lib/today'
 
 export default function useTodayData(orgId, access) {
-  const key = JSON.stringify([orgId, !!access.schedule, !!access.registers, !!access.planner, !!access.hr])
+  const key = JSON.stringify([orgId, !!access.schedule, !!access.registers, !!access.planner, !!access.broadcasts])
   const [snapshot, setSnapshot] = useState(null)
   const [busyKey, setBusyKey] = useState(null)
   const refreshRef = useRef(() => {})
 
   useEffect(() => {
-    const [id, schedule, registers, planner, hr] = JSON.parse(key)
+    const [id, schedule, registers, planner, broadcasts] = JSON.parse(key)
     if (!id) return undefined
     let active = true
     let inFlight = false
@@ -18,10 +18,10 @@ export default function useTodayData(orgId, access) {
       inFlight = true
       setBusyKey(key)
       try {
-        const data = await loadTodayData(id, { schedule, registers, planner, hr })
+        const data = await loadTodayData(id, { schedule, registers, planner, broadcasts })
         if (active) setSnapshot({ key, data, checkedAt: new Date() })
       } catch {
-        if (active) setSnapshot({ key, data: { day: todayInLondon(), sessions: null, attendance: null, staff: null, hr: null, errors: ['overview'] }, checkedAt: new Date() })
+        if (active) setSnapshot({ key, data: { day: todayInLondon(), sessions: null, attendance: null, staff: null, staffNames: {}, broadcasts: null, errors: ['overview'] }, checkedAt: new Date() })
       } finally {
         inFlight = false
         if (active) setBusyKey(null)
