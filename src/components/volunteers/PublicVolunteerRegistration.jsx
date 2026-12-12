@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react'
 import { supabase } from '../../lib/supabase'
 import { jurisdictionFor, localiseVetting } from '../../lib/jurisdiction'
 import Icon from '../../lib/icons'
+import { audiencePalette } from '../shared/signupQr'
 
 const ORG_SLUG = window.location.pathname.split('/register-volunteer/')[1]?.split('/').filter(Boolean)[0]
 
@@ -120,10 +121,21 @@ export default function PublicVolunteerRegistration() {
 
   return (
     <div style={{ minHeight: '100dvh', background: 'var(--surface2)', fontFamily: 'system-ui, sans-serif' }}>
-      <div style={{ background: `linear-gradient(135deg, ${primary} 0%, ${secondary} 100%)`, padding: '28px 20px', color: '#fff', textAlign: 'center' }}>
+      <div style={{ background: `linear-gradient(135deg, ${primary} 0%, ${secondary} 100%)`, padding: '28px 20px', color: '#fff', textAlign: 'center', borderBottom: `6px solid ${audiencePalette('volunteer').base}` }}>
         {org.logo_url && <img src={org.logo_url} alt="" style={{ width: 52, height: 52, borderRadius: 14, objectFit: 'contain', background: 'var(--logo-backdrop)', padding: 6, boxSizing: 'border-box', marginBottom: 10 }} />}
         <div style={{ fontSize: 20, fontWeight: 900 }}>{org.name}</div>
         <div style={{ fontSize: 13.5, opacity: 0.85, marginTop: 2 }}>Become a volunteer</div>
+        {/* Say plainly who this form is for — someone who scanned the wrong
+            QR code at a busy session should know within a second, and have
+            the other form one tap away. */}
+        <div style={{ display: 'inline-block', marginTop: 12, padding: '8px 14px', borderRadius: 99, background: audiencePalette('volunteer').base, color: audiencePalette('volunteer').onBase, border: `1px solid ${audiencePalette('volunteer').dark}`, fontSize: 13, fontWeight: 800 }}>
+          You're signing up as a volunteer
+        </div>
+        <div style={{ marginTop: 10 }}>
+          <a href={`/register-child/${org.slug}`} style={{ color: '#fff', fontSize: 13, fontWeight: 700, textDecoration: 'underline', textUnderlineOffset: 3 }}>
+            Registering a young person instead? Switch to that form →
+          </a>
+        </div>
       </div>
 
       <div style={{ maxWidth: 560, margin: '0 auto', padding: '24px 16px 60px' }}>
@@ -237,6 +249,7 @@ export default function PublicVolunteerRegistration() {
           )}
         </div>
         <div style={{ textAlign: 'center', fontSize: 11, color: 'var(--text-faint)', marginTop: 16 }}><Icon name="🔒" /> Your information is sent securely and only visible to {org.name}.</div>
+        <div style={{ textAlign: 'center', fontSize: 10.5, color: 'var(--text-faint)', marginTop: 6 }}>Powered by LaunchSession</div>
       </div>
     </div>
   )
