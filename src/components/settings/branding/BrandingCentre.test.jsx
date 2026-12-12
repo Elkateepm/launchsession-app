@@ -128,6 +128,16 @@ test('state banner counts draft changes and the publish summary lists them befor
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   expect(update).not.toHaveBeenCalled()
 })
+test('publish sheet layers above the mobile bottom bar so its actions stay tappable', () => {
+  render(<BrandingCentre org={org} />)
+  editName()
+  fireEvent.click(screen.getAllByRole('button', { name: /Publish brand \(1\)/ })[0])
+  const dialog = screen.getByRole('dialog', { name: 'Publish this brand' })
+  // Bottom bar is zIndex 9999 and its Launch disc 10003; the sheet must clear both.
+  expect(Number(dialog.style.zIndex)).toBeGreaterThan(10003)
+  expect(within(dialog).getByRole('button', { name: 'Publish now' })).toBeInTheDocument()
+  expect(within(dialog).getByRole('button', { name: 'Not yet' })).toBeInTheDocument()
+})
 test('a saved draft is restored on open and publishing clears it', async () => {
   maybeSingle.mockResolvedValue({ data: { brand_draft: { name: 'Saved Club', primary_color: '#315B46' } }, error: null })
   render(<BrandingCentre org={org} />)

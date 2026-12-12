@@ -298,8 +298,12 @@ export default function BrandingCentre({ org, refreshOrg, locked = false }) {
         <div style={{ display: 'flex', gap: 11, padding: '20px 5px', alignItems: 'flex-start' }}><CheckCircle2 size={17} color={livePalette.ink} style={{ flexShrink: 0, marginTop: 2 }} /><p style={{ fontSize: 11, color: C.muted, lineHeight: 1.8, margin: 0 }}>{locked ? 'This is the LaunchSession branding your package includes. Public sign-up pages and the QR poster still carry your organisation name and logo.' : 'Your draft never reaches staff or families until you publish. Save it and it will be here when you come back.'}</p></div>
       </aside>
     </div>
-    {publishOpen && !locked && <div role="dialog" aria-modal="true" aria-label="Publish this brand" onClick={() => !saving && setPublishOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 60, background: 'rgba(6,9,26,.55)', display: 'flex', alignItems: isMobile ? 'flex-end' : 'center', justifyContent: 'center', padding: isMobile ? 0 : 24 }}>
-      <div onClick={e => e.stopPropagation()} style={{ background: C.paper, color: C.ink, width: '100%', maxWidth: 520, maxHeight: '86vh', overflowY: 'auto', borderRadius: isMobile ? '18px 18px 0 0' : 18, padding: 24, boxSizing: 'border-box' }}>
+    {/* zIndex must clear the mobile bottom bar (9999) and its Launch disc
+        (10003), matching BrandNudge at 10800 — at 60 the sheet's actions
+        rendered behind the bar and were untappable on phones. */}
+    {publishOpen && !locked && <div role="dialog" aria-modal="true" aria-label="Publish this brand" onClick={() => !saving && setPublishOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 10800, background: 'rgba(6,9,26,.55)', display: 'flex', alignItems: isMobile ? 'flex-end' : 'center', justifyContent: 'center', padding: isMobile ? 0 : 24 }}>
+      <div onClick={e => e.stopPropagation()} style={{ background: C.paper, color: C.ink, width: '100%', maxWidth: 520, maxHeight: '86dvh', display: 'flex', flexDirection: 'column', borderRadius: isMobile ? '18px 18px 0 0' : 18, padding: 24, paddingBottom: isMobile ? 'calc(24px + env(safe-area-inset-bottom, 0px))' : 24, boxSizing: 'border-box' }}>
+        <div style={{ overflowY: 'auto', minHeight: 0 }}>
         <h2 style={{ margin: '0 0 8px', fontSize: 20, letterSpacing: -.4 }}>Publish this brand?</h2>
         <p style={{ fontSize: 12.5, color: C.muted, lineHeight: 1.65, margin: '0 0 16px' }}>{changes.length} {changes.length === 1 ? 'change goes' : 'changes go'} live for {published.name} — Home, More, the Launch button, sign-in, posters and email. Your team sees it when they next load the app.</p>
         <ul style={{ margin: 0, padding: 0, listStyle: 'none', display: 'grid', gap: 9 }}>
@@ -311,7 +315,8 @@ export default function BrandingCentre({ org, refreshOrg, locked = false }) {
             <span style={{ color: C.ink, fontWeight: 700 }}>{change.to}</span>
           </li>)}
         </ul>
-        <div style={{ display: 'flex', gap: 9, marginTop: 22, flexWrap: 'wrap' }}>
+        </div>
+        <div style={{ display: 'flex', gap: 9, marginTop: 22, flexWrap: 'wrap', flexShrink: 0 }}>
           <Button style={{ ...primaryButton, flex: 1 }} disabled={saving} onClick={publish}>{saving ? 'Publishing…' : 'Publish now'}</Button>
           <Button disabled={saving} onClick={() => setPublishOpen(false)}>Not yet</Button>
         </div>
