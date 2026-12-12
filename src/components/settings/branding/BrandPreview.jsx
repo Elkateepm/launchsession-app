@@ -8,9 +8,9 @@ import { withAlpha } from '../../../lib/withAlpha'
 
 export function BrandMark({ src, name, size = 42, dark = false, padding = 6 }) {
   const inset = Math.min(40, Math.max(0, Number(padding) || 0))
-  return <div style={{ width: size, height: size, flexShrink: 0, borderRadius: size * 0.24, display: 'grid', placeItems: 'center', background: dark ? 'rgba(255,255,255,.08)' : '#fff', border: '1px solid rgba(128,128,128,.14)', overflow: 'hidden', boxSizing: 'border-box', padding: `${inset}%` }}>
+  return <div style={{ width: size, height: size, flexShrink: 0, borderRadius: size * 0.24, display: 'grid', placeItems: 'center', background: dark ? 'rgba(255,255,255,.08)' : '#fff', border: '1px solid rgba(128,128,128,.14)', overflow: 'hidden', boxSizing: 'border-box', padding: Math.round(size * inset / 100) }}>
     {src
-      ? <img src={src} alt={`${name || 'Organisation'} logo`} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+      ? <img src={src} alt={`${name || 'Organisation'} logo`} style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }} />
       : <span style={{ fontSize: size * .34, fontWeight: 800, color: dark ? '#fff' : '#24342D' }}>{(name || 'Your organisation').split(' ').slice(0, 2).map(n => n[0]).join('').toUpperCase()}</span>}
   </div>
 }
@@ -38,7 +38,7 @@ function MiniBottomBar({ draft, active = 'home' }) {
     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2, paddingBottom: 6 }}>
       <span style={{ marginTop: -16, width: 46, height: 46, borderRadius: '50%', flexShrink: 0, background: logo ? palette.solid : '#33475C', border: '3px solid #0A1E2E', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', boxSizing: 'border-box' }}>
         {logo
-          ? <span style={{ width: 35, height: 35, borderRadius: '50%', background: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', boxSizing: 'border-box', padding: `${inset}%` }}>
+          ? <span style={{ width: 35, height: 35, borderRadius: '50%', background: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', boxSizing: 'border-box', padding: Math.round(35 * inset / 100) }}>
               <img src={logo} alt="" style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }} />
             </span>
           : <svg width="44%" height="44%" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="#fff" strokeWidth="2.6" strokeLinecap="round" /></svg>}

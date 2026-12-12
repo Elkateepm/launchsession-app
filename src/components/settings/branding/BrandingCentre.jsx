@@ -176,7 +176,7 @@ export default function BrandingCentre({ org, refreshOrg, locked = false }) {
           <p style={{ fontSize: 13, color: C.muted, margin: '8px 0 0', lineHeight: 1.6 }}>{locked ? `Your package does not include branding, so ${org.name} runs on LaunchSession branding. These previews show exactly what your team and families see.` : `${published.name} · real surfaces first, draft and published kept provably separate.`}</p>
         </div>
       </div>
-      {!locked && <div style={{ display: 'flex', gap: 9, alignItems: 'center', flexWrap: 'wrap' }}><Button onClick={() => { go('kit') }}><Download size={15} />Brand kit</Button><Button style={primaryButton} onClick={() => setPublishOpen(true)} disabled={saving || !!preparing || !dirty}>{saving ? 'Publishing…' : dirty ? `Publish brand (${changes.length})` : 'Publish brand'}<ArrowUpRight size={16} /></Button></div>}
+      {!locked && <div style={{ display: 'flex', gap: 9, alignItems: 'center', flexWrap: 'wrap' }}><Button onClick={() => { go('kit') }}><Download size={15} />Brand kit</Button></div>}
     </header>
     {locked
       ? <div role="status" style={{ padding: '16px 18px', border: `1px solid ${C.line}`, borderRadius: 13, marginBottom: 22, background: C.paper }}>
@@ -202,6 +202,16 @@ export default function BrandingCentre({ org, refreshOrg, locked = false }) {
               <span style={{ color: C.ink, fontWeight: 700 }}>{change.to}</span>
             </li>)}
           </ul>}
+          {/* One home for state and actions. This used to be a sticky
+              footer ribbon that floated over the preview card while
+              scrolling and repeated the banner word for word. */}
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 14 }}>
+            {dirty && <Button disabled={saving || !!preparing} onClick={saveDraft} style={{ fontSize: 11 }}><Save size={13} />Save draft</Button>}
+            {dirty && <Button disabled={saving || !!preparing} onClick={() => setConfirm('discard')} style={{ fontSize: 11 }}>Revert to published</Button>}
+            <Button disabled={saving || !!preparing} onClick={() => setConfirm('defaults')} style={{ fontSize: 11, color: '#943C2D' }}><RotateCcw size={13} />Reset to defaults</Button>
+            <Button disabled={saving || !!preparing || !dirty} onClick={() => setPublishOpen(true)} style={primaryButton}>{saving ? 'Publishing…' : dirty ? `Publish brand (${changes.length})` : 'Publish brand'}</Button>
+          </div>
+          {confirm && <div role="alert" style={{ borderTop: `1px solid ${dirty ? '#E7D3A8' : '#BDD6C8'}`, marginTop: 14, paddingTop: 13, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}><span style={{ fontSize: 12, flex: 1, minWidth: 180 }}>{confirm === 'defaults' ? 'Reset the draft to LaunchSession defaults? Your published brand stays live until you publish the reset.' : 'Revert the draft to your published brand? Unpublished changes are discarded.'}</span><Button onClick={reset}>Confirm {confirm === 'defaults' ? 'reset' : 'revert'}</Button><Button onClick={() => setConfirm(null)}>Cancel</Button></div>}
         </div>}
     {(error || notice) && <div role={error ? 'alert' : 'status'} style={{ padding: '13px 16px', border: `1px solid ${error ? '#EFB8B1' : '#BDD6C8'}`, borderRadius: 11, marginBottom: 18, background: error ? '#FFF4F2' : '#F0F8F2', color: error ? '#943C2D' : '#2E6247', fontSize: 13, lineHeight: 1.6 }}>{error || notice}</div>}
     <div style={{ display: 'flex', gap: isMobile ? 5 : 10, overflowX: 'auto', borderBottom: `1px solid ${C.line}`, paddingBottom: 0, marginBottom: 25 }} aria-label="Brand editor sections">
@@ -212,7 +222,7 @@ export default function BrandingCentre({ org, refreshOrg, locked = false }) {
         <fieldset disabled={locked || saving || preparing !== null} style={{ border: 'none', padding: 0, margin: 0, minWidth: 0 }}>
         {tab === 'overview' && <>
           <div style={{ padding: isMobile ? 22 : 27, borderRadius: 17, background: orgBrand(draft).base, color: '#FFFFFF', position: 'relative', overflow: 'hidden', marginBottom: 24 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start', gap: 10 }}><BrandMark src={draft.logo_url} name={draft.name} size={58} /><span style={{ fontSize: 9, letterSpacing: 1.7, color: 'rgba(255,255,255,.75)', paddingTop: 5 }}>YOUR BRAND, AT A GLANCE</span></div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start', gap: 10 }}><BrandMark src={draft.logo_url} name={draft.name} size={58} padding={draft.logo_padding} /><span style={{ fontSize: 9, letterSpacing: 1.7, color: 'rgba(255,255,255,.75)', paddingTop: 5 }}>YOUR BRAND, AT A GLANCE</span></div>
             <h2 style={{ margin: '24px 0 8px', fontFamily: fontByKey(draft.brand_font).display, fontSize: 29, lineHeight: 1.1, letterSpacing: -.8, overflowWrap: 'anywhere' }}>{draft.name || 'Your organisation'}</h2><p style={{ margin: 0, color: 'rgba(255,255,255,.82)', fontSize: 12, lineHeight: 1.7 }}>{draft.slogan || 'A shared identity for the work you do.'}</p>
             <div style={{ display: 'flex', alignItems: 'center', marginTop: 29, justifyContent: 'space-between', gap: 12 }}><div style={{ display: 'flex', gap: 6 }}>{[draft.primary_color, draft.secondary_color, draft.accent_color].map((color, i) => <span key={i} style={{ display: 'block', width: 29, height: 29, borderRadius: 50, background: color, border: '2px solid #FFFFFF38' }} />)}</div><span style={{ fontSize: 11, color: 'rgba(255,255,255,.85)' }}>{fontByKey(draft.brand_font).label} <span style={{ fontSize: 22, marginLeft: 10, fontFamily: fontByKey(draft.brand_font).display }}>Aa</span></span></div>
           </div>
@@ -232,7 +242,7 @@ export default function BrandingCentre({ org, refreshOrg, locked = false }) {
               <div style={{ background: '#0A1E2E', borderRadius: 14, padding: '18px 22px 10px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3 }}>
                 <span style={{ width: 58, height: 58, borderRadius: '50%', background: draft.logo_url ? palette.solid : '#33475C', border: '4px solid #0A1E2E', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', boxSizing: 'border-box' }}>
                   {draft.logo_url
-                    ? <span style={{ width: 44, height: 44, borderRadius: '50%', background: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', boxSizing: 'border-box', padding: `${draft.logo_padding}%` }}><img src={draft.logo_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'contain' }} /></span>
+                    ? <span style={{ width: 44, height: 44, borderRadius: '50%', background: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', boxSizing: 'border-box', padding: Math.round(44 * Math.min(40, Math.max(0, Number(draft.logo_padding) || 0)) / 100) }}><img src={draft.logo_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'contain' }} /></span>
                     : <svg width="44%" height="44%" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="#fff" strokeWidth="2.6" strokeLinecap="round" /></svg>}
                 </span>
                 <span style={{ fontSize: 10, fontWeight: 800, color: 'rgba(255,255,255,.85)' }}>Launch</span>
@@ -288,16 +298,6 @@ export default function BrandingCentre({ org, refreshOrg, locked = false }) {
         <div style={{ display: 'flex', gap: 11, padding: '20px 5px', alignItems: 'flex-start' }}><CheckCircle2 size={17} color={livePalette.ink} style={{ flexShrink: 0, marginTop: 2 }} /><p style={{ fontSize: 11, color: C.muted, lineHeight: 1.8, margin: 0 }}>{locked ? 'This is the LaunchSession branding your package includes. Public sign-up pages and the QR poster still carry your organisation name and logo.' : 'Your draft never reaches staff or families until you publish. Save it and it will be here when you come back.'}</p></div>
       </aside>
     </div>
-    {!locked && <footer style={{ position: 'sticky', bottom: isMobile ? 72 : 12, zIndex: 4, marginTop: 25, background: C.paper, border: `1px solid ${C.line}`, borderRadius: 13, padding: '12px 16px', boxShadow: '0 8px 26px #16291E0C', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-      <div style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 11, color: C.muted }}><span style={{ width: 6, height: 6, borderRadius: 20, background: dirty ? '#B4893F' : '#568468' }} />{dirty ? `Draft changes — not live yet (${changes.length})` : 'Published · live everywhere'}<span style={{ opacity: .5 }}>·</span>{published.name}</div>
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-        {dirty && <Button disabled={saving || !!preparing} onClick={saveDraft} style={{ fontSize: 11 }}><Save size={13} />Save draft</Button>}
-        {dirty && <Button disabled={saving || !!preparing} onClick={() => setConfirm('discard')} style={{ fontSize: 11 }}>Revert to published</Button>}
-        <Button disabled={saving || !!preparing} onClick={() => setConfirm('defaults')} style={{ fontSize: 11, color: '#943C2D' }}><RotateCcw size={13} />Reset to defaults</Button>
-        <Button disabled={saving || !!preparing || !dirty} onClick={() => setPublishOpen(true)} style={primaryButton}>{saving ? 'Publishing…' : dirty ? `Publish brand (${changes.length})` : 'Publish brand'}</Button>
-      </div>
-      {confirm && <div role="alert" style={{ flexBasis: '100%', borderTop: `1px solid ${C.line}`, paddingTop: 13, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}><span style={{ fontSize: 12, flex: 1, minWidth: 180 }}>{confirm === 'defaults' ? 'Reset the draft to LaunchSession defaults? Your published brand stays live until you publish the reset.' : 'Revert the draft to your published brand? Unpublished changes are discarded.'}</span><Button onClick={reset}>Confirm {confirm === 'defaults' ? 'reset' : 'revert'}</Button><Button onClick={() => setConfirm(null)}>Cancel</Button></div>}
-    </footer>}
     {publishOpen && !locked && <div role="dialog" aria-modal="true" aria-label="Publish this brand" onClick={() => !saving && setPublishOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 60, background: 'rgba(6,9,26,.55)', display: 'flex', alignItems: isMobile ? 'flex-end' : 'center', justifyContent: 'center', padding: isMobile ? 0 : 24 }}>
       <div onClick={e => e.stopPropagation()} style={{ background: C.paper, color: C.ink, width: '100%', maxWidth: 520, maxHeight: '86vh', overflowY: 'auto', borderRadius: isMobile ? '18px 18px 0 0' : 18, padding: 24, boxSizing: 'border-box' }}>
         <h2 style={{ margin: '0 0 8px', fontSize: 20, letterSpacing: -.4 }}>Publish this brand?</h2>
