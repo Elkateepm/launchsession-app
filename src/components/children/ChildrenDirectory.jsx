@@ -5,7 +5,6 @@ import { supabase } from '../../lib/supabase'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { useOrgSettings } from '../../hooks/useOrgSettings'
 import { PeopleHeader, PeopleTabs, PeopleSummary, PeopleRoster, PeopleProfileDrawer } from './PeopleWorkspace'
-import QRShareSheet from '../shared/QRShareSheet'
 import { orgBrand } from '../shared/OrgPageHero'
 import { withAlpha } from '../../lib/withAlpha'
 import AddPersonChooser from './AddPersonChooser'
@@ -81,7 +80,6 @@ export default function ChildrenDirectory({ org, session, onNavigate, initialOpe
   const [showChooser, setShowChooser] = useState(false)
   const [showHandover, setShowHandover] = useState(false)
   const [showInvite, setShowInvite] = useState(false)
-  const [showQR, setShowQR] = useState(false)
   const [mainTab, setMainTab] = useState(initialOpenRequestsTab ? 'requests' : 'directory')
   // Sent from the map on Insights: just the people in an area, or the ones
   // missing a detail, until "Show everyone". Other filters are cleared so the
@@ -244,7 +242,7 @@ export default function ChildrenDirectory({ org, session, onNavigate, initialOpe
       <PeopleHeader
         org={org} terms={terms} stats={stats} loading={loading}
         onAdd={() => setShowChooser(true)} onInvite={() => setShowInvite(true)}
-        onQR={() => setShowQR(true)} onOnSite={() => setMainTab('onsite')}
+        onOnSite={() => setMainTab('onsite')}
       />
       <PeopleTabs terms={terms} stats={stats} value={mainTab} onChange={setMainTab} />
       <div style={{ paddingTop: 22 }}>
@@ -339,7 +337,6 @@ export default function ChildrenDirectory({ org, session, onNavigate, initialOpe
       {showHandover && <HandoverRegistration org={org} onExit={() => { setShowHandover(false); load() }} />}
       {showAdd && <AddChildQuickModal org={org} groups={groupOptions} onClose={() => setShowAdd(false)} onAdded={() => { setShowAdd(false); load() }} />}
       {showInvite && <InviteParentModal org={org} onClose={() => setShowInvite(false)} />}
-      {showQR && <QRShareSheet org={org} onClose={() => setShowQR(false)} />}
       {showChecks && <DetailsCheckBulkSheet records={children} requestsByChild={checksByChild} onClose={() => setShowChecks(false)} onSent={loadChecks} />}
     </div>
   )

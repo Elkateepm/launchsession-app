@@ -1,7 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
+import { QrCode } from 'lucide-react'
 import { motion, useDragControls } from 'framer-motion'
 import { useTerms } from '../../context/OrgContext'
+import { useIsMobile } from '../../hooks/useIsMobile'
 import { AUDIENCES, audienceCopy, audiencePalette, drawSignupPoster, loadLogoImage, orgBrand, posterFilename, signupUrls } from './signupQr'
 
 // Loads the qrcodejs CDN script once and resolves when window.QRCode is ready.
@@ -93,6 +95,31 @@ function SignupQRCode({ url, alt, size = 232, onCanvas }) {
   return <div ref={qrRef} style={{ width: size, height: size, margin: '0 auto' }} />
 }
 
+// Keep the sheet local to its trigger so the underlying register stays mounted.
+export function SignupQrButton({ org, style, compact = false }) {
+  const [openFor, setOpenFor] = useState(null)
+  const trigger = useRef(null)
+  if (!org?.slug) return null
+  const open = openFor === org.slug
+  const close = () => {
+    setOpenFor(null)
+    trigger.current?.focus({ preventScroll: true })
+  }
+
+  return (
+    <>
+      <button ref={trigger} type="button" aria-label="Sign-up QR code" aria-haspopup="dialog" aria-expanded={open}
+        title="Show the organisation’s sign-up QR code" onClick={() => setOpenFor(org.slug)}
+        style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6, fontFamily: 'inherit',
+          fontWeight: 800, fontSize: 13, whiteSpace: 'nowrap', cursor: 'pointer', minHeight: 44, minWidth: 44,
+          ...style, ...(compact ? { flexDirection: 'column', fontSize: 11, gap: 2, padding: '4px 6px' } : {}) }}>
+        <QrCode size={compact ? 16 : 18} aria-hidden="true" /> Sign-up QR
+      </button>
+      {open && <QRShareSheet org={org} onClose={close} />}
+    </>
+  )
+}
+
 // Bottom sheet presenting the org's public sign-up QR codes (young-person
 // registration, adult participant registration and volunteer application)
 // one at a time — showing more than one risks a scanner picking up the
@@ -102,9 +129,9 @@ function SignupQRCode({ url, alt, size = 232, onCanvas }) {
 // hall. The QR sits inside a poster card carrying the org's name, the
 // audience banner, a plain-English headline and the web address, so a print
 // or screenshot still says whose code it is and who it is for. Reused from
-// the Dashboard "Sign-Up QR" action and the Children/Volunteers pages.
+// Home, live registers, Volunteers and the dashboard action menu.
 export default function QRShareSheet({ org, onClose, initial = 'child' }) {
-  const isMobile = window.innerWidth < 768
+  const isMobile = useIsMobile()
   const dragControls = useDragControls()
   const terms = useTerms()
   const brand = orgBrand(org)
@@ -164,7 +191,8 @@ export default function QRShareSheet({ org, onClose, initial = 'child' }) {
     <div onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}
       style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.55)', zIndex: 10700, display: 'flex', alignItems: isMobile ? 'flex-end' : 'center', justifyContent: 'center', padding: isMobile ? 0 : 20 }}>
       <motion.div
-        role="dialog" aria-label="Sign-up QR code"
+        role="dialog" aria-modal="true" aria-label="Sign-up QR code"
+        onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }}
         onClick={e => e.stopPropagation()}
         drag={isMobile ? 'y' : false}
         dragListener={false}
@@ -193,21 +221,21 @@ export default function QRShareSheet({ org, onClose, initial = 'child' }) {
             <div style={{ fontSize: 18, fontWeight: 900, marginTop: 1 }}>Sign-up QR code</div>
             <div style={{ fontSize: 12.5, opacity: 0.88, lineHeight: 1.4, marginTop: 2 }}>Show this to the person signing up — they scan it and register on their own phone.</div>
           </div>
-          <button onClick={onClose} aria-label="Close" style={{ width: 32, height: 32, minWidth: 32, borderRadius: '50%', background: 'rgba(255,255,255,0.18)', color: '#fff', border: 'none', cursor: 'pointer', fontSize: 17, flexShrink: 0 }}>×</button>
+          <button type="button" autoFocus onClick={onClose} aria-label="Close" style={{ width: 44, height: 44, minWidth: 44, borderRadius: '50%', background: 'rgba(255,255,255,0.18)', color: '#fff', border: 'none', cursor: 'pointer', fontSize: 17, flexShrink: 0 }}>×</button>
         </div>
 
-        <div style={{ padding: '18px 20px 22px' }}>
+        <div style={{ padding: isMobile ? '16px 12px 22px' : '18px 20px 22px' }}>
           {stepLabel(1, 'Who is signing up?')}
-          <div role="group" aria-label="Choose who is signing up" style={{ display: 'flex', gap: 10, marginBottom: 20 }}>
+          <div role="group" aria-label="Choose who is signing up" style={{ display: 'flex', gap: isMobile ? 6 : 10, marginBottom: 20 }}>
             {AUDIENCES.map(key => {
               const c = audienceCopy(key, brand.name, terms)
               const p = audiencePalette(key)
               const selected = which === key
               return (
                 <button key={key} onClick={() => pick(key)} aria-pressed={selected}
-                  style={{ flex: 1, minWidth: 0, minHeight: 92, position: 'relative', textAlign: 'left', padding: '12px 10px 10px', borderRadius: 14, cursor: 'pointer', fontFamily: 'inherit', border: `2px solid ${selected ? p.base : 'var(--border)'}`, background: selected ? p.base : 'var(--surface)', color: selected ? p.onBase : 'var(--text)', transition: 'background 0.2s, border-color 0.2s' }}>
-                  {selected && <span aria-hidden="true" style={{ position: 'absolute', top: 8, right: 8, width: 20, height: 20, borderRadius: '50%', background: '#fff', color: p.base, fontSize: 12, fontWeight: 900, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>✓</span>}
-                  <span style={{ display: 'block', fontSize: 13.5, fontWeight: 900, lineHeight: 1.25, paddingRight: 22 }}>{c.cardTitle}</span>
+                  style={{ flex: 1, minWidth: 0, minHeight: 92, position: 'relative', textAlign: 'left', padding: isMobile ? '10px 7px' : '12px 10px 10px', overflowWrap: 'anywhere', borderRadius: 14, cursor: 'pointer', fontFamily: 'inherit', border: `2px solid ${selected ? p.base : 'var(--border)'}`, background: selected ? p.base : 'var(--surface)', color: selected ? p.onBase : 'var(--text)', transition: 'background 0.2s, border-color 0.2s' }}>
+                  {selected && <span aria-hidden="true" style={{ float: 'right', marginLeft: 3, width: 16, height: 16, borderRadius: '50%', background: '#fff', color: p.base, fontSize: 11, fontWeight: 900, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>✓</span>}
+                  <span style={{ display: 'block', fontSize: isMobile ? 13 : 13.5, fontWeight: 900, lineHeight: 1.25 }}>{c.cardTitle}</span>
                   <span style={{ display: 'block', fontSize: 11.5, lineHeight: 1.35, marginTop: 2, color: selected ? p.onBase : 'var(--text-faint)', opacity: selected ? 0.9 : 1 }}>{c.cardSub}</span>
                 </button>
               )

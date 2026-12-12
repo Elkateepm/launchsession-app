@@ -61,6 +61,7 @@ import WalkInComposer from './WalkInComposer'
 import { exactNameMatches, walkInRecord } from '../../lib/walkIn'
 import HeadcountTally from '../registers/HeadcountTally'
 import InviteSheet from '../registers/InviteSheet'
+import { SignupQrButton } from '../shared/QRShareSheet'
 import InviteSignups from '../registers/InviteSignups'
 import { weekStrip, birthdaysSoon, comingUp, weeklyArrivals, nextSession } from './homeWidgetData'
 import { monthAttendance as calcMonthAttendance, reachedThisMonth as calcReachedThisMonth } from './glanceStats'
@@ -1218,6 +1219,9 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
           </p>
         </div>
         <div style={{ position: 'relative', flexShrink: 0, display: 'flex', gap: 8, marginLeft: isMobile ? 'auto' : 0, order: isMobile ? 2 : 0 }}>
+          {canInvite && !kioskMode && (
+            <SignupQrButton org={org} compact={isMobile} style={{ padding: '0 14px', borderRadius: 13, border: '1px solid var(--rg-line2)', background: 'var(--rg-fill2)', color: 'var(--rg-text)' }} />
+          )}
           {canInvite && (
             <button type="button" onClick={() => setShowInvite(true)} title="Invite families to sign up for this session"
               style={{ height: 44, padding: isMobile ? '0 12px' : '0 16px', borderRadius: 13, border: 'none', background: 'var(--rg-cta-bg)', color: 'var(--rg-cta-text)', fontSize: 13.5, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit', display: 'inline-flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap' }}>
@@ -3116,15 +3120,15 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
   const searchNavCtx = { hasModule, moduleLevel, isAdmin: ['owner', 'admin'].includes(userProfile?.role), isManager: ['owner', 'admin', 'manager'].includes(userProfile?.role), hiddenItems: org?.hidden_nav_items || [] }
   // Young people and sessions only for those who may open them: the box
   // must not show names the side bar would not let them reach.
-  const searchSeesPeople = moduleLevel('people') !== 'none' && !searchNavCtx.hiddenItems.includes('children')
+  const canViewPeople = moduleLevel('people') !== 'none' && !searchNavCtx.hiddenItems.includes('children')
   const searchSeesSessions = ['planner', 'calendar', 'registers'].some(k => hasModule(k) && moduleLevel(k) !== 'none' && !searchNavCtx.hiddenItems.includes(k))
   const searchPages = appPages(searchNavCtx, terms)
   const searchPagesKey = searchPages.map(p => p.id).join(',')
   const searchActionsKey = searchActions.map(a => a.key).join(',')
   const headerSearch = useMemo(() => ({
-    children: searchSeesPeople ? children : [], sessions: searchSeesSessions ? sessions : [],
+    children: canViewPeople ? children : [], sessions: searchSeesSessions ? sessions : [],
     today, terms, focus: 'home', pages: searchPages, actions: searchActions,
-  }), [children, sessions, today, terms, searchPagesKey, searchActionsKey, searchSeesPeople, searchSeesSessions]) // eslint-disable-line react-hooks/exhaustive-deps
+  }), [children, sessions, today, terms, searchPagesKey, searchActionsKey, canViewPeople, searchSeesSessions]) // eslint-disable-line react-hooks/exhaustive-deps
   const actionRuns = useRef({})
   actionRuns.current = Object.fromEntries(searchActions.map(a => [a.key, a.run]))
   const pickSearchResult = (item) => {
@@ -3549,19 +3553,13 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
               )}
             </div>
 
-            {/* On phones this is a 2-column grid with the register CTA spanning
-                the full width underneath, so nothing gets clipped and the most
-                important action is the widest tap target on the screen. */}
+            {/* Keep the primary register action full width on a phone. */}
             <div style={{
               display: isMobile ? 'grid' : 'flex',
               gridTemplateColumns: isMobile ? 'repeat(2, minmax(0, 1fr))' : undefined,
               width: isMobile ? '100%' : 'auto',
               gap: isMobile ? 8 : 9, flexWrap: 'wrap', flexShrink: 0,
             }}>
-              {/* Invite child / Invite volunteer removed. Both are occasional
-                  admin jobs that already live on their own screens, and sitting
-                  them beside the register competed with the one thing this
-                  header exists to get you to. */}
               {todaySessions.length === 0 && canEdit('planner') && <button onClick={() => go('planner', { autoOpenWizard: true })} style={{ ...heroGlassBtn, background: 'var(--surface)', color: 'var(--org-ink)', gridColumn: '1 / -1' }}>Plan a {terms.session} →</button>}
               {todaySessions.length > 0 && hasModule('registers') && (
                 <button onClick={() => go('registers')} style={{
@@ -3571,6 +3569,7 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
                   {todayHasLiveSession ? 'Open live register →' : "Open today's register →"}
                 </button>
               )}
+              {canViewPeople && <SignupQrButton org={org} style={{ ...heroGlassBtn, border: '1px solid rgba(255,255,255,0.32)', gridColumn: '1 / -1' }} />}
             </div>
           </div>
 
