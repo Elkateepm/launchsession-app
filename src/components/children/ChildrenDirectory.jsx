@@ -28,7 +28,8 @@ import { onSiteAttendanceByChild } from '../../lib/onSiteToday'
 import { validateYoungPersonContacts } from '../../lib/birthdayEmail'
 
 const CONSENT_TYPES = [
-  { key: 'photo', label: 'Photo consent' },
+  { key: 'photo_internal', label: 'Photo consent — internal use' },
+  { key: 'photo_public', label: 'Photo consent — public use' },
   { key: 'trip', label: 'Trip consent' },
   { key: 'medical', label: 'Medical consent' },
   { key: 'data_sharing', label: 'Data sharing' },
@@ -163,7 +164,7 @@ export default function ChildrenDirectory({ org, session, onNavigate, initialOpe
   const consentIssue = useCallback((childId) => {
     if (detailsHidden) return false
     const rec = consentsByChild[childId] || {}
-    return CONSENT_TYPES.some(t => rec[t.key]?.status !== 'granted')
+    return CONSENT_TYPES.filter(t => t.key !== 'photo_public').some(t => rec[t.key]?.status !== 'granted')
   }, [consentsByChild, detailsHidden])
 
   const thirtyDaysAgo = Date.now() - 30 * 86400000
@@ -878,7 +879,10 @@ function RegistrationRequestsTab({ registrations, org, authUserId, primary, onRe
           <Row label="Medical notes" value={open.medical_notes} />
           <Row label="Medical flags" value={[open.has_asthma && 'Asthma', open.has_diabetes && 'Diabetes', open.takes_medication && 'Medication', open.has_epipen && 'EpiPen'].filter(Boolean).join(', ') || null} />
           <Row label="Support plan" value={open.has_behaviour_plan ? (open.behaviour_plan_notes || 'Yes') : null} />
-          <Row label="Consents given" value={[open.consent_photo && 'Photo', open.consent_trip && 'Trip', open.consent_medical && 'Medical', open.consent_data_sharing && 'Data sharing', open.travel_consent && 'Independent travel'].filter(Boolean).join(', ') || 'None selected'} />
+          {!open.self_registered && <Row label="Relationship" value={open.parent_relationship} />}
+          <Row label="May collect" value={open.authorised_collectors} />
+          <Row label="Consents given" value={[(open.consent_photo_internal ?? open.consent_photo) && 'Photos (internal)', open.consent_photo_public && 'Photos (public)', open.consent_trip && 'Trip', open.consent_medical && 'Medical', open.consent_data_sharing && 'Data sharing', open.travel_consent && 'Independent travel'].filter(Boolean).join(', ') || 'None selected'} />
+          <Row label="News and events" value={open.marketing_consent ? 'Yes, keep me updated' : null} />
           <Row label="Additional notes" value={open.notes} />
 
           {open.status === 'pending' ? (

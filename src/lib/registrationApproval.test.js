@@ -33,7 +33,11 @@ test('approving makes the profile, consents and marks the request approved', asy
   expect(out.child.id).toBe('child-1')
   expect(out.attendance).toBeNull()
   expect(calls.map(c => `${c.op} ${c.table}`)).toEqual(['insert children', 'insert child_consents', 'update child_registration_requests'])
-  expect(calls[1].payload.find(c => c.consent_type === 'photo')).toMatchObject({ status: 'granted', granted_by: 'u1', granted_at: 'T' })
+  // The old single photo consent maps to internal; public stays off, and
+  // the legacy row is kept in step with internal.
+  expect(calls[1].payload.find(c => c.consent_type === 'photo_internal')).toMatchObject({ status: 'granted', granted_by: 'u1', granted_at: 'T' })
+  expect(calls[1].payload.find(c => c.consent_type === 'photo_public')).toMatchObject({ status: 'not_granted', granted_by: null })
+  expect(calls[1].payload.find(c => c.consent_type === 'photo')).toMatchObject({ status: 'granted' })
   expect(calls[2].payload).toMatchObject({ status: 'approved', resulting_child_id: 'child-1' })
 })
 
@@ -60,4 +64,10 @@ test('the contact is "Contact" for someone 18 or over, "Parent / carer" otherwis
   expect(contactLabel({ date_of_birth: '2008-12-10' }, '2026-12-10')).toBe('Contact')
   expect(contactLabel({ date_of_birth: '2008-12-11' }, '2026-12-10')).toBe('Parent / carer')
   expect(contactLabel({}, '2026-12-10')).toBe('Parent / carer')
+})
+
+test('relationship, authorised collectors and marketing consent carry onto the profile', () => {
+  const child = childFromRequest({ first_name: 'A', parent_relationship: 'Grandmother', authorised_collectors: 'Uncle Bo', marketing_consent: true }, 'o1')
+  expect(child).toMatchObject({ parent_relationship: 'Grandmother', authorised_collectors: 'Uncle Bo', marketing_consent: true })
+  expect(childFromRequest({ first_name: 'A' }, 'o1')).toMatchObject({ parent_relationship: null, authorised_collectors: null, marketing_consent: false })
 })

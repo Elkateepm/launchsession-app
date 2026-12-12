@@ -39,7 +39,12 @@ export default function VolunteersApplications({ org, applicants, onDataChange, 
                 <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
                   <Avatar name={`${a.first_name} ${a.last_name || ''}`} size={36} color={primary} />
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 13.5, fontWeight: 800, color: 'var(--text)' }}>{a.first_name} {a.last_name}</div>
+                    <div style={{ fontSize: 13.5, fontWeight: 800, color: 'var(--text)' }}>
+                      {a.first_name} {a.last_name}
+                      {a.junior_volunteer && (
+                        <span style={{ marginLeft: 8, fontSize: 10, fontWeight: 800, color: 'var(--warn-text)', background: 'var(--warn-bg)', borderRadius: 99, padding: '2px 9px', verticalAlign: 'middle' }}>Under 18 — junior volunteer</span>
+                      )}
+                    </div>
                     <div style={{ fontSize: 11.5, color: 'var(--text3)', marginTop: 1 }}>{[a.phone, a.email].filter(Boolean).join(' · ') || 'No contact provided'}</div>
                     {(a.address || a.postcode) && <div style={{ fontSize: 11.5, color: 'var(--text3)', marginTop: 1 }}>{[a.address, a.postcode].filter(Boolean).join(', ')}</div>}
                     {(a.skills || []).length > 0 && (
@@ -52,7 +57,11 @@ export default function VolunteersApplications({ org, applicants, onDataChange, 
                     {(a.availability || []).length > 0 && (
                       <div style={{ fontSize: 10.5, color: 'var(--text-faint)', marginTop: 4 }}>Available: {a.availability.join(', ')}</div>
                     )}
-                    {a.dbs_number && <div style={{ fontSize: 10.5, color: 'var(--text-faint)', marginTop: 2 }}>{vet.scheme}: {a.dbs_number}{a.dbs_expiry ? ` (expires ${new Date(a.dbs_expiry).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })})` : ''}</div>}
+                    {a.dbs_number
+                      ? <div style={{ fontSize: 10.5, color: 'var(--text-faint)', marginTop: 2 }}>{vet.scheme}: {a.dbs_number}{a.dbs_expiry ? ` (expires ${new Date(a.dbs_expiry).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })})` : ''}</div>
+                      : a.dbs_status && <div style={{ fontSize: 10.5, color: 'var(--text-faint)', marginTop: 2 }}>{vet.scheme} check: {{ yes: `Yes${a.dbs_expiry_year ? ` (expires ${a.dbs_expiry_year})` : ''}`, no: 'No', in_progress: 'In progress' }[a.dbs_status] || a.dbs_status}</div>}
+                    {(a.referral_source || a.referral_detail) && <div style={{ fontSize: 10.5, color: 'var(--text-faint)', marginTop: 2 }}>Found us: {a.referral_source === 'Other' ? a.referral_detail : a.referral_source}</div>}
+                    {a.marketing_consent && <div style={{ fontSize: 10.5, color: 'var(--text-faint)', marginTop: 2 }}>Happy to receive news and events</div>}
                     {a.notes && <div style={{ fontSize: 11.5, color: 'var(--text2)', marginTop: 6, fontStyle: 'italic' }}>"{a.notes}"</div>}
                     <div style={{ fontSize: 10, color: 'var(--text-faint)', marginTop: 6 }}>Applied {new Date(a.submitted_at || a.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</div>
                   </div>
