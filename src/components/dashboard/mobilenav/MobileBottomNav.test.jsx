@@ -49,6 +49,16 @@ test('with a logo, the disc carries it', () => {
   expect(container.querySelector('img')).toHaveAttribute('src', 'https://example.test/logo.png')
 })
 
+test('Launch disc is the big centre tap target, logo scaled with it', () => {
+  const { container } = renderBar({ org: { name: 'Riverside', logo_url: 'https://example.test/logo.png' } })
+  const disc = screen.getByRole('button', { name: 'Open quick actions' }).firstElementChild
+  expect(disc.style.width).toBe('58px')
+  expect(disc.style.height).toBe('58px')
+  const well = container.querySelector('img').parentElement
+  expect(well.style.width).toBe('44px')
+  expect(well.style.height).toBe('44px')
+})
+
 test('two live: Log an injury forces the picker, your session first, nothing written until picked', () => {
   const onLogInjury = jest.fn()
   renderBar({

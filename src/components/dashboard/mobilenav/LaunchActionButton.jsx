@@ -38,12 +38,17 @@ export default function LaunchActionButton({ open, onClick, reducedMotion, logoU
         transition={{ type: 'spring', stiffness: 520, damping: 26 }}
         style={{
           // Raised clear of the bar's top edge, ringed in the bar colour so
-          // it reads as part of the bar rather than pasted over it.
-          marginTop: -17,
-          width: 46, height: 46, borderRadius: '50%', flexShrink: 0,
+          // it reads as part of the bar rather than pasted over it. 58px
+          // disc: big enough to be the obvious tap target Moe asked for,
+          // still inside its slot on a 320px phone (62px columns), so it
+          // never crowds Sessions or Registers. The label beneath anchors
+          // the column, so growing the disc only raises it further clear
+          // of the bar — the label baseline does not move.
+          marginTop: -20,
+          width: 58, height: 58, borderRadius: '50%', flexShrink: 0,
           background: showLogo ? 'var(--org-solid, #33475c)' : '#33475c',
           border: '4px solid var(--org-sidebar, #0a1e2e)',
-          boxShadow: '0 4px 14px rgba(0,0,0,0.35), inset 0 1px 0 rgba(255,255,255,0.18)',
+          boxShadow: '0 6px 18px rgba(0,0,0,0.35), inset 0 1px 0 rgba(255,255,255,0.18)',
           display: 'flex', alignItems: 'center', justifyContent: 'center',
           overflow: 'hidden', boxSizing: 'border-box',
           filter: pressed ? 'brightness(0.92)' : 'none',
@@ -51,7 +56,7 @@ export default function LaunchActionButton({ open, onClick, reducedMotion, logoU
       >
         {showLogo ? (
           <span style={{
-            width: 34, height: 34, borderRadius: '50%', background: '#fff',
+            width: 44, height: 44, borderRadius: '50%', background: '#fff',
             display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden',
           }}>
             <img
