@@ -753,7 +753,7 @@ export default function Dashboard({ session, org }) {
     if (!session?.user?.id) return
     supabase
       .from('user_profiles')
-      .select('full_name, role, photo_url')
+      .select('id, full_name, role, photo_url')
       .eq('id', session.user.id)
       .single()
       .then(({ data }) => { if (data) setUserProfile(data) })
@@ -761,7 +761,7 @@ export default function Dashboard({ session, org }) {
 
   const refreshUserProfile = () => {
     if (!session?.user?.id) return
-    supabase.from('user_profiles').select('full_name, role, photo_url').eq('id', session.user.id).single()
+    supabase.from('user_profiles').select('id, full_name, role, photo_url').eq('id', session.user.id).single()
       .then(({ data }) => { if (data) setUserProfile(data) })
   }
 
@@ -1279,6 +1279,8 @@ export default function Dashboard({ session, org }) {
                   calendar: moduleLevel('calendar') !== 'none' && !hiddenItems.includes('calendar'),
                   registers: hasModule('registers') && moduleLevel('registers') !== 'none' && !hiddenItems.includes('registers'),
                   registerEdit: hasModule('registers') && moduleLevel('registers') === 'edit' && !hiddenItems.includes('registers'),
+                  broadcasts: hasModule('messaging') && moduleLevel('messaging') !== 'none' && !hiddenItems.includes('messaging'),
+                  broadcastsSend: hasModule('messaging') && moduleLevel('messaging') === 'edit' && !hiddenItems.includes('messaging'),
                   hr: canUsePeopleHR && !hiddenItems.includes('hr'),
                   forms: visibleOfficeTabs.some(t => t.tab === 'forms'),
                   office: visibleOfficeTabs.length > 0,

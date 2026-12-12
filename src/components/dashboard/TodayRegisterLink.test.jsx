@@ -57,17 +57,18 @@ beforeEach(() => {
 afterEach(() => { jest.useRealTimers() })
 
 describe('Today → Open register', () => {
-  // With one session affected, both the attention row and the Running now card
-  // read "Open register" — and both should open that session.
+  // With one session affected, the attention row reads "Open register" and
+  // the hub's live-session surfaces read "Open the register" — every one of
+  // them should open that session.
   it('opens the session the button is about, not the list of every register', async () => {
     const onNavigate = jest.fn()
     render(<Today access={{ schedule: true, registers: true, registerEdit: true }} org={org} session={{ user: { id: 'u1' } }} userProfile={{ role: 'admin' }} onNavigate={onNavigate} />)
 
-    const buttons = await screen.findAllByRole('button', { name: /^Open register$/ })
-    expect(buttons).toHaveLength(2)
+    const buttons = await screen.findAllByRole('button', { name: /^Open (the )?register$/ })
+    expect(buttons.length).toBeGreaterThanOrEqual(2)
 
     buttons.forEach(b => fireEvent.click(b))
-    expect(onNavigate).toHaveBeenCalledTimes(2)
+    expect(onNavigate).toHaveBeenCalledTimes(buttons.length)
     onNavigate.mock.calls.forEach(([tab, payload]) => {
       expect(tab).toBe('registers')
       expect(payload).toMatchObject({ sessionId: 'sess-42' })
@@ -78,7 +79,7 @@ describe('Today → Open register', () => {
     const onNavigate = jest.fn()
     render(<Today access={{ schedule: true, registers: true, registerEdit: true }} org={org} session={{ user: { id: 'u1' } }} userProfile={{ role: 'admin' }} onNavigate={onNavigate} />)
 
-    const [first] = await screen.findAllByRole('button', { name: /^Open register$/ })
+    const [first] = await screen.findAllByRole('button', { name: /^Open (the )?register$/ })
     fireEvent.click(first)
     expect(onNavigate.mock.calls[0][1]).toMatchObject({ returnTo: 'today' })
   })
