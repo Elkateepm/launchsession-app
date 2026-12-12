@@ -5,6 +5,7 @@ import { supabase } from '../../lib/supabase'
 import { OFFICE_TABS } from '../dashboard/sidebar/navConfig'
 
 jest.mock('../../lib/supabase', () => ({ supabase: { from: jest.fn() } }))
+jest.mock('../../context/ModuleAccessContext', () => ({ useModuleAccess: () => ({ levels: {}, loading: false }) }))
 
 const org = { id: 'org-a', name: 'Community Club', branding_enabled: true }
 const values = { org_forms: 2, newsletters: 1, payment_transactions: 0, resource_bookings: 3, templates: 4 }
@@ -49,7 +50,7 @@ test('Needs you lists real jobs from each tool, urgent first, and opens the tool
 })
 
 test('hidden modules are neither queried nor offered as shortcuts', async () => {
-  render(<OfficeOverview org={org} tabs={OFFICE_TABS.filter(t => t.tab === 'templates')} onSelect={() => {}} newResponses={5} />)
+  render(<OfficeOverview org={org} tabs={OFFICE_TABS.filter(t => t.tab === 'templates')} onSelect={() => {}} userRole="admin" newResponses={5} />)
   await screen.findByText('4 ready to use')
   expect(supabase.from).toHaveBeenCalledTimes(1)
   expect(supabase.from).toHaveBeenCalledWith('templates')
@@ -85,4 +86,70 @@ test('unavailable counts do not invent zero activity or hide known replies', asy
   await waitFor(() => expect(supabase.from).toHaveBeenCalled())
   expect(screen.queryByText('Nothing in draft')).not.toBeInTheDocument()
   expect(screen.queryByText('No live forms')).not.toBeInTheDocument()
+})
+
+test('the tool directory and shortcuts still open the dashboard destinations', async () => {
+  const onSelect = jest.fn()
+  render(<OfficeOverview org={org} tabs={OFFICE_TABS} onSelect={onSelect} />)
+  const directory = within(screen.getByRole('region', { name: 'Your tools' }))
+  await directory.findByText('4 ready to use')
+  expect(directory.getAllByRole('button')).toHaveLength(OFFICE_TABS.length)
+  for (const t of OFFICE_TABS) {
+    fireEvent.click(directory.getByRole('button', { name: new RegExp('^' + t.label) }))
+    expect(onSelect).toHaveBeenLastCalledWith(t.tab)
+  }
+  const shortcuts = within(screen.getByRole('navigation', { name: 'Office shortcuts' }))
+  for (const [name, tab] of [['Write a newsletter', 'newsletter'], ['Forms', 'forms'], ['Payments', 'payments']]) {
+    fireEvent.click(shortcuts.getByRole('button', { name }))
+    expect(onSelect).toHaveBeenLastCalledWith(tab)
+  }
+  expect(directory.getByText('Coming soon')).toBeInTheDocument()
+})
+
+test('each monthly total and recent activity row opens its own tool', async () => {
+  const onSelect = jest.fn()
+  const now = new Date().toISOString()
+  countsFrom({
+    org_forms: { data: [], count: 1 },
+    form_submissions: { data: [{ created_at: now, submitted_name: 'Sam', org_forms: { name: 'Feedback' } }], count: 1 },
+    newsletters: { data: [{ status: 'sent', sent_at: now, subject: 'Update', sent_count: 18 }], count: 0 },
+    payment_transactions: { data: [{ created_at: now, amount: 78.25 }], count: 1 },
+    resource_bookings: { data: [{ created_at: now, start_time: now, resource_id: 'r1' }], count: 1 },
+    resources: { data: [{ id: 'r1', name: 'Minibus' }] },
+  })
+  render(<OfficeOverview org={org} tabs={OFFICE_TABS} onSelect={onSelect} />)
+  const monthly = within(screen.getByRole('region', { name: 'This month' }))
+  const recent = within(await screen.findByRole('region', { name: 'Recent activity' }))
+  for (const [tab, number, activity] of [
+    ['forms', /Form replies/, /Sam replied to Feedback/],
+    ['newsletter', /18 emails delivered/, /Update/],
+    ['payments', /£78.25/, /payment recorded/],
+    ['resource_booking', /Bookings this week/, /Minibus booked/],
+  ]) {
+    fireEvent.click(monthly.getByRole('button', { name: number }))
+    expect(onSelect).toHaveBeenLastCalledWith(tab)
+    fireEvent.click(recent.getByRole('button', { name: activity }))
+    expect(onSelect).toHaveBeenLastCalledWith(tab)
+  }
+})
+
+test('failed queries do not show a false all-clear or prevent navigation', async () => {
+  const onSelect = jest.fn()
+  countsFrom({ newsletters: { error: { message: 'Unavailable' } } })
+  render(<OfficeOverview org={org} tabs={OFFICE_TABS.filter(t => t.tab === 'newsletter')} onSelect={onSelect} />)
+  await screen.findByText('Some tools couldn’t be checked.')
+  expect(screen.queryByText('Nothing waiting on you.')).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Write a newsletter' }))
+  expect(onSelect).toHaveBeenCalledWith('newsletter')
+})
+
+test('HR tasks cannot linger when the active organisation changes', async () => {
+  const tabs = OFFICE_TABS.filter(t => t.tab === 'hr')
+  countsFrom({ hr_needs_attention: { count: 42, data: [] } })
+  const { rerender } = render(<OfficeOverview org={org} tabs={tabs} onSelect={() => {}} userRole="admin" />)
+  await screen.findByText('42 HR tasks')
+  countsFrom({ hr_needs_attention: { count: 0, data: [] } })
+  rerender(<OfficeOverview org={{ ...org, id: 'other' }} tabs={tabs} onSelect={() => {}} userRole="admin" />)
+  expect(screen.queryByText('42 HR tasks')).not.toBeInTheDocument()
+  await screen.findByText('Nothing waiting on you.')
 })
