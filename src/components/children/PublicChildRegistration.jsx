@@ -100,7 +100,7 @@ const MEDICAL_FLAGS = [
 // parent can reasonably allow photographs of one child and not another, and
 // consent has to be given per person rather than inherited from a sibling.
 // Nothing here is ever pre-ticked from a previous child for the same reason.
-function ChildCard({ child, index, total, primary, open, today, onToggle, onChange, onRemove, self = false }) {
+function ChildCard({ child, index, total, primary, open, today, onToggle, onChange, onRemove, self = false, adultSignupUrl = null }) {
   const set = (k, v) => onChange({ ...child, [k]: v })
   const suggestedYear = yearGroupFor(child.date_of_birth, today)
   const setDob = v => {
@@ -142,7 +142,17 @@ function ChildCard({ child, index, total, primary, open, today, onToggle, onChan
           <div style={{ ...sectionTitle, marginTop: 14, fontSize: 13 }}>About them</div>
           <Field><label style={label}>First name *</label><input style={inp} value={child.first_name} onChange={e => set('first_name', e.target.value)} /></Field>
           <Field><label style={label}>Last name</label><input style={inp} value={child.last_name} onChange={e => set('last_name', e.target.value)} /></Field>
-          <Field><label style={label}>Date of birth</label><input type="date" max={today} style={inp} value={child.date_of_birth} onChange={e => setDob(e.target.value)} /></Field>
+          <Field>
+            <label style={label}>Date of birth</label>
+            <input type="date" max={today} style={inp} value={child.date_of_birth} onChange={e => setDob(e.target.value)} />
+            {adultSignupUrl && (ageOn(child.date_of_birth, today) ?? 0) >= 18 && (
+              <div style={{ fontSize: 12, color: 'var(--text2)', marginTop: 6, lineHeight: 1.45 }}>
+                This date of birth is 18 or over. If they are registering themselves, they should use the{' '}
+                <a href={adultSignupUrl} style={{ color: 'var(--org-ink)', fontWeight: 800 }}>adult participant form (18+)</a>{' '}
+                instead — no parent or carer details needed.
+              </div>
+            )}
+          </Field>
           <Field><label style={label}>School or college</label><input style={inp} value={child.school} onChange={e => set('school', e.target.value)} /></Field>
           <Field>
             <label style={label}>School year</label>
@@ -372,23 +382,43 @@ export default function PublicChildRegistration({ slug: slugProp, onRegisterAnot
     )
   }
 
+  // The audience colour matches the QR sheet and poster for this form:
+  // sky blue for a young person, violet for an adult participant.
+  const audience = audiencePalette(self ? 'adult' : 'child')
+  const switchLink = { color: '#fff', fontSize: 13, fontWeight: 700, textDecoration: 'underline', textUnderlineOffset: 3, display: 'inline-block', padding: '4px 6px' }
+
   return (
     <div style={{ minHeight: '100dvh', background: 'var(--surface2)', fontFamily: 'system-ui, sans-serif' }}>
-      <div style={{ background: `linear-gradient(135deg, ${primary} 0%, ${secondary} 100%)`, padding: '28px 20px', color: '#fff', textAlign: 'center', borderBottom: `6px solid ${audiencePalette('child').base}` }}>
+      <div style={{ background: `linear-gradient(135deg, ${primary} 0%, ${secondary} 100%)`, padding: '28px 20px', color: '#fff', textAlign: 'center', borderBottom: `6px solid ${audience.base}` }}>
         {org.logo_url && <img src={org.logo_url} alt="" style={{ width: 52, height: 52, borderRadius: 14, objectFit: 'contain', background: 'var(--logo-backdrop)', padding: 6, boxSizing: 'border-box', marginBottom: 10 }} />}
         <div style={{ fontSize: 20, fontWeight: 900 }}>{org.name}</div>
-        <div style={{ fontSize: 13.5, opacity: 0.85, marginTop: 2 }}>{self ? 'Sign up · 18 or over' : 'Register a young person'}</div>
+        <div style={{ fontSize: 13.5, opacity: 0.85, marginTop: 2 }}>{self ? 'Adult participant sign-up · 18 or over' : 'Register a young person'}</div>
         {/* Say plainly who this form is for — someone who scanned the wrong
             QR code at a busy session should know within a second, and have
             the other form one tap away. */}
-        <div style={{ display: 'inline-block', marginTop: 12, padding: '8px 14px', borderRadius: 99, background: audiencePalette('child').base, color: audiencePalette('child').onBase, border: `1px solid ${audiencePalette('child').dark}`, fontSize: 13, fontWeight: 800 }}>
-          {self ? "You're signing yourself up (18 or over)" : "You're signing up as a parent or carer registering a young person"}
+        <div style={{ display: 'inline-block', marginTop: 12, padding: '8px 14px', borderRadius: 99, background: audience.base, color: audience.onBase, border: `1px solid ${audience.dark}`, fontSize: 13, fontWeight: 800 }}>
+          {self ? "You're signing up as an adult participant (18+)" : "You're signing up as a parent or carer registering a young person"}
         </div>
-        <div style={{ marginTop: 10 }}>
-          <a href={`/register-volunteer/${org.slug}`} style={{ color: '#fff', fontSize: 13, fontWeight: 700, textDecoration: 'underline', textUnderlineOffset: 3 }}>
-            Want to volunteer instead? Switch to the volunteer form →
-          </a>
-        </div>
+        {/* Every form links to the other two, so scanning the wrong code
+            at a busy session is one tap to put right. A phone handed over
+            in the app stays on the young-person form staff opened. */}
+        {!onRegisterAnother && (
+          <div style={{ marginTop: 8 }}>
+            {self ? (
+              <a href={`/register-child/${org.slug}`} style={switchLink}>
+                Registering a young person instead? Switch to that form →
+              </a>
+            ) : (
+              <a href={`/register-child/${org.slug}?self=1`} style={switchLink}>
+                Signing up yourself (18 or over)? Switch to the adult participant form →
+              </a>
+            )}
+            <br />
+            <a href={`/register-volunteer/${org.slug}`} style={switchLink}>
+              Want to volunteer instead? Switch to the volunteer form →
+            </a>
+          </div>
+        )}
         {forSession && (
           <div data-testid="signup-session" style={{ display: 'inline-block', marginTop: 12, padding: '8px 14px', borderRadius: 12, background: 'rgba(255,255,255,0.18)', border: '1px solid rgba(255,255,255,0.35)', fontSize: 13.5, lineHeight: 1.4 }}>
             <div style={{ fontWeight: 900 }}>Signing up for {forSession.title}</div>
@@ -412,7 +442,7 @@ export default function PublicChildRegistration({ slug: slugProp, onRegisterAnot
           <div style={section}>
             <div style={sectionTitle}>Your details</div>
             <div style={{ fontSize: 12.5, color: 'var(--text3)', marginBottom: 16, lineHeight: 1.5 }}>
-              This form is for people 18 or over signing themselves up. If you're under 18, please ask a parent or carer to fill it in for you.
+              This form is for adult participants aged 18 or over registering themselves — no parent or carer details needed. If you're under 18, please ask a parent or carer to fill in the young person form for you.
             </div>
             <Field><label htmlFor="me-first" style={label}>First name *</label><input id="me-first" style={inp} autoComplete="given-name" value={me.first_name} onChange={e => setMe('first_name', e.target.value)} /></Field>
             <Field><label htmlFor="me-last" style={label}>Last name</label><input id="me-last" style={inp} autoComplete="family-name" value={me.last_name} onChange={e => setMe('last_name', e.target.value)} /></Field>
@@ -485,6 +515,7 @@ export default function PublicChildRegistration({ slug: slugProp, onRegisterAnot
                   onToggle={() => setOpenKey(k => (k === c.key ? null : c.key))}
                   onChange={next => updateChild(i, next)}
                   onRemove={() => removeChild(i)}
+                  adultSignupUrl={onRegisterAnother ? null : `/register-child/${org.slug}?self=1`}
                 />
               ))}
 

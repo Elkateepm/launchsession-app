@@ -1,7 +1,8 @@
 // Sign-up QR audiences, copy and the printable poster.
 //
-// The two audiences carry fixed colours — sky blue for registering a young
-// person, amber for volunteering — the same in every organisation. The colour
+// The three audiences carry fixed colours — sky blue for registering a young
+// person, violet for an adult participant registering themselves, amber for
+// volunteering — the same in every organisation. The colour
 // is a safety signal, not decoration: a worker holding a phone up in a hall
 // (or a parent looking at a poster on the wall) can tell which code is
 // showing from across the room, and a printed poster still says who it is
@@ -10,10 +11,18 @@
 
 import { contrastRatio, darken, hexToRgb, lighten } from '../../lib/brandColors'
 
-export const AUDIENCE_COLORS = { child: '#2b7bbb', volunteer: '#dd7a0e' }
+export const AUDIENCE_COLORS = { child: '#2b7bbb', adult: '#6d4fc2', volunteer: '#dd7a0e' }
+
+// Sheet order: the two participant audiences together, volunteering last.
+export const AUDIENCES = ['child', 'adult', 'volunteer']
 
 export const signupUrls = (origin, slug) => ({
   child: `${origin}/register-child/${slug}`,
+  // The adult participant is the same public form in its 18-and-over
+  // self-registration version (?self=1) — the version a register's Invite
+  // already sends. The backend insists on one person aged 18 or over when
+  // that flag rides on the submission, so no separate route is needed.
+  adult: `${origin}/register-child/${slug}?self=1`,
   volunteer: `${origin}/register-volunteer/${slug}`,
 })
 
@@ -30,6 +39,27 @@ export function audienceCopy(which, orgName, terms) {
   const org = orgName || 'this organisation'
   const person = terms?.person || 'young person'
   const Person = terms?.Person || cap(person)
+  // An adult is never an "adult child" or an "adult young person": orgs that
+  // call their people children or young people get "participant" for the
+  // grown-up audience, while a sports club still gets "adult player".
+  const adultNoun = ['child', 'young person'].includes(person) ? 'participant' : person
+  if (which === 'adult') {
+    return {
+      key: 'adult',
+      cardTitle: `An adult ${adultNoun}`,
+      cardSub: 'They register themselves (18+)',
+      banner: `Adult ${adultNoun} sign-up`,
+      headline: `Register as a ${adultNoun}`,
+      subcopy: `Scan to register yourself as a ${adultNoun} with ${org} — for people 18 or over.`,
+      posterSubcopy: `Scan with your phone camera to register yourself as a ${adultNoun} with ${org}. You must be 18 or over.`,
+      confirm: `This code opens the adult ${adultNoun} registration form (18+).`,
+      confirmNot: `It is not the ${person} registration form or the volunteer form.`,
+      copyLabel: `Copy adult ${adultNoun} link`,
+      copiedToast: `Adult ${adultNoun} registration link copied`,
+      shareTitle: `Register as a ${adultNoun} — ${org}`,
+      qrAlt: `QR code to register as an adult ${adultNoun} with ${org}`,
+    }
+  }
   if (which === 'volunteer') {
     return {
       key: 'volunteer',
@@ -40,7 +70,7 @@ export function audienceCopy(which, orgName, terms) {
       subcopy: `Scan to apply to volunteer with ${org} — coaching, helping out, making sessions happen.`,
       posterSubcopy: `Scan with your phone camera to apply to volunteer with ${org}.`,
       confirm: 'This code opens the volunteer application form.',
-      confirmNot: `It is not the ${person} registration form.`,
+      confirmNot: `It is not the ${person} registration form or the adult ${adultNoun} form.`,
       copyLabel: 'Copy volunteer link',
       copiedToast: 'Volunteer application link copied',
       shareTitle: `Volunteer with ${org}`,
@@ -56,7 +86,7 @@ export function audienceCopy(which, orgName, terms) {
     subcopy: `Scan to register a ${person} for ${org} sessions.`,
     posterSubcopy: `Scan with your phone camera to register a ${person} for ${org} sessions.`,
     confirm: `This code opens the ${person} registration form.`,
-    confirmNot: 'It is not the volunteer form.',
+    confirmNot: `It is not the adult ${adultNoun} form or the volunteer form.`,
     copyLabel: `Copy ${person} link`,
     copiedToast: `${Person} registration link copied`,
     shareTitle: `Register your ${person} — ${org}`,
@@ -175,13 +205,17 @@ export function drawSignupPoster(canvas, { brand, copy, palette, url, qrCanvas, 
   ctx.fillStyle = palette.base
   ctx.fillRect(0, 300, W, 150)
   ctx.fillStyle = palette.onBase
-  ctx.font = `900 72px ${FONT}`
   ctx.textAlign = 'center'
-  ctx.fillText(copy.banner.toUpperCase(), W / 2, 402)
+  // "ADULT PARTICIPANT SIGN-UP" is longer than the other banners: shrink to
+  // fit inside the poster rather than clipping at both edges.
+  fitFontSize(ctx, copy.banner.toUpperCase(), W - 120, { weight: 900, base: 72, min: 40 })
+  ctx.fillText(copy.banner.toUpperCase(), W / 2, 402, W - 120)
 
-  // Headline + scanner instructions.
+  // Headline + scanner instructions. The headline shrinks to one line
+  // ("Register as a participant" at full size would wrap into the
+  // instructions below); wrapText stays as the fallback for anything longer.
   ctx.fillStyle = '#0f172a'
-  ctx.font = `900 84px ${FONT}`
+  fitFontSize(ctx, copy.headline, W - 180, { weight: 900, base: 84, min: 48 })
   wrapText(ctx, copy.headline, W - 180).forEach((line, i) => ctx.fillText(line, W / 2, 560 + i * 96))
   ctx.fillStyle = '#475569'
   ctx.font = `500 40px ${FONT}`

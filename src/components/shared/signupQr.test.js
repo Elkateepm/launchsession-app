@@ -7,6 +7,7 @@ import { getTerms } from '../../lib/terminology'
 test('sign-up URLs point at the right public forms', () => {
   expect(signupUrls('https://app.launchsession.co.uk', 'solidarity-sports')).toEqual({
     child: 'https://app.launchsession.co.uk/register-child/solidarity-sports',
+    adult: 'https://app.launchsession.co.uk/register-child/solidarity-sports?self=1',
     volunteer: 'https://app.launchsession.co.uk/register-volunteer/solidarity-sports',
   })
 })
@@ -14,6 +15,7 @@ test('sign-up URLs point at the right public forms', () => {
 test('poster filenames name the org and the audience', () => {
   expect(posterFilename('solidarity-sports', 'child')).toBe('solidarity-sports-child-sign-up-poster.png')
   expect(posterFilename('solidarity-sports', 'volunteer')).toBe('solidarity-sports-volunteer-sign-up-poster.png')
+  expect(posterFilename('solidarity-sports', 'adult')).toBe('solidarity-sports-adult-sign-up-poster.png')
 })
 
 test('child copy speaks to the parent scanning, and confirms what the code is not', () => {
@@ -22,7 +24,7 @@ test('child copy speaks to the parent scanning, and confirms what the code is no
   expect(copy.headline).toBe('Register your young person')
   expect(copy.subcopy).toContain('Solidarity Sports')
   expect(copy.confirm).toContain('registration form')
-  expect(copy.confirmNot).toContain('not the volunteer form')
+  expect(copy.confirmNot).toContain('not the adult participant form or the volunteer form')
   expect(copy.copyLabel).toBe('Copy young person link')
 })
 
@@ -31,13 +33,26 @@ test('volunteer copy is the mirror image', () => {
   expect(copy.banner).toBe('Volunteer sign-up')
   expect(copy.headline).toBe('Volunteer with us')
   expect(copy.confirm).toContain('volunteer application form')
-  expect(copy.confirmNot).toContain('not the young person registration form')
+  expect(copy.confirmNot).toContain('not the young person registration form or the adult participant form')
   expect(copy.copyLabel).toBe('Copy volunteer link')
   expect(copy.shareTitle).toBe('Volunteer with Solidarity Sports')
 })
 
+test('adult participant copy says they register themselves, 18 or over', () => {
+  const copy = audienceCopy('adult', 'Solidarity Sports', getTerms(null))
+  expect(copy.cardTitle).toBe('An adult participant')
+  expect(copy.cardSub).toBe('They register themselves (18+)')
+  expect(copy.banner).toBe('Adult participant sign-up')
+  expect(copy.headline).toBe('Register as a participant')
+  expect(copy.subcopy).toContain('18 or over')
+  expect(copy.confirm).toContain('adult participant registration form (18+)')
+  expect(copy.confirmNot).toContain('not the young person registration form or the volunteer form')
+  expect(copy.copyLabel).toBe('Copy adult participant link')
+  expect(copy.shareTitle).toBe('Register as a participant — Solidarity Sports')
+})
+
 test('audience copy carries no emoji or icon', () => {
-  for (const which of ['child', 'volunteer']) {
+  for (const which of ['child', 'adult', 'volunteer']) {
     const copy = audienceCopy(which, 'Solidarity Sports', getTerms(null))
     expect(copy.icon).toBeUndefined()
     expect(Object.values(copy).join(' ')).not.toMatch(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}]/u)
@@ -49,16 +64,28 @@ test('copy follows the organisation terminology', () => {
   expect(copy.banner).toBe('Player sign-up')
   expect(copy.headline).toBe('Register your player')
   expect(copy.cardTitle).toBe('A player')
+
+  const adult = audienceCopy('adult', 'Riverside FC', getTerms('sports_club'))
+  expect(adult.cardTitle).toBe('An adult player')
+  expect(adult.banner).toBe('Adult player sign-up')
+  expect(adult.headline).toBe('Register as a player')
+
+  // Never an "adult child": child/young-person orgs get "participant".
+  expect(audienceCopy('adult', 'Riverside', getTerms('after_school')).cardTitle).toBe('An adult participant')
 })
 
 test('audience palettes keep text readable', () => {
-  for (const which of ['child', 'volunteer']) {
+  for (const which of ['child', 'adult', 'volunteer']) {
     const p = audiencePalette(which)
     expect(p.base).toBe(AUDIENCE_COLORS[which])
     expect(contrastRatio(p.ink, p.soft)).toBeGreaterThanOrEqual(4.5)
     expect(contrastRatio(p.onBase, p.base)).toBeGreaterThanOrEqual(3)
   }
-  expect(audiencePalette('child').base).not.toBe(audiencePalette('volunteer').base)
+  const bases = ['child', 'adult', 'volunteer'].map(w => audiencePalette(w).base)
+  expect(new Set(bases).size).toBe(3)
+  // Text on the adult colour clears 4.5:1, not just large-text 3:1.
+  const adult = audiencePalette('adult')
+  expect(contrastRatio(adult.onBase, adult.base)).toBeGreaterThanOrEqual(4.5)
 })
 
 test('org branding falls back gracefully when nothing is saved', () => {
@@ -162,4 +189,23 @@ test('poster address shrinks to fit at production and preview URL lengths', () =
   const ctx = fakeCtx()
   expect(fitFontSize(ctx, 'short.example', 1120, { base: 38 })).toBe(38)
   expect(fitFontSize(ctx, 'x'.repeat(120), 1120, { base: 38 })).toBeLessThan(38)
+})
+
+test('adult poster banner fits inside the poster', () => {
+  const ctx = fakeCtx()
+  const canvas = { width: 0, height: 0, getContext: () => ctx }
+  const brand = orgBrand({ name: 'Solidarity Sports', slug: 'solidarity-sports' })
+  const copy = audienceCopy('adult', brand.name, getTerms(null))
+  drawSignupPoster(canvas, {
+    brand, copy, palette: audiencePalette('adult'),
+    url: 'https://app.launchsession.co.uk/register-child/solidarity-sports?self=1',
+    qrCanvas: { width: 700, height: 700 }, logoImage: null,
+  })
+  expect(ctx.texts).toContain('ADULT PARTICIPANT SIGN-UP')
+  expect(ctx.texts).toContain('Register as a participant')
+  expect(ctx.texts).toContain('app.launchsession.co.uk/register-child/solidarity-sports?self=1')
+  const banner = ctx.calls.find(c => c.text === 'ADULT PARTICIPANT SIGN-UP')
+  expect(banner.maxWidth).toBe(1240 - 120)
+  const size = Number(/([0-9.]+)px/.exec(banner.font)[1])
+  expect(banner.text.length * size * 0.55).toBeLessThanOrEqual(banner.maxWidth)
 })

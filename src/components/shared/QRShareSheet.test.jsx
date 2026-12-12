@@ -65,7 +65,7 @@ test('opens branded, on the young-person code, saying who it is for', async () =
   expect(screen.getByText('Young Person sign-up')).toBeInTheDocument()
   expect(screen.getByText('Register your young person')).toBeInTheDocument()
   expect(screen.getByText(/This code opens the young person registration form\./)).toBeInTheDocument()
-  expect(screen.getByText(/It is not the volunteer form\./)).toBeInTheDocument()
+  expect(screen.getByText(/It is not the adult participant form or the volunteer form\./)).toBeInTheDocument()
   expect(screen.getByText('Every child deserves happiness')).toBeInTheDocument()
   expect(screen.getByText('Powered by LaunchSession')).toBeInTheDocument()
   await waitFor(() => expect(qrCalls).toHaveLength(1))
@@ -131,4 +131,42 @@ test('copy follows the organisation terminology', () => {
   expect(screen.getByText('Player sign-up')).toBeInTheDocument()
   expect(screen.getByText('Register your player')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Copy player link' })).toBeInTheDocument()
+})
+
+test('the adult participant audience swaps the code, words and actions', async () => {
+  navigator.share = jest.fn().mockResolvedValue(undefined)
+  render(<QRShareSheet org={org} onClose={() => {}} />)
+  await waitFor(() => expect(qrCalls).toHaveLength(1))
+  fireEvent.click(screen.getByRole('button', { name: /An adult participant/ }))
+  expect(screen.getByRole('button', { name: /An adult participant/ })).toHaveAttribute('aria-pressed', 'true')
+  expect(screen.getByText('They register themselves (18+)')).toBeInTheDocument()
+  expect(screen.getByText('Adult participant sign-up')).toBeInTheDocument()
+  expect(screen.getByText('Register as a participant')).toBeInTheDocument()
+  expect(screen.getByText(/This code opens the adult participant registration form \(18\+\)\./)).toBeInTheDocument()
+  expect(screen.getByText(/It is not the young person registration form or the volunteer form\./)).toBeInTheDocument()
+  await waitFor(() => expect(qrCalls).toHaveLength(2))
+  expect(qrCalls[1].text).toBe(`${window.location.origin}/register-child/solidarity-sports?self=1`)
+
+  fireEvent.click(screen.getByRole('button', { name: 'Copy adult participant link' }))
+  await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalledWith(`${window.location.origin}/register-child/solidarity-sports?self=1`))
+  fireEvent.click(screen.getByRole('button', { name: 'Share' }))
+  expect(navigator.share).toHaveBeenCalledWith({
+    title: 'Register as a participant — Solidarity Sports',
+    url: `${window.location.origin}/register-child/solidarity-sports?self=1`,
+  })
+})
+
+test('adult poster download produces an adult-named PNG', async () => {
+  const clicks = []
+  const origCreate = document.createElement.bind(document)
+  jest.spyOn(document, 'createElement').mockImplementation((tag, ...rest) => {
+    const el = origCreate(tag, ...rest)
+    if (tag === 'a') el.click = () => clicks.push({ download: el.download, href: el.href })
+    return el
+  })
+  render(<QRShareSheet org={org} onClose={() => {}} initial="adult" />)
+  expect(screen.getByRole('button', { name: /An adult participant/ })).toHaveAttribute('aria-pressed', 'true')
+  fireEvent.click(screen.getByRole('button', { name: /Download printable poster/ }))
+  expect(await screen.findByText('✓ Poster downloaded')).toBeInTheDocument()
+  expect(clicks).toEqual([{ download: 'solidarity-sports-adult-sign-up-poster.png', href: 'blob:poster' }])
 })
