@@ -14,7 +14,7 @@ const DEFAULT_BADGE = '/favicon.png'
 // Bump on every change to this file. The versioned cache name is what makes
 // activate() purge the previous shell: with a fixed name, stale entries from
 // retired deploys lingered for ever and could be served after a release.
-const SW_VERSION = '2026-12-11.2'
+const SW_VERSION = '2026-12-12.1'
 const SHELL_CACHE = `ls-shell-${SW_VERSION}`
 
 // Deliberately no skipWaiting() on install. A new worker waits until the
@@ -43,6 +43,31 @@ self.addEventListener('activate', (event) => {
 // served from cache when the network is unavailable. In practice this means
 // the app becomes fully openable offline after the first normal (online)
 // visit — including a fresh Safari launch, not just an already-open tab.
+// Store a shell response for offline use. Cache.put refuses partial
+// responses — Chrome throws "Failed to execute 'put' on 'Cache': Partial
+// response (status code 206) is unsupported" — and 206 is still
+// response.ok, so an ok check is not enough: only complete 200s are
+// stored, and range requests are left alone entirely (their response is
+// a slice of the file, not the file). Cross-origin requests never reach
+// here (the fetch handler returns early), so every response seen is
+// same-origin 'basic'. A failed put must never break the page load, so
+// it is fire-and-forget with its rejection swallowed.
+const cacheShell = (request, response) => {
+  if (!response || response.status !== 200) return
+  if (request.headers && request.headers.has('range')) return
+  const copy = response.clone()
+  caches.open(SHELL_CACHE).then((cache) => cache.put(request, copy)).catch(() => {})
+}
+
+// Every respondWith below must settle on a real Response: resolving to
+// undefined is a network error in the browser ("Failed to convert value
+// to 'Response'"), which is what an offline first visit with an empty
+// cache used to hit.
+const offlineResponse = (status) => new Response(
+  status === 503 ? 'LaunchSession could not load. Check your connection and try again.' : '',
+  { status, headers: { 'Content-Type': 'text/plain' } }
+)
+
 self.addEventListener('fetch', (event) => {
   const { request } = event
   if (request.method !== 'GET') return
@@ -57,12 +82,14 @@ self.addEventListener('fetch', (event) => {
       // so it must never come from an HTTP cache after a deploy.
       fetch(request, { cache: 'no-store' })
         .then((response) => {
-          const copy = response.clone()
-          caches.open(SHELL_CACHE).then((cache) => cache.put(request, copy))
+          cacheShell(request, response)
           return response
         })
         .catch(() =>
-          caches.match(request).then((cached) => cached || caches.match('/index.html'))
+          caches.match(request)
+            .then((cached) => cached || caches.match('/index.html'))
+            .then((cached) => cached || offlineResponse(503))
+            .catch(() => offlineResponse(503))
         )
     )
     return
@@ -71,18 +98,17 @@ self.addEventListener('fetch', (event) => {
   // Static assets (JS/CSS/images/icons): cache-first, refresh in the
   // background so the next load picks up any change.
   event.respondWith(
-    caches.match(request).then((cached) => {
-      const networkFetch = fetch(request)
-        .then((response) => {
-          if (response && response.ok) {
-            const copy = response.clone()
-            caches.open(SHELL_CACHE).then((cache) => cache.put(request, copy))
-          }
-          return response
-        })
-        .catch(() => cached)
-      return cached || networkFetch
-    })
+    caches.match(request)
+      .catch(() => undefined)
+      .then((cached) => {
+        const networkFetch = fetch(request)
+          .then((response) => {
+            cacheShell(request, response)
+            return response
+          })
+          .catch(() => cached || offlineResponse(504))
+        return cached || networkFetch
+      })
   )
 })
 
