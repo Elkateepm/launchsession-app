@@ -80,7 +80,16 @@ export function moreSections(ctx, { exclude = [], officeTabCount = 0 } = {}) {
       id: s.id,
       label: s.label,
       // The Office row is visible only when at least one thing behind it is.
-      items: s.id === 'office' && officeTabCount === 0 ? [] : keep(s.items),
+      items: s.id === 'office' && officeTabCount === 0 ? [] : [
+        ...keep(s.items),
+        // The accident book lives inside the Safeguarding Hub, which made
+        // it unfindable from a phone. It gets its own row under Safety —
+        // same screen, named the way staff look for it. Only where the
+        // safeguarding module itself is reachable.
+        ...(s.id === 'safety' && keep(s.items).some(i => i.id === 'safeguarding')
+          ? [{ id: 'accident_book', label: 'Accident book', icon: '🩹', tab: 'safeguarding', subTab: 'injuries' }]
+          : []),
+      ],
     })),
     ...NAV_GROUPS.map(g => ({ id: g.id, label: g.label, items: keep(g.items) })),
     { id: 'organisation', label: 'Organisation', items: keep(ORG_ITEMS) },

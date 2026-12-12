@@ -2587,7 +2587,7 @@ function HubNotesPanel({ notes, childList, onClose, onAdd, onRaiseSafeguarding }
 const hubInp = { width: '100%', boxSizing: 'border-box', padding: '10px 12px', borderRadius: 9, border: '1.5px solid rgba(255,255,255,0.14)', background: 'rgba(255,255,255,0.05)', color: '#fff', fontSize: 13, outline: 'none', fontFamily: 'inherit' }
 
 
-export default function Hub({ org, session, setTab, onNavigate, userProfile, onAvatarClick }) {
+export default function Hub({ org, session, setTab, onNavigate, userProfile, onAvatarClick, onAttentionCount }) {
   // Home was the one module page still hardcoding "Young People" / "Sessions",
   // so a sports club saw Players everywhere else and Young People here.
   const terms = useTerms()
@@ -3478,6 +3478,10 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
   const reducedMotion = usePrefersReducedMotion()
   const showReviewSection = reviewItems.length > 0 && (hasModule('forms') || hasModule('planner'))
   const showRail = railNumbers.length > 0 || railQuickActions
+  // The bottom bar badges Home with this same count, reported up so the
+  // bar and the Attention pill below can never disagree.
+  const attentionCount = attentionItems.length
+  React.useEffect(() => { onAttentionCount && onAttentionCount(attentionCount) }, [attentionCount]) // eslint-disable-line react-hooks/exhaustive-deps
   const homeSections = [
     { id: 'home-attention', label: 'Attention', badge: attentionItems.length },
     todaySessions.length > 0 && { id: 'home-today', label: 'Today' },

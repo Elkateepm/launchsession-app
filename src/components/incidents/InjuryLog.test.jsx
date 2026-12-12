@@ -117,3 +117,112 @@ describe('who may change an entry', () => {
     expect(screen.getByText('Follow-up done')).toBeInTheDocument()
   })
 })
+
+describe('searching and filtering', () => {
+  it('searches by body part, session and what happened, case-insensitively', async () => {
+    setup()
+    await waitFor(() => expect(screen.getByText('Ada Lovelace')).toBeInTheDocument())
+    const box = screen.getByLabelText('Search the accident book')
+
+    fireEvent.change(box, { target: { value: 'KNEE' } })
+    await waitFor(() => expect(screen.queryByText('Blaise Pascal')).not.toBeInTheDocument())
+    expect(screen.getByText('Ada Lovelace')).toBeInTheDocument()
+
+    fireEvent.change(box, { target: { value: 'tuesday club' } })
+    await waitFor(() => expect(screen.getByText('Blaise Pascal')).toBeInTheDocument())
+    expect(screen.queryByText('Ada Lovelace')).not.toBeInTheDocument()
+
+    fireEvent.change(box, { target: { value: 'climbing frame' } })
+    await waitFor(() => expect(screen.getByText('Blaise Pascal')).toBeInTheDocument())
+  })
+
+  it('combines search with the filter chip rather than replacing it', async () => {
+    setup()
+    await waitFor(() => expect(screen.getByText('Ada Lovelace')).toBeInTheDocument())
+    const box = screen.getByLabelText('Search the accident book')
+
+    // Cleo matches the search but is finished, so the outstanding filter
+    // still keeps her out until Everything is chosen.
+    fireEvent.change(box, { target: { value: 'nosebleed' } })
+    await waitFor(() => expect(screen.getByText(/No entries match/)).toBeInTheDocument())
+    expect(screen.queryByText('Cleo Nunn')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByText(/Everything \(3\)/))
+    await waitFor(() => expect(screen.getByText('Cleo Nunn')).toBeInTheDocument())
+  })
+
+  it('clears the search', async () => {
+    setup()
+    await waitFor(() => expect(screen.getByText('Ada Lovelace')).toBeInTheDocument())
+    fireEvent.change(screen.getByLabelText('Search the accident book'), { target: { value: 'knee' } })
+    await waitFor(() => expect(screen.queryByText('Blaise Pascal')).not.toBeInTheDocument())
+    fireEvent.click(screen.getByLabelText('Clear search'))
+    await waitFor(() => expect(screen.getByText('Blaise Pascal')).toBeInTheDocument())
+  })
+
+  it('filters to parents not informed, with the count on the chip', async () => {
+    setup()
+    await waitFor(() => expect(screen.getByText('Ada Lovelace')).toBeInTheDocument())
+    fireEvent.click(screen.getByText('Parent not informed (1)'))
+    await waitFor(() => expect(screen.queryByText('Blaise Pascal')).not.toBeInTheDocument())
+    expect(screen.getByText('Ada Lovelace')).toBeInTheDocument()
+  })
+
+  it('shows the stats row from the loaded rows', async () => {
+    setup()
+    await waitFor(() => expect(screen.getByText('Ada Lovelace')).toBeInTheDocument())
+    expect(screen.getByText('Entries')).toBeInTheDocument()
+    expect(screen.getByText('Parent not informed')).toBeInTheDocument()
+    expect(screen.getByText('This week')).toBeInTheDocument()
+  })
+})
+
+describe('CSV export', () => {
+  const readBlob = (blob) => new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(reader.result)
+    reader.onerror = reject
+    reader.readAsText(blob)
+  })
+
+  afterEach(() => {
+    delete URL.createObjectURL
+    delete URL.revokeObjectURL
+    jest.restoreAllMocks()
+  })
+
+  it('offers no export to a non-admin, who only sees their own entries', async () => {
+    setup()
+    await waitFor(() => expect(screen.getByText('Ada Lovelace')).toBeInTheDocument())
+    expect(screen.queryByText(/Export CSV/)).not.toBeInTheDocument()
+  })
+
+  it('exports the currently filtered entries for an admin', async () => {
+    const downloads = []
+    URL.createObjectURL = jest.fn(() => 'blob:accident-book')
+    URL.revokeObjectURL = jest.fn()
+    jest.spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(function () { downloads.push(this.download) })
+
+    setup({ isAdmin: true })
+    await waitFor(() => expect(screen.getByText('Ada Lovelace')).toBeInTheDocument())
+
+    // Opens on Needs doing: Ada and Blaise, not the finished Cleo.
+    fireEvent.click(screen.getByText('Export CSV (2 entries)'))
+    expect(URL.createObjectURL).toHaveBeenCalledTimes(1)
+    expect(downloads[0]).toMatch(/^accident-book-\d{4}-\d{2}-\d{2}\.csv$/)
+    const csv = await readBlob(URL.createObjectURL.mock.calls[0][0])
+    expect(csv).toContain('Date/time,Person,Session,What happened')
+    expect(csv).toContain('Ada Lovelace')
+    expect(csv).toContain('Blaise Pascal')
+    expect(csv).not.toContain('Cleo Nunn')
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:accident-book')
+  })
+
+  it('counts the searched entries on the button', async () => {
+    setup({ isAdmin: true })
+    await waitFor(() => expect(screen.getByText('Ada Lovelace')).toBeInTheDocument())
+    fireEvent.change(screen.getByLabelText('Search the accident book'), { target: { value: 'ada' } })
+    await waitFor(() => expect(screen.getByText('Export CSV (1 entry)')).toBeInTheDocument())
+  })
+})
