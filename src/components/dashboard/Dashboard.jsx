@@ -1,6 +1,6 @@
 // AUTH FLOW LOCK: sign out must clear Supabase session, local org slug, and return to landing.
 import Settings from '../settings/Settings'
-import { motion, AnimatePresence, useDragControls, useReducedMotion } from 'framer-motion'
+import { motion, AnimatePresence, useReducedMotion } from 'framer-motion'
 import Volunteers from '../volunteers/Volunteers'
 import ProfilePage from '../profile/ProfilePage'
 import Mentoring from '../mentoring/Mentoring'
@@ -44,6 +44,7 @@ import TeamCentre from '../team/TeamCentre'
 import Payments from '../payments/Payments'
 import ResourceCentre from '../resources/ResourceCentre'
 import MobileBottomNav from './mobilenav/MobileBottomNav'
+import MoreSheet from './mobilenav/MoreSheet'
 import { registerTarget } from './mobilenav/launchFocus'
 import { classifySessions, badgeState } from './mobilenav/bottomBarModel'
 import InjuryForm from '../incidents/InjuryForm'
@@ -51,7 +52,7 @@ import BroadcastSheet from '../sessions/broadcast/BroadcastSheet'
 import { canSendBroadcast } from '../../lib/sessionBroadcast'
 import { parseDeepLink, hasEntityParams, resolveDeepLinkTab, decideSessionOpen } from '../../lib/deepLink'
 import {
-  dockDestinations, moreSections, itemLabel, badgeCount, totalBadges,
+  dockDestinations, moreSections, itemLabel, totalBadges,
 } from './mobilenav/mobileNav'
 import QRShareSheet from '../shared/QRShareSheet'
 import CauseForConcernForm from '../safeguarding/CauseForConcernForm'
@@ -73,7 +74,6 @@ import LegalAcceptancePrompt from '../legal/LegalAcceptancePrompt'
 import useSupportAccess from '../support/useSupportAccess'
 import { pageLabel } from '../../lib/supportAccess'
 import SignedImg from '../shared/SignedImg'
-import Icon from '../../lib/icons'
 import { withAlpha } from '../../lib/withAlpha'
 import { todayInLondon } from '../../lib/today'
 import InstallAppPrompt, { StatusBarStrip } from '../shared/InstallAppPrompt'
@@ -93,10 +93,6 @@ const FALLBACK_LOGO_URL = 'https://ssahcqeqrxawmwtjpwvh.supabase.co/storage/v1/o
 // once rotated (667×375), so it would keep the bottom dock even though there's
 // now very little vertical room for it and plenty of horizontal room for a rail.
 // So: any short, wide (landscape) viewport gets the side nav regardless of width.
-// Per-row delay for the More sheet's reveal. Small enough that the whole
-// sheet has landed well inside 400ms even when every module is enabled --
-// a stagger you have to wait for is just latency wearing a costume.
-const MORE_STAGGER = 0.022
 
 // Fades and lifts the module area each time the tab changes, so moving around
 // the app on a phone reads as travel rather than a hard cut.
@@ -155,7 +151,6 @@ const ALL_MODULES = [
   { key: 'parent_portal',   label: 'Parents',          icon: '👨‍👧', group: 'delivery' },
   { key: 'mentoring',       label: 'Mentoring',        icon: '🤝', group: 'delivery' },
 ]
-
 
 const MODULE_TO_PACK = {
   registers: 'Delivery', volunteers: 'Delivery', messaging: 'Delivery',
@@ -297,30 +292,6 @@ const HelpCentre = lazy(() => import('../help/HelpCentre'))
 
 // Launch's "Happening today" rows: green while live, amber once it has ended
 // with the register still open, blue when it is about to start.
-
-// One line under each area in the phone's More sheet, so a tile says what is
-// behind it. Icons and one-word names were all a newcomer had to go on.
-const MORE_HINTS = {
-  today: () => 'What is on and what needs you',
-  calendar: () => 'Everything, by day',
-  planner: t => `Plan and review ${t.sessions}`,
-  projects: () => 'Holiday clubs and runs of days',
-  registers: () => 'Who is here, live',
-  children: () => 'Profiles, contacts and consents',
-  team: () => 'Staff accounts and access',
-  volunteers: () => 'Rota, cover and training',
-  office: () => 'Forms, newsletters, HR, payments',
-  safeguarding: () => 'Concerns and cases',
-  accident_book: () => 'Injuries and first aid, logged',
-  risk_assessments: () => 'Assessments and reviews',
-  medical_alerts: () => 'Allergies and conditions',
-  reports: () => 'Reports for funders and the team',
-  impact_outcomes: () => 'Outcomes you record',
-  messaging: () => 'Messages to families and staff',
-  settings: () => 'Your workspace',
-  branding: () => 'Logo, colours and font',
-  help: () => 'Guides and how to reach us',
-}
 
 export default function Dashboard({ session, org }) {
   const [tab, setTab] = useState(() => {
@@ -810,7 +781,7 @@ export default function Dashboard({ session, org }) {
     if (!session?.user?.id) return
     supabase
       .from('user_profiles')
-      .select('id, full_name, role, photo_url')
+      .select('id, full_name, role, photo_url, more_pins')
       .eq('id', session.user.id)
       .single()
       .then(({ data }) => { if (data) setUserProfile(data) })
@@ -818,7 +789,7 @@ export default function Dashboard({ session, org }) {
 
   const refreshUserProfile = () => {
     if (!session?.user?.id) return
-    supabase.from('user_profiles').select('id, full_name, role, photo_url').eq('id', session.user.id).single()
+    supabase.from('user_profiles').select('id, full_name, role, photo_url, more_pins').eq('id', session.user.id).single()
       .then(({ data }) => { if (data) setUserProfile(data) })
   }
 
@@ -861,11 +832,6 @@ export default function Dashboard({ session, org }) {
     [org?.id, org?.modules, isAdmin, accessLevels, hiddenItems, mobileDock, visibleOfficeTabs]
   )
 
-  // The More sheet now lists every area rather than a fixed eight, so it can be
-  // taller than the screen and has to scroll. Drag-to-dismiss is therefore
-  // started from the grab handle only (dragListener={false}); left on the whole
-  // sheet it would swallow every vertical swipe and the list could not scroll.
-  const moreDragControls = useDragControls()
   const prefersReducedMotion = useReducedMotion()
 
   const createHiddenTabs = React.useMemo(() => {
@@ -1029,9 +995,130 @@ export default function Dashboard({ session, org }) {
     [mobileMoreSections, mobileBadges]
   )
 
-  // Counts rows as the More sheet renders so each one can be delayed a little
-  // further down the list. Re-declared every render, so it always starts at 0.
-  let moreRevealIndex = 0
+  // ── The More sheet's pins and live state ──────────────────────────────
+  // Pins live on the person's profile (user_profiles.more_pins), so they
+  // follow them between phones. localStorage mirrors the last saved set
+  // so the sheet opens with the right pins before the profile read lands,
+  // and a failed save still keeps the choice on this device. Null means
+  // never chosen -- the sheet applies its defaults.
+  const pinsStorageKey = session?.user?.id && org?.id
+    ? `ls_more_pins:${org.id}:${session.user.id}` : null
+  const [morePins, setMorePins] = React.useState(null)
+  React.useEffect(() => {
+    if (Array.isArray(userProfile?.more_pins)) { setMorePins(userProfile.more_pins); return }
+    if (userProfile && pinsStorageKey) {
+      try {
+        const local = JSON.parse(localStorage.getItem(pinsStorageKey) || 'null')
+        if (Array.isArray(local)) setMorePins(local)
+      } catch (e) { /* private mode: defaults apply */ }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userProfile?.more_pins, pinsStorageKey])
+  const saveMorePins = (pins) => {
+    setMorePins(pins)
+    if (pinsStorageKey) {
+      try { localStorage.setItem(pinsStorageKey, JSON.stringify(pins)) } catch (e) { /* mirror is best-effort */ }
+    }
+    if (session?.user?.id) {
+      // Own row only; the update policy already holds it to that. A
+      // failure leaves the local mirror standing rather than undoing
+      // the tap in front of the person.
+      supabase.from('user_profiles').update({ more_pins: pins }).eq('id', session.user.id)
+        .then(({ error }) => { if (error) console.warn('More pins not saved to profile', error.message) })
+    }
+  }
+
+  const moreRoleLabel = userProfile?.role
+    ? `${userProfile.role.charAt(0).toUpperCase()}${userProfile.role.slice(1)} view`
+    : null
+
+  const selectMoreItem = (item) => {
+    setShowMobileMore(false)
+    if (item.action === 'qr') { setShowQRSheet(true); return }
+    handleSetTab(item.tab, item.subTab ? { subTab: item.subTab } : undefined)
+  }
+
+  // Live state lines for the sheet's rows, from counts already loaded for
+  // the bar plus three cheap reads taken when the sheet opens. Honest
+  // numbers only: where a count is unavailable the row keeps its plain
+  // hint rather than inventing one.
+  const [moreCounts, setMoreCounts] = React.useState({})
+  React.useEffect(() => {
+    if (!showMobileMore || !org?.id) return undefined
+    let cancelled = false
+    const ids = new Set(mobileMoreSections.flatMap(sec => sec.items.map(i => i.id)))
+    const reads = []
+    if (ids.has('children')) {
+      reads.push(supabase.from('children').select('id', { count: 'exact', head: true })
+        .eq('org_id', org.id).eq('active', true)
+        .then(({ count, error }) => (error || count == null ? null : ['children', count])))
+    }
+    if (ids.has('team')) {
+      reads.push(supabase.from('user_profiles').select('id', { count: 'exact', head: true })
+        .eq('org_id', org.id).eq('approval_status', 'pending')
+        .then(({ count, error }) => (error || count == null ? null : ['teamPending', count])))
+    }
+    if (ids.has('fundraising')) {
+      // Gift Aid ready comes through the aggregates RPC, which is the
+      // permission-safe path: managers see totals, staff recording cash
+      // never see donor-derived figures, exactly as in Fundraising.
+      reads.push(supabase.rpc('fundraising_capabilities')
+        .then(async ({ data: caps, error }) => {
+          if (error || !caps?.aggregates) return null
+          const { data, error: aggError } = await supabase.rpc('fundraising_aggregates')
+          const ready = data?.gift_aid_ready
+          if (aggError || !ready || !(ready.count > 0)) return null
+          return ['giftAidReady', ready]
+        })
+        .catch(() => null))
+    }
+    Promise.all(reads).then(results => {
+      if (cancelled) return
+      const next = {}
+      results.forEach(r => { if (r) next[r[0]] = r[1] })
+      setMoreCounts(next)
+    })
+    return () => { cancelled = true }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showMobileMore, org?.id])
+
+  const moreStateLines = React.useMemo(() => {
+    const lines = {}
+    const today = (todaySessions || []).filter(s => s.status !== 'draft' && !s.cancelled_at)
+    const live = barClassified.live.length
+    const sessionsLine = live > 0
+      ? `${live} live now · ${today.length} on today`
+      : today.length > 0
+        ? `${today.length} on today`
+        : `Nothing on today`
+    if (todaySessions) { lines.calendar = sessionsLine; lines.planner = sessionsLine }
+    if (live > 0) lines.registers = `${live} live now`
+    if (homeAttention > 0) {
+      lines.today = homeAttention === 1 ? '1 thing needs attention' : `${homeAttention} things need attention`
+    }
+    if (mobileBadges.volunteers > 0) {
+      lines.volunteers = mobileBadges.volunteers === 1
+        ? '1 waiting for a yes' : `${mobileBadges.volunteers} waiting for a yes`
+    }
+    if (mobileBadges.forms > 0) {
+      lines.office = mobileBadges.forms === 1
+        ? '1 unread form submission' : `${mobileBadges.forms} unread form submissions`
+    }
+    if (moreCounts.children != null) {
+      lines.children = `${moreCounts.children} active ${(terms.people || 'young people')}`
+    }
+    if (moreCounts.teamPending > 0) {
+      lines.team = moreCounts.teamPending === 1
+        ? '1 person waiting for approval' : `${moreCounts.teamPending} people waiting for approval`
+    }
+    if (moreCounts.giftAidReady) {
+      const amount = Number(moreCounts.giftAidReady.reclaim || 0)
+      lines.fundraising = amount > 0
+        ? `£${amount.toFixed(2)} Gift Aid ready to reclaim`
+        : 'Gift Aid ready to reclaim'
+    }
+    return lines
+  }, [todaySessions, barClassified, homeAttention, mobileBadges, moreCounts, terms])
 
   return (
     <div style={{ display: 'flex', height: '100dvh', background: 'var(--bg)', overflow: 'hidden' }}>
@@ -1452,7 +1539,6 @@ export default function Dashboard({ session, org }) {
             )
           )}
 
-
           {/* ── CATCH-ALL ── */}
           {!['home','help','planner','calendar','events_trips','children','medical_alerts','team','templates','settings','branding','registers','volunteers','messaging','messages_log','newsletter','safeguarding','forms','risk_assessments','reports','impact_outcomes','fundraising','hr','payments','resource_booking','mentoring','parent_portal','projects','projects_list','today','office','policies','__no_access'].includes(effectiveTab)
             // Every Office tab renders inside Office above; missing one here put
@@ -1463,129 +1549,28 @@ export default function Dashboard({ session, org }) {
           </TabTransition>
         </div>
 
-
-        {/* Mobile More Menu */}
+        {/* Mobile More sheet: the organisation's own space -- search,
+            Needs you, pins, then every area as a compact row. See
+            mobilenav/MoreSheet.jsx; destinations and gates come from
+            mobileNav.js, the same derivation the dock uses. */}
         <AnimatePresence>
         {isMobileBottomNav && showMobileMore && (
-          <motion.div
-            key="more-overlay"
-            onClick={() => setShowMobileMore(false)}
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.2 }}
-            style={{
-              position: 'fixed',
-              inset: 0,
-              background: 'rgba(15,23,42,0.55)',
-              zIndex: 10050,
-              display: 'flex',
-              alignItems: 'flex-end'
-            }}
-          >
-            <motion.div
-              onClick={e => e.stopPropagation()}
-              drag="y"
-              dragListener={false}
-              dragControls={moreDragControls}
-              dragConstraints={{ top: 0, bottom: 400 }}
-              dragElastic={{ top: 0.05, bottom: 0.6 }}
-              onDragEnd={(e, info) => {
-                if (info.offset.y > 90 || info.velocity.y > 500) setShowMobileMore(false)
-              }}
-              initial={{ y: '100%' }}
-              animate={{ y: 0 }}
-              exit={{ y: '100%' }}
-              transition={{ type: 'spring', damping: 32, stiffness: 320 }}
-              style={{
-                width: '100%',
-                background: 'var(--surface)',
-                borderRadius: '24px 24px 0 0',
-                padding: '18px 0 0',
-                boxShadow: '0 -20px 60px rgba(15,23,42,0.25)',
-                maxHeight: '86dvh',
-                display: 'flex',
-                flexDirection: 'column',
-                minHeight: 0,
-              }}
-            >
-              <div
-                onPointerDown={e => moreDragControls.start(e)}
-                style={{ padding: '0 16px 4px', flexShrink: 0, touchAction: 'none', cursor: 'grab' }}
-              >
-                <div style={{ width: 42, height: 5, borderRadius: 99, background: 'var(--border)', margin: '0 auto 16px' }} />
-                <div style={{ fontSize: 20, fontWeight: 900, marginBottom: 4 }}>More</div>
-                <div style={{ fontSize: 13, color: 'var(--text3)', marginBottom: 16 }}>Open another LaunchSession area</div>
-              </div>
-
-              <div style={{
-                flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch',
-                touchAction: 'pan-y',
-                padding: '0 16px calc(96px + env(safe-area-inset-bottom, 0px))',
-              }}>
-
-              {/* Grouped exactly as the sidebar groups them, and filtered by the
-                  same access rules -- this was a fixed list of eight that had
-                  drifted from the nav, leaving Sessions, People, Messaging,
-                  Office, Risk and Medical unreachable on a phone. */}
-              {/* moreRevealIndex runs across the whole sheet, so the reveal
-                  travels down the list as one movement instead of each group
-                  starting its own stagger from zero. */}
-              {mobileMoreSections.map(section => (
-                <div key={section.id} style={{ marginBottom: 18 }}>
-                  <motion.div
-                    initial={prefersReducedMotion ? false : { opacity: 0, x: -6 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    transition={{ delay: 0.02 + (moreRevealIndex++) * MORE_STAGGER, duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
-                    style={{ fontSize: 11, fontWeight: 800, letterSpacing: 0.7, textTransform: 'uppercase', color: 'var(--text3)', marginBottom: 8 }}
-                  >
-                    {section.label}
-                  </motion.div>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) minmax(0,1fr)', gap: 10 }}>
-                    {section.items.map(item => {
-                      const badge = badgeCount(item, mobileBadges)
-                      const revealDelay = 0.02 + (moreRevealIndex++) * MORE_STAGGER
-                      return (
-                        <motion.button
-                          key={item.id}
-                          onClick={() => { handleSetTab(item.tab, item.subTab ? { subTab: item.subTab } : undefined); setShowMobileMore(false) }}
-                          initial={prefersReducedMotion ? false : { opacity: 0, y: 12, scale: 0.97 }}
-                          animate={{ opacity: 1, y: 0, scale: 1 }}
-                          transition={{ delay: revealDelay, duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
-                          whileTap={{ scale: 0.96 }}
-                          style={{
-                            position: 'relative',
-                            border: '1px solid var(--border)',
-                            background: 'var(--surface2)',
-                            borderRadius: 18,
-                            padding: 16,
-                            textAlign: 'left',
-                            cursor: 'pointer',
-                            minHeight: 44,
-                          }}
-                        >
-                          <div style={{ fontSize: 24, marginBottom: 8, color: 'var(--text)' }}><Icon name={item.icon} size={24} /></div>
-                          <div style={{ fontSize: 14, fontWeight: 900, color: 'var(--text)' }}>{itemLabel(item, terms)}</div>
-                          {MORE_HINTS[item.id] && <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text3)', marginTop: 3, lineHeight: 1.35 }}>{MORE_HINTS[item.id](terms)}</div>}
-                          {badge > 0 && (
-                            <motion.span
-                              initial={prefersReducedMotion ? false : { scale: 0.2 }}
-                              animate={{ scale: 1 }}
-                              transition={{ type: 'spring', stiffness: 620, damping: 18, delay: revealDelay + 0.1 }}
-                              style={{ position: 'absolute', top: 10, right: 10, background: '#EF4444', color: '#fff', fontSize: 10, fontWeight: 900, borderRadius: 99, minWidth: 17, height: 17, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0 4px' }}
-                            >
-                              {badge > 9 ? '9+' : badge}
-                            </motion.span>
-                          )}
-                        </motion.button>
-                      )
-                    })}
-                  </div>
-                </div>
-              ))}
-              </div>
-            </motion.div>
-          </motion.div>
+          <MoreSheet
+            org={org}
+            terms={terms}
+            sections={mobileMoreSections}
+            badges={mobileBadges}
+            attention={homeAttention}
+            registerJobs={canOpenRegisters ? (dockBadges.registersNotTaken + barStillSignedIn) : 0}
+            liveCount={canOpenRegisters ? barClassified.live.length : 0}
+            stateLines={moreStateLines}
+            savedPins={morePins}
+            onPinsChange={saveMorePins}
+            currentTab={tab}
+            roleLabel={moreRoleLabel}
+            onSelect={selectMoreItem}
+            onClose={() => setShowMobileMore(false)}
+          />
         )}
         </AnimatePresence>
 
