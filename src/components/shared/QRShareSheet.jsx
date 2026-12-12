@@ -206,8 +206,7 @@ export default function QRShareSheet({ org, onClose, initial = 'child' }) {
                 <button key={key} onClick={() => pick(key)} aria-pressed={selected}
                   style={{ flex: 1, minHeight: 76, position: 'relative', textAlign: 'left', padding: '12px 12px 10px', borderRadius: 14, cursor: 'pointer', fontFamily: 'inherit', border: `2px solid ${selected ? p.base : 'var(--border)'}`, background: selected ? p.base : 'var(--surface)', color: selected ? p.onBase : 'var(--text)', transition: 'background 0.2s, border-color 0.2s' }}>
                   {selected && <span aria-hidden="true" style={{ position: 'absolute', top: 8, right: 8, width: 20, height: 20, borderRadius: '50%', background: '#fff', color: p.base, fontSize: 12, fontWeight: 900, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>✓</span>}
-                  <span aria-hidden="true" style={{ fontSize: 20 }}>{c.icon}</span>
-                  <span style={{ display: 'block', fontSize: 14.5, fontWeight: 900, marginTop: 4 }}>{c.cardTitle}</span>
+                  <span style={{ display: 'block', fontSize: 14.5, fontWeight: 900, paddingRight: 24 }}>{c.cardTitle}</span>
                   <span style={{ display: 'block', fontSize: 11.5, lineHeight: 1.35, marginTop: 2, color: selected ? p.onBase : 'var(--text-faint)', opacity: selected ? 0.9 : 1 }}>{c.cardSub}</span>
                 </button>
               )
@@ -220,7 +219,6 @@ export default function QRShareSheet({ org, onClose, initial = 'child' }) {
               still say whose code this is and who it is for. */}
           <div aria-live="polite" style={{ border: `3px solid ${palette.base}`, borderRadius: 18, overflow: 'hidden', marginBottom: 12, transition: 'border-color 0.2s' }}>
             <div style={{ background: palette.base, color: palette.onBase, padding: '10px 14px', display: 'flex', alignItems: 'center', gap: 10 }}>
-              <span aria-hidden="true" style={{ fontSize: 20 }}>{copy.icon}</span>
               <span>
                 <span style={{ display: 'block', fontSize: 10, fontWeight: 800, letterSpacing: '0.12em', textTransform: 'uppercase', opacity: 0.9 }}>{brand.name}</span>
                 <span style={{ display: 'block', fontSize: 17, fontWeight: 900, letterSpacing: '0.02em', textTransform: 'uppercase' }}>{copy.banner}</span>

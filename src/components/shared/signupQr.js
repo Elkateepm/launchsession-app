@@ -33,7 +33,6 @@ export function audienceCopy(which, orgName, terms) {
   if (which === 'volunteer') {
     return {
       key: 'volunteer',
-      icon: '🤝',
       cardTitle: 'A volunteer',
       cardSub: 'They apply to help out',
       banner: 'Volunteer sign-up',
@@ -50,7 +49,6 @@ export function audienceCopy(which, orgName, terms) {
   }
   return {
     key: 'child',
-    icon: '🧒',
     cardTitle: `A ${person}`,
     cardSub: 'A parent or carer registers them',
     banner: `${Person} sign-up`,

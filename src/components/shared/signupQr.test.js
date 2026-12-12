@@ -36,6 +36,14 @@ test('volunteer copy is the mirror image', () => {
   expect(copy.shareTitle).toBe('Volunteer with Solidarity Sports')
 })
 
+test('audience copy carries no emoji or icon', () => {
+  for (const which of ['child', 'volunteer']) {
+    const copy = audienceCopy(which, 'Solidarity Sports', getTerms(null))
+    expect(copy.icon).toBeUndefined()
+    expect(Object.values(copy).join(' ')).not.toMatch(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}]/u)
+  }
+})
+
 test('copy follows the organisation terminology', () => {
   const copy = audienceCopy('child', 'Riverside FC', getTerms('sports_club'))
   expect(copy.banner).toBe('Player sign-up')
