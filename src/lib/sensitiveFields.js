@@ -79,12 +79,12 @@ export function withoutHidden(patch, row, maskedColumns) {
 }
 
 // Mirrors public.children_masked_columns() in the database (latest definition:
-// 20261209190000_register_collection_fields.sql).
+// 20261210235500_birthday_direct_recipient.sql).
 export const CHILD_MASKED_COLUMNS = {
   medical: ['allergies', 'medical_notes', 'sen', 'has_epipen', 'has_asthma', 'has_diabetes', 'takes_medication',
     'medication_details', 'has_behaviour_plan', 'has_medication', 'behaviour_plan_notes', 'disability'],
   details: ['date_of_birth', 'emergency_contact_name', 'emergency_contact_phone', 'parent_phone',
-    'school', 'notes', 'parent_email', 'gender', 'pronouns', 'ethnicity', 'first_language', 'religion', 'address',
+    'school', 'notes', 'parent_email', 'young_person_phone', 'young_person_email', 'gender', 'pronouns', 'ethnicity', 'first_language', 'religion', 'address',
     'postcode', 'free_school_meals', 'young_carer', 'looked_after'],
   collection: ['parent_name', 'travel_consent', 'collection_contacts', 'collection_restriction_note'],
 }

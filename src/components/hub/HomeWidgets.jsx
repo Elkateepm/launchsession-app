@@ -12,7 +12,7 @@ import { RiskRow, useSessionRisk } from '../riskassessments/SessionRiskRow'
 import { useCountUp } from './HubHomeSections'
 import { nextSession, countdownParts } from './homeWidgetData'
 import BirthdayEmailSheet, { useBirthdaySends, recordBirthdayWhatsApp } from './BirthdayEmailSheet'
-import { birthdayChannelStates, hasParentEmail, hasParentPhone, birthdayWhatsApp, whatsAppUrl, londonToday } from '../../lib/birthdayEmail'
+import { birthdayRecipientOptions, birthdaySendStates, birthdayWhatsApp, whatsAppUrl, londonToday } from '../../lib/birthdayEmail'
 import { useInViewOnce, usePrefersReducedMotion } from './MobileHomeNav'
 
 // Home's widgets: the week at a glance, the next session counting down, the
@@ -155,23 +155,26 @@ export function NextUpCard({ org, sessions, attendance, terms, after, canPlan, h
 // ── Birthdays ────────────────────────────────────────────────────────────────
 const AVATAR_HUES = ['#EC4899', '#F97316', '#8B5CF6', '#06B6D4', '#10B981', '#F59E0B']
 
-// canEmail: staff, managers, admins and owners can wish each family from
-// here (the server checks again) — by email, by WhatsApp when the family
-// has a mobile on file, or by both. Each channel is claimed server-side
-// once per birthday, so two members of staff cannot duplicate a channel,
-// but using one never blocks the other. A WhatsApp row reads "WhatsApp
-// opened", not "Sent": the tap opens the chat with the message typed, and
-// only the staff member's own send inside WhatsApp delivers it.
+// canEmail: staff, managers, admins and owners can wish each birthday from
+// here (the server checks again). The parent or carer is the default
+// recipient; a young person turning 13 or older with their own contact
+// details on file can also be wished directly. Email and WhatsApp are
+// independent per recipient — either may be used, or both — and every
+// claim is made server-side, so two members of staff can never send the
+// same message twice. A WhatsApp row reads "WhatsApp opened", not "Sent":
+// the tap opens the chat with the message typed, and only the staff
+// member's own send inside WhatsApp delivers it.
 export function BirthdaysCard({ items, terms, onOpen, org, canEmail = false, senderName }) {
   const [showAll, setShowAll] = useState(false)
   const [open, setOpen] = useState(null)
   const [waError, setWaError] = useState('')
+  const [recipientByChild, setRecipientByChild] = useState({})
   const shown = showAll ? items : items.slice(0, 4)
   const [sends, markSent] = useBirthdaySends(canEmail ? items.map(b => b.person.id).filter(Boolean) : [])
   if (!items.length) return null
 
-  const openWhatsApp = (b) => {
-    const url = whatsAppUrl(b.person.parent_phone, birthdayWhatsApp({ child: b.person, orgName: org?.name, today: londonToday() }))
+  const openWhatsApp = (b, option) => {
+    const url = whatsAppUrl(option.phone, birthdayWhatsApp({ child: b.person, orgName: org?.name, today: londonToday(), recipient: option.recipient }))
     if (!url) return
     // Open inside the tap: a window.open after an await is a popup to the
     // browser. The record runs behind it, optimistic, and unmarks itself
@@ -179,11 +182,21 @@ export function BirthdaysCard({ items, terms, onOpen, org, canEmail = false, sen
     window.open(url, '_blank', 'noopener')
     const year = b.date.slice(0, 4)
     setWaError('')
-    markSent(b.person.id, year, { channel: 'whatsapp', status: 'shared', sent_by_name: senderName || null })
-    recordBirthdayWhatsApp(b.person.id)
+    markSent(b.person.id, year, { channel: 'whatsapp', recipient: option.recipient, status: 'shared', sent_by_name: senderName || null })
+    recordBirthdayWhatsApp(b.person.id, option.recipient)
       .then(row => markSent(b.person.id, year, row))
-      .catch(err => { markSent(b.person.id, year, null, 'whatsapp'); setWaError(err?.message || 'The WhatsApp wish could not be recorded. The chat is open — the WhatsApp button is back so you can record it.') })
+      .catch(err => { markSent(b.person.id, year, null, option.recipient, 'whatsapp'); setWaError(err?.message || 'The WhatsApp wish could not be recorded. The chat is open — the button is back so you can record it.') })
   }
+
+  const statePill = (row, channel, isToday) => (
+    <span role="status" title={channel === 'whatsapp'
+        ? (row.sent_by_name ? `WhatsApp opened by ${row.sent_by_name}` : 'Birthday WhatsApp opened')
+        : (row.sent_by_name ? `Emailed by ${row.sent_by_name}` : 'Birthday email sent')}
+      style={{ minHeight: 44, display: 'inline-flex', alignItems: 'center', gap: 6, padding: '0 12px', borderRadius: 12, fontSize: 13, fontWeight: 800, color: isToday ? '#047857' : 'var(--ok-text, #047857)', background: isToday ? '#ECFDF5' : 'var(--ok-bg, #ECFDF5)' }}>
+      {channel === 'whatsapp' ? '✓ WhatsApp opened' : row.status === 'sending' ? 'Sending' : '✓ Emailed'}
+    </span>
+  )
+
   return (
     <section aria-label="Birthdays this week" style={card}>
       <div aria-hidden="true" style={{ position: 'absolute', left: 0, right: 0, top: 0, height: 5, background: 'linear-gradient(90deg, #EC4899, #F97316, #FACC15)' }} />
@@ -191,28 +204,30 @@ export function BirthdaysCard({ items, terms, onOpen, org, canEmail = false, sen
         <span className="ls-wiggle" aria-hidden="true" style={{ width: 36, height: 36, borderRadius: 11, display: 'grid', placeItems: 'center', fontSize: 19, background: 'linear-gradient(135deg, #FCE7F3, #FFEDD5)', flexShrink: 0 }}>🎂</span>
         <div style={{ flex: 1, minWidth: 0 }}>
           <h2 style={heading}>Birthdays this week</h2>
-          <div style={{ fontSize: 12.5, color: 'var(--text3)', marginTop: 2 }}>{items.length} coming up. {canEmail ? 'Send the family a birthday message from you all.' : 'A card or a cheer goes a long way.'}</div>
+          <div style={{ fontSize: 12.5, color: 'var(--text3)', marginTop: 2 }}>{items.length} coming up. {canEmail ? 'Send a birthday message from you all.' : 'A card or a cheer goes a long way.'}</div>
         </div>
       </div>
       <div style={{ display: 'grid', gap: 8 }}>
         {shown.map((b, i) => {
           const hue = AVATAR_HUES[i % AVATAR_HUES.length]
           const name = [b.person.first_name, b.person.last_name].filter(Boolean).join(' ')
-          const channels = birthdayChannelStates(sends, b.person.id, b.date.slice(0, 4))
-          const emailSent = channels.email
-          const whatsAppSent = channels.whatsapp
-          const emailable = canEmail && b.person.id && hasParentEmail(b.person)
-          const whatsable = canEmail && b.person.id && hasParentPhone(b.person)
-          const both = emailable && whatsable
+          const year = b.date.slice(0, 4)
+          const options = canEmail && b.person.id ? birthdayRecipientOptions(b.person, londonToday()) : []
+          const directOption = options.find(o => o.recipient === 'young_person')
+          const parentOption = options.find(o => o.recipient === 'parent')
+          const chosen = recipientByChild[b.person.id]
+          const selected = options.find(o => o.recipient === chosen)
+            || (parentOption?.available ? parentOption : directOption || parentOption)
+          const states = birthdaySendStates(sends, b.person.id, year)
+          const selectedStates = selected ? states[selected.recipient] : { email: null, whatsapp: null }
+          const anyContact = options.some(o => o.available)
           const actionBtn = { minHeight: 44, padding: '0 14px', borderRadius: 12, fontSize: 13, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit', whiteSpace: 'nowrap' }
-          const statusPill = (row, channel) => (
-            <span role="status" title={channel === 'whatsapp'
-                ? (row.sent_by_name ? `WhatsApp opened by ${row.sent_by_name}` : 'Birthday WhatsApp opened')
-                : (row.sent_by_name ? `Emailed by ${row.sent_by_name}` : 'Birthday email sent')}
-              style={{ minHeight: 44, display: 'inline-flex', alignItems: 'center', gap: 6, padding: '0 12px', borderRadius: 12, fontSize: 13, fontWeight: 800, color: b.isToday ? '#047857' : 'var(--ok-text, #047857)', background: b.isToday ? '#ECFDF5' : 'var(--ok-bg, #ECFDF5)' }}>
-              {channel === 'whatsapp' ? '✓ WhatsApp opened' : row.status === 'sending' ? 'Sending' : '✓ Emailed'}
-            </span>
-          )
+          const recipientBtn = (active) => ({
+            minHeight: 44, padding: '0 12px', borderRadius: 999, fontSize: 12.5, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit',
+            border: active ? 'none' : '1px solid var(--border)',
+            background: active ? 'var(--org-solid, var(--org-primary))' : 'var(--surface)',
+            color: active ? 'var(--org-on-solid, #fff)' : 'var(--text2)',
+          })
           return (
             <div key={`${b.person.id || name}-${b.date}`} className="ls-rise" style={{ animationDelay: `${150 + i * 60}ms`, display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 10, padding: '8px 10px', borderRadius: 14, background: b.isToday ? 'linear-gradient(90deg, #FDF2F8, #FFF7ED)' : 'var(--surface2)' }}>
               <span style={{ flex: '1 1 170px', minWidth: 0, display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -222,39 +237,64 @@ export function BirthdaysCard({ items, terms, onOpen, org, canEmail = false, sen
                   <span style={{ display: 'block', fontSize: 12, color: b.isToday ? '#9D174D' : 'var(--text3)', fontWeight: b.isToday ? 800 : 500 }}>{b.isToday ? `Turns ${b.age} today 🎉` : `Turns ${b.age} on ${fmt(b.date, { weekday: 'long' })}`}</span>
                 </span>
               </span>
-              {canEmail && (
-                <span style={{ display: 'inline-flex', flexWrap: 'wrap', gap: 8 }}>
-                  {emailSent && statusPill(emailSent, 'email')}
-                  {whatsAppSent && statusPill(whatsAppSent, 'whatsapp')}
-                  {emailable && !emailSent && <button type="button" onClick={() => setOpen(b)} aria-label={`Send ${b.person.first_name || 'them'} a birthday email`}
-                    style={{ ...actionBtn, border: 'none', background: 'var(--org-solid, var(--org-primary))', color: 'var(--org-on-solid, #fff)' }}>
-                    {both ? '🎉 Email' : '🎉 Send birthday email'}
-                  </button>}
-                  {whatsable && !whatsAppSent && <button type="button" onClick={() => openWhatsApp(b)} aria-label={`Send ${b.person.first_name || 'them'} a birthday WhatsApp`}
-                    style={{ ...actionBtn, border: 'none', background: '#25D366', color: '#073B2A' }}>
-                    {both ? '💬 WhatsApp' : '💬 Send WhatsApp'}
-                  </button>}
-                  {!emailSent && !whatsAppSent && !emailable && !whatsable && (
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
-                      <span style={{ fontSize: 12, color: b.isToday ? '#6B7280' : 'var(--text3)' }}>No parent contact details</span>
-                      {onOpen && <button type="button" onClick={onOpen} aria-label={`Add contact details for ${b.person.first_name || 'them'}`} style={linkBtn}>Add →</button>}
+              {canEmail && (anyContact && selected ? (
+                <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 8, flex: '1 1 240px', minWidth: 0 }}>
+                  {directOption && (
+                    <span role="group" aria-label={`Who to send ${b.person.first_name || 'this'} birthday message to`} style={{ display: 'inline-flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 6 }}>
+                      {options.map(o => (
+                        <button key={o.recipient} type="button" aria-pressed={selected.recipient === o.recipient}
+                          onClick={() => setRecipientByChild(s => ({ ...s, [b.person.id]: o.recipient }))}
+                          style={recipientBtn(selected.recipient === o.recipient)}>
+                          {o.label}
+                        </button>
+                      ))}
                     </span>
                   )}
+                  <span style={{ display: 'inline-flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8 }}>
+                    {selectedStates.email
+                      ? statePill(selectedStates.email, 'email', b.isToday)
+                      : selected.email && (
+                        <button type="button" onClick={() => setOpen({ item: b, recipient: selected.recipient })}
+                          aria-label={`Send ${b.person.first_name || 'them'} a birthday email${selected.recipient === 'young_person' ? ' directly' : ''}`}
+                          style={{ ...actionBtn, border: 'none', background: 'var(--org-solid, var(--org-primary))', color: 'var(--org-on-solid, #fff)' }}>
+                          {selected.whatsapp && !selectedStates.whatsapp ? '🎉 Email' : '🎉 Send birthday email'}
+                        </button>
+                      )}
+                    {selectedStates.whatsapp
+                      ? statePill(selectedStates.whatsapp, 'whatsapp', b.isToday)
+                      : selected.whatsapp && (
+                        <button type="button" onClick={() => openWhatsApp(b, selected)}
+                          aria-label={`Send ${b.person.first_name || 'them'} a birthday WhatsApp${selected.recipient === 'young_person' ? ' directly' : ''}`}
+                          style={{ ...actionBtn, border: 'none', background: '#25D366', color: '#073B2A' }}>
+                          {selected.email && !selectedStates.email ? '💬 WhatsApp' : '💬 Send WhatsApp'}
+                        </button>
+                      )}
+                    {!selected.available && (
+                      <span style={{ fontSize: 12, color: b.isToday ? '#6B7280' : 'var(--text3)', alignSelf: 'center' }}>
+                        {selected.recipient === 'young_person' ? 'No direct contact details' : 'No parent contact details'}
+                      </span>
+                    )}
+                  </span>
                 </span>
-              )}
+              ) : (
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                  <span style={{ fontSize: 12, color: b.isToday ? '#6B7280' : 'var(--text3)' }}>No contact details</span>
+                  {onOpen && <button type="button" onClick={onOpen} aria-label={`Add contact details for ${b.person.first_name || 'them'}`} style={linkBtn}>Add →</button>}
+                </span>
+              ))}
             </div>
           )
         })}
       </div>
       {waError && <div role="alert" style={{ marginTop: 10, padding: '10px 12px', borderRadius: 12, background: 'var(--danger-bg, #FEF2F2)', color: 'var(--danger-text, #B91C1C)', fontSize: 13, fontWeight: 700 }}>{waError}</div>}
-      {canEmail && <div style={{ fontSize: 12, color: 'var(--text3)', marginTop: 8 }}>Email, WhatsApp, or both — whichever reaches the family best. WhatsApp opens the chat with the message typed; you press send.</div>}
+      {canEmail && <div style={{ fontSize: 12, color: 'var(--text3)', marginTop: 8 }}>Email, WhatsApp, or both — to the parent or carer, or directly to young people turning 13+ with their own contact details. WhatsApp opens the chat with the message typed; you press send.</div>}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 6 }}>
         {items.length > 4 && <button type="button" onClick={() => setShowAll(v => !v)} aria-expanded={showAll} style={linkBtn}>{showAll ? 'Show fewer' : `See all ${items.length}`}</button>}
         {onOpen && <button type="button" onClick={onOpen} style={linkBtn}>{terms.People} →</button>}
       </div>
-      {open && <BirthdayEmailSheet org={org} item={open} terms={terms} senderName={senderName}
+      {open && <BirthdayEmailSheet org={org} item={open.item} terms={terms} senderName={senderName} recipient={open.recipient}
         onClose={() => setOpen(null)}
-        onSent={row => markSent(open.person.id, open.date.slice(0, 4), row)} />}
+        onSent={row => markSent(open.item.person.id, open.item.date.slice(0, 4), row)} />}
     </section>
   )
 }

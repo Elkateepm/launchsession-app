@@ -26,6 +26,7 @@ import { useAreaFor } from '../../hooks/useAreaFor'
 import AskAdminLock from '../shared/AskAdminLock'
 import { anyHidden, ageOf, lockMessage } from '../../lib/sensitiveFields'
 import { onSiteAttendanceByChild } from '../../lib/onSiteToday'
+import { validateYoungPersonContacts } from '../../lib/birthdayEmail'
 
 const CONSENT_TYPES = [
   { key: 'photo', label: 'Photo consent' },
@@ -208,6 +209,8 @@ export default function ChildrenDirectory({ org, session, onNavigate, initialOpe
         (c.parent_name || '').toLowerCase().includes(q) ||
         (c.parent_phone || '').includes(q) ||
         (c.parent_email || '').toLowerCase().includes(q) ||
+        (c.young_person_phone || '').includes(q) ||
+        (c.young_person_email || '').toLowerCase().includes(q) ||
         (c.school || '').toLowerCase().includes(q) ||
         (c.group_name || '').toLowerCase().includes(q)
       )
@@ -366,20 +369,32 @@ function ChildProfile({ child, siblings = [], onOpenChild, org, session, primary
   }
   const [editingContact, setEditingContact] = useState(false)
   const [savingContact, setSavingContact] = useState(false)
-  const [contact, setContact] = useState({ parent_name: child.parent_name || '', parent_phone: child.parent_phone || '', parent_email: child.parent_email || '' })
+  const [contactErrors, setContactErrors] = useState({})
+  const blankContact = () => ({
+    parent_name: child.parent_name || '', parent_phone: child.parent_phone || '', parent_email: child.parent_email || '',
+    young_person_phone: child.young_person_phone || '', young_person_email: child.young_person_email || '',
+  })
+  const [contact, setContact] = useState(blankContact)
 
   const saveContact = async () => {
+    const errors = validateYoungPersonContacts(contact)
+    setContactErrors(errors)
+    if (Object.keys(errors).length) return
     setSavingContact(true)
     const { error } = await supabase.from('children').update({
       parent_name: contact.parent_name.trim() || null,
       parent_phone: contact.parent_phone.trim() || null,
       parent_email: contact.parent_email.trim() || null,
+      young_person_phone: contact.young_person_phone.trim() || null,
+      young_person_email: contact.young_person_email.trim() || null,
     }).eq('id', child.id)
     setSavingContact(false)
     if (!error) {
       child.parent_name = contact.parent_name.trim() || null
       child.parent_phone = contact.parent_phone.trim() || null
       child.parent_email = contact.parent_email.trim() || null
+      child.young_person_phone = contact.young_person_phone.trim() || null
+      child.young_person_email = contact.young_person_email.trim() || null
       setEditingContact(false)
     }
   }
@@ -539,8 +554,21 @@ function ChildProfile({ child, siblings = [], onOpenChild, org, session, primary
                     style={{ width: '100%', boxSizing: 'border-box', padding: '7px 10px', borderRadius: 8, border: '1.5px solid var(--border)', fontSize: 12.5, outline: 'none' }} />
                 </div>
               ))}
+              <div style={{ fontSize: 11.5, lineHeight: 1.45, color: 'var(--text3)', margin: '10px 0 8px' }}>
+                For direct messages to older young people (13+). Leave blank if all contact goes through parents/carers.
+              </div>
+              {[['young_person_phone', "Young person's mobile (optional)", 'tel'], ['young_person_email', "Young person's email (optional)", 'email']].map(([key, lbl, type]) => (
+                <div key={key} style={{ marginBottom: 8 }}>
+                  <label htmlFor={`contact-${key}`} style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--text-faint)', display: 'block', marginBottom: 3 }}>{lbl}</label>
+                  <input id={`contact-${key}`} type={type} inputMode={type === 'tel' ? 'tel' : 'email'} value={contact[key]}
+                    aria-invalid={!!contactErrors[key]} aria-describedby={contactErrors[key] ? `contact-${key}-error` : undefined}
+                    onChange={e => { setContact(c => ({ ...c, [key]: e.target.value })); setContactErrors(errs => ({ ...errs, [key]: undefined })) }}
+                    style={{ width: '100%', boxSizing: 'border-box', padding: '7px 10px', borderRadius: 8, border: `1.5px solid ${contactErrors[key] ? 'var(--danger-border, #FECACA)' : 'var(--border)'}`, fontSize: 12.5, outline: 'none' }} />
+                  {contactErrors[key] && <div id={`contact-${key}-error`} role="alert" style={{ fontSize: 11.5, color: 'var(--danger-text, #B91C1C)', marginTop: 3 }}>{contactErrors[key]}</div>}
+                </div>
+              ))}
               <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-                <button onClick={() => { setContact({ parent_name: child.parent_name || '', parent_phone: child.parent_phone || '', parent_email: child.parent_email || '' }); setEditingContact(false) }}
+                <button onClick={() => { setContact(blankContact()); setContactErrors({}); setEditingContact(false) }}
                   style={{ flex: 1, padding: '7px 0', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text3)', fontSize: 11.5, fontWeight: 700, cursor: 'pointer' }}>Cancel</button>
                 <button onClick={saveContact} disabled={savingContact}
                   style={{ flex: 1, padding: '7px 0', borderRadius: 8, border: 'none', background: 'var(--org-solid)', color: 'var(--org-on-solid)', fontSize: 11.5, fontWeight: 700, cursor: 'pointer' }}>{savingContact ? 'Saving…' : 'Save'}</button>
@@ -551,6 +579,8 @@ function ChildProfile({ child, siblings = [], onOpenChild, org, session, primary
               <Row label={contactLabel(child)} value={child.parent_name} />
               <Row label="Phone" value={child.parent_phone} />
               <Row label="Email" value={child.parent_email} />
+              <Row label="Young person's mobile" value={child.young_person_phone} />
+              <Row label="Young person's email" value={child.young_person_email} />
               <Row label="Emergency contact" value={child.emergency_contact_name} />
               <Row label="Emergency phone" value={child.emergency_contact_phone} />
               {!child.parent_email && <div style={{ fontSize: 11, color: 'var(--warn-text)', marginTop: 4 }}><Icon name="⚠" /> No email on file — add one to enable emailing this parent.</div>}

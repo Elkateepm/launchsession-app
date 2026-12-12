@@ -1,113 +1,126 @@
-import { birthdayAlreadyError, claimBirthdayChannel } from './birthdayMessages'
+import { birthdayAlreadyError, birthdayClaimRow, claimBirthdayChannel, parseBirthdayRecipient, resolveBirthdayRecipient } from './birthdayMessages'
 
-const birthday = { year: 2026, date: '2026-12-12' }
+const turning13 = {
+  id: 'c9', first_name: 'Emmanuel', date_of_birth: '2013-12-12',
+  parent_email: 'grace@example.org', parent_phone: '07700 900123',
+  young_person_email: 'emmanuel@example.org', young_person_phone: '07700 900456',
+}
+const turning12 = { ...turning13, date_of_birth: '2014-12-12' }
+const today = '2026-12-10'
 
-class FakeBirthdayQuery {
-  constructor(client) {
-    this.client = client
-    this.filters = {}
-    this.pendingInsert = null
-  }
+describe('parseBirthdayRecipient', () => {
+  test('defaults to parent, accepts the two kinds, refuses anything else', () => {
+    expect(parseBirthdayRecipient(undefined)).toBe('parent')
+    expect(parseBirthdayRecipient('')).toBe('parent')
+    expect(parseBirthdayRecipient('parent')).toBe('parent')
+    expect(parseBirthdayRecipient('young_person')).toBe('young_person')
+    expect(parseBirthdayRecipient('child')).toBeNull()
+    expect(parseBirthdayRecipient(42)).toBeNull()
+  })
+})
 
-  insert(row) {
-    this.pendingInsert = row
-    return this
-  }
+describe('resolveBirthdayRecipient', () => {
+  test('parent email and WhatsApp resolve from the parent contacts', () => {
+    expect(resolveBirthdayRecipient(turning13, { recipient: 'parent', channel: 'email', today }))
+      .toMatchObject({ ok: true, recipient: 'parent', contacts: { emailAddress: 'grace@example.org' } })
+    expect(resolveBirthdayRecipient(turning13, { recipient: 'parent', channel: 'whatsapp', today }))
+      .toMatchObject({ ok: true, contacts: { phone: '07700 900123' } })
+  })
 
-  select() {
-    return this
-  }
+  test('direct wishes resolve from the young person’s own contacts at 13+', () => {
+    expect(resolveBirthdayRecipient(turning13, { recipient: 'young_person', channel: 'email', today }))
+      .toMatchObject({ ok: true, recipient: 'young_person', contacts: { emailAddress: 'emmanuel@example.org' }, birthday: { age: 13 } })
+    expect(resolveBirthdayRecipient(turning13, { recipient: 'young_person', channel: 'whatsapp', today }))
+      .toMatchObject({ ok: true, contacts: { phone: '07700 900456' } })
+  })
 
-  eq(field, value) {
-    this.filters[field] = value
-    return this
-  }
+  test('the server refuses a direct wish below 13, whatever contacts exist', () => {
+    expect(resolveBirthdayRecipient(turning12, { recipient: 'young_person', channel: 'whatsapp', today }))
+      .toEqual({ ok: false, status: 400, error: 'Direct birthday messages are for young people turning 13 or older.' })
+    expect(resolveBirthdayRecipient(turning12, { recipient: 'young_person', channel: 'email', today }).ok).toBe(false)
+    // The parent route stays open at 12.
+    expect(resolveBirthdayRecipient(turning12, { recipient: 'parent', channel: 'email', today }).ok).toBe(true)
+  })
 
-  async single() {
-    const row = this.pendingInsert
-    const duplicate = this.client.rows.some(r => (
-      r.child_id === row.child_id
-      && r.birthday_year === row.birthday_year
-      && r.channel === row.channel
-    ))
-    if (duplicate) return { data: null, error: { code: '23505', message: 'duplicate key' } }
-    const stored = { id: `row-${this.client.rows.length + 1}`, ...row }
-    this.client.rows.push(stored)
-    return { data: { id: stored.id }, error: null }
-  }
+  test('missing contacts and out-of-window birthdays refuse plainly', () => {
+    expect(resolveBirthdayRecipient({ ...turning13, young_person_email: '' }, { recipient: 'young_person', channel: 'email', today }).error)
+      .toBe('There is no email address on file for this young person.')
+    expect(resolveBirthdayRecipient({ ...turning13, young_person_phone: '020 7946 0958' }, { recipient: 'young_person', channel: 'whatsapp', today }).error)
+      .toBe('There is no mobile on file for this young person for WhatsApp.')
+    expect(resolveBirthdayRecipient(turning13, { recipient: 'parent', channel: 'email', today: '2026-11-01' }).error)
+      .toBe('Birthday emails can be sent in the week of the birthday.')
+    expect(resolveBirthdayRecipient(turning13, { recipient: 'cousin', channel: 'email', today }).ok).toBe(false)
+  })
+})
 
-  async maybeSingle() {
-    const row = this.client.rows.find(r => Object.entries(this.filters).every(([field, value]) => r[field] === value))
-    return { data: row || null, error: null }
+// A birthday_emails table with the real unique key: one row per
+// (child, year, channel, recipient). The fake enforces it the way
+// Postgres does, with a 23505 on a repeat claim.
+function fakeBirthdayTable() {
+  const rows = []
+  const keyOf = r => `${r.child_id}:${r.birthday_year}:${r.channel}:${r.recipient}`
+  return {
+    rows,
+    from() {
+      return {
+        insert(row) {
+          return {
+            select() {
+              return {
+                single: async () => {
+                  if (rows.some(r => keyOf(r) === keyOf(row))) {
+                    return { data: null, error: { code: '23505', message: 'duplicate key' } }
+                  }
+                  const stored = { id: `row-${rows.length + 1}`, ...row }
+                  rows.push(stored)
+                  return { data: stored, error: null }
+                },
+              }
+            },
+          }
+        },
+        select() {
+          const filters = {}
+          const chain = {
+            eq(col, val) { filters[col] = val; return chain },
+            maybeSingle: async () => ({
+              data: rows.find(r => Object.entries(filters).every(([k, v]) => r[k] === v)) || null,
+            }),
+          }
+          return chain
+        },
+      }
+    },
   }
 }
 
-class FakeBirthdayClient {
-  constructor() {
-    this.rows = []
-  }
-
-  from(table) {
-    expect(table).toBe('birthday_emails')
-    return new FakeBirthdayQuery(this)
-  }
-}
-
-const claim = (client, channel, sentByName) => claimBirthdayChannel(client, {
-  orgId: 'org-1',
-  childId: 'child-1',
-  birthday,
-  channel,
-  status: channel === 'email' ? 'sending' : 'shared',
-  sentAt: channel === 'whatsapp' ? '2026-12-10T22:00:00.000Z' : null,
-  sentBy: 'user-1',
-  sentByName,
+const claim = (over = {}) => ({
+  orgId: 'o1', childId: 'c9', birthday: { year: 2026, date: '2026-12-12' },
+  channel: 'email', recipient: 'parent', status: 'sending', sentBy: 'u1', sentByName: 'Sam Lee', ...over,
 })
 
-test('email then WhatsApp are both recorded for the same birthday', async () => {
-  const client = new FakeBirthdayClient()
+describe('claimBirthdayChannel', () => {
+  test('parent email and direct WhatsApp both land; repeats of either are refused', async () => {
+    const db = fakeBirthdayTable()
+    expect((await claimBirthdayChannel(db, claim())).claim).toBeTruthy()
+    expect((await claimBirthdayChannel(db, claim({ channel: 'whatsapp', recipient: 'young_person', status: 'shared' }))).claim).toBeTruthy()
+    expect((await claimBirthdayChannel(db, claim({ channel: 'whatsapp', recipient: 'parent', status: 'shared' }))).claim).toBeTruthy()
+    expect((await claimBirthdayChannel(db, claim({ recipient: 'young_person' }))).claim).toBeTruthy()
 
-  await expect(claim(client, 'email', 'Email Sender')).resolves.toMatchObject({ claim: { id: 'row-1' } })
-  await expect(claim(client, 'whatsapp', 'WhatsApp Sender')).resolves.toMatchObject({ claim: { id: 'row-2' } })
-
-  expect(client.rows.map(r => r.channel)).toEqual(['email', 'whatsapp'])
-})
-
-test('WhatsApp then email are both recorded for the same birthday', async () => {
-  const client = new FakeBirthdayClient()
-
-  await expect(claim(client, 'whatsapp', 'WhatsApp Sender')).resolves.toMatchObject({ claim: { id: 'row-1' } })
-  await expect(claim(client, 'email', 'Email Sender')).resolves.toMatchObject({ claim: { id: 'row-2' } })
-
-  expect(client.rows.map(r => r.channel)).toEqual(['whatsapp', 'email'])
-})
-
-test('a second email claim is refused with the prior email row', async () => {
-  const client = new FakeBirthdayClient()
-  await claim(client, 'email', 'First Sender')
-  await claim(client, 'whatsapp', 'WhatsApp Sender')
-
-  const result = await claim(client, 'email', 'Second Sender')
-
-  expect(result).toMatchObject({
-    already: true,
-    prior: { channel: 'email', sent_by_name: 'First Sender' },
+    const again = await claimBirthdayChannel(db, claim({ channel: 'whatsapp', recipient: 'young_person', status: 'shared' }))
+    expect(again.already).toBe(true)
+    expect(again.prior).toMatchObject({ channel: 'whatsapp', recipient: 'young_person' })
+    expect(db.rows).toHaveLength(4)
   })
-  expect(client.rows.filter(r => r.channel === 'email')).toHaveLength(1)
-  expect(birthdayAlreadyError('email')).toBe('A birthday email has already gone to this family.')
-})
 
-test('a second WhatsApp claim is refused with the prior WhatsApp row', async () => {
-  const client = new FakeBirthdayClient()
-  await claim(client, 'whatsapp', 'First Sender')
-  await claim(client, 'email', 'Email Sender')
-
-  const result = await claim(client, 'whatsapp', 'Second Sender')
-
-  expect(result).toMatchObject({
-    already: true,
-    prior: { channel: 'whatsapp', sent_by_name: 'First Sender' },
+  test('claim rows carry the recipient and channel', () => {
+    expect(birthdayClaimRow(claim({ channel: 'whatsapp', recipient: 'young_person', status: 'shared', sentAt: '2026-12-10T10:00:00Z' })))
+      .toMatchObject({ org_id: 'o1', child_id: 'c9', birthday_year: 2026, channel: 'whatsapp', recipient: 'young_person', status: 'shared' })
   })
-  expect(client.rows.filter(r => r.channel === 'whatsapp')).toHaveLength(1)
-  expect(birthdayAlreadyError('whatsapp')).toBe('A birthday WhatsApp has already been opened for this family.')
+
+  test('already-sent errors name the channel and recipient', () => {
+    expect(birthdayAlreadyError('email', 'parent')).toMatch(/gone to this family/)
+    expect(birthdayAlreadyError('email', 'young_person')).toMatch(/directly to this young person/)
+    expect(birthdayAlreadyError('whatsapp', 'young_person')).toMatch(/opened for this young person/)
+  })
 })
