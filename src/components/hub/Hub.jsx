@@ -55,7 +55,6 @@ import NotificationBell from '../header/NotificationBell'
 import { appPages } from '../header/headerSearch'
 import { usePeopleAccess } from '../sessions/SessionPeople'
 import OrbitIcon from '../orbit/OrbitIcon'
-import HeroOrbit, { HeroOrbitSatellite } from './HeroOrbit'
 import RegisterNameSearch from './RegisterNameSearch'
 import WalkInComposer from './WalkInComposer'
 import { exactNameMatches, walkInRecord } from '../../lib/walkIn'
@@ -1448,15 +1447,6 @@ function SessionOverflowMenu({ isClosed, isUpcoming, duplicating, cancelling, on
       </div>
     </>
   )
-}
-
-// Orbit wears his Santa hat from 1 to 26 December (London time, like every
-// other date in the app); the rest of the year he waves.
-function isChristmasSeason() {
-  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', month: 'numeric', day: 'numeric' }).formatToParts(new Date())
-  const month = Number(parts.find(p => p.type === 'month')?.value)
-  const day = Number(parts.find(p => p.type === 'day')?.value)
-  return month === 12 && day >= 1 && day <= 26
 }
 
 // The status pill at the top of the register.
@@ -3582,8 +3572,6 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
               as on the Registers and Sessions banners. */}
           <div aria-hidden="true" style={{ position: 'absolute', top: -70, right: -40, width: 260, height: 260, borderRadius: '50%', background: 'radial-gradient(circle, rgba(255,255,255,0.16), transparent 70%)', pointerEvents: 'none' }} />
           <div aria-hidden="true" style={{ position: 'absolute', width: 300, height: 300, right: isMobile ? -170 : -60, top: -170, borderRadius: '50%', border: `2px solid ${withAlpha(brand.secondary, 'A6')}`, pointerEvents: 'none' }} />
-          {/* Orbit on his rocket, flying along that ring. */}
-          {!isMobile && <HeroOrbitSatellite ring={{ width: 300, height: 300, right: -60, top: -170 }} />}
           <div aria-hidden="true" style={{ position: 'absolute', width: 260, height: 260, right: isMobile ? -160 : 300, bottom: -205, borderRadius: '50%', border: `2px solid ${withAlpha(brand.accent, 'B3')}`, pointerEvents: 'none' }} />
           <HeroSeasonDecor decor={heroSeason.decor} isMobile={isMobile} />
 
@@ -3598,7 +3586,7 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
                 <span style={{ fontSize: isMobile ? 10.5 : 11.5, fontWeight: 800, letterSpacing: 1.5, textTransform: 'uppercase', color: 'rgba(255,255,255,0.88)', overflowWrap: 'anywhere' }}>{orgName}</span>
               </div>
               <h1 style={{ margin: 0, fontSize: isMobile ? 21 : 30, fontWeight: 900, lineHeight: 1.12, fontFamily: 'var(--font-display, sans-serif)', letterSpacing: '-0.4px', color: '#fff' }}>
-                {getGreeting()}, {hubUserName.split(' ')[0]} <HeroOrbit icon={isChristmasSeason() ? 'christmas' : 'waving'} size={isMobile ? 38 : 52} firstName={hubUserName.split(' ')[0]} christmas={isChristmasSeason()} />
+                {getGreeting()}, {hubUserName.split(' ')[0]}
               </h1>
               {heroPersonal && <p data-testid="hero-personal" style={{ margin: '8px 0 0', fontSize: isMobile ? 13.5 : 15, fontWeight: 700, color: '#fff', lineHeight: 1.45 }}>{heroPersonal}</p>}
               <p style={{ margin: heroPersonal ? '3px 0 0' : '7px 0 0', fontSize: isMobile ? 12 : 13, color: 'rgba(255,255,255,0.9)', lineHeight: 1.6 }}>{heroSummary}</p>
