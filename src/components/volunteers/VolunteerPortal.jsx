@@ -4,6 +4,7 @@ import { useSafeguardingPolicy } from '../policies/useSafeguardingPolicy'
 import { openPolicy } from '../../lib/policies'
 import { motion, AnimatePresence } from 'framer-motion'
 import { supabase } from '../../lib/supabase'
+import { useTurnstile, verificationMessage } from '../auth/useTurnstile'
 import { withPrivate, saveProfileAndPrivate } from '../../lib/memberPrivate'
 import { requestPasswordReset } from '../../lib/passwordReset'
 import { useRealtimeTable } from '../../lib/useRealtimeTable'
@@ -402,6 +403,7 @@ export default function VolunteerPortal() {
   const [profile, setProfile] = useState(null)
   const [view, setView] = useState('loading')
   const [authLoading, setAuthLoading] = useState(false)
+  const { verify, widget } = useTurnstile('volunteer_login')
   const [error, setError] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -464,10 +466,18 @@ export default function VolunteerPortal() {
   }
 
   async function handleAuth(e) {
-    e.preventDefault(); setAuthLoading(true); setError('')
-    const {error:err} = await supabase.auth.signInWithPassword({email,password})
-    if(err){setError(isSuspendedSignInError(err) ? SUSPENDED_MESSAGE : err.message);setAuthLoading(false);return}
-    setAuthLoading(false)
+    e.preventDefault()
+    if (authLoading) return
+    setAuthLoading(true); setError('')
+    try {
+      const proof = await verify()
+      const { error: err } = await supabase.auth.signInWithPassword({ email, password, ...proof })
+      if (err) setError(verificationMessage(err) || (isSuspendedSignInError(err) ? SUSPENDED_MESSAGE : err.message))
+    } catch (err) {
+      setError(verificationMessage(err) || 'We could not connect. Check your connection and try again.')
+    } finally {
+      setAuthLoading(false)
+    }
   }
 
   if(view==='loading') return (
@@ -528,6 +538,7 @@ export default function VolunteerPortal() {
             <input id="vp-email" style={{ ...s.inp, minHeight:48, fontSize:16 }} type="email" autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@email.com" required autoFocus />
             <label htmlFor="vp-password" style={s.label}>Password</label>
             <input id="vp-password" style={{ ...s.inp, minHeight:48, fontSize:16 }} type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} placeholder="••••••••" required />
+            {widget}
             <motion.button whileTap={{ scale:0.97 }} type="submit" disabled={authLoading} style={{ ...s.btn(primary), minHeight:50 }}>{authLoading?'Signing in...':'Sign in →'}</motion.button>
           </form>
           <div style={{ textAlign:'center', marginTop:16, fontSize:13, color: 'var(--text3)', lineHeight:1.5 }}>
