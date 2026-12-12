@@ -131,9 +131,13 @@ export default function PublicVolunteerRegistration() {
         <div style={{ display: 'inline-block', marginTop: 12, padding: '8px 14px', borderRadius: 99, background: audiencePalette('volunteer').base, color: audiencePalette('volunteer').onBase, border: `1px solid ${audiencePalette('volunteer').dark}`, fontSize: 13, fontWeight: 800 }}>
           You're signing up as a volunteer
         </div>
-        <div style={{ marginTop: 10 }}>
-          <a href={`/register-child/${org.slug}`} style={{ color: '#fff', fontSize: 13, fontWeight: 700, textDecoration: 'underline', textUnderlineOffset: 3 }}>
+        <div style={{ marginTop: 8 }}>
+          <a href={`/register-child/${org.slug}`} style={{ color: '#fff', fontSize: 13, fontWeight: 700, textDecoration: 'underline', textUnderlineOffset: 3, display: 'inline-block', padding: '4px 6px' }}>
             Registering a young person instead? Switch to that form →
+          </a>
+          <br />
+          <a href={`/register-child/${org.slug}?self=1`} style={{ color: '#fff', fontSize: 13, fontWeight: 700, textDecoration: 'underline', textUnderlineOffset: 3, display: 'inline-block', padding: '4px 6px' }}>
+            Signing up yourself as a participant (18 or over)? Switch to the adult participant form →
           </a>
         </div>
       </div>

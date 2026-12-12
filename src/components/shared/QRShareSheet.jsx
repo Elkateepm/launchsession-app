@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { motion, useDragControls } from 'framer-motion'
 import { useTerms } from '../../context/OrgContext'
-import { audienceCopy, audiencePalette, drawSignupPoster, loadLogoImage, orgBrand, posterFilename, signupUrls } from './signupQr'
+import { AUDIENCES, audienceCopy, audiencePalette, drawSignupPoster, loadLogoImage, orgBrand, posterFilename, signupUrls } from './signupQr'
 
 // Loads the qrcodejs CDN script once and resolves when window.QRCode is ready.
 let qrLoadPromise = null
@@ -94,9 +94,10 @@ function SignupQRCode({ url, alt, size = 232, onCanvas }) {
 }
 
 // Bottom sheet presenting the org's public sign-up QR codes (young-person
-// registration and volunteer application) one at a time — showing both at
-// once risks a scanner picking up the wrong code. The audience is the colour:
-// sky blue for registering a young person, amber for volunteering, applied
+// registration, adult participant registration and volunteer application)
+// one at a time — showing more than one risks a scanner picking up the
+// wrong code. The audience is the colour: sky blue for registering a young
+// person, violet for an adult participant, amber for volunteering, applied
 // across the whole sheet so the code showing is recognisable from across a
 // hall. The QR sits inside a poster card carrying the org's name, the
 // audience banner, a plain-English headline and the web address, so a print
@@ -107,7 +108,7 @@ export default function QRShareSheet({ org, onClose, initial = 'child' }) {
   const dragControls = useDragControls()
   const terms = useTerms()
   const brand = orgBrand(org)
-  const [which, setWhich] = useState(initial)
+  const [which, setWhich] = useState(AUDIENCES.includes(initial) ? initial : 'child')
   const [copied, setCopied] = useState(false)
   const [posterState, setPosterState] = useState('idle') // idle | making | done | failed
   const qrCanvasRef = useRef(null)
@@ -198,15 +199,15 @@ export default function QRShareSheet({ org, onClose, initial = 'child' }) {
         <div style={{ padding: '18px 20px 22px' }}>
           {stepLabel(1, 'Who is signing up?')}
           <div role="group" aria-label="Choose who is signing up" style={{ display: 'flex', gap: 10, marginBottom: 20 }}>
-            {['child', 'volunteer'].map(key => {
+            {AUDIENCES.map(key => {
               const c = audienceCopy(key, brand.name, terms)
               const p = audiencePalette(key)
               const selected = which === key
               return (
                 <button key={key} onClick={() => pick(key)} aria-pressed={selected}
-                  style={{ flex: 1, minHeight: 76, position: 'relative', textAlign: 'left', padding: '12px 12px 10px', borderRadius: 14, cursor: 'pointer', fontFamily: 'inherit', border: `2px solid ${selected ? p.base : 'var(--border)'}`, background: selected ? p.base : 'var(--surface)', color: selected ? p.onBase : 'var(--text)', transition: 'background 0.2s, border-color 0.2s' }}>
+                  style={{ flex: 1, minWidth: 0, minHeight: 92, position: 'relative', textAlign: 'left', padding: '12px 10px 10px', borderRadius: 14, cursor: 'pointer', fontFamily: 'inherit', border: `2px solid ${selected ? p.base : 'var(--border)'}`, background: selected ? p.base : 'var(--surface)', color: selected ? p.onBase : 'var(--text)', transition: 'background 0.2s, border-color 0.2s' }}>
                   {selected && <span aria-hidden="true" style={{ position: 'absolute', top: 8, right: 8, width: 20, height: 20, borderRadius: '50%', background: '#fff', color: p.base, fontSize: 12, fontWeight: 900, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>✓</span>}
-                  <span style={{ display: 'block', fontSize: 14.5, fontWeight: 900, paddingRight: 24 }}>{c.cardTitle}</span>
+                  <span style={{ display: 'block', fontSize: 13.5, fontWeight: 900, lineHeight: 1.25, paddingRight: 22 }}>{c.cardTitle}</span>
                   <span style={{ display: 'block', fontSize: 11.5, lineHeight: 1.35, marginTop: 2, color: selected ? p.onBase : 'var(--text-faint)', opacity: selected ? 0.9 : 1 }}>{c.cardSub}</span>
                 </button>
               )
@@ -218,7 +219,7 @@ export default function QRShareSheet({ org, onClose, initial = 'child' }) {
           {/* Poster card — identity inside the card so prints and screenshots
               still say whose code this is and who it is for. */}
           <div aria-live="polite" style={{ border: `3px solid ${palette.base}`, borderRadius: 18, overflow: 'hidden', marginBottom: 12, transition: 'border-color 0.2s' }}>
-            <div style={{ background: palette.base, color: palette.onBase, padding: '10px 14px', display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div style={{ background: palette.base, color: palette.onBase, padding: '10px 14px' }}>
               <span>
                 <span style={{ display: 'block', fontSize: 10, fontWeight: 800, letterSpacing: '0.12em', textTransform: 'uppercase', opacity: 0.9 }}>{brand.name}</span>
                 <span style={{ display: 'block', fontSize: 17, fontWeight: 900, letterSpacing: '0.02em', textTransform: 'uppercase' }}>{copy.banner}</span>

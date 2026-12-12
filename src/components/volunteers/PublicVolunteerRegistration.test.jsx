@@ -42,3 +42,11 @@ test('address stays optional', async () => {
   await waitFor(() => expect(mockRpc).toHaveBeenCalled())
   expect(mockRpc.mock.calls[0][1]).toMatchObject({ p_address: null, p_postcode: null })
 })
+
+test('the volunteer form links to the young-person and adult participant forms', async () => {
+  const Form = load()
+  render(<Form />)
+  expect(await screen.findByText("You're signing up as a volunteer")).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: /Registering a young person instead/ })).toHaveAttribute('href', '/register-child/riverside')
+  expect(screen.getByRole('link', { name: /adult participant form/ })).toHaveAttribute('href', '/register-child/riverside?self=1')
+})
