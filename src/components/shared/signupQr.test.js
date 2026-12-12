@@ -1,5 +1,5 @@
 import {
-  AUDIENCE_COLORS, audienceCopy, audiencePalette, drawSignupPoster, orgBrand, posterFilename, signupUrls, wrapText,
+  AUDIENCE_COLORS, audienceCopy, audiencePalette, drawSignupPoster, fitFontSize, orgBrand, posterFilename, signupUrls, wrapText,
 } from './signupQr'
 import { contrastRatio } from '../../lib/brandColors'
 import { getTerms } from '../../lib/terminology'
@@ -81,14 +81,16 @@ test('wrapText breaks long lines to fit', () => {
 
 function fakeCtx() {
   const texts = []
+  const calls = []
   return {
     texts,
+    calls,
     fillStyle: '', strokeStyle: '', lineWidth: 0, font: '', textAlign: '', textBaseline: '', globalAlpha: 1, imageSmoothingEnabled: true,
-    measureText: t => ({ width: String(t).length * 20 }),
+    measureText: function (t) { const size = Number(/([0-9.]+)px/.exec(this.font)?.[1] || 20); return { width: String(t).length * size * 0.55 } },
     fillRect: jest.fn(), fill: jest.fn(), stroke: jest.fn(), beginPath: jest.fn(), moveTo: jest.fn(), arcTo: jest.fn(), closePath: jest.fn(),
     createLinearGradient: () => ({ addColorStop: jest.fn() }),
     drawImage: jest.fn(),
-    fillText: (t) => texts.push(String(t)),
+    fillText: function (t, x, y, maxWidth) { texts.push(String(t)); calls.push({ text: String(t), font: this.font, maxWidth }) },
   }
 }
 
@@ -126,4 +128,30 @@ test('poster without a slogan simply leaves the line out', () => {
   expect(ctx.texts).toContain('YOUNG PERSON SIGN-UP')
   expect(ctx.texts).not.toContain('Every child deserves happiness')
   expect(ctx.texts).toContain('Powered by LaunchSession')
+})
+
+test('poster address shrinks to fit at production and preview URL lengths', () => {
+  const brand = orgBrand({ name: 'Solidarity Sports', slug: 'solidarity-sports' })
+  const copy = audienceCopy('volunteer', brand.name, getTerms(null))
+  for (const url of [
+    'https://app.launchsession.co.uk/register-volunteer/solidarity-sports',
+    'https://launchsession-app-git-feat-signup-qr-redesign-moe-elkateep-s-projects.vercel.app/register-volunteer/solidarity-sports',
+  ]) {
+    const ctx = fakeCtx()
+    const canvas = { width: 0, height: 0, getContext: () => ctx }
+    drawSignupPoster(canvas, { brand, copy, palette: audiencePalette('volunteer'), url, qrCanvas: null, logoImage: null })
+    const address = url.replace(/^https?:\/\//, '')
+    const call = ctx.calls.find(c => c.text === address)
+    expect(call).toBeTruthy()
+    // Drawn with a maxWidth inside the poster, at a font size whose
+    // measured width fits that bound — it cannot clip at either edge.
+    expect(call.maxWidth).toBe(1240 - 120)
+    const size = Number(/([0-9.]+)px/.exec(call.font)[1])
+    expect(address.length * size * 0.55).toBeLessThanOrEqual(call.maxWidth)
+    if (address.length > 80) expect(size).toBeLessThan(38)
+  }
+  // fitFontSize itself: short text keeps the base size, long text shrinks.
+  const ctx = fakeCtx()
+  expect(fitFontSize(ctx, 'short.example', 1120, { base: 38 })).toBe(38)
+  expect(fitFontSize(ctx, 'x'.repeat(120), 1120, { base: 38 })).toBeLessThan(38)
 })

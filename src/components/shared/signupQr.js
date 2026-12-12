@@ -115,6 +115,19 @@ export function wrapText(ctx, text, maxWidth) {
 
 const FONT = '"Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", sans-serif'
 
+// Largest size at or below `base` whose measured width fits maxWidth.
+// Preview/deployment URLs are far longer than the production address, and a
+// centred line that overflows clips at both edges — shrink, never clip.
+export function fitFontSize(ctx, text, maxWidth, { weight = 700, base = 38, min = 16 } = {}) {
+  let size = base
+  ctx.font = `${weight} ${size}px ${FONT}`
+  while (size > min && ctx.measureText(text).width > maxWidth) {
+    size -= 2
+    ctx.font = `${weight} ${size}px ${FONT}`
+  }
+  return size
+}
+
 // Draws the A4-ready poster (1240×1754) onto a canvas. Everything that says
 // whose code this is and who it is for — org name, audience banner, headline,
 // web address — is drawn inside the poster, so a printout or a cropped
@@ -196,11 +209,16 @@ export function drawSignupPoster(canvas, { brand, copy, palette, url, qrCanvas, 
   ctx.fillStyle = palette.soft
   ctx.fillRect(0, H - 190, W, 190)
   ctx.fillStyle = palette.ink
-  ctx.font = `700 38px ${FONT}`
-  ctx.fillText(url.replace(/^https?:\/\//, ''), W / 2, H - 118)
+  const address = url.replace(/^https?:\/\//, '')
+  fitFontSize(ctx, address, W - 120, { weight: 700, base: 38 })
+  // maxWidth as a final guarantee: even an absurdly long address condenses
+  // inside the poster instead of clipping at the edges.
+  ctx.fillText(address, W / 2, H - 118, W - 120)
   ctx.fillStyle = '#475569'
-  ctx.font = `600 32px ${FONT}`
-  if (brand.slogan) ctx.fillText(brand.slogan, W / 2, H - 66)
+  if (brand.slogan) {
+    fitFontSize(ctx, brand.slogan, W - 120, { weight: 600, base: 32 })
+    ctx.fillText(brand.slogan, W / 2, H - 66, W - 120)
+  }
   ctx.font = `500 24px ${FONT}`
   ctx.globalAlpha = 0.75
   ctx.fillText('Powered by LaunchSession', W / 2, H - 28)
