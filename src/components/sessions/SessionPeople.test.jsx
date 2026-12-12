@@ -210,13 +210,41 @@ test('a failed email is said plainly; the booking stays', async () => {
   expect(mockDb.session_staff.some(r => r.user_id === 'v2')).toBe(true)
 })
 
-test('young people and staff are added without any notice', async () => {
-  open({ kind: 'staff' })
-  fireEvent.click(await screen.findByRole('button', { name: /Aisha Rahman/ }))
+test('young people are added without any notice', async () => {
+  open()
+  fireEvent.click(await screen.findByRole('button', { name: /Kai Nakamura/ }))
   expect(screen.queryByRole('checkbox')).toBeNull()
-  fireEvent.click(screen.getByRole('button', { name: 'Add 1 staff' }))
+  fireEvent.click(screen.getByRole('button', { name: /Add 1/ }))
   await waitFor(() => expect(mockWrites).toHaveLength(1))
   expect(posts).toEqual([])
+})
+
+test('staff added are pushed, with no volunteer email', async () => {
+  open({ kind: 'staff' })
+  fireEvent.click(await screen.findByRole('button', { name: /Aisha Rahman/ }))
+  expect(screen.getByRole('checkbox', { name: 'Send a push notice' })).toBeChecked()
+  fireEvent.click(screen.getByRole('button', { name: 'Add 1 staff' }))
+  expect(await screen.findByText('Added, with a push notice to them.')).toBeInTheDocument()
+  expect(posts).toEqual([['/api/send-form-email', { type: 'push', event_type: 'STAFF_ADDED_TO_SESSION', target_user_ids: ['s2'], session_id: 's1' }]])
+})
+
+test('switching the staff push notice off sends nothing', async () => {
+  open({ kind: 'staff' })
+  fireEvent.click(await screen.findByRole('button', { name: /Aisha Rahman/ }))
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Send a push notice' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Add 1 staff' }))
+  await waitFor(() => expect(mockWrites).toHaveLength(1))
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Remove Aisha Rahman' })).toBeInTheDocument())
+  expect(posts).toEqual([])
+})
+
+test('a failed staff push is said plainly; the booking stays', async () => {
+  global.fetch = jest.fn(() => Promise.resolve({ ok: false }))
+  open({ kind: 'staff' })
+  fireEvent.click(await screen.findByRole('button', { name: /Aisha Rahman/ }))
+  fireEvent.click(screen.getByRole('button', { name: 'Add 1 staff' }))
+  expect(await screen.findByText(/push notice could not be sent/)).toBeInTheDocument()
+  expect(mockDb.session_staff.some(r => r.user_id === 's2')).toBe(true)
 })
 
 test('"This is a walk-in session" sets the session form\'s Walk-ins flag', async () => {
@@ -312,10 +340,13 @@ test('after a session, staff are added as attended, and a booked lead who was ne
   open({ past: true, access: afterAccess, kind: 'staff' })
   fireEvent.click(await screen.findByRole('button', { name: /Sam Taylor/ }))
   fireEvent.click(await screen.findByRole('button', { name: /Aisha Rahman/ }))
+  // Recording who was there afterwards tells nobody: no toggle, no push.
+  expect(screen.queryByRole('checkbox')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Record 2 as there' }))
   const there = { attended: true, signed_in_at: '2026-12-08T16:00:00.000Z', signed_out_at: '2026-12-08T17:30:00.000Z' }
   await waitFor(() => expect(mockWrites).toContainEqual(['session_staff', 'insert', [{ org_id: 'o1', session_id: 's1', user_id: 's2', role: 'support', ...there }]]))
   await waitFor(() => expect(mockWrites).toContainEqual(['session_staff', 'update', there, ['t1']]))
+  expect(posts).toEqual([])
 })
 
 test('after a session, volunteers are added as there without any email or push', async () => {
