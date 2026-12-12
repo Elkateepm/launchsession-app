@@ -24,6 +24,19 @@ describe('buildWeek day grouping', () => {
     expect(week.days[6].sessions[0]).toMatchObject({ youreOnIt: true, staffNames: ['Mohammed'] })
   })
 
+  test("you're-on-it matches assigned staff, volunteer rows and the lead — and nobody else", () => {
+    const asStaff = buildWeek([fri], [], staff, [], { now, currentUserId: 'me', terms })
+    expect(asStaff.days[6].sessions[0].youreOnIt).toBe(true)
+    const asVolunteer = buildWeek([fri], [], [{ id: 'v1', session_id: 'fri', volunteer_id: 'me' }], [], { now, currentUserId: 'me', terms })
+    expect(asVolunteer.days[6].sessions[0].youreOnIt).toBe(true)
+    const asLead = buildWeek([{ ...fri, lead_staff_id: 'me' }], [], [], [], { now, currentUserId: 'me', terms })
+    expect(asLead.days[6].sessions[0].youreOnIt).toBe(true)
+    const someoneElse = buildWeek([fri], [], staff, [], { now, currentUserId: 'u2', terms })
+    expect(someoneElse.days[6].sessions[0].youreOnIt).toBe(false)
+    const signedOut = buildWeek([fri], [], staff, [], { now, currentUserId: null, terms })
+    expect(signedOut.days[6].sessions[0].youreOnIt).toBe(false)
+  })
+
   test('cancelled sessions vanish and a running trip also sits on today', () => {
     const trip = { id: 'trip', title: 'Residential', session_date: '2026-12-11', end_date: '2026-12-13', start_time: '09:00', end_time: '17:00', session_type: 'residential', status: 'published' }
     const week = buildWeek([{ ...tue, id: 'gone', cancelled_at: 'now' }, trip], [], [], [], { now, terms })
@@ -107,7 +120,8 @@ describe('prepChecklist derivation', () => {
 describe('familyMessage and planPrompts', () => {
   test('message is written from real details', () => {
     const msg = familyMessage(tue, { orgName: 'Solidarity Sports', now })
-    expect(msg).toContain('After-School Football is on on Tuesday 15 December at 4pm at Fulham Hub')
+    expect(msg).toContain('After-School Football is on Tuesday 15 December at 4pm at Fulham Hub')
+    expect(msg).not.toMatch(/\b(\w+) \1\b/i)
     expect(msg).toContain('— Solidarity Sports')
     const tomorrow = familyMessage({ ...tue, session_date: '2026-12-13' }, { now })
     expect(tomorrow).toContain('tomorrow (Sunday)')

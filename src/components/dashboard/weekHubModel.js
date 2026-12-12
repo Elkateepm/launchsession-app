@@ -154,7 +154,7 @@ export function familyMessage(s, { orgName, now = new Date() } = {}) {
       ? `tomorrow (${dayLong(s.session_date)})`
       : `on ${dateLong(s.session_date)}`
   const time = friendlyTime(s.start_time)
-  const parts = [`Hi everyone! ${s.title || 'Our session'} is on ${when}${time ? ` at ${time}` : ''}${s.location ? ` at ${s.location}` : ''}.`]
+  const parts = [`Hi everyone! ${s.title || 'Our session'} is ${when}${time ? ` at ${time}` : ''}${s.location ? ` at ${s.location}` : ''}.`]
   if (!s.location) parts.push('We will confirm the venue shortly.')
   if (!time) parts.push('We will confirm the start time shortly.')
   const description = typeof s.description === 'string' ? s.description.trim() : ''

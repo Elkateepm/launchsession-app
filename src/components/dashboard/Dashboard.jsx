@@ -753,7 +753,7 @@ export default function Dashboard({ session, org }) {
     if (!session?.user?.id) return
     supabase
       .from('user_profiles')
-      .select('full_name, role, photo_url')
+      .select('id, full_name, role, photo_url')
       .eq('id', session.user.id)
       .single()
       .then(({ data }) => { if (data) setUserProfile(data) })
@@ -761,7 +761,7 @@ export default function Dashboard({ session, org }) {
 
   const refreshUserProfile = () => {
     if (!session?.user?.id) return
-    supabase.from('user_profiles').select('full_name, role, photo_url').eq('id', session.user.id).single()
+    supabase.from('user_profiles').select('id, full_name, role, photo_url').eq('id', session.user.id).single()
       .then(({ data }) => { if (data) setUserProfile(data) })
   }
 

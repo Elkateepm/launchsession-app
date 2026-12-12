@@ -61,7 +61,7 @@ test('the family message is written from the session and can be copied', async (
   render(<Today org={org} access={access} />)
   fireEvent.click(screen.getByRole('tab', { name: /Message families/ }))
   const box = screen.getByLabelText('Your message')
-  expect(box.value).toContain('Saturday sport is on tomorrow (Saturday) at 10am at Community Hall')
+  expect(box.value).toContain('Saturday sport is tomorrow (Saturday) at 10am at Community Hall')
   fireEvent.click(screen.getByRole('button', { name: 'Copy message' }))
   await waitFor(() => expect(screen.getByRole('button', { name: /Copied/ })).toBeInTheDocument())
   expect(navigator.clipboard.writeText).toHaveBeenCalledWith(expect.stringContaining('Saturday sport'))
