@@ -2,6 +2,7 @@ import React from 'react'
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import '@testing-library/jest-dom'
 import BrandingCentre from './BrandingCentre'
+import { BrandMark } from './BrandPreview'
 import { supabase } from '../../../lib/supabase'
 import { prepareBrandImage } from '../../../lib/brandImage'
 import { brandGuide, draftFromOrg, validateBrand } from './brandingModel'
@@ -161,4 +162,21 @@ test('preview surfaces include Home, More, poster and email from the draft', () 
     expect(screen.getByTestId('brand-preview')).toBeInTheDocument()
   }
   expect(within(screen.getByTestId('brand-preview')).getByText(/From:/)).toBeInTheDocument()
+})
+
+test('published state and actions live once, in the banner -- no floating ribbon', () => {
+  const { container } = render(<BrandingCentre org={org} />)
+  expect(screen.getAllByText('Published · live everywhere')).toHaveLength(1)
+  expect(screen.getAllByRole('button', { name: 'Publish brand' })).toHaveLength(1)
+  expect(container.querySelector('footer')).toBeNull()
+  const banner = screen.getByText('Published · live everywhere').closest('[role="status"]')
+  expect(within(banner).getByRole('button', { name: 'Reset to defaults' })).toBeInTheDocument()
+  expect(within(banner).getByRole('button', { name: 'Publish brand' })).toBeInTheDocument()
+})
+test('logo tile padding is a share of the tile, not of the card around it', () => {
+  render(<BrandMark src="https://assets.example/logo.png" name="Community Club" size={58} padding={6} />)
+  const img = screen.getByAltText('Community Club logo')
+  // 6% of the 58px tile. Percentage padding would resolve against the
+  // containing card's width and crush the logo to a dash.
+  expect(img.parentElement.style.padding).toBe('3px')
 })
