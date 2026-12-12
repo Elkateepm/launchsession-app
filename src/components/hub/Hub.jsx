@@ -35,7 +35,7 @@ import GettingStarted from './GettingStarted'
 import { DaySpine, GlanceStats, QuickJump, LearningBrief, hubHomeKeyframes, CountUp } from './HubHomeSections'
 import { RiskRow, useSessionRisk, SessionRiskChip } from '../riskassessments/SessionRiskRow'
 import { WeekStrip, NextUpCard, BirthdaysCard, ComingUpCard, ArrivalsCard, PostSessionReviewCard } from './HomeWidgets'
-import { postSessionReviewItems, countBySession } from './postSessionReview'
+import { postSessionReviewItems, countBySession, liveReviewSessions } from './postSessionReview'
 import { AUDIENCES } from '../forms/sessionFeedback'
 import QuickReviewSheet from '../forms/QuickReview'
 import ReflectionModal from '../sessions/ReflectionModal'
@@ -3255,19 +3255,80 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
   }, [orgId, sessions]);
   const reviewBase = useMemo(() => postSessionReviewItems(sessions, { reflections, today, limit: 50 }), [sessions, reflections, today]);
   const reviewIds = reviewBase.map(i => i.session.id).join(',');
+  // This person's snoozes, so a snoozed review leaves Waiting for them
+  // alone and returns at the chosen time. Lead names ride along for the
+  // card's context chips.
+  const [reviewSnoozes, setReviewSnoozes] = useState({});
+  const [reviewLeadNames, setReviewLeadNames] = useState({});
+  const myUserId = session?.user?.id;
   useEffect(() => {
-    if (!orgId || !reviewIds || !hasModule('forms')) return undefined;
+    if (!orgId || !myUserId) return undefined;
+    let cancelled = false;
+    supabase.from('session_review_snoozes').select('session_id, snoozed_until')
+      .eq('org_id', orgId).eq('user_id', myUserId)
+      .then(({ data }) => {
+        if (!cancelled) setReviewSnoozes(Object.fromEntries((data || []).map(r => [r.session_id, r.snoozed_until])));
+      }).catch(() => {});
+    return () => { cancelled = true };
+  }, [orgId, myUserId]);
+  useEffect(() => {
+    if (!orgId || !reviewIds) return undefined;
     let cancelled = false;
     const ids = reviewIds.split(',');
+    const leadIds = [...new Set(reviewBase.map(i => i.session.lead_staff_id).filter(Boolean))];
     Promise.all([
-      supabase.from('session_forms').select('session_id').eq('org_id', orgId).in('session_id', ids),
-      supabase.from('form_submissions').select('session_id').eq('org_id', orgId).in('session_id', ids),
-    ]).then(([asked, replies]) => {
-      if (!cancelled) setReviewCounts({ asked: countBySession(asked.data), replies: countBySession(replies.data) });
+      hasModule('forms') ? supabase.from('session_forms').select('session_id').eq('org_id', orgId).in('session_id', ids) : Promise.resolve({ data: [] }),
+      hasModule('forms') ? supabase.from('form_submissions').select('session_id').eq('org_id', orgId).in('session_id', ids) : Promise.resolve({ data: [] }),
+      leadIds.length ? supabase.from('user_profiles').select('id, full_name, preferred_name').eq('org_id', orgId).in('id', leadIds) : Promise.resolve({ data: [] }),
+    ]).then(([asked, replies, leads]) => {
+      if (cancelled) return;
+      setReviewCounts({ asked: countBySession(asked.data), replies: countBySession(replies.data) });
+      const names = Object.fromEntries((leads.data || []).map(p => [p.id, (p.preferred_name || '').trim() || p.full_name]));
+      setReviewLeadNames(Object.fromEntries(reviewBase
+        .filter(i => i.session.lead_staff_id)
+        .map(i => [i.session.id, i.session.lead_staff_id === myUserId ? 'You' : names[i.session.lead_staff_id] || null])
+        .filter(([, n]) => n)));
     }).catch(() => {});
     return () => { cancelled = true };
   }, [orgId, reviewIds]); // eslint-disable-line react-hooks/exhaustive-deps
-  const reviewItems = useMemo(() => postSessionReviewItems(sessions, { reflections, today, ...reviewCounts }), [sessions, reflections, today, reviewCounts]);
+  const reviewAttendance = useMemo(() => {
+    const map = {};
+    for (const item of reviewBase) {
+      const c = countRegister(attendance.filter(a => a.session_id === item.session.id));
+      if (c.total > 0) map[item.session.id] = { attended: c.onSite + c.signedOut, total: c.total, stillIn: c.onSite };
+    }
+    return map;
+  }, [reviewBase, attendance]);
+  const reviewItems = useMemo(() => postSessionReviewItems(sessions, {
+    reflections, today, ...reviewCounts,
+    snoozes: reviewSnoozes, attendance: reviewAttendance, leadNames: reviewLeadNames,
+  }), [sessions, reflections, today, reviewCounts, reviewSnoozes, reviewAttendance, reviewLeadNames]);
+  const reviewLive = useMemo(() => liveReviewSessions(sessions), [sessions, today]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Catch-up queue: saving one reflection opens the next waiting session.
+  const [reflectQueue, setReflectQueue] = useState([]);
+  const [reflectQueueTotal, setReflectQueueTotal] = useState(0);
+  const snoozeReview = useCallback(async (s, until) => {
+    if (!orgId || !myUserId) return false;
+    const { error } = await supabase.from('session_review_snoozes')
+      .upsert({ org_id: orgId, session_id: s.id, user_id: myUserId, snoozed_until: until.toISOString(), updated_at: new Date().toISOString() }, { onConflict: 'session_id,user_id' });
+    if (error) return false;
+    setReviewSnoozes(prev => ({ ...prev, [s.id]: until.toISOString() }));
+    return true;
+  }, [orgId, myUserId]);
+  const unsnoozeReview = useCallback(async (s) => {
+    if (!orgId || !myUserId) return false;
+    const { error } = await supabase.from('session_review_snoozes')
+      .delete().eq('org_id', orgId).eq('session_id', s.id).eq('user_id', myUserId);
+    if (error) return false;
+    setReviewSnoozes(prev => { const next = { ...prev }; delete next[s.id]; return next; });
+    return true;
+  }, [orgId, myUserId]);
+  const closeOutReview = useCallback(async (s, reason) => {
+    const { data, error } = await supabase.rpc('close_session_review', { p_session: s.id, p_reason: reason });
+    if (error || data !== true) return false;
+    requestHubReload();
+    return true;
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const widgetArrivals = useMemo(() => hasModule('registers') ? weeklyArrivals(attendance, sessions, today) : [], [attendance, sessions, today]); // eslint-disable-line react-hooks/exhaustive-deps
   // Quick actions follow the day: registers that ended but were never
   // closed, sessions with nobody on them, the oldest reflection still due.
@@ -4053,11 +4114,14 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
         </div>
         </Reveal>
         {showReviewSection && <Reveal enabled={isMobile}><div id="home-review" {...rise(1)} style={{ ...rise(1).style, minWidth: 0, ...(isMobile ? { scrollMarginTop: 80 } : null), ...(isDesktop ? { gridColumn: 1, gridRow: 3 } : null) }}>
-          <PostSessionReviewCard items={reviewItems} terms={terms} animateRing={isMobile}
+          <PostSessionReviewCard items={reviewItems} live={reviewLive} terms={terms} animateRing={isMobile}
             audiences={hasModule('forms') ? REVIEW_AUDIENCES : []}
             org={org} userId={session?.user?.id}
             onAsk={(s, audience) => go('forms', { feedbackSessionId: s.id, feedbackAudience: audience })}
-            onReflect={canEdit('planner') ? s => openReflect(s) : null}
+            onReflect={canEdit('planner') ? (s, queueIds) => { setReflectQueue(queueIds || []); setReflectQueueTotal((queueIds || []).length); openReflect(s) } : null}
+            onSnooze={canEdit('planner') ? snoozeReview : null}
+            onUnsnooze={canEdit('planner') ? unsnoozeReview : null}
+            onCloseOut={canEdit('planner') ? closeOutReview : null}
             onReport={hasModule('planner') ? s => setReportSession(s) : null}
             onQuick={hasModule('forms') ? s => setQuickReviewFor(s) : null}
             onAll={hasModule('forms') ? () => go('forms', { section: 'reviews' }) : null}
@@ -4231,6 +4295,11 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
           <QuickReviewSheet org={org} session={quickReviewFor} userId={session?.user?.id} onClose={() => setQuickReviewFor(null)}
             onOpenReviews={() => go('forms', { section: 'reviews' })} />
         )}
+        {reflectSession && reflectQueueTotal > 1 && (
+          <div role="status" style={{ position: 'fixed', top: 'max(10px, env(safe-area-inset-top))', left: '50%', transform: 'translateX(-50%)', zIndex: 101, padding: '8px 14px', borderRadius: 99, background: 'var(--org-solid, var(--org-primary))', color: 'var(--org-on-solid, #fff)', fontSize: 12.5, fontWeight: 850, boxShadow: '0 10px 28px rgba(0,0,0,.28)' }}>
+            Catch-up · {reflectQueueTotal - reflectQueue.filter(id => id !== reflectSession.id).length} of {reflectQueueTotal}
+          </div>
+        )}
         {reflectSession && (
           <ReflectionModal session={reflectSession} org={org}
             existing={(reflections || []).find(r => r.session_id === reflectSession.id) || null}
@@ -4238,7 +4307,14 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
             existingActions={reflectActions}
             teamMembers={reflectTeam}
             onClose={() => setReflectSession(null)}
-            onSaved={(next) => { const done = reflectSession; setReflectSession(null); requestHubReload(); if (next?.report) setReportSession(done) }}
+            onSaved={(next) => {
+              const done = reflectSession; setReflectSession(null); requestHubReload();
+              if (next?.report) { setReflectQueue([]); setReportSession(done); return }
+              const rest = reflectQueue.filter(id => id !== done.id);
+              setReflectQueue(rest);
+              const nextSession = rest.map(id => sessions.find(x => x.id === id)).find(Boolean);
+              if (nextSession) openReflect(nextSession);
+            }}
           />
         )}
         {reportSession && <SessionReport org={org} sessionId={reportSession.id} onClose={() => setReportSession(null)}

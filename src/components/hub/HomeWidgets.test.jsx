@@ -266,7 +266,7 @@ const daysAgo = n => {
   return d.toISOString().slice(0, 10)
 }
 
-test('post-session review: progress, newest first, hero on the newest session owed a reflection', () => {
+test('post-session review: counts reconcile, waiting freshest first, done collapsed', () => {
   const items = [
     reviewItem('alpha', daysAgo(9), { session: { title: 'Alpha Session' } }),
     reviewItem('beta', daysAgo(2), { session: { title: 'Beta Session' } }),
@@ -275,36 +275,32 @@ test('post-session review: progress, newest first, hero on the newest session ow
   const { container } = render(<PostSessionReviewCard {...reviewProps(items)} />)
   expect(screen.getByRole('img', { name: '1 of 3 reflections done' })).toBeInTheDocument()
   expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '1')
-  expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuetext', '1 of 3 reflections done')
-  expect(screen.getByText(/2 waiting · oldest/)).toBeInTheDocument()
-  expect(screen.getByText('9 days')).toBeInTheDocument() // header age chip: still the oldest
-  expect(screen.getAllByText('Start here')).toHaveLength(1)
-  expect(screen.getByText('2 days waiting')).toBeInTheDocument() // hero age chip
+  // Waiting is the two unreflected sessions only; the reflected one is
+  // done and collapsed, never listed as waiting.
+  expect(screen.getByText('2 older sessions to close out')).toBeInTheDocument()
+  expect(screen.queryByText('Gamma Session')).not.toBeInTheDocument()
+  expect(screen.getByText(/Older sessions · 2/)).toBeInTheDocument()
   const html = container.innerHTML
-  expect(html.indexOf('Beta Session')).toBeLessThan(html.indexOf('Gamma Session'))
-  expect(html.indexOf('Gamma Session')).toBeLessThan(html.indexOf('Alpha Session'))
+  expect(html.indexOf('Beta Session')).toBeLessThan(html.indexOf('Alpha Session'))
+  fireEvent.click(screen.getByRole('button', { name: /Done — 1 session/ }))
+  expect(screen.getByText('Gamma Session')).toBeInTheDocument()
+  expect(screen.getByText('Reflected')).toBeInTheDocument()
 })
 
-test('post-session review: the hero moves to the next session once reflected', () => {
+test('post-session review: reflecting the freshest promotes the next, questionnaire never waits', () => {
   const onReflect = jest.fn()
   const items = [
     reviewItem('old', daysAgo(9), { session: { title: 'Old Session' } }),
     reviewItem('new', daysAgo(2), { session: { title: 'New Session' } }),
   ]
   const { rerender } = render(<PostSessionReviewCard {...reviewProps(items, { onReflect })} />)
-  expect(screen.getByText('2 days waiting')).toBeInTheDocument()
-  // The hero's Reflect is the first of the two on the card.
-  fireEvent.click(screen.getAllByRole('button', { name: 'Reflect' })[0])
+  fireEvent.click(screen.getAllByRole('button', { name: /Reflect/ })[0])
   expect(onReflect).toHaveBeenCalledWith(items[1].session)
-  // Reflected, questionnaire still to send: the hero still moves on.
-  const updated = [items[0], { ...items[1], hasReflection: true, reflectionDue: false, todo: 1 }]
+  // Reflected, questionnaire still to send: no longer waiting at all.
+  const updated = [items[0], { ...items[1], hasReflection: true, reflectionDue: false, todo: 0 }]
   rerender(<PostSessionReviewCard {...reviewProps(updated, { onReflect })} />)
-  expect(screen.getByText('9 days waiting')).toBeInTheDocument()
-  expect(screen.getByText('Reflected')).toBeInTheDocument()
-  // Both sessions still wait on a questionnaire, so the header still
-  // counts two waiting, the oldest 9 days.
-  expect(screen.getByText(/2 waiting · oldest/)).toBeInTheDocument()
-  expect(screen.getByText('9 days')).toBeInTheDocument()
+  expect(screen.getByText('1 older session to close out')).toBeInTheDocument()
+  expect(screen.getByText('Old Session')).toBeInTheDocument()
 })
 
 test('post-session review: titles show without the Day number on recurring sessions', () => {
@@ -318,84 +314,124 @@ test('post-session review: titles show without the Day number on recurring sessi
   expect(screen.getByText('PGL Summer Residential — Day 2')).toBeInTheDocument()
 })
 
-test('post-session review: age chips by waiting time, questionnaire as quiet text', () => {
+test('post-session review: plain-English ages, context chips, questionnaire as quiet text', () => {
   const items = [
-    reviewItem('old', daysAgo(10), { session: { title: 'Old Session' } }),
-    reviewItem('mid', daysAgo(5), { session: { title: 'Mid Session' } }),
+    reviewItem('old', daysAgo(10), { session: { title: 'Old Session', closed_at: '2026-01-01T20:05:00Z' }, attendance: { attended: 18, total: 22, stillIn: 0 }, leadName: 'You' }),
     reviewItem('done', daysAgo(2), { session: { title: 'Done Session' }, hasReflection: true, reflectionDue: false, sent: 1, replies: 3, todo: 0 }),
     reviewItem('noref', daysAgo(1), { session: { title: 'No Reflection Session' }, reflectionDue: false, sent: 1, todo: 0 }),
   ]
   render(<PostSessionReviewCard {...reviewProps(items)} />)
-  expect(screen.getByText('5 days waiting')).toBeInTheDocument() // hero, drifting
+  expect(screen.getByText('10 days ago')).toBeInTheDocument()
+  expect(screen.getByText('18 attended of 22 booked')).toBeInTheDocument()
+  expect(screen.getByText('Register closed')).toBeInTheDocument()
+  expect(screen.getByText('You led')).toBeInTheDocument()
+  expect(screen.getByText(/No questionnaire sent yet/)).toBeInTheDocument()
+  // Done holds reflected and no-reflection-needed, with replies visible.
+  fireEvent.click(screen.getByRole('button', { name: /Done — 2 sessions/ }))
   expect(screen.getByText('Reflected')).toBeInTheDocument()
   expect(screen.getByText('No reflection needed')).toBeInTheDocument()
-  expect(screen.getAllByText(/No questionnaire sent yet/).length).toBeGreaterThan(0)
   expect(screen.getByText(/Questionnaire sent · 3 replies/)).toBeInTheDocument()
-  // The oldest is last, behind Show more.
-  fireEvent.click(screen.getByRole('button', { name: 'Show 1 more sessions' }))
-  expect(screen.getByText('10d')).toBeInTheDocument() // row, overdue
 })
 
-test('post-session review: Reflect opens the reflection, reflected sessions offer an update', () => {
+test('post-session review: Reflect opens the reflection, done offers an update', () => {
   const onReflect = jest.fn()
   const items = [
     reviewItem('due', daysAgo(3), { session: { title: 'Due Session' } }),
     reviewItem('done', daysAgo(1), { session: { title: 'Done Session' }, hasReflection: true, reflectionDue: false, sent: 1, todo: 0 }),
   ]
   render(<PostSessionReviewCard {...reviewProps(items, { onReflect })} />)
-  fireEvent.click(screen.getByRole('button', { name: 'Reflect' }))
+  fireEvent.click(screen.getByRole('button', { name: /Reflect/ }))
   expect(onReflect).toHaveBeenCalledWith(items[0].session)
+  fireEvent.click(screen.getByRole('button', { name: /Done — 1 session/ }))
   fireEvent.click(screen.getByRole('button', { name: 'Update' }))
   expect(onReflect).toHaveBeenCalledWith(items[1].session)
 })
 
-test('post-session review: filters and search narrow the list', () => {
+test('post-session review: done history searches by title and venue', () => {
   const items = [
-    reviewItem('alpha', daysAgo(9), { session: { title: 'Alpha Session' } }),
-    reviewItem('beta', daysAgo(2), { session: { title: 'Beta Session', location: 'Jack Kane Sports Centre' } }),
-    reviewItem('gamma', daysAgo(1), { session: { title: 'Gamma Session' }, hasReflection: true, reflectionDue: false, sent: 1, todo: 0 }),
+    reviewItem('alpha', daysAgo(9), { session: { title: 'Alpha Session' }, hasReflection: true, reflectionDue: false, todo: 0 }),
+    reviewItem('beta', daysAgo(2), { session: { title: 'Beta Session', location: 'Jack Kane Sports Centre' }, hasReflection: true, reflectionDue: false, todo: 0 }),
   ]
   render(<PostSessionReviewCard {...reviewProps(items)} />)
-  fireEvent.click(screen.getByRole('button', { name: /Needs reflection/ }))
-  expect(screen.queryByText('Gamma Session')).not.toBeInTheDocument()
-  expect(screen.getByText('Alpha Session')).toBeInTheDocument()
-  fireEvent.click(screen.getByRole('button', { name: /All · 3/ }))
-  // Search sits behind the magnifier until it is wanted.
-  expect(screen.queryByPlaceholderText(/Search sessions/)).not.toBeInTheDocument()
-  fireEvent.click(screen.getByRole('button', { name: 'Search sessions' }))
-  fireEvent.change(screen.getByPlaceholderText(/Search sessions/), { target: { value: 'jack kane' } })
+  expect(screen.queryByText('Alpha Session')).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: /Done — 2 sessions/ }))
+  fireEvent.change(screen.getByPlaceholderText(/Search past reviews/), { target: { value: 'jack kane' } })
   expect(screen.queryByText('Alpha Session')).not.toBeInTheDocument()
   expect(screen.getByText('Beta Session')).toBeInTheDocument()
-  // The input stays open while a query is present.
-  expect(screen.getByPlaceholderText(/Search sessions/)).toBeInTheDocument()
-  fireEvent.change(screen.getByPlaceholderText(/Search sessions/), { target: { value: 'zzz' } })
-  expect(screen.getByText(/Nothing matches/)).toBeInTheDocument()
-  fireEvent.click(screen.getByRole('button', { name: 'Close search' }))
-  expect(screen.queryByPlaceholderText(/Search sessions/)).not.toBeInTheDocument()
-  expect(screen.getByText('Alpha Session')).toBeInTheDocument()
+  fireEvent.change(screen.getByPlaceholderText(/Search past reviews/), { target: { value: 'zzz' } })
+  expect(screen.getByText(/No reviews match/)).toBeInTheDocument()
 })
 
-test('post-session review: hero plus two rows show until Show more is tapped', () => {
-  const items = [
-    reviewItem('one', daysAgo(9), { session: { title: 'One Session' } }),
-    reviewItem('two', daysAgo(8), { session: { title: 'Two Session' } }),
-    reviewItem('three', daysAgo(7), { session: { title: 'Three Session' } }),
-    reviewItem('four', daysAgo(6), { session: { title: 'Four Session' } }),
-    reviewItem('five', daysAgo(5), { session: { title: 'Five Session' } }),
-  ]
+test('post-session review: freshest four waiting show until Show more is tapped', () => {
+  const items = [9, 8, 7, 6, 5].map((d, i) => reviewItem(`s${i}`, daysAgo(d), { session: { title: `${['One', 'Two', 'Three', 'Four', 'Five'][i]} Session` } }))
   render(<PostSessionReviewCard {...reviewProps(items)} />)
-  expect(screen.getByText('Start here')).toBeInTheDocument()
-  // Newest first: Five is the hero, then Four and Three.
   expect(screen.getByText('Five Session')).toBeInTheDocument()
-  expect(screen.getByText('Three Session')).toBeInTheDocument()
-  expect(screen.queryByText('Two Session')).not.toBeInTheDocument()
-  expect(screen.queryByText('One Session')).not.toBeInTheDocument()
-  fireEvent.click(screen.getByRole('button', { name: 'Show 2 more sessions' }))
   expect(screen.getByText('Two Session')).toBeInTheDocument()
+  expect(screen.queryByText('One Session')).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Show 1 more sessions' }))
   expect(screen.getByText('One Session')).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: 'Show less' }))
   expect(screen.queryByText('One Session')).not.toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Show 2 more sessions' })).toBeInTheDocument()
+})
+
+test('post-session review: Later snoozes to a real time; snoozed can come back', async () => {
+  const onSnooze = jest.fn().mockResolvedValue(true)
+  const onUnsnooze = jest.fn().mockResolvedValue(true)
+  const items = [
+    reviewItem('due', daysAgo(1), { session: { title: 'Due Session' } }),
+    reviewItem('nap', daysAgo(2), { session: { title: 'Napping Session' }, snoozed: true, snoozedUntil: new Date(Date.now() + 3600000) }),
+  ]
+  render(<PostSessionReviewCard {...reviewProps(items, { onSnooze, onUnsnooze })} />)
+  expect(screen.getByText('Snoozed')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Later' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Tomorrow 09:00' }))
+  expect(onSnooze).toHaveBeenCalledWith(items[0].session, expect.any(Date))
+  expect(await screen.findByText(/snoozed/)).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Bring back' }))
+  expect(onUnsnooze).toHaveBeenCalledWith(items[1].session)
+})
+
+test('post-session review: stale close-out needs a reason; bulk closes older together', async () => {
+  const onCloseOut = jest.fn().mockResolvedValue(true)
+  const items = [
+    reviewItem('a', daysAgo(8), { session: { title: 'Alpha Session' } }),
+    reviewItem('b', daysAgo(7), { session: { title: 'Beta Session' } }),
+  ]
+  render(<PostSessionReviewCard {...reviewProps(items, { onCloseOut })} />)
+  fireEvent.click(screen.getAllByRole('button', { name: 'Close out' })[0])
+  expect(screen.getByRole('button', { name: 'Close out session' })).toBeDisabled()
+  fireEvent.click(screen.getByRole('button', { name: 'Went as planned' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Close out session' }))
+  expect(onCloseOut).toHaveBeenCalledWith(items[1].session, 'Went as planned') // freshest first
+  expect(await screen.findByText(/closed out/)).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Close all older sessions out' }))
+  expect(await screen.findByText(/older sessions closed out/)).toBeInTheDocument()
+  expect(onCloseOut).toHaveBeenCalledTimes(3)
+})
+
+test('post-session review: live session is locked and counted nowhere', () => {
+  const items = [reviewItem('done', daysAgo(1), { session: { title: 'Done Session' }, hasReflection: true, reflectionDue: false, todo: 0 })]
+  const live = { session: { id: 'live', title: 'Winter Party', session_date: today, start_time: '14:00', end_time: '16:00', location: 'Fulham Hub' }, minutesLeft: 40 }
+  render(<PostSessionReviewCard {...reviewProps(items, { live })} />)
+  expect(screen.getByText(/All caught up — Winter Party is live/)).toBeInTheDocument()
+  expect(screen.getByText(/Live · ends 16:00/)).toBeInTheDocument()
+  expect(screen.getByText(/review in 40 minutes/)).toBeInTheDocument()
+  expect(screen.getByRole('img', { name: '1 of 1 reflections done' })).toBeInTheDocument()
+})
+
+test('post-session review: yesterday batches into one catch-up queue', () => {
+  const onReflect = jest.fn()
+  const items = [
+    reviewItem('y1', daysAgo(1), { session: { title: 'Party Session', start_time: '14:00', end_time: '16:00' } }),
+    reviewItem('y2', daysAgo(1), { session: { title: 'Run Session', start_time: '09:00', end_time: '10:00' } }),
+  ]
+  // Bucket derives from the real clock in the card; pin it via the model
+  // fields the Hub passes.
+  items.forEach(i => { i.bucket = 'yesterday'; i.waiting = true; i.done = false })
+  render(<PostSessionReviewCard {...reviewProps(items, { onReflect })} />)
+  expect(screen.getByText(/Yesterday's catch-up/)).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Start both' }))
+  expect(onReflect).toHaveBeenCalledWith(items[0].session, ['y1', 'y2'])
 })
 
 test('post-session review: the overflow menu emails, copies the link and shows the QR code', async () => {
@@ -458,23 +494,39 @@ test('post-session review: Report opens the session report', () => {
   expect(onReport).toHaveBeenCalledWith(items[0].session)
 })
 
-test('post-session review: all caught up collapses to a strip, reviewed sessions one tap away', () => {
+test('post-session review: all caught up, done one tap away', () => {
   const onReflect = jest.fn()
   const items = [
     reviewItem('one', daysAgo(3), { session: { title: 'One Session' }, hasReflection: true, reflectionDue: false, sent: 1, todo: 0 }),
     reviewItem('two', daysAgo(1), { session: { title: 'Two Session' }, hasReflection: true, reflectionDue: false, sent: 1, todo: 0 }),
   ]
   render(<PostSessionReviewCard {...reviewProps(items, { onReflect })} />)
-  expect(screen.getByText(/All caught up — every session reviewed/)).toBeInTheDocument()
+  expect(screen.getByText(/All caught up/)).toBeInTheDocument()
   expect(document.querySelector('[data-orbit="celebrating"]')).not.toBeNull()
   expect(screen.queryByText('One Session')).not.toBeInTheDocument()
-  fireEvent.click(screen.getByRole('button', { name: 'Show 2 reviewed sessions' }))
+  fireEvent.click(screen.getByRole('button', { name: /Done — 2 sessions/ }))
   expect(screen.getByText('One Session')).toBeInTheDocument()
-  expect(screen.getByText('Two Session')).toBeInTheDocument()
   fireEvent.click(screen.getAllByRole('button', { name: 'Update' })[0])
-  expect(onReflect).toHaveBeenCalledWith(items[0].session)
-  fireEvent.click(screen.getByRole('button', { name: 'Hide reviewed sessions' }))
-  expect(screen.queryByText('One Session')).not.toBeInTheDocument()
+  expect(onReflect).toHaveBeenCalledWith(items[1].session) // freshest done first
+})
+
+test('post-session review: ten concurrent sessions summarise, cap and reconcile', () => {
+  const waiting = Array.from({ length: 6 }, (_, i) => reviewItem(`w${i}`, today, {
+    session: { title: `Waiting ${i}`, start_time: '13:00', end_time: '15:00' },
+    waiting: true, done: false, bucket: 'justFinished', ageText: 'Ended 36 min ago',
+  }))
+  const live = Array.from({ length: 4 }, (_, i) => ({
+    session: { id: `live${i}`, title: `Live ${i}`, session_date: today, start_time: '16:00', end_time: '18:00', location: 'Hall' },
+    minutesLeft: 84,
+  }))
+  render(<PostSessionReviewCard {...reviewProps(waiting, { live })} />)
+  expect(screen.getByText('6 waiting · freshest first')).toBeInTheDocument()
+  expect(screen.getByText(/Just finished · 6/)).toBeInTheDocument()
+  expect(screen.getByText(/Live now · 4/)).toBeInTheDocument()
+  expect(screen.getByText(/\+ 1 more running/)).toBeInTheDocument()
+  // Waiting list caps at four full cards behind Show more.
+  expect(screen.getByRole('button', { name: 'Show 2 more sessions' })).toBeInTheDocument()
+  expect(screen.getByRole('img', { name: '0 of 6 reflections done' })).toBeInTheDocument()
 })
 
 // ── Review ring sweep (mobile) ──────────────────────────────────────────
