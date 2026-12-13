@@ -1,5 +1,5 @@
-// Pure helpers for the accident book (InjuryLog): search, filtering,
-// ordering, the stats row and the CSV export.
+// Pure helpers for the accident book (InjuryLog): loading every entry,
+// search, filtering, ordering, the stats row and the CSV export.
 //
 // Everything here works on rows the database already returned. RLS decides
 // which rows those are (an org admin sees the whole book, anyone else only
@@ -7,6 +7,68 @@
 // nothing here may start doing so -- see the note at the top of InjuryLog.
 
 const LONDON = 'Europe/London'
+
+// ─── Loading the whole book ──────────────────────────────────
+// The book used to load only the newest 300 entries, so search, the stats
+// and the "Everything" CSV silently subset any organisation past 300 --
+// exactly the file an insurer would be handed. Entries are now read in
+// ranged pages until a short page says there are no more, and the exact
+// count the database reports alongside each page must match the rows
+// collected. A mismatch (an entry added or removed mid-load shifting the
+// pages, or a server row cap below the page size) retries the whole load
+// once and then fails outright: a partial book presented as complete is
+// worse than an honest error with nothing shown.
+//
+// 500 stays under PostgREST's 1,000-row response cap, matching the paging
+// already used for the HR directory. The caller must order by a stable,
+// unique tiebreak (occurred_at, then id) or equal timestamps could repeat
+// or skip a row across a page boundary.
+export const ACCIDENT_PAGE_SIZE = 500
+
+// How many entries the list renders at once. This only batches rendering
+// so a book with thousands of entries stays usable on a phone; search,
+// filtering, the stats and the CSV always work on every loaded entry,
+// and the screen says plainly how many of the matching entries are on
+// show. It must never become a data limit again.
+export const ACCIDENT_RENDER_BATCH = 100
+
+const MAX_ACCIDENT_PAGES = 200 // 100,000 entries; a guard against a paging loop that never ends
+
+export async function fetchAllAccidentRows(fetchPage, pageSize = ACCIDENT_PAGE_SIZE) {
+  const size = Math.max(1, Math.floor(pageSize) || ACCIDENT_PAGE_SIZE)
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const rows = []
+    const seen = new Set()
+    let expected = null
+    let stalled = false
+    for (let page = 0; page < MAX_ACCIDENT_PAGES; page += 1) {
+      const from = page * size
+      // eslint-disable-next-line no-await-in-loop -- pages are sequential by definition
+      const { data, error, count } = await fetchPage(from, from + size - 1)
+      if (error) throw error
+      if (typeof count === 'number') expected = count
+      const batch = data || []
+      let added = 0
+      for (const row of batch) {
+        // Offset pages can repeat a row if an entry is added at the front
+        // mid-load; the id is the identity, so a repeat is dropped rather
+        // than counted twice in the stats or the export.
+        if (row?.id) {
+          if (seen.has(row.id)) continue
+          seen.add(row.id)
+        }
+        rows.push(row)
+        added += 1
+      }
+      if (batch.length < size) break
+      if (added === 0 || page === MAX_ACCIDENT_PAGES - 1) { stalled = true; break }
+    }
+    if (!stalled && (expected === null || rows.length === expected)) return rows
+    // Otherwise the pages and the count disagree: retry once from a clean
+    // slate, in case the book changed underneath the first attempt.
+  }
+  throw new Error('The full accident book could not be loaded.')
+}
 
 // A report from someone with no account carries a typed name until a person
 // matches it to a young person, so both shapes have to read as a name.
