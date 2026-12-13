@@ -713,7 +713,7 @@ export default async function handler(req, res) {
     if (req.body?.type === 'details_check_yearly') {
       const providedSecret = req.headers['x-db-event-secret']
       const { DB_EVENT_SECRET, REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_SERVICE_KEY } = process.env
-      if (!DB_EVENT_SECRET || providedSecret !== DB_EVENT_SECRET) return res.status(401).json({ error: 'Unauthorized' })
+      if (!DB_EVENT_SECRET || !secretEquals(providedSecret, DB_EVENT_SECRET)) return res.status(401).json({ error: 'Unauthorized' })
       if (!REACT_APP_SUPABASE_URL || !REACT_APP_SUPABASE_SERVICE_KEY) return res.status(500).json({ error: 'Server misconfiguration' })
       const adminClient = createClient(REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_SERVICE_KEY)
       const { data: due, error: dueErr } = await adminClient.rpc('children_due_details_check', { p_limit: 150 })
