@@ -579,7 +579,7 @@ function SessionDetailDrawer({ session, org, onClose, onEdit, onVolunteers, volC
           {onBroadcast && (
             <div style={{ marginBottom: 14 }}>
               <div style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--text-faint)', letterSpacing: 0.4, marginBottom: 7 }}>BROADCASTS</div>
-              <BroadcastHistory sessionId={session.id} />
+              <BroadcastHistory orgId={org.id} sessionId={session.id} />
             </div>
           )}
 

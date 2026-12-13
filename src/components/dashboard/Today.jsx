@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
+import { dayInLondon } from '../../lib/today'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { useIsDarkTheme } from '../../hooks/useIsDarkTheme'
 import { useTerms } from '../../context/OrgContext'
@@ -8,6 +9,7 @@ import { withAlpha } from '../../lib/withAlpha'
 import { OrgLogo, orgBrand } from '../shared/OrgPageHero'
 import Icon from '../../lib/icons'
 import { supabase } from '../../lib/supabase'
+import BroadcastSheet from '../sessions/broadcast/BroadcastSheet'
 import { canSendBroadcast } from '../../lib/sessionBroadcast'
 import Orbit, { orbitShown } from '../orbit/Orbit'
 import { buildTodaySummary } from './todayModel'
@@ -73,6 +75,7 @@ export default function Today({ org, userProfile, onNavigate, access = {} }) {
   const [tickError, setTickError] = useState('')
   const [selection, setSelection] = useState(null)
   const [tab, setTab] = useState('ready')
+  const [broadcast, setBroadcast] = useState(null)
   const [drafts, setDrafts] = useState({})
   const [copied, setCopied] = useState(false)
   const [restNote, setRestNote] = useState(false)
@@ -229,7 +232,7 @@ export default function Today({ org, userProfile, onNavigate, access = {} }) {
 
   const renderMessage = s => {
     const draft = drafts[s.id] ?? familyMessage(s, { orgName: brand.name })
-    const sent = (data?.broadcasts || []).filter(b => b.session_id === s.id && ((b.emailed_count || 0) > 0 || ['sent', 'completed'].includes(b.status)))
+    const sent = (data?.broadcasts || []).filter(b => b.session_id === s.id && (b.emailed_count || 0) > 0)
     return <div>
       <h3 style={{ margin: '0 0 6px', fontSize: 17, fontWeight: 800, color: 'var(--text)' }}>Message families</h3>
       <p style={{ margin: '0 0 14px', fontSize: 13, lineHeight: 1.6, color: 'var(--text3)' }}>Written for you from the {terms.session} details — tweak it, copy it, send it wherever your families actually are.</p>
@@ -238,12 +241,12 @@ export default function Today({ org, userProfile, onNavigate, access = {} }) {
         onChange={e => { setDrafts(prev => ({ ...prev, [s.id]: e.target.value })); setCopied(false) }}
         style={{ width: '100%', boxSizing: 'border-box', padding: '13px 14px', borderRadius: 13, border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', fontSize: 14, lineHeight: 1.6, fontFamily: 'inherit', resize: 'vertical' }} />
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
-        <button type="button" onClick={copyMessage} style={primaryButton}><Icon name={copied ? 'check' : 'messaging'} size={15} />{copied ? 'Copied — paste it anywhere' : 'Copy message'}</button>
+        <button type="button" onClick={copyMessage} style={canBroadcast ? BUTTON : primaryButton}><Icon name={copied ? 'check' : 'messaging'} size={15} />{copied ? 'Copied — paste it anywhere' : 'Copy message'}</button>
         <button type="button" onClick={() => { setDrafts(prev => ({ ...prev, [s.id]: familyMessage(s, { orgName: brand.name }) })); setCopied(false) }} style={BUTTON}>Start again</button>
-        {canBroadcast && <button type="button" onClick={() => viewSession(s)} style={BUTTON}><Icon name="→" size={14} />Send with Broadcast</button>}
+        {canBroadcast && <button type="button" aria-haspopup="dialog" onClick={() => setBroadcast({ session: s, body: draft })} style={primaryButton}><Icon name="📣" size={15} />Send with Broadcast</button>}
       </div>
       <p style={{ margin: '12px 0 0', fontSize: 11.5, lineHeight: 1.6, color: 'var(--text3)' }}>
-        {sent.length ? `Families were last messaged ${dateShort(String(sent[sent.length - 1].sent_at || sent[sent.length - 1].created_at).slice(0, 10))} — sending again is fine, nobody is emailed twice by Broadcast retries.` : 'Nothing sent for this ' + terms.session + ' yet. Broadcast sends by email and WhatsApp share, and keeps a record of who got it.'}
+        {sent.length ? `Last email for this ${terms.session} on ${dateShort(dayInLondon(sent[sent.length - 1].sent_at || sent[sent.length - 1].created_at))}. Check the history before sending again.` : canBroadcast ? 'Review recipients and choose your delivery routes in Broadcast Station.' : 'Copy your message to share it in another app.'}
       </p>
     </div>
   }
@@ -471,6 +474,12 @@ export default function Today({ org, userProfile, onNavigate, access = {} }) {
         })}
       </div>
     </section>}
+
+    {canBroadcast && access.schedule && broadcast && (
+      <BroadcastSheet key={broadcast.session.id} org={org} session={broadcast.session}
+        initialAudience="expected" initialBody={broadcast.body} onRecorded={refresh}
+        onClose={() => setBroadcast(null)} />
+    )}
 
     {!access.schedule && <section style={{ ...CARD, padding: mobile ? 22 : 28, background: 'linear-gradient(120deg, var(--surface), var(--today-tint))' }}>
       <span style={{ width: 44, height: 44, borderRadius: 13, display: 'grid', placeItems: 'center', color: 'var(--today-ink)', background: 'var(--today-tint)', marginBottom: 15 }}><Icon name="calendar" size={23} /></span>
