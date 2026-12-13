@@ -1,4 +1,5 @@
-import React, { useState, useRef, useEffect } from 'react'
+import React, { useState, useRef, useEffect, useLayoutEffect } from 'react'
+import { createPortal } from 'react-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import SignedImg from '../../shared/SignedImg'
 import Icon from '../../../lib/icons'
@@ -7,6 +8,41 @@ import Icon from '../../../lib/icons'
 // same 25-line button ten times, so a change to hover, focus or active styling
 // had to be made ten times and usually wasn't.
 
+/**
+ * The name of a rail item, shown the moment the pointer (or keyboard focus)
+ * lands on it while the side bar is collapsed. The browser's own title
+ * tooltip waits about a second, which made the icon-only rail a guessing
+ * game. Rendered in a portal with position: fixed because the nav list
+ * scrolls (overflow-y: auto), which would clip anything placed beside it.
+ */
+export function RailLabel({ anchorRef, show, label }) {
+  const [pos, setPos] = useState(null)
+  useLayoutEffect(() => {
+    if (!show || !anchorRef.current) { setPos(null); return }
+    const r = anchorRef.current.getBoundingClientRect()
+    setPos({ top: r.top + r.height / 2, left: r.right + 10 })
+  }, [show, anchorRef])
+  if (!show || !pos || !label || typeof document === 'undefined') return null
+  return createPortal(
+    <div role="tooltip" data-testid="rail-label" className="sb-rail-label" style={{
+      position: 'fixed', top: pos.top, left: pos.left, transform: 'translateY(-50%)',
+      zIndex: 2000, pointerEvents: 'none', whiteSpace: 'nowrap',
+      background: '#141B26', color: '#fff', fontSize: 12.5, fontWeight: 650,
+      padding: '6px 10px', borderRadius: 8,
+      border: '1px solid rgba(255,255,255,0.09)',
+      boxShadow: '0 8px 24px rgba(0,0,0,0.35)', fontFamily: 'inherit',
+    }}>
+      <span aria-hidden="true" style={{
+        position: 'absolute', left: -4, top: '50%', width: 8, height: 8,
+        background: '#141B26', transform: 'translateY(-50%) rotate(45deg)',
+        borderLeft: '1px solid rgba(255,255,255,0.09)', borderBottom: '1px solid rgba(255,255,255,0.09)',
+      }} />
+      {label}
+    </div>,
+    document.body,
+  )
+}
+
 export function SidebarItem({
   icon, label, active, onClick, badge, primary, collapsed, indent, muted,
   expanded, hasPopup, chevron,
@@ -14,9 +50,12 @@ export function SidebarItem({
   const [hovered, setHovered] = useState(false)
   const [focused, setFocused] = useState(false)
   const highlight = hovered || focused
+  const btnRef = useRef(null)
 
   return (
+    <>
     <button
+      ref={btnRef}
       onClick={onClick}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
@@ -26,7 +65,6 @@ export function SidebarItem({
       aria-haspopup={hasPopup ? 'menu' : undefined}
       aria-expanded={hasPopup || chevron != null ? !!expanded : undefined}
       aria-label={collapsed ? label : undefined}
-      title={collapsed ? label : undefined}
       style={{
         width: '100%', display: 'flex', alignItems: 'center', gap: 10,
         padding: collapsed ? '10px 0' : `8px 12px 8px ${indent ? 26 : 12}px`,
@@ -51,10 +89,13 @@ export function SidebarItem({
           currentColor, so opacity alone does the same job without the
           filter, and Icon falls back to the raw glyph for anything not
           converted yet. */}
-      <span style={{
+      <span className="sb-icon" style={{
         fontSize: 15, width: 20, display: 'flex', alignItems: 'center',
         justifyContent: 'center', flexShrink: 0,
         opacity: active ? 1 : muted ? 0.75 : 0.85,
+        // A small springy lift on hover/focus, so the rail feels alive.
+        transform: highlight ? 'translateY(-1px) scale(1.16) rotate(-6deg)' : 'none',
+        transition: 'transform 260ms cubic-bezier(0.34,1.56,0.64,1), opacity 180ms ease',
       }}><Icon name={icon} size={17} tone="inherit" /></span>
 
       {!collapsed && (
@@ -76,6 +117,9 @@ export function SidebarItem({
         }}>›</span>
       )}
     </button>
+    {/* Hidden while its own flyout is open: the flyout already names it. */}
+    <RailLabel anchorRef={btnRef} show={collapsed && highlight && !expanded} label={label} />
+    </>
   )
 }
 
@@ -296,7 +340,9 @@ export function SidebarCollapsibleGroup({
 
 export function CreateMenu({ actions, onSelect, primary, collapsed }) {
   const [open, setOpen] = useState(false)
+  const [hint, setHint] = useState(false)
   const ref = useRef(null)
+  const btnRef = useRef(null)
 
   useEffect(() => {
     if (!open) return
@@ -312,11 +358,13 @@ export function CreateMenu({ actions, onSelect, primary, collapsed }) {
   return (
     <div ref={ref} style={{ position: 'relative', padding: collapsed ? '10px 8px' : '10px 12px' }}>
       <button
+        ref={btnRef}
         onClick={() => setOpen(o => !o)}
+        onFocus={() => setHint(true)}
+        onBlur={() => setHint(false)}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label="Create"
-        title={collapsed ? 'Create' : undefined}
         style={{
           width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center',
           gap: 7, padding: collapsed ? '9px 0' : '9px 12px', borderRadius: 10,
@@ -325,12 +373,17 @@ export function CreateMenu({ actions, onSelect, primary, collapsed }) {
           cursor: 'pointer', fontFamily: 'inherit',
           transition: 'background 180ms ease',
         }}
-        onMouseEnter={e => { e.currentTarget.style.background = 'var(--org-a20)' }}
-        onMouseLeave={e => { e.currentTarget.style.background = 'var(--org-a10)' }}
+        onMouseEnter={e => { e.currentTarget.style.background = 'var(--org-a20)'; setHint(true) }}
+        onMouseLeave={e => { e.currentTarget.style.background = 'var(--org-a10)'; setHint(false) }}
       >
-        <span style={{ fontSize: 15, lineHeight: 1 }}>+</span>
+        <span className="sb-icon" style={{
+          fontSize: 15, lineHeight: 1, display: 'inline-block',
+          transform: hint || open ? 'rotate(90deg) scale(1.2)' : 'none',
+          transition: 'transform 260ms cubic-bezier(0.34,1.56,0.64,1)',
+        }}>+</span>
         {!collapsed && <span>Create</span>}
       </button>
+      <RailLabel anchorRef={btnRef} show={collapsed && hint && !open} label="Create" />
 
       <AnimatePresence>
         {open && (
@@ -374,7 +427,9 @@ export function ProfileMenu({
 }) {
   const [open, setOpen] = useState(false)
   const [hovered, setHovered] = useState(false)
+  const [focused, setFocused] = useState(false)
   const ref = useRef(null)
+  const btnRef = useRef(null)
 
   useEffect(() => {
     if (!open) return
@@ -387,14 +442,17 @@ export function ProfileMenu({
 
   return (
     <div ref={ref} style={{ position: 'relative', padding: '10px 10px 14px', borderTop: '1px solid rgba(255,255,255,0.05)' }}>
+      <RailLabel anchorRef={btnRef} show={collapsed && (hovered || focused) && !open} label={userName} />
       <button
+        ref={btnRef}
         onClick={() => setOpen(o => !o)}
         onMouseEnter={() => setHovered(true)}
         onMouseLeave={() => setHovered(false)}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={collapsed ? userName : undefined}
-        title={collapsed ? userName : undefined}
         style={{
           width: '100%', display: 'flex', alignItems: 'center', gap: 10,
           padding: '8px 10px', borderRadius: 10, border: 'none',
