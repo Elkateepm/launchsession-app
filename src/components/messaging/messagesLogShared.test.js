@@ -1,8 +1,9 @@
 import {
   sortRecipientsProblemsFirst, recipientStatusLabel, recipientProblemReason,
-  maskEmail, maskPhone, contactLine, buildRecipientsCsv, htmlToText,
+  maskEmail, maskPhone, contactLine, buildRecipientsCsv, buildLogCsv, htmlToText,
   birthdayContents, toLogEntries, filterEntries, summariseEntries, deliverySummary,
-  buildRecipientSearchIndex,
+  buildRecipientSearchIndex, buildRecipientFactsById, countsEquation, entryChip,
+  recipientCounts, filterRecipients, resendTargets, dominantFailure, isProblemStatus,
 } from './messagesLogShared'
 
 const RECIPIENTS = [
@@ -33,9 +34,9 @@ describe('sortRecipientsProblemsFirst', () => {
 
 describe('recipientStatusLabel', () => {
   it('never calls a WhatsApp share delivered', () => {
-    expect(recipientStatusLabel({ status: 'shared' }, 'whatsapp')).toBe('WhatsApp opened')
+    expect(recipientStatusLabel({ status: 'shared' }, 'whatsapp')).toBe('Shared on WhatsApp')
     expect(recipientStatusLabel({ status: 'shared' }, 'copy')).toBe('Copied')
-    expect(recipientStatusLabel({ status: 'sent' }, 'email')).toBe('Sent')
+    expect(recipientStatusLabel({ status: 'sent' }, 'email')).toBe('Delivered')
     expect(recipientStatusLabel({ status: 'skipped_no_email' }, 'email')).toBe('No email on file')
   })
 })
@@ -65,9 +66,12 @@ describe('masking', () => {
 
 describe('buildRecipientsCsv', () => {
   it('exports problems first with masked contacts when not permitted', () => {
-    const csv = buildRecipientsCsv(RECIPIENTS, { channel: 'email', canSeeContacts: false })
+    const csv = buildRecipientsCsv(RECIPIENTS, {
+      channel: 'email', canSeeContacts: false,
+      orgName: 'Riverside Youth Club', message: 'Reminder', session: 'Tuesday Youth Club', sentAt: '2026-12-10T20:33:00Z',
+    })
     const lines = csv.split('\n')
-    expect(lines[0]).toBe('Name,Channel,Status,Sent at,Contact,Problem')
+    expect(lines[0]).toBe('Organisation,Message,Session,Sent,Recipient,Channel,Status,Reason,Time,Contact')
     expect(lines[1]).toContain('Anna Failed')
     expect(lines[1]).toContain('a•••@example.org')
     expect(csv).not.toContain('anna@example.org')
@@ -136,13 +140,18 @@ describe('toLogEntries + filterEntries + summariseEntries', () => {
   it('merges newest first with delivery counts', () => {
     expect(entries.map(e => e.id)).toEqual(['birthday:bd1', 'broadcast:b1'])
     expect(deliverySummary(entries[1])).toBe('62 delivered · 12 skipped')
-    expect(deliverySummary(entries[0])).toBe('WhatsApp opened')
+    expect(deliverySummary(entries[0])).toBe('1 shared on WhatsApp')
   })
 
   it('filters by kind, status and search', () => {
     expect(filterEntries(entries, { kind: 'broadcast' })).toHaveLength(1)
-    expect(filterEntries(entries, { status: 'problems' })).toHaveLength(1)
+    // Skipped is not a problem: 12 skipped and 0 failed needs no action.
+    expect(filterEntries(entries, { status: 'needs_action' })).toHaveLength(0)
+    expect(filterEntries(entries, { status: 'problems' })).toHaveLength(0)
+    expect(filterEntries(entries, { status: 'skipped' })).toHaveLength(1)
+    expect(filterEntries(entries, { status: 'shared' })).toHaveLength(1)
     expect(filterEntries(entries, { status: 'delivered' })).toHaveLength(1)
+    expect(filterEntries(entries, { channel: 'whatsapp' })).toHaveLength(1)
     expect(filterEntries(entries, { search: 'emmanuel' })).toHaveLength(1)
     expect(filterEntries(entries, { search: 'tuesday' })).toHaveLength(1)
     expect(filterEntries(entries, { search: 'nobody' })).toHaveLength(0)
@@ -153,9 +162,17 @@ describe('toLogEntries + filterEntries + summariseEntries', () => {
     expect(out.map(e => e.id)).toContain('broadcast:b1')
   })
 
-  it('summarises the last 30 days', () => {
-    const stats = summariseEntries(entries, new Date('2026-12-11T12:00:00Z'))
-    expect(stats).toEqual({ messages: 2, emailsDelivered: 62, whatsappShares: 1, problems: 12 })
+  it('summarises with reconciling buckets; skipped is never a problem', () => {
+    const stats = summariseEntries(entries)
+    expect(stats.messages).toBe(2)
+    expect(stats.recipients).toBe(75)
+    expect(stats.delivered).toBe(62)
+    expect(stats.failed).toBe(0)
+    expect(stats.skipped).toBe(12)
+    expect(stats.shared).toBe(1)
+    expect(stats.problems).toBe(0)
+    expect(stats.delivered + stats.failed + stats.skipped + stats.shared + stats.pending).toBe(stats.recipients)
+    expect(countsEquation(stats)).toBe('75 recipients = 62 delivered + 0 failed + 12 skipped + 1 shared')
   })
 })
 
@@ -216,5 +233,129 @@ describe('recipient search', () => {
     expect(filterEntries(indexedEntries, { search: 'emmanuel' }).map(e => e.id)).toEqual(['birthday:bd1'])
     expect(filterEntries(indexedEntries, { search: 'grace.ade@', canSeeContacts: true }).map(e => e.id)).toEqual(['birthday:bd1'])
     expect(filterEntries(indexedEntries, { search: 'grace.ade@', canSeeContacts: false })).toHaveLength(0)
+  })
+})
+
+
+describe('reconciliation and honest chips (13 Dec redesign)', () => {
+  const mk = (over) => toLogEntries({
+    broadcasts: [{
+      id: 'b1', session_id: 's1', sender_id: 'u1', subject: 'Christmas party',
+      body: 'Tickets.', channel: 'email', audience: 'everyone', status: 'sent',
+      recipient_count: 62, emailed_count: 8, failed_count: 52, skipped_count: 2,
+      created_at: '2026-12-12T09:02:00Z', last_sent_at: '2026-12-12T09:02:00Z',
+      ...over,
+    }],
+    sessionsById: { s1: { title: 'Saturday Club' } },
+    senderNames: { u1: 'Moe' },
+    orgName: 'Solidarity Sports',
+  })[0]
+
+  it('the 62: failures dominate the chip and the equation reconciles', () => {
+    const e = mk({})
+    expect(e.problems).toBe(52)
+    expect(entryChip(e)).toEqual({ label: '52 failed', tone: 'red' })
+    expect(deliverySummary(e)).toBe('8 delivered · 52 failed · 2 skipped')
+    expect(e.deliveredCount + e.failedCount + e.skippedCount + e.sharedCount + e.pendingCount).toBe(62)
+  })
+
+  it("Moe's screenshot recounted: delivered + skipped is calm, not problems", () => {
+    const e = mk({ recipient_count: 3, emailed_count: 1, failed_count: 0, skipped_count: 2 })
+    expect(e.problems).toBe(0)
+    expect(entryChip(e)).toEqual({ label: '2 skipped', tone: 'grey' })
+    expect(isProblemStatus('skipped_no_email')).toBe(false)
+    expect(isProblemStatus('failed')).toBe(true)
+  })
+
+  it('green only when everyone delivered; one failure is amber', () => {
+    expect(entryChip(mk({ recipient_count: 6, emailed_count: 6, failed_count: 0, skipped_count: 0 })))
+      .toEqual({ label: 'Delivered', tone: 'green' })
+    expect(entryChip(mk({ recipient_count: 12, emailed_count: 10, failed_count: 1, skipped_count: 1 })))
+      .toEqual({ label: '1 failed', tone: 'amber' })
+  })
+
+  it('pending is derived so buckets always sum to recipients', () => {
+    const e = mk({ recipient_count: 10, emailed_count: 6, failed_count: 1, skipped_count: 1 })
+    expect(e.pendingCount).toBe(2)
+    expect(entryChip(e).label).toBe('1 failed')
+  })
+
+  it('WhatsApp broadcasts count shared, never delivered', () => {
+    const e = mk({ channel: 'whatsapp', recipient_count: 5, emailed_count: 0, failed_count: 0, skipped_count: 1 })
+    expect(e.sharedCount).toBe(4)
+    expect(e.deliveredCount).toBe(0)
+    expect(entryChip(e)).toEqual({ label: '1 skipped', tone: 'grey' })
+    expect(deliverySummary(e)).toContain('4 shared on WhatsApp')
+  })
+
+  it('recipient rows give exact counts and reasons when loaded', () => {
+    const rows = [
+      { broadcast_id: 'b1', status: 'sent', email: 'a@example.org' },
+      { broadcast_id: 'b1', status: 'failed', email: 'b@example.org', error: '403 domain not verified' },
+      { broadcast_id: 'b1', status: 'skipped_no_email' },
+      { broadcast_id: 'b1', status: 'skipped_no_email' },
+    ]
+    const facts = buildRecipientFactsById(rows)
+    expect(facts.get('b1').counts).toEqual({ recipients: 4, delivered: 1, failed: 1, skipped: 2, shared: 0, pending: 0 })
+    expect(facts.get('b1').skipReason).toBe('no email on file')
+    expect(facts.get('b1').failure.domain).toBe(true)
+    const e = toLogEntries({
+      broadcasts: [{
+        id: 'b1', session_id: 's1', subject: 'Reminder', channel: 'email', audience: 'everyone',
+        recipient_count: 4, emailed_count: 1, failed_count: 1, skipped_count: 2,
+        created_at: '2026-12-12T14:12:00Z',
+      }],
+      sessionsById: { s1: { title: 'Horse racing' } },
+      recipientFactsById: facts,
+      orgName: 'Solidarity Sports',
+    })[0]
+    expect(deliverySummary(e)).toBe('1 delivered · 1 failed · 2 skipped — no email on file')
+  })
+
+  it('date filter windows entries', () => {
+    const list = toLogEntries({
+      broadcasts: [
+        { id: 'new', subject: 'New', channel: 'email', recipient_count: 1, emailed_count: 1, failed_count: 0, skipped_count: 0, created_at: '2026-12-12T09:00:00Z' },
+        { id: 'old', subject: 'Old', channel: 'email', recipient_count: 1, emailed_count: 1, failed_count: 0, skipped_count: 0, created_at: '2026-11-01T09:00:00Z' },
+      ],
+      orgName: 'Solidarity Sports',
+    })
+    const now = new Date('2026-12-13T00:00:00Z')
+    expect(filterEntries(list, { days: 30, now })).toHaveLength(1)
+    expect(filterEntries(list, { days: null, now })).toHaveLength(2)
+  })
+
+  it('log CSV reconciles per row', () => {
+    const csv = buildLogCsv([mk({})], { orgName: 'Solidarity Sports' })
+    const lines = csv.split('\n')
+    expect(lines[0]).toContain('Recipients,Delivered,Failed,Skipped,Shared,Still to send')
+    expect(lines[1]).toContain(',62,8,52,2,0,0')
+  })
+})
+
+describe('detail recipient filtering and resend targeting', () => {
+  it('filters by status pill and search, email only when contacts visible', () => {
+    expect(filterRecipients(RECIPIENTS, { status: 'failed' }).map(r => r.display_name)).toEqual(['Anna Failed'])
+    expect(filterRecipients(RECIPIENTS, { status: 'skipped' })).toHaveLength(2)
+    expect(filterRecipients(RECIPIENTS, { search: 'anna@example', canSeeContacts: true })).toHaveLength(1)
+    expect(filterRecipients(RECIPIENTS, { search: 'anna@example', canSeeContacts: false })).toHaveLength(0)
+    expect(filterRecipients(RECIPIENTS, { search: 'anna', canSeeContacts: false })).toHaveLength(1)
+  })
+
+  it('resend targets failed and pending only — never delivered or skipped', () => {
+    expect(resendTargets(RECIPIENTS).map(r => r.display_name).sort()).toEqual(['Anna Failed', 'Pete Pending'])
+    expect(recipientCounts(RECIPIENTS)).toEqual({ recipients: 5, delivered: 1, failed: 1, skipped: 2, shared: 0, pending: 1 })
+  })
+
+  it('dominant failure names the cause and flags domain rejections', () => {
+    const f = dominantFailure([
+      { status: 'failed', error: '403 sending domain not verified' },
+      { status: 'failed', error: '403 sending domain not verified' },
+      { status: 'failed', error: '429 too many requests' },
+      { status: 'sent' },
+    ])
+    expect(f.total).toBe(3)
+    expect(f.domain).toBe(true)
+    expect(dominantFailure([{ status: 'sent' }])).toBeNull()
   })
 })

@@ -15,12 +15,23 @@ export const RECIPIENT_STATUS_ORDER = {
   skipped_no_email: 1,
   skipped_opted_out: 2,
   pending: 3,
-  sent: 4,
   shared: 4,
+  sent: 5,
 }
 
+/**
+ * A problem is a failure and nothing else (Moe's call, 13 Dec 2026).
+ * Skipped means we never sent it -- usually no email on file -- and
+ * counting it as a problem is what put "2 Problems needing attention"
+ * over two delivered emails in his screenshot. Skipped stays visible
+ * with its reason; it just never wears the problem label.
+ */
 export function isProblemStatus(status) {
-  return status === 'failed' || status === 'skipped_no_email'
+  return status === 'failed'
+}
+
+export function isSkippedStatus(status) {
+  return status === 'skipped_no_email' || status === 'skipped_opted_out'
 }
 
 /** Problems first, then the rest; stable within a band by name. */
@@ -36,10 +47,10 @@ export function sortRecipientsProblemsFirst(recipients) {
 
 export function recipientStatusLabel(recipient, channel) {
   switch (recipient?.status) {
-    case 'sent': return 'Sent'
+    case 'sent': return 'Delivered'
     // A WhatsApp share only proves the link was opened on a staff device --
     // calling it delivered would overstate what the log knows.
-    case 'shared': return channel === 'copy' ? 'Copied' : 'WhatsApp opened'
+    case 'shared': return channel === 'copy' ? 'Copied' : 'Shared on WhatsApp'
     case 'failed': return 'Failed'
     case 'skipped_no_email': return 'No email on file'
     case 'skipped_opted_out': return 'Unsubscribed'
@@ -94,17 +105,37 @@ function csvCell(value) {
  * The recipient log as CSV. Contact details follow the viewer's permission:
  * an export must not become a side door around the masking on screen.
  */
-export function buildRecipientsCsv(recipients, { channel, canSeeContacts, nameOf }) {
-  const header = ['Name', 'Channel', 'Status', 'Sent at', 'Contact', 'Problem']
+export function buildRecipientsCsv(recipients, { channel, canSeeContacts, nameOf, orgName = '', message = '', session = '', sentAt = '' } = {}) {
+  const header = ['Organisation', 'Message', 'Session', 'Sent', 'Recipient', 'Channel', 'Status', 'Reason', 'Time', 'Contact']
   const lines = [header.join(',')]
   for (const r of sortRecipientsProblemsFirst(recipients)) {
     lines.push([
+      csvCell(orgName),
+      csvCell(message),
+      csvCell(session),
+      csvCell(sentAt),
       csvCell(nameOf ? nameOf(r) : (r.display_name || r.child_name || r.parent_name || '')),
       csvCell(channel === 'whatsapp' ? 'WhatsApp' : channel === 'copy' ? 'Copied' : 'Email'),
       csvCell(recipientStatusLabel(r, channel)),
+      csvCell(recipientProblemReason(r)),
       csvCell(r.sent_at || ''),
       csvCell(contactLine(r, canSeeContacts)),
-      csvCell(recipientProblemReason(r)),
+    ].join(','))
+  }
+  return lines.join('\n')
+}
+
+/** One row per message in the filtered log, counts reconciling per row. */
+export function buildLogCsv(entries, { orgName = '' } = {}) {
+  const header = ['Organisation', 'Message', 'Kind', 'Session or person', 'Channel', 'Sent', 'Sent by', 'Recipients', 'Delivered', 'Failed', 'Skipped', 'Shared', 'Still to send']
+  const lines = [header.join(',')]
+  for (const e of entries || []) {
+    lines.push([
+      csvCell(orgName), csvCell(e.subject), csvCell(e.kind), csvCell(e.context || ''),
+      csvCell(e.channel === 'whatsapp' ? 'WhatsApp' : e.channel === 'copy' ? 'Copied' : 'Email'),
+      csvCell(e.at || ''), csvCell(e.senderName || ''),
+      e.recipientCount || 0, e.deliveredCount || 0, e.failedCount || 0,
+      e.skippedCount || 0, e.sharedCount || 0, e.pendingCount || 0,
     ].join(','))
   }
   return lines.join('\n')
@@ -190,13 +221,139 @@ export function buildRecipientSearchIndex(recipients) {
   return index
 }
 
+/**
+ * The five buckets every recipient lands in exactly once. This is the
+ * reconciliation invariant the whole screen is built on:
+ * recipients = delivered + failed + skipped + shared + still to send,
+ * in the summary, the row line, the detail and the CSV alike.
+ */
+export function emptyCounts() {
+  return { recipients: 0, delivered: 0, failed: 0, skipped: 0, shared: 0, pending: 0 }
+}
+
+export function countsOf(entry) {
+  if (!entry) return emptyCounts()
+  return {
+    recipients: entry.recipientCount || 0,
+    delivered: entry.deliveredCount || 0,
+    failed: entry.failedCount || 0,
+    skipped: entry.skippedCount || 0,
+    shared: entry.sharedCount || 0,
+    pending: entry.pendingCount || 0,
+  }
+}
+
+export function sumCounts(entries) {
+  const total = emptyCounts()
+  for (const e of entries || []) {
+    const c = countsOf(e)
+    for (const k of Object.keys(total)) total[k] += c[k]
+  }
+  return total
+}
+
+/** Counts straight from recipient rows, for the detail sheet. */
+export function recipientCounts(recipients) {
+  const counts = emptyCounts()
+  for (const r of recipients || []) {
+    counts.recipients += 1
+    if (r.status === 'sent') counts.delivered += 1
+    else if (r.status === 'failed') counts.failed += 1
+    else if (isSkippedStatus(r.status)) counts.skipped += 1
+    else if (r.status === 'shared') counts.shared += 1
+    else counts.pending += 1
+  }
+  return counts
+}
+
+/** "4 recipients = 2 delivered + 0 failed + 2 skipped" (+ shared/pending when present). */
+export function countsEquation(counts) {
+  const parts = [
+    `${counts.delivered} delivered`,
+    `${counts.failed} failed`,
+    `${counts.skipped} skipped`,
+  ]
+  if (counts.shared) parts.push(`${counts.shared} shared`)
+  if (counts.pending) parts.push(`${counts.pending} still to send`)
+  return `${counts.recipients} ${counts.recipients === 1 ? 'recipient' : 'recipients'} = ${parts.join(' + ')}`
+}
+
+/**
+ * The commonest failure reason among rows, in plain English, plus whether
+ * it smells like a sending-domain rejection -- the one cause where a
+ * blind resend just fails again, so the confirm asks for the fix first.
+ */
+export function dominantFailure(recipients) {
+  const failed = (recipients || []).filter(r => r.status === 'failed')
+  if (!failed.length) return null
+  const byReason = new Map()
+  for (const r of failed) {
+    const reason = plainFailureReason(r.error)
+    byReason.set(reason, (byReason.get(reason) || 0) + 1)
+  }
+  const [reason, count] = [...byReason.entries()].sort((a, b) => b[1] - a[1])[0]
+  const domain = failed.some(r => /domain|dkim|spf|dmarc|not verified|unverified/i.test(String(r.error || '')))
+  const mailbox = failed.some(r => /mailbox|quota|full|550|bounce/i.test(String(r.error || '')))
+  return { reason, count, total: failed.length, domain, mailbox }
+}
+
+/** The commonest skip reason, short form for the row line. */
+export function dominantSkipReason(recipients) {
+  const skipped = (recipients || []).filter(r => isSkippedStatus(r.status))
+  if (!skipped.length) return ''
+  const noEmail = skipped.filter(r => r.status === 'skipped_no_email').length
+  if (noEmail === skipped.length) return 'no email on file'
+  if (noEmail === 0) return 'unsubscribed'
+  return noEmail >= skipped.length - noEmail ? 'mostly no email on file' : 'mostly unsubscribed'
+}
+
+/**
+ * Per-broadcast delivery facts from the recipient rows already loaded for
+ * search: exact bucket counts and the dominant reasons, so a row can say
+ * "2 skipped — no email on file" without opening the detail.
+ */
+export function buildRecipientFactsById(recipients) {
+  const byId = new Map()
+  for (const r of recipients || []) {
+    if (!r?.broadcast_id) continue
+    if (!byId.has(r.broadcast_id)) byId.set(r.broadcast_id, [])
+    byId.get(r.broadcast_id).push(r)
+  }
+  const facts = new Map()
+  for (const [id, rows] of byId) {
+    facts.set(id, {
+      counts: recipientCounts(rows),
+      failure: dominantFailure(rows),
+      skipReason: dominantSkipReason(rows),
+    })
+  }
+  return facts
+}
+
 /** One list entry per sent message, whichever table it came from. */
-export function toLogEntries({ broadcasts = [], birthdays = [], sessionsById = {}, childrenById = {}, senderNames = {}, orgName = '', primaryColor = '', recipientSearchById = null }) {
+export function toLogEntries({ broadcasts = [], birthdays = [], sessionsById = {}, childrenById = {}, senderNames = {}, orgName = '', primaryColor = '', recipientSearchById = null, recipientFactsById = null }) {
   const entries = []
   for (const b of broadcasts) {
     const session = sessionsById[b.session_id] || {}
-    const problems = (b.failed_count || 0) + (b.skipped_count || 0)
     const recipientSearch = recipientSearchById?.get(b.id) || {}
+    const facts = recipientFactsById?.get(b.id) || null
+    const channel = b.channel || 'email'
+    // Counts come from the recipient rows when they are loaded (exact,
+    // with reasons); otherwise from the broadcast row's own totals,
+    // which the server recomputes from those same rows after every send.
+    let delivered = 0, failed = 0, skipped = 0, shared = 0, pending = 0
+    const recipients = b.recipient_count || 0
+    if (facts && facts.counts.recipients === recipients && recipients > 0) {
+      ;({ delivered, failed, skipped, shared, pending } = facts.counts)
+    } else if (channel === 'email') {
+      delivered = b.emailed_count || 0
+      failed = b.failed_count || 0
+      skipped = b.skipped_count || 0
+      pending = Math.max(0, recipients - delivered - failed - skipped)
+    } else {
+      skipped = b.skipped_count || 0
+      shared = Math.max(0, recipients - skipped)
+    }
     entries.push({
       id: `broadcast:${b.id}`,
       kind: 'broadcast',
@@ -205,17 +362,23 @@ export function toLogEntries({ broadcasts = [], birthdays = [], sessionsById = {
       context: session.title || '',
       sessionTitle: session.title || '',
       sessionDate: session.session_date || '',
-      channel: b.channel || 'email',
+      channel,
       audience: b.audience || '',
       status: b.status || '',
       at: b.last_sent_at || b.sent_at || b.created_at,
       senderName: senderNames[b.sender_id] || '',
       body: b.body || '',
-      recipientCount: b.recipient_count || 0,
-      emailedCount: b.emailed_count || 0,
-      failedCount: b.failed_count || 0,
-      skippedCount: b.skipped_count || 0,
-      problems,
+      recipientCount: recipients,
+      deliveredCount: delivered,
+      emailedCount: delivered,
+      failedCount: failed,
+      skippedCount: skipped,
+      sharedCount: shared,
+      pendingCount: pending,
+      // Problems are failures only. Skipped is explained, never counted.
+      problems: failed,
+      failure: facts?.failure || null,
+      skipReason: facts?.skipReason || '',
       searchText: [b.subject, session.title, senderNames[b.sender_id]].filter(Boolean).join(' ').toLowerCase(),
       recipientNamesText: recipientSearch.names || '',
       recipientEmailsText: recipientSearch.emails || '',
@@ -225,7 +388,11 @@ export function toLogEntries({ broadcasts = [], birthdays = [], sessionsById = {
     const child = childrenById[row.child_id] || {}
     const childName = [child.first_name, child.last_name].filter(Boolean).join(' ')
     const contents = birthdayContents({ row, child, orgName, primaryColor })
-    const problem = row.status !== 'sent' && row.status !== 'shared'
+    const channel = row.channel || 'email'
+    const delivered = row.status === 'sent' ? 1 : 0
+    const shared = row.status === 'shared' ? 1 : 0
+    const pending = row.status === 'sending' || row.status === 'pending' ? 1 : 0
+    const failed = delivered || shared || pending ? 0 : 1
     entries.push({
       id: `birthday:${row.id}`,
       kind: 'birthday',
@@ -233,7 +400,7 @@ export function toLogEntries({ broadcasts = [], birthdays = [], sessionsById = {
       subject: contents.subject || `Birthday wish for ${childName || 'a young person'}`,
       context: childName,
       childName,
-      channel: row.channel || 'email',
+      channel,
       recipientKind: row.recipient || 'parent',
       status: row.status || '',
       at: row.sent_at || row.created_at,
@@ -241,10 +408,15 @@ export function toLogEntries({ broadcasts = [], birthdays = [], sessionsById = {
       body: contents.body,
       rebuilt: true,
       recipientCount: 1,
-      emailedCount: row.channel === 'email' && row.status === 'sent' ? 1 : 0,
-      failedCount: problem ? 1 : 0,
+      deliveredCount: delivered,
+      emailedCount: channel === 'email' ? delivered : 0,
+      failedCount: failed,
       skippedCount: 0,
-      problems: problem ? 1 : 0,
+      sharedCount: shared,
+      pendingCount: pending,
+      problems: failed,
+      failure: null,
+      skipReason: '',
       child,
       row,
       searchText: [contents.subject, childName, child.parent_name, row.sent_by_name].filter(Boolean).join(' ').toLowerCase(),
@@ -255,12 +427,17 @@ export function toLogEntries({ broadcasts = [], birthdays = [], sessionsById = {
   return entries.sort((a, b) => new Date(b.at) - new Date(a.at))
 }
 
-export function filterEntries(entries, { kind = 'all', status = 'all', search = '', recipientMatchIds = null, canSeeContacts = false } = {}) {
+export function filterEntries(entries, { kind = 'all', status = 'all', channel = 'all', days = null, search = '', recipientMatchIds = null, canSeeContacts = false, now = new Date() } = {}) {
   const q = String(search || '').trim().toLowerCase()
+  const cutoff = days ? new Date(now).getTime() - days * 86400000 : null
   return (entries || []).filter(entry => {
     if (kind !== 'all' && entry.kind !== kind) return false
-    if (status === 'problems' && !(entry.problems > 0)) return false
-    if (status === 'delivered' && entry.problems > 0) return false
+    if (channel !== 'all' && entry.channel !== channel) return false
+    if (cutoff !== null && new Date(entry.at).getTime() < cutoff) return false
+    if (status === 'needs_action' || status === 'problems') { if (!(entry.failedCount > 0)) return false }
+    else if (status === 'delivered') { if (!(entry.deliveredCount > 0 && entry.failedCount === 0)) return false }
+    else if (status === 'skipped') { if (!(entry.skippedCount > 0)) return false }
+    else if (status === 'shared') { if (!(entry.sharedCount > 0)) return false }
     if (!q) return true
     if (entry.searchText.includes(q)) return true
     // Recipient names come from the search index built at load time, so a
@@ -270,38 +447,98 @@ export function filterEntries(entries, { kind = 'all', status = 'all', search = 
     // viewer who only ever sees "j•••@example.org" must not be able to
     // confirm a full address by searching for it.
     if (canSeeContacts && (entry.recipientEmailsText || '').includes(q)) return true
-    // Legacy path: ids resolved by the caller. The screen now builds the
-    // index above instead, but the parameter stays harmless if passed.
     return !!(recipientMatchIds && entry.broadcastId && recipientMatchIds.has(entry.broadcastId))
   })
 }
 
-/** Header numbers for the last 30 days, from the same rows the list shows. */
-export function summariseEntries(entries, now = new Date()) {
-  const cutoff = new Date(now).getTime() - 30 * 86400000
-  const recent = (entries || []).filter(e => new Date(e.at).getTime() >= cutoff)
+/**
+ * Header numbers for a set of entries. The caller decides the window;
+ * counts are sums of the same buckets the rows show, so the summary can
+ * never disagree with the list beneath it.
+ */
+export function summariseEntries(entries) {
+  const counts = sumCounts(entries)
   return {
-    messages: recent.length,
-    emailsDelivered: recent.reduce((sum, e) => sum + (e.emailedCount || 0), 0),
-    whatsappShares: recent.filter(e => e.channel === 'whatsapp').length,
-    problems: recent.reduce((sum, e) => sum + (e.problems || 0), 0),
+    messages: (entries || []).length,
+    ...counts,
+    emailsDelivered: counts.delivered,
+    whatsappShares: counts.shared,
+    problems: counts.failed,
   }
 }
 
+/**
+ * The row's status chip. Green is reserved for "everyone got it": any
+ * failure turns the chip amber or red with the count in it, so a mass
+ * failure can never hide behind a delivered-looking row again.
+ */
+export function entryChip(entry) {
+  if (!entry) return { label: '', tone: 'grey' }
+  const { delivered, failed, skipped, shared, pending, recipients } = countsOf(entry)
+  if (failed > 0) {
+    return {
+      label: `${failed} failed`,
+      tone: failed >= delivered ? 'red' : 'amber',
+    }
+  }
+  if (pending > 0) return { label: 'Still sending', tone: 'amber' }
+  if (delivered > 0 && shared > 0) return { label: 'Both channels', tone: 'blue' }
+  if (delivered > 0 && skipped === 0) return { label: 'Delivered', tone: 'green' }
+  if (shared > 0 && skipped === 0) return { label: entry.channel === 'copy' ? 'Copied' : 'Shared', tone: 'blue' }
+  if (skipped > 0) return { label: `${skipped} skipped`, tone: 'grey' }
+  if (recipients === 0) return { label: 'No recipients', tone: 'grey' }
+  return { label: 'Sent', tone: 'grey' }
+}
+
+/** Colour-coded delivery line segments for a row: [{ text, tone }]. */
+export function deliverySegments(entry) {
+  if (!entry) return []
+  const { delivered, failed, skipped, shared, pending } = countsOf(entry)
+  const segments = []
+  if (delivered) segments.push({ text: `${delivered} delivered`, tone: 'green' })
+  if (failed) segments.push({ text: `${failed} failed`, tone: 'red' })
+  if (shared) segments.push({ text: entry.channel === 'copy' ? `${shared} copied` : `${shared} shared on WhatsApp`, tone: 'blue' })
+  if (skipped) {
+    segments.push({
+      text: `${skipped} skipped${entry.skipReason ? ` — ${entry.skipReason}` : ''}`,
+      tone: 'grey',
+    })
+  }
+  if (pending) segments.push({ text: `${pending} still to send`, tone: 'amber' })
+  if (!segments.length) segments.push({ text: 'No recipients recorded', tone: 'grey' })
+  return segments
+}
+
 export function deliverySummary(entry) {
-  if (!entry) return ''
-  if (entry.kind === 'birthday') {
-    if (entry.channel === 'whatsapp') return entry.status === 'shared' ? 'WhatsApp opened' : 'WhatsApp'
-    return entry.status === 'sent' ? 'Emailed' : 'Email'
-  }
-  if (entry.channel !== 'email') {
-    const n = entry.recipientCount || 0
-    return entry.channel === 'whatsapp' ? `WhatsApp opened · ${n} ${n === 1 ? 'person' : 'people'}` : `Copied · ${n} ${n === 1 ? 'person' : 'people'}`
-  }
-  const parts = [`${entry.emailedCount || 0} delivered`]
-  if (entry.failedCount) parts.push(`${entry.failedCount} failed`)
-  if (entry.skippedCount) parts.push(`${entry.skippedCount} skipped`)
-  const pending = Math.max(0, (entry.recipientCount || 0) - (entry.emailedCount || 0) - (entry.failedCount || 0) - (entry.skippedCount || 0))
-  if (pending) parts.push(`${pending} still to send`)
-  return parts.join(' · ')
+  return deliverySegments(entry).map(s => s.text).join(' · ')
+}
+
+/**
+ * Detail-sheet recipient filtering: status pill plus search. Email search
+ * follows the same contact-visibility rule as the list.
+ */
+export function filterRecipients(recipients, { status = 'all', search = '', canSeeContacts = false, nameOf = null } = {}) {
+  const q = String(search || '').trim().toLowerCase()
+  return sortRecipientsProblemsFirst(recipients || []).filter(r => {
+    if (status === 'failed' && r.status !== 'failed') return false
+    if (status === 'skipped' && !isSkippedStatus(r.status)) return false
+    if (status === 'shared' && r.status !== 'shared') return false
+    if (status === 'delivered' && r.status !== 'sent') return false
+    if (status === 'pending' && r.status !== 'pending') return false
+    if (!q) return true
+    const name = nameOf ? nameOf(r) : (r.display_name || r.child_name || r.parent_name || '')
+    if (String(name).toLowerCase().includes(q)) return true
+    if ([r.parent_name, r.child_name, r.first_name].some(n => n && String(n).toLowerCase().includes(q))) return true
+    if (canSeeContacts && r.email && String(r.email).toLowerCase().includes(q)) return true
+    return false
+  })
+}
+
+/**
+ * Who a resend may touch: failed, and pending nobody has claimed (the
+ * server re-checks claims itself; this is only for naming the count in
+ * the confirm). Delivered, skipped and shared are never re-contacted.
+ */
+export function resendTargets(recipients) {
+  return (recipients || []).filter(r => r.status === 'failed' || r.status === 'pending')
 }
