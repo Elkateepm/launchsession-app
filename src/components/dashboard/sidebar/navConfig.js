@@ -83,10 +83,11 @@ export const NAV_GROUPS = [
   },
   {
     id: 'operations',
-    label: 'Operations',
-    icon: 'operations',
+    label: 'Communication',
+    icon: 'messaging',
     items: [
       { id: 'messaging', label: 'Messaging', icon: 'messaging', tab: 'messaging', moduleKey: 'messaging' },
+      { id: 'broadcast_station', label: 'Broadcast Station', icon: '📣', tab: 'broadcast_station', moduleKey: 'messaging' },
       // Read-only audit view of everything sent to families (Broadcasts and
       // birthday wishes). Same purchase as Messaging, so the same moduleKey.
       { id: 'messages_log', label: 'Messages log', icon: 'messageslog', tab: 'messages_log', moduleKey: 'messaging' },

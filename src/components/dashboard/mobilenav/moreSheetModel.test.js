@@ -22,6 +22,11 @@ const sections = (over = {}) => moreSections(ctx(over), {
 const ids = secs => secs.flatMap(s => s.items.map(i => i.id))
 
 describe('search', () => {
+  it('finds Broadcast Station by route and respects messaging permissions', () => {
+    expect(ids(searchSections(sections(), 'whatsapp').sections)).toContain('broadcast_station')
+    const restricted = sections({ moduleLevel: k => k === 'messaging' ? 'none' : 'edit' })
+    expect(ids(searchSections(restricted, 'whatsapp').sections)).not.toContain('broadcast_station')
+  })
   it('finds Fundraising by "gift aid", the words people actually type', () => {
     const { sections: found, count } = searchSections(sections(), 'gift aid')
     expect(ids(found)).toContain('fundraising')
@@ -168,7 +173,7 @@ describe('destinations preserved', () => {
       'today', 'calendar', 'projects_list', 'children', 'team', 'volunteers',
       'office', 'fundraising', 'safeguarding', 'risk_assessments',
       'medical_alerts', 'reports', 'impact_outcomes', 'messaging',
-      'messages_log', 'settings', 'branding', 'help',
+      'broadcast_station', 'messages_log', 'settings', 'branding', 'help',
     ]))
     // The accident book keeps its own row, opening the hub injuries view.
     const book = sections().flatMap(s => s.items).find(i => i.id === 'accident_book')

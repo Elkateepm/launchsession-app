@@ -29,6 +29,7 @@ import SafeguardingHub from '../safeguarding/SafeguardingHub'
 import NewsletterStudio from '../messaging/NewsletterStudio'
 import Reports from '../reports/Reports'
 import Messaging from '../messaging/Messaging'
+import BroadcastStation from '../messaging/BroadcastStation'
 import MessagesLog from '../messaging/MessagesLog'
 import Forms from '../forms/Forms'
 import ChildrenDirectory from '../children/ChildrenDirectory'
@@ -448,7 +449,7 @@ export default function Dashboard({ session, org }) {
   const TAB_ACCESS_MODULE = {
     children: 'people', planner: 'planner', projects: 'planner', projects_list: 'planner',
     calendar: 'calendar', registers: 'registers', volunteers: 'volunteers',
-    messaging: 'messaging', messages_log: 'messaging', newsletter: 'messaging', safeguarding: 'safeguarding',
+    messaging: 'messaging', broadcast_station: 'messaging', messages_log: 'messaging', newsletter: 'messaging', safeguarding: 'safeguarding',
     forms: 'forms', risk_assessments: 'risk_assessments',
     medical_alerts: 'medical_alerts', reports: 'reports', impact_outcomes: 'impact_outcomes',
     fundraising: 'fundraising', payments: 'payments', resource_booking: 'resource_booking',
@@ -923,8 +924,8 @@ export default function Dashboard({ session, org }) {
   const canLogInjury = ['owner', 'admin', 'manager', 'staff'].includes(userProfile?.role)
   const canMessageFamilies = canSendBroadcast({
     role: userProfile?.role,
-    hasMessagingModule: hasModule('messaging'),
-    messagingLevel: accessLevels?.messaging || 'edit',
+    hasMessagingModule: hasModule('messaging') && !planEnded,
+    messagingLevel: moduleLevel('messaging'),
   })
 
   // Create → Take a register: straight into the register on now; Registers
@@ -1435,7 +1436,7 @@ export default function Dashboard({ session, org }) {
                   registers: hasModule('registers') && moduleLevel('registers') !== 'none' && !hiddenItems.includes('registers'),
                   registerEdit: hasModule('registers') && moduleLevel('registers') === 'edit' && !hiddenItems.includes('registers'),
                   broadcasts: hasModule('messaging') && moduleLevel('messaging') !== 'none' && !hiddenItems.includes('messaging'),
-                  broadcastsSend: hasModule('messaging') && moduleLevel('messaging') === 'edit' && !hiddenItems.includes('messaging'),
+                  broadcastsSend: canMessageFamilies && !hiddenItems.includes('messaging'),
                   hr: canUsePeopleHR && !hiddenItems.includes('hr'),
                   forms: visibleOfficeTabs.some(t => t.tab === 'forms'),
                   office: visibleOfficeTabs.length > 0,
@@ -1475,6 +1476,9 @@ export default function Dashboard({ session, org }) {
           {effectiveTab === 'registers'  && (hasModule('registers')  ? <Registers key={registersKey} org={org} session={session} onNavigate={handleSetTab} autoOpenAdd={autoOpenAddChild} canOpenRegister={tabLevel === 'edit'} /> : <LockedModule moduleKey="registers"  label="Registers"  icon="📋" onNavigate={handleSetTab} onTrial={onTrial} />)}
           {effectiveTab === 'volunteers' && (hasModule('volunteers') ? <Volunteers org={org} session={session} autoOpenInvite={autoOpenInviteVolunteer} addToSession={volunteerSessionTarget} />                   : <LockedModule moduleKey="volunteers" label="Volunteers" icon="❤️" onNavigate={handleSetTab} onTrial={onTrial} />)}
           {effectiveTab === 'messaging'  && (hasModule('messaging')  ? <Messaging org={org} session={session} initialThreadId={initialThreadId} readOnly={tabLevel === 'view'} />                   : <LockedModule moduleKey="messaging"  label="Messaging"  icon="💬" onNavigate={handleSetTab} onTrial={onTrial} />)}
+          {effectiveTab === 'broadcast_station' && (hasModule('messaging')
+            ? <BroadcastStation key={`${org.id}:${session.user.id}`} org={org} canSend={canMessageFamilies && tabLevel === 'edit'} canSeeSessions={searchSeesSessions} onLog={hiddenItems.includes('messages_log') ? null : () => handleSetTab('messages_log')} />
+            : <LockedModule moduleKey="messaging" label="Broadcast Station" icon="📣" onNavigate={handleSetTab} onTrial={onTrial} />)}
           {effectiveTab === 'messages_log' && (hasModule('messaging') ? <MessagesLog org={org} session={session} userProfile={userProfile} /> : <LockedModule moduleKey="messaging" label="Messages log" icon="💬" onNavigate={handleSetTab} onTrial={onTrial} />)}
           {/* Newsletter is rendered inside Office below. */}
 
@@ -1540,7 +1544,7 @@ export default function Dashboard({ session, org }) {
           )}
 
           {/* ── CATCH-ALL ── */}
-          {!['home','help','planner','calendar','events_trips','children','medical_alerts','team','templates','settings','branding','registers','volunteers','messaging','messages_log','newsletter','safeguarding','forms','risk_assessments','reports','impact_outcomes','fundraising','hr','payments','resource_booking','mentoring','parent_portal','projects','projects_list','today','office','policies','__no_access'].includes(effectiveTab)
+          {!['home','help','planner','calendar','events_trips','children','medical_alerts','team','templates','settings','branding','registers','volunteers','messaging','broadcast_station','messages_log','newsletter','safeguarding','forms','risk_assessments','reports','impact_outcomes','fundraising','hr','payments','resource_booking','mentoring','parent_portal','projects','projects_list','today','office','policies','__no_access'].includes(effectiveTab)
             // Every Office tab renders inside Office above; missing one here put
             // "This module is being built" under Policies (3 Dec 2026).
             && !officeTabKeys.includes(effectiveTab) && (
@@ -1623,7 +1627,7 @@ export default function Dashboard({ session, org }) {
             } : undefined}
           />
         )}
-        {broadcastSession && (
+        {broadcastSession && canMessageFamilies && (
           <BroadcastSheet
             key={broadcastSession.id}
             org={org}

@@ -265,3 +265,15 @@ describe('Fundraising navigation', () => {
     expect(money.items.map(i => i.id)).toEqual(['fundraising'])
   })
 })
+
+test('Communication keeps saved group state and gates Broadcast Station with Messaging', () => {
+  const group = NAV_GROUPS.find(g => g.id === groupContainingTab('broadcast_station'))
+  expect(group.label).toBe('Communication')
+  expect(group.id).toBe('operations')
+  expect(group.items.map(i => i.id)).toEqual(['messaging', 'broadcast_station', 'messages_log'])
+  const station = group.items.find(i => i.id === 'broadcast_station')
+  expect(isItemVisible(station, ctx())).toBe(true)
+  expect(isItemVisible(station, ctx(['broadcast_station']))).toBe(false)
+  expect(isItemVisible(station, { ...ctx(), hasModule: name => name !== 'messaging' })).toBe(false)
+  expect(isItemVisible(station, { ...ctx(), moduleLevel: name => name === 'messaging' ? 'none' : 'edit' })).toBe(false)
+})

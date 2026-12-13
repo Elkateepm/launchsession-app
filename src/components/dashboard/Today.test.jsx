@@ -5,7 +5,7 @@ import useTodayData from './useTodayData'
 import { supabase } from '../../lib/supabase'
 
 jest.mock('./useTodayData')
-jest.mock('../../lib/supabase', () => ({ supabase: { from: jest.fn() } }))
+jest.mock('../../lib/supabase', () => ({ supabase: { from: jest.fn(), rpc: jest.fn(), auth: { getUser: jest.fn() } } }))
 jest.mock('../../context/OrgContext', () => ({ useTerms: () => ({ people: 'players', People: 'Players', session: 'training session', sessions: 'training sessions', Session: 'Training Session', Sessions: 'Training' }), useOrg: () => ({ org: { show_orbit: true } }) }))
 
 const org = { id: 'org-1', name: 'Community Club', branding_enabled: true, logo_url: '/club-logo.png', primary_color: '#FFE300' }
@@ -108,4 +108,31 @@ test('unavailable data does not look like an empty week or an all-clear', () => 
 test('denied shortcuts stay hidden', () => {
   render(<Today org={org} access={{ schedule: true, calendar: true }} />)
   expect(screen.queryByRole('button', { name: /Plan a|Open Office/ })).not.toBeInTheDocument()
+})
+
+test('Send with Broadcast opens the edited family draft in place and never navigates or sends', async () => {
+  const onNavigate = jest.fn()
+  supabase.auth.getUser.mockResolvedValue({ data: {} })
+  supabase.rpc.mockResolvedValue({ data: [], error: null })
+  useTodayData.mockReturnValue({ data: { ...baseData, sessions: [saturday] }, loading: false, refresh })
+  render(<Today org={org} userProfile={{ role: 'admin' }} access={access} onNavigate={onNavigate} />)
+  fireEvent.click(screen.getByRole('tab', { name: /Message families/ }))
+  fireEvent.change(screen.getByLabelText('Your message'), { target: { value: 'Bring indoor shoes' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Send with Broadcast' }))
+  const modal = within(screen.getByRole('dialog', { name: 'Broadcast Station' }))
+  await modal.findByText(/No eligible email addresses/)
+  expect(modal.getByLabelText('Message')).toHaveValue('Bring indoor shoes')
+  expect(modal.getByRole('radio', { name: /Expected families/ })).toHaveAttribute('aria-checked', 'true')
+  expect(supabase.rpc).toHaveBeenCalledWith('resolve_session_broadcast_audience', expect.objectContaining({ p_session_id: saturday.id }))
+  expect(onNavigate).not.toHaveBeenCalled()
+  fireEvent.click(modal.getByRole('button', { name: /Close panel/ }))
+  expect(screen.getByLabelText('Your message')).toHaveValue('Bring indoor shoes')
+})
+
+test('read-only messaging keeps the family draft available without a send action', () => {
+  useTodayData.mockReturnValue({ data: { ...baseData, sessions: [saturday] }, loading: false, refresh })
+  render(<Today org={org} userProfile={{ role: 'admin' }} access={{ ...access, broadcastsSend: false }} />)
+  fireEvent.click(screen.getByRole('tab', { name: /Message families/ }))
+  expect(screen.queryByRole('button', { name: 'Send with Broadcast' })).toBeNull()
+  expect(screen.getByRole('button', { name: 'Copy message' })).toBeTruthy()
 })

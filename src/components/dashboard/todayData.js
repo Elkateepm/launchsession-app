@@ -2,7 +2,7 @@ import { supabase } from '../../lib/supabase'
 import { londonDayOffset, todayInLondon } from '../../lib/today'
 import { isCancelled } from './todayModel'
 
-const SESSION_COLUMNS = 'id,title,session_date,end_date,start_time,end_time,location,session_type,status,cancelled_at,opened_at,closed_at,description,max_capacity,colour,lead_staff_id,min_staff,venue_confirmation_required,prep_ticks,plan'
+const SESSION_COLUMNS = 'id,title,session_date,end_date,start_time,end_time,location,session_type,allow_walk_ins,status,cancelled_at,opened_at,closed_at,description,max_capacity,colour,lead_staff_id,min_staff,venue_confirmation_required,prep_ticks,plan'
 const safely = query => Promise.resolve(query).catch(() => ({ error: true }))
 
 // The hub covers seven days, so attendance, staffing and broadcasts load
