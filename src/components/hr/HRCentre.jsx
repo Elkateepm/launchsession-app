@@ -780,7 +780,7 @@ const ROLE_HELP = {
   volunteer: 'Uses the volunteer portal: their sessions, messages and hours.',
 }
 
-export function InviteStaffModal({ org, primary, onClose, onSent, inviterRole = 'admin', title = 'Invite staff' }) {
+export function InviteStaffModal({ org, primary, onClose, onSent, inviterRole = 'admin', title = 'Invite staff', initialMode = 'email' }) {
   const isMobile = useIsMobile()
   const fieldId = useId()
   const roles = INVITABLE[inviterRole] || []
@@ -797,8 +797,8 @@ export function InviteStaffModal({ org, primary, onClose, onSent, inviterRole = 
   const [sent, setSent] = useState(false)
   // Email someone, or share the join link / QR code. Only the roles that can
   // approve a request get the second; anyone else's link would go nowhere.
-  const [mode, setMode] = useState('email')
   const linkAllowed = canManageTeam(inviterRole)
+  const [mode, setMode] = useState(linkAllowed && initialMode === 'link' ? 'link' : 'email')
 
   // 44px fields, and 16px text on a phone so iOS does not zoom into them.
   const input = {
@@ -887,7 +887,7 @@ export function InviteStaffModal({ org, primary, onClose, onSent, inviterRole = 
                 ))}
               </div>
             )}
-            {mode === 'link' ? (
+            {linkAllowed && mode === 'link' ? (
               <>
                 <JoinLinkPanel org={org} primary={primary || 'var(--org-primary, #1B9AAA)'} />
                 <button onClick={busy ? undefined : onClose} style={{

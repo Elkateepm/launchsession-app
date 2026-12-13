@@ -72,3 +72,14 @@ test('the chosen access goes with the invite', async () => {
   // Sensitive information is never in a preset: an admin opens it afterwards.
   expect(body.access.safeguarding).toBeUndefined()
 })
+
+test('a join-link shortcut opens the QR panel only for authorised roles', async () => {
+  const { supabase } = require('../../lib/supabase')
+  supabase.from.mockReturnValue({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null }) }) }) })
+  const { unmount } = render(<InviteStaffModal org={org} inviterRole="manager" initialMode="link" />)
+  expect(await screen.findByRole('button', { name: 'Create a join link' })).toBeEnabled()
+  unmount()
+  render(<InviteStaffModal org={org} inviterRole="staff" initialMode="link" />)
+  expect(screen.queryByRole('button', { name: 'Create a join link' })).toBeNull()
+  expect(screen.getByLabelText('EMAIL')).toBeInTheDocument()
+})
