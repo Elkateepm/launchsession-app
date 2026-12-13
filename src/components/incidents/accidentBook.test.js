@@ -2,6 +2,7 @@ import {
   personName, matchesSearch, filterAccidentRows, sortAccidentRows,
   isThisWeek, accidentStats, londonDateString, accidentCsvFilename,
   formatLondonDateTime, csvEscape, buildAccidentCsv, ACCIDENT_CSV_COLUMNS,
+  fetchAllAccidentRows, ACCIDENT_PAGE_SIZE,
 } from './accidentBook'
 
 const ada = {
@@ -211,5 +212,123 @@ describe('CSV export', () => {
 
   it('exports just the header when nothing is showing', () => {
     expect(buildAccidentCsv([])).toBe(ACCIDENT_CSV_COLUMNS.join(','))
+  })
+})
+
+describe('loading the whole book (pagination)', () => {
+  const makeRows = (n) => Array.from({ length: n }, (_, i) => ({ id: `r${i}` }))
+  const pager = (all, calls) => (from, to) => {
+    if (calls) calls.push([from, to])
+    return Promise.resolve({ data: all.slice(from, to + 1), error: null, count: all.length })
+  }
+
+  it('pages past the old 300 cap and past one full page', async () => {
+    const all = makeRows(1201)
+    const calls = []
+    const loaded = await fetchAllAccidentRows(pager(all, calls))
+    expect(loaded).toHaveLength(1201)
+    expect(loaded[1200].id).toBe('r1200')
+    expect(calls).toEqual([[0, 499], [500, 999], [1000, 1499]])
+    expect(ACCIDENT_PAGE_SIZE).toBe(500)
+  })
+
+  it('handles a book that is an exact multiple of the page size', async () => {
+    const all = makeRows(1000)
+    const calls = []
+    const loaded = await fetchAllAccidentRows(pager(all, calls))
+    expect(loaded).toHaveLength(1000)
+    // The third, empty page is what proves there is nothing more.
+    expect(calls).toEqual([[0, 499], [500, 999], [1000, 1499]])
+  })
+
+  it('loads an empty book in one page', async () => {
+    await expect(fetchAllAccidentRows(pager([]))).resolves.toEqual([])
+  })
+
+  it('fails rather than returning a partial book when a later page errors', async () => {
+    const all = makeRows(700)
+    const fetchPage = (from, to) => (from === 0
+      ? Promise.resolve({ data: all.slice(from, to + 1), error: null, count: all.length })
+      : Promise.resolve({ data: null, error: new Error('connection dropped'), count: null }))
+    await expect(fetchAllAccidentRows(fetchPage)).rejects.toThrow('connection dropped')
+  })
+
+  it('retries once when the count disagrees with the pages, then succeeds', async () => {
+    const all = makeRows(10)
+    let attempt = 0
+    const fetchPage = (from, to) => {
+      if (from === 0) attempt += 1
+      // First attempt: the book changed mid-load, so the count is ahead of
+      // the rows the pages can produce.
+      const count = attempt === 1 ? 11 : all.length
+      return Promise.resolve({ data: all.slice(from, to + 1), error: null, count })
+    }
+    const loaded = await fetchAllAccidentRows(fetchPage, 5)
+    expect(loaded).toHaveLength(10)
+    expect(attempt).toBe(2)
+  })
+
+  it('fails outright when the count still disagrees after the retry', async () => {
+    // A server row cap below the page size looks like this: short pages,
+    // but the exact count says entries are missing. Never subset silently.
+    const all = makeRows(10)
+    const fetchPage = (from, to) => Promise.resolve({
+      data: all.slice(from, Math.min(to + 1, from + 3)), error: null, count: 351,
+    })
+    await expect(fetchAllAccidentRows(fetchPage)).rejects.toThrow(/full accident book could not be loaded/i)
+  })
+
+  it('drops a row repeated across a page boundary instead of counting it twice', async () => {
+    const pages = [
+      [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }, { id: 'e' }],
+      [{ id: 'e' }, { id: 'f' }, { id: 'g' }, { id: 'h' }],
+    ]
+    let call = 0
+    const fetchPage = () => {
+      const data = pages[call] || []
+      call += 1
+      return Promise.resolve({ data, error: null, count: 8 })
+    }
+    const loaded = await fetchAllAccidentRows(fetchPage, 5)
+    expect(loaded.map(r => r.id)).toEqual(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'])
+  })
+})
+
+describe('a book larger than the old 300 cap', () => {
+  // 351 entries, newest first as loaded; only the oldest is unfinished and
+  // only the oldest carries the search needle. Under the old limit(300)
+  // every assertion below silently lost it.
+  const book = Array.from({ length: 351 }, (_, i) => ({
+    id: `b${i}`,
+    occurred_at: new Date(Date.UTC(2026, 7, 31) - i * 864e5).toISOString(),
+    created_at: new Date(Date.UTC(2026, 7, 31) - i * 864e5).toISOString(),
+    what_happened: i === 350 ? 'Oldest entry, the needle.' : `Entry ${i}.`,
+    sent_to_hospital: i === 350,
+    parent_notified: i !== 350,
+    follow_up_needed: false,
+    child: { first_name: `Person${i}`, last_name: 'Test' },
+    session: null,
+  }))
+
+  it('searches the oldest entry', () => {
+    expect(filterAccidentRows(book, 'all', 'needle').map(r => r.id)).toEqual(['b350'])
+    expect(filterAccidentRows(book, 'parent-not-informed', 'person350').map(r => r.id)).toEqual(['b350'])
+  })
+
+  it('counts every entry in the stats and filters', () => {
+    expect(accidentStats(book, new Date('2026-08-31T12:00:00Z')).total).toBe(351)
+    expect(accidentStats(book, new Date('2026-08-31T12:00:00Z')).parentNotInformed).toBe(1)
+    expect(filterAccidentRows(book, 'all', '')).toHaveLength(351)
+    expect(filterAccidentRows(book, 'outstanding', '').map(r => r.id)).toEqual(['b350'])
+    expect(filterAccidentRows(book, 'hospital', '').map(r => r.id)).toEqual(['b350'])
+  })
+
+  it('exports every entry to CSV, oldest included', () => {
+    const csv = buildAccidentCsv(sortAccidentRows(filterAccidentRows(book, 'all', '')))
+    const lines = csv.split('\r\n')
+    expect(lines).toHaveLength(352) // header + 351 entries
+    expect(csv).toContain('Person0 Test')
+    expect(csv).toContain('Person350 Test')
+    expect(csv).toContain('Oldest entry, the needle.')
   })
 })

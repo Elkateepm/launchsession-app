@@ -6,6 +6,7 @@ import Icon from '../../lib/icons'
 import {
   personName, filterAccidentRows, sortAccidentRows,
   accidentStats, buildAccidentCsv, accidentCsvFilename,
+  fetchAllAccidentRows, ACCIDENT_RENDER_BATCH,
 } from './accidentBook'
 
 // ─── ACCIDENT BOOK ───────────────────────────────────────────
@@ -24,6 +25,13 @@ import {
 // organisation, anyone else sees only the ones they logged. This screen does no
 // filtering of its own and must not start: a list that looks complete but is
 // quietly filtered in the client is worse than one that is obviously partial.
+//
+// The whole book is loaded, in ranged pages (fetchAllAccidentRows): it used
+// to stop at the newest 300, so search, the stats and the "Everything" CSV
+// silently subset any organisation past 300 entries. Rendering is batched
+// (ACCIDENT_RENDER_BATCH at a time, with a plain "showing X of Y" line) so
+// a long book stays usable on a phone, but that batch is display only --
+// search, counts and export always cover every loaded entry.
 
 const NOTIFY_METHODS = ['In person at collection', 'Phone call', 'Text message', 'Email']
 
@@ -45,16 +53,27 @@ export default function InjuryLog({ org, session, isAdmin }) {
   const [openId, setOpenId] = useState(null)
   const [busyId, setBusyId] = useState(null)
   const [notifyFor, setNotifyFor] = useState(null)
+  const [visibleCount, setVisibleCount] = useState(ACCIDENT_RENDER_BATCH)
 
   const load = useCallback(async () => {
     setLoading(true); setError('')
-    const { data, error: err } = await supabase
-      .from('child_injuries')
-      .select('*, child:children(first_name, last_name, group_name), session:sessions(title, session_date)')
-      .order('occurred_at', { ascending: false })
-      .limit(300)
-    if (err) setError(err.message)
-    setRows(data || [])
+    try {
+      // Every entry RLS allows, page by page, with the exact count checked
+      // against the rows collected. The id tiebreak keeps the page
+      // boundaries stable when entries share a timestamp.
+      const data = await fetchAllAccidentRows((from, to) => supabase
+        .from('child_injuries')
+        .select('*, child:children(first_name, last_name, group_name), session:sessions(title, session_date)', { count: 'exact' })
+        .order('occurred_at', { ascending: false })
+        .order('id', { ascending: true })
+        .range(from, to))
+      setRows(data)
+    } catch (err) {
+      // Nothing partial is shown or exported: a book that looks complete
+      // but is missing its oldest entries is the failure this fixes.
+      setRows([])
+      setError(`${err?.message || 'Something went wrong.'} No partial list is shown — try again in a moment.`)
+    }
     setLoading(false)
   }, [])
 
@@ -77,11 +96,17 @@ export default function InjuryLog({ org, session, isAdmin }) {
     () => sortAccidentRows(filterAccidentRows(rows, filter, search)),
     [filter, rows, search])
 
+  // Display batching only: `shown` (search, counts, CSV) is always the
+  // full matching set; `visible` is the slice currently rendered.
+  const visible = shown.slice(0, visibleCount)
+  useEffect(() => { setVisibleCount(ACCIDENT_RENDER_BATCH) }, [filter, search])
+
   // Admin-only, because only an admin is looking at the whole book: anyone
   // else's rows are just their own entries, and a file called
   // "accident-book-…" that quietly held a subset would mislead whoever it
-  // was handed to. Exports what is currently filtered and searched, so the
-  // count on the button is the count in the file.
+  // was handed to. Exports what is currently filtered and searched -- the
+  // full matching set, not just the rendered batch -- so the count on the
+  // button is the count in the file.
   // There is no audit trail for exports yet -- no generic audit helper
   // exists in the app to write one to.
   const exportCsv = () => {
@@ -224,7 +249,7 @@ export default function InjuryLog({ org, session, isAdmin }) {
       )}
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        {shown.map(r => {
+        {visible.map(r => {
           const name = personName(r, `Unknown ${terms.person}`)
           const isOpen = openId === r.id
           const editable = canEdit(r)
@@ -321,6 +346,31 @@ export default function InjuryLog({ org, session, isAdmin }) {
           )
         })}
       </div>
+
+      {shown.length > ACCIDENT_RENDER_BATCH && (
+        <div style={{ textAlign: 'center', marginTop: 14 }}>
+          <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-faint)', lineHeight: 1.5, marginBottom: 10 }}>
+            {visible.length < shown.length
+              ? `Showing ${visible.length} of ${shown.length} matching entries. `
+              : `Showing all ${shown.length} matching entries. `}
+            Search, the counts above and CSV export cover the full book you can see
+            ({rows.length} {rows.length === 1 ? 'entry' : 'entries'}), not just this screen.
+          </div>
+          {visible.length < shown.length && (
+            <button
+              onClick={() => setVisibleCount(c => c + ACCIDENT_RENDER_BATCH)}
+              style={{
+                minHeight: 44, padding: '0 18px', borderRadius: 10, cursor: 'pointer',
+                fontFamily: 'inherit', border: '1.5px solid var(--border)',
+                background: 'var(--surface)', color: 'var(--text)',
+                fontSize: 13, fontWeight: 800,
+              }}
+            >
+              {`Show more entries (${shown.length - visible.length} more)`}
+            </button>
+          )}
+        </div>
+      )}
     </div>
   )
 }
