@@ -15,7 +15,7 @@
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="twitter:title" content="Pricing & Packages | LaunchSession" />
 <meta name="twitter:description" content="Simple plans for youth and community organisations of every size." />
-<meta name="theme-color" content="#131733" />
+<meta name="theme-color" content="#06091A" />
 <link rel="icon" href="/logo.png" />
 <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
 <link rel="apple-touch-icon" sizes="152x152" href="/apple-touch-icon-152.png" />
@@ -27,8 +27,8 @@
 @font-face{font-family:"Plus Jakarta Sans";src:url("/assets/fonts/plus-jakarta-latin.woff2") format("woff2");font-style:normal;font-weight:200 800;font-display:swap}
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
 :root{
-  --navy:#131733;
-  --navy2:#1b1e41;
+  --navy:#06091A;
+  --navy2:#0B0F27;
   --navy3:#111630;
   --blue:#3B82F6;
   --teal:#1B9AAA;
@@ -57,11 +57,11 @@ html,body{width:100%;min-height:100%;min-height:100dvh;margin:0;padding:0;oversc
 img{max-width:100%}
 
 /* ── NAV ──────────────────────────────────────────────────── */
-.nav-wrap{position:fixed;top:calc(var(--promo-h, 0px) + 16px);left:50%;transform:translateX(-50%);z-index:100;width:calc(100% - 40px);max-width:1160px;transition:top 0.2s}
-nav{display:flex;align-items:center;justify-content:space-between;padding:0 20px;height:64px;background:rgba(6,9,26,0.8);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);border:1px solid var(--border2);border-radius:18px;box-shadow:0 8px 32px rgba(0,0,0,0.4)}
+.nav-wrap{position:fixed;top:calc(var(--promo-h, 0px) + 16px);left:50%;transform:translateX(-50%);z-index:100;width:calc(100% - 40px);max-width:1200px;transition:top 0.2s}
+nav{display:flex;align-items:center;justify-content:space-between;padding:0 20px;height:68px;background:linear-gradient(#070d21ef,#070d21ef) padding-box,linear-gradient(120deg,#3b82f670,#8b5cf670,#2dd4bf70) border-box;backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);border:1px solid transparent;border-radius:18px;box-shadow:0 8px 32px rgba(0,0,0,0.4)}
 .logo{display:flex;align-items:center;gap:12px}
 .logo img{width:40px;height:40px;object-fit:contain}
-.logo-name{font-size:20px;font-weight:900;letter-spacing:-0.5px}
+.logo-name{font-size:21px;font-weight:800;letter-spacing:-.045em}
 .logo-name span{color:#60A5FA}
 .nav-links{display:flex;gap:4px}
 .nav-links a{font-size:13px;font-weight:600;color:var(--text2);padding:7px 13px;border-radius:9px;transition:all 0.2s}
@@ -547,9 +547,6 @@ footer{padding:48px 5% 32px;border-top:1px solid var(--border);background:var(--
   .trust-bar{gap:20px}
   .section-heading{font-size:30px}
 }
-@media(max-width:480px){
-  .logo-name{display:none}
-}
 @media(max-width:600px){
   section{padding:52px 5%}
   .hero-title{font-size:36px !important;letter-spacing:-1.5px;line-height:1.15}
@@ -573,10 +570,12 @@ footer{padding:48px 5% 32px;border-top:1px solid var(--border);background:var(--
   .footer-bottom{flex-direction:column;text-align:center;gap:8px}
   /* Nav */
   .nav-wrap{top:calc(var(--promo-h, 0px) + 10px);width:calc(100% - 24px)}
-  .logo-name{font-size:15px}
-  nav{padding:0 14px}
-  .btn-signin{padding:8px 8px;font-size:12px}
-  .btn-start{padding:9px 12px;font-size:12px}
+  .logo{gap:7px}
+  .logo-name{font-size:20px}
+  .logo img{width:36px;height:36px}
+  nav{padding:0 12px;height:60px;border-radius:15px}
+  .btn-signin{padding:8px 11px;border:1px solid #ffffff26;background:#ffffff09;color:white;font-weight:700}
+  .btn-start{display:none}
   /* Hero CTA buttons */
   .btn-hero-cta,.btn-hero-ghost{padding:14px 20px;font-size:15px}
   /* Trust bar */
@@ -655,8 +654,11 @@ a, button, .faq-q, .step-card, .feature-card, .pricing-card {
   .hero-sub { font-size: 14.5px }
   .section-heading { font-size: 23px }
   .trust-orgs { gap: 8px 14px }
-  .logo img { width: 30px; height: 30px }
-  .btn-start { padding: 8px 10px; font-size: 11.5px }
+  .nav-wrap { width:calc(100% - 16px) }
+  nav { padding-inline:8px }
+  .logo img { width:32px; height:32px }
+  .logo-name { font-size:17px }
+  .btn-signin { font-size:12px; padding-inline:7px }
 }
 </style>
 <style>
@@ -744,14 +746,14 @@ a, button, .faq-q, .step-card, .feature-card, .pricing-card {
 @media(max-width:460px){.plan-price{font-size:38px}}
 .pk-size-card{display:flex;flex-direction:column}
 .pk-size-rec{margin-top:auto}
-.pk-compare .pk-cat-row td{background:#312c62;color:#e0dbff;padding:13px 18px}
+.pk-compare .pk-cat-row td{background:#142347;color:#bedaff;padding:13px 18px}
 .pk-compare td:not(:first-child){font-size:14px}
-.pk-title span{background:linear-gradient(100deg,#a3c7ff,#bba8ff 55%,#77e2cf);background-clip:text;-webkit-background-clip:text}
-.btn-start,.btn-hero-cta,.popular-badge,.plan-btn-fill{background:#583bd4}
+.pk-title span{background:linear-gradient(135deg,#60a5fa,#a78bfa 50%,#34d399);background-clip:text;-webkit-background-clip:text}
+.btn-start,.btn-hero-cta,.popular-badge,.plan-btn-fill{background:linear-gradient(135deg,#2265d8,#5149d8)}
 .btn-start,.btn-signin,.hamburger,.plan-btn{min-height:44px}
 .hamburger{min-width:44px;justify-content:center;align-items:center}
 #plans>div>div:has(#billingSwitch){flex-wrap:wrap}
-@media (max-width:370px){.nav-right{gap:4px}.btn-start{display:none}.save-badge{width:fit-content}}
+@media (max-width:370px){.nav-right{gap:4px}.save-badge{width:fit-content}}
 </style>
 
 </head>
