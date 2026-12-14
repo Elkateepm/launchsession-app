@@ -5,6 +5,8 @@ import {
   GENDERS, ETHNICITY_GROUPS, RELIGIONS, LANGUAGES, YEAR_GROUPS, ANSWERS, CIRCUMSTANCES, yearGroupFor, tidyPostcode,
 } from '../../lib/youngPersonFields'
 import { inviteSessionId, inviteIsSelf, sessionWhen } from '../registers/inviteLinks'
+import { audiencePalette } from '../shared/signupQr'
+import { privacyUrl } from '../../lib/privacyLink'
 
 const ORG_SLUG = window.location.pathname.split('/register-child/')[1]?.split('/').filter(Boolean)[0]
 
@@ -56,23 +58,28 @@ const blankChild = () => ({
   allergies: '', medical_notes: '', has_asthma: false, has_diabetes: false,
   takes_medication: false, medication_details: '', has_epipen: false,
   has_behaviour_plan: false, behaviour_plan_notes: '',
-  travel_consent: false, consent_photo: false, consent_trip: false,
-  consent_medical: false, consent_data_sharing: false,
+  travel_consent: false, consent_photo_internal: false, consent_photo_public: false,
+  consent_trip: false, consent_medical: false, consent_data_sharing: false,
+  authorised_collectors: '',
   notes: '',
 })
 
 const CONSENTS = [
   ['travel_consent', 'This child can travel home independently'],
-  ['consent_photo', 'I consent to photos being taken for the organisation\'s use'],
+  ['consent_photo_internal', 'I consent to photos being taken for the organisation\'s own use (displays, reports and records)'],
+  ['consent_photo_public', 'I consent to photos being used publicly (website, social media and publicity)'],
   ['consent_trip', 'I consent to this child taking part in off-site trips'],
   ['consent_medical', 'I consent to staff administering basic first aid / emergency medical treatment if needed'],
   ['consent_data_sharing', 'I consent to my data being shared with relevant partner organisations where necessary'],
 ]
 
+export const RELATIONSHIPS = ['Mother', 'Father', 'Carer', 'Guardian', 'Other']
+
 // The 18-and-over version (&self=1): the same consents, said by the person
 // about themselves. Travelling home alone is not asked of an adult.
 const SELF_CONSENTS = [
-  ['consent_photo', 'I consent to photos of me being taken for the organisation\'s use'],
+  ['consent_photo_internal', 'I consent to photos of me being taken for the organisation\'s own use (displays, reports and records)'],
+  ['consent_photo_public', 'I consent to photos of me being used publicly (website, social media and publicity)'],
   ['consent_trip', 'I consent to taking part in off-site trips'],
   ['consent_medical', 'I consent to staff giving me basic first aid / emergency medical treatment if needed'],
   ['consent_data_sharing', 'I consent to my data being shared with relevant partner organisations where necessary'],
@@ -99,7 +106,7 @@ const MEDICAL_FLAGS = [
 // parent can reasonably allow photographs of one child and not another, and
 // consent has to be given per person rather than inherited from a sibling.
 // Nothing here is ever pre-ticked from a previous child for the same reason.
-function ChildCard({ child, index, total, primary, open, today, onToggle, onChange, onRemove, self = false }) {
+function ChildCard({ child, index, total, primary, open, today, onToggle, onChange, onRemove, self = false, adultSignupUrl = null }) {
   const set = (k, v) => onChange({ ...child, [k]: v })
   const suggestedYear = yearGroupFor(child.date_of_birth, today)
   const setDob = v => {
@@ -141,7 +148,17 @@ function ChildCard({ child, index, total, primary, open, today, onToggle, onChan
           <div style={{ ...sectionTitle, marginTop: 14, fontSize: 13 }}>About them</div>
           <Field><label style={label}>First name *</label><input style={inp} value={child.first_name} onChange={e => set('first_name', e.target.value)} /></Field>
           <Field><label style={label}>Last name</label><input style={inp} value={child.last_name} onChange={e => set('last_name', e.target.value)} /></Field>
-          <Field><label style={label}>Date of birth</label><input type="date" max={today} style={inp} value={child.date_of_birth} onChange={e => setDob(e.target.value)} /></Field>
+          <Field>
+            <label style={label}>Date of birth</label>
+            <input type="date" max={today} style={inp} value={child.date_of_birth} onChange={e => setDob(e.target.value)} />
+            {adultSignupUrl && (ageOn(child.date_of_birth, today) ?? 0) >= 18 && (
+              <div style={{ fontSize: 12, color: 'var(--text2)', marginTop: 6, lineHeight: 1.45 }}>
+                This date of birth is 18 or over. If they are registering themselves, they should use the{' '}
+                <a href={adultSignupUrl} style={{ color: 'var(--org-ink)', fontWeight: 800 }}>adult participant form (18+)</a>{' '}
+                instead — no parent or carer details needed.
+              </div>
+            )}
+          </Field>
           <Field><label style={label}>School or college</label><input style={inp} value={child.school} onChange={e => set('school', e.target.value)} /></Field>
           <Field>
             <label style={label}>School year</label>
@@ -208,10 +225,28 @@ function ChildCard({ child, index, total, primary, open, today, onToggle, onChan
               <input type="checkbox" checked={child[k]} onChange={e => set(k, e.target.checked)} style={{ marginTop: 2 }} /> {l}
             </label>
           ))}
+          {!self && (
+            <Field>
+              <label style={label}>Who else may collect this child? (optional)</label>
+              <input style={inp} value={child.authorised_collectors} onChange={e => set('authorised_collectors', e.target.value)} placeholder="e.g. Grandmother, Jane Lee" />
+              <div style={{ fontSize: 11.5, color: 'var(--text3)', marginTop: 4 }}>Names of people you allow to collect them from sessions, other than you.</div>
+            </Field>
+          )}
           <Field><label style={label}>Anything else we should know about {they}?</label><textarea style={{ ...inp, minHeight: 60, resize: 'vertical' }} value={child.notes} onChange={e => set('notes', e.target.value)} /></Field>
         </div>
       )}
     </div>
+  )
+}
+
+// News and events, kept apart from the messages the organisation needs to
+// send about sessions. Never pre-ticked.
+function MarketingTick({ family, setF, org }) {
+  return (
+    <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, fontSize: 13.5, color: 'var(--text2)', marginTop: 6, cursor: 'pointer', lineHeight: 1.4, minHeight: 44 }}>
+      <input type="checkbox" checked={family.marketing_consent} onChange={e => setF('marketing_consent', e.target.checked)} style={{ marginTop: 2 }} />
+      <span>Keep me updated with news and events from {org.name} (optional — this is separate from messages about sessions)</span>
+    </label>
   )
 }
 
@@ -233,8 +268,10 @@ export default function PublicChildRegistration({ slug: slugProp, onRegisterAnot
 
   // Shared across every child on this form.
   const [family, setFamily] = useState({
-    parent_name: '', parent_phone: '', parent_email: '', address: '', postcode: '',
+    parent_name: '', parent_relationship: '', parent_relationship_other: '',
+    parent_phone: '', parent_email: '', address: '', postcode: '',
     emergency_contact_name: '', emergency_contact_phone: '',
+    marketing_consent: false,
   })
   const setF = (k, v) => setFamily(f => ({ ...f, [k]: v }))
 
@@ -246,7 +283,7 @@ export default function PublicChildRegistration({ slug: slugProp, onRegisterAnot
   useEffect(() => {
     if (!slug) { setOrg(null); return }
     // Public-safe view -- no auth context here (parent registration form).
-    supabase.from('organisations_public').select('id, name, slug, logo_url, primary_color, secondary_color')
+    supabase.from('organisations_public').select('id, name, slug, logo_url, primary_color, secondary_color, privacy_url')
       .eq('slug', slug).maybeSingle().then(({ data }) => setOrg(data || null))
   }, [slug])
 
@@ -282,9 +319,16 @@ export default function PublicChildRegistration({ slug: slugProp, onRegisterAnot
   const myAge = ageOn(me.date_of_birth, today)
   const tooYoung = self && myAge !== null && myAge < 18
 
+  const emergencyOk = family.emergency_contact_name.trim().length > 0 && family.emergency_contact_phone.trim().length > 0
+  const postcodeOk = /^[A-Za-z]{1,2}\d[A-Za-z\d]?\s*\d[A-Za-z]{2}$/.test(family.postcode.trim())
+    || family.postcode.trim().toUpperCase() === 'GIR 0AA'
+  const addressOk = family.address.trim().length > 0 && postcodeOk
+  const relationship = family.parent_relationship === 'Other'
+    ? family.parent_relationship_other.trim()
+    : family.parent_relationship
   const canContinue = () => {
-    if (step === 1 && self) return me.first_name.trim().length > 0 && myAge !== null && myAge >= 18 && !!(family.parent_phone.trim() || family.parent_email.trim())
-    if (step === 1) return family.parent_name.trim().length > 0 && (family.parent_phone.trim() || family.parent_email.trim())
+    if (step === 1 && self) return me.first_name.trim().length > 0 && myAge !== null && myAge >= 18 && !!(family.parent_phone.trim() || family.parent_email.trim()) && emergencyOk && addressOk
+    if (step === 1) return family.parent_name.trim().length > 0 && relationship.length > 0 && (family.parent_phone.trim() || family.parent_email.trim()) && emergencyOk && addressOk
     if (step === 2) return namedChildren.length > 0 && namedChildren.length === children.length
     return true
   }
@@ -306,6 +350,8 @@ export default function PublicChildRegistration({ slug: slugProp, onRegisterAnot
       // parent's contact details.
       p_children: children.map(({ key, ...rest }) => ({
         ...rest,
+        parent_relationship: self ? '' : relationship,
+        marketing_consent: family.marketing_consent,
         ...(self ? { self_registered: true, travel_consent: true, year_group: '' } : {}),
         address: family.address.trim(),
         postcode: family.postcode ? tidyPostcode(family.postcode) || '' : '',
@@ -371,12 +417,43 @@ export default function PublicChildRegistration({ slug: slugProp, onRegisterAnot
     )
   }
 
+  // The audience colour matches the QR sheet and poster for this form:
+  // sky blue for a young person, violet for an adult participant.
+  const audience = audiencePalette(self ? 'adult' : 'child')
+  const switchLink = { color: '#fff', fontSize: 13, fontWeight: 700, textDecoration: 'underline', textUnderlineOffset: 3, display: 'inline-block', padding: '4px 6px' }
+
   return (
     <div style={{ minHeight: '100dvh', background: 'var(--surface2)', fontFamily: 'system-ui, sans-serif' }}>
-      <div style={{ background: `linear-gradient(135deg, ${primary} 0%, ${secondary} 100%)`, padding: '28px 20px', color: '#fff', textAlign: 'center' }}>
+      <div style={{ background: `linear-gradient(135deg, ${primary} 0%, ${secondary} 100%)`, padding: '28px 20px', color: '#fff', textAlign: 'center', borderBottom: `6px solid ${audience.base}` }}>
         {org.logo_url && <img src={org.logo_url} alt="" style={{ width: 52, height: 52, borderRadius: 14, objectFit: 'contain', background: 'var(--logo-backdrop)', padding: 6, boxSizing: 'border-box', marginBottom: 10 }} />}
         <div style={{ fontSize: 20, fontWeight: 900 }}>{org.name}</div>
-        <div style={{ fontSize: 13.5, opacity: 0.85, marginTop: 2 }}>{self ? 'Sign up · 18 or over' : 'Register a young person'}</div>
+        <div style={{ fontSize: 13.5, opacity: 0.85, marginTop: 2 }}>{self ? 'Adult participant sign-up · 18 or over' : 'Register a young person'}</div>
+        {/* Say plainly who this form is for — someone who scanned the wrong
+            QR code at a busy session should know within a second, and have
+            the other form one tap away. */}
+        <div style={{ display: 'inline-block', marginTop: 12, padding: '8px 14px', borderRadius: 99, background: audience.base, color: audience.onBase, border: `1px solid ${audience.dark}`, fontSize: 13, fontWeight: 800 }}>
+          {self ? "You're signing up as an adult participant (18+)" : "You're signing up as a parent or carer registering a young person"}
+        </div>
+        {/* Every form links to the other two, so scanning the wrong code
+            at a busy session is one tap to put right. A phone handed over
+            in the app stays on the young-person form staff opened. */}
+        {!onRegisterAnother && (
+          <div style={{ marginTop: 8 }}>
+            {self ? (
+              <a href={`/register-child/${org.slug}`} style={switchLink}>
+                Registering a young person instead? Switch to that form →
+              </a>
+            ) : (
+              <a href={`/register-child/${org.slug}?self=1`} style={switchLink}>
+                Signing up yourself (18 or over)? Switch to the adult participant form →
+              </a>
+            )}
+            <br />
+            <a href={`/register-volunteer/${org.slug}`} style={switchLink}>
+              Want to volunteer instead? Switch to the volunteer form →
+            </a>
+          </div>
+        )}
         {forSession && (
           <div data-testid="signup-session" style={{ display: 'inline-block', marginTop: 12, padding: '8px 14px', borderRadius: 12, background: 'rgba(255,255,255,0.18)', border: '1px solid rgba(255,255,255,0.35)', fontSize: 13.5, lineHeight: 1.4 }}>
             <div style={{ fontWeight: 900 }}>Signing up for {forSession.title}</div>
@@ -400,7 +477,7 @@ export default function PublicChildRegistration({ slug: slugProp, onRegisterAnot
           <div style={section}>
             <div style={sectionTitle}>Your details</div>
             <div style={{ fontSize: 12.5, color: 'var(--text3)', marginBottom: 16, lineHeight: 1.5 }}>
-              This form is for people 18 or over signing themselves up. If you're under 18, please ask a parent or carer to fill it in for you.
+              This form is for adult participants aged 18 or over registering themselves — no parent or carer details needed. If you're under 18, please ask a parent or carer to fill in the young person form for you.
             </div>
             <Field><label htmlFor="me-first" style={label}>First name *</label><input id="me-first" style={inp} autoComplete="given-name" value={me.first_name} onChange={e => setMe('first_name', e.target.value)} /></Field>
             <Field><label htmlFor="me-last" style={label}>Last name</label><input id="me-last" style={inp} autoComplete="family-name" value={me.last_name} onChange={e => setMe('last_name', e.target.value)} /></Field>
@@ -412,13 +489,14 @@ export default function PublicChildRegistration({ slug: slugProp, onRegisterAnot
             <Field><label htmlFor="me-phone" style={label}>Mobile</label><input id="me-phone" type="tel" style={inp} autoComplete="tel" value={family.parent_phone} onChange={e => setF('parent_phone', e.target.value)} /></Field>
             <Field><label htmlFor="me-email" style={label}>Email</label><input id="me-email" type="email" style={inp} autoComplete="email" value={family.parent_email} onChange={e => setF('parent_email', e.target.value)} /></Field>
             <div style={{ fontSize: 11.5, color: 'var(--text3)', margin: '-6px 0 12px' }}>A mobile number or an email, so {org.name} can reach you.</div>
-            <Field><label style={label}>Home address</label><input style={inp} autoComplete="street-address" value={family.address} onChange={e => setF('address', e.target.value)} placeholder="House number and street" /></Field>
-            <Field><label style={label}>Postcode</label><input style={{ ...inp, textTransform: 'uppercase' }} autoComplete="postal-code" value={family.postcode} onChange={e => setF('postcode', e.target.value)} /></Field>
+            <Field><label style={label}>Home address *</label><input style={inp} autoComplete="street-address" value={family.address} onChange={e => setF('address', e.target.value)} placeholder="House number and street" /></Field>
+            <Field><label style={label}>Postcode *</label><input style={{ ...inp, textTransform: 'uppercase' }} autoComplete="postal-code" value={family.postcode} onChange={e => setF('postcode', e.target.value)} /></Field>
             <div style={{ fontSize: 12.5, color: 'var(--text3)', margin: '6px 0 10px', lineHeight: 1.5 }}>
-              <strong style={{ color: 'var(--text2)' }}>Emergency contact:</strong> who we should call if something happens to you at a session.
+              <strong style={{ color: 'var(--text2)' }}>Emergency contact *:</strong> someone we can reach in an emergency if something happens to you at a session.
             </div>
-            <Field><label style={label}>Emergency contact name</label><input style={inp} value={family.emergency_contact_name} onChange={e => setF('emergency_contact_name', e.target.value)} /></Field>
-            <Field><label style={label}>Emergency contact phone</label><input type="tel" style={inp} value={family.emergency_contact_phone} onChange={e => setF('emergency_contact_phone', e.target.value)} /></Field>
+            <Field><label style={label}>Emergency contact name *</label><input style={inp} value={family.emergency_contact_name} onChange={e => setF('emergency_contact_name', e.target.value)} /></Field>
+            <Field><label style={label}>Emergency contact phone *</label><input type="tel" style={inp} value={family.emergency_contact_phone} onChange={e => setF('emergency_contact_phone', e.target.value)} /></Field>
+            <MarketingTick family={family} setF={setF} org={org} />
           </div>
         )}
 
@@ -430,15 +508,26 @@ export default function PublicChildRegistration({ slug: slugProp, onRegisterAnot
               You only need to fill these in once, however many young people you're registering.
             </div>
             <Field><label style={label}>Parent / carer name *</label><input style={inp} value={family.parent_name} onChange={e => setF('parent_name', e.target.value)} /></Field>
+            <Field>
+              <label style={label}>Your relationship to the young person *</label>
+              <Select label="Your relationship to the young person" value={family.parent_relationship} onChange={v => setF('parent_relationship', v)}>
+                <option value="">Choose…</option>
+                {RELATIONSHIPS.map(r => <option key={r} value={r}>{r}</option>)}
+              </Select>
+            </Field>
+            {family.parent_relationship === 'Other' && (
+              <Field><label style={label}>Please say how you are related *</label><input style={inp} value={family.parent_relationship_other} onChange={e => setF('parent_relationship_other', e.target.value)} placeholder="e.g. Aunt, foster carer, social worker" /></Field>
+            )}
             <Field><label style={label}>Phone</label><input type="tel" style={inp} value={family.parent_phone} onChange={e => setF('parent_phone', e.target.value)} /></Field>
             <Field><label style={label}>Email</label><input type="email" style={inp} value={family.parent_email} onChange={e => setF('parent_email', e.target.value)} /></Field>
-            <Field><label style={label}>Home address</label><input style={inp} autoComplete="street-address" value={family.address} onChange={e => setF('address', e.target.value)} placeholder="House number and street" /></Field>
-            <Field><label style={label}>Postcode</label><input style={{ ...inp, textTransform: 'uppercase' }} autoComplete="postal-code" value={family.postcode} onChange={e => setF('postcode', e.target.value)} /></Field>
+            <Field><label style={label}>Home address *</label><input style={inp} autoComplete="street-address" value={family.address} onChange={e => setF('address', e.target.value)} placeholder="House number and street" /></Field>
+            <Field><label style={label}>Postcode *</label><input style={{ ...inp, textTransform: 'uppercase' }} autoComplete="postal-code" value={family.postcode} onChange={e => setF('postcode', e.target.value)} /></Field>
             <div style={{ fontSize: 12.5, color: 'var(--text3)', margin: '6px 0 10px', lineHeight: 1.5 }}>
-              <strong style={{ color: 'var(--text2)' }}>Emergency contact:</strong> if something happens at a session and we can't reach you, this is who we'll call next. Please choose someone other than you.
+              <strong style={{ color: 'var(--text2)' }}>Emergency contact *:</strong> someone we can reach in an emergency if something happens at a session and we can't reach you. Please choose someone other than you.
             </div>
-            <Field><label style={label}>Emergency contact name</label><input style={inp} value={family.emergency_contact_name} onChange={e => setF('emergency_contact_name', e.target.value)} /></Field>
-            <Field><label style={label}>Emergency contact phone</label><input type="tel" style={inp} value={family.emergency_contact_phone} onChange={e => setF('emergency_contact_phone', e.target.value)} /></Field>
+            <Field><label style={label}>Emergency contact name *</label><input style={inp} value={family.emergency_contact_name} onChange={e => setF('emergency_contact_name', e.target.value)} /></Field>
+            <Field><label style={label}>Emergency contact phone *</label><input type="tel" style={inp} value={family.emergency_contact_phone} onChange={e => setF('emergency_contact_phone', e.target.value)} /></Field>
+            <MarketingTick family={family} setF={setF} org={org} />
           </div>
         )}
 
@@ -473,6 +562,7 @@ export default function PublicChildRegistration({ slug: slugProp, onRegisterAnot
                   onToggle={() => setOpenKey(k => (k === c.key ? null : c.key))}
                   onChange={next => updateChild(i, next)}
                   onRemove={() => removeChild(i)}
+                  adultSignupUrl={onRegisterAnother ? null : `/register-child/${org.slug}?self=1`}
                 />
               ))}
 
@@ -501,10 +591,12 @@ export default function PublicChildRegistration({ slug: slugProp, onRegisterAnot
             <div style={{ fontSize: 11.5, fontWeight: 800, color: 'var(--text-faint)', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 8 }}>Your details</div>
             {[
               self ? ['Name', `${me.first_name} ${me.last_name}`.trim()] : ['Parent / carer', family.parent_name],
+              ...(self ? [] : [['Relationship', relationship]]),
               ...(self ? [['Date of birth', me.date_of_birth]] : []),
               ['Contact', [family.parent_phone, family.parent_email].filter(Boolean).join(' · ')],
               ['Address', [family.address.trim(), family.postcode ? tidyPostcode(family.postcode) : ''].filter(Boolean).join(', ')],
               ['Emergency contact', [family.emergency_contact_name, family.emergency_contact_phone].filter(Boolean).join(' · ')],
+              ['News and events', family.marketing_consent ? 'Yes, keep me updated' : ''],
             ].map(([k, v]) => v ? (
               <div key={k} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '7px 0', borderBottom: '1px solid var(--border-soft)', fontSize: 13 }}>
                 <span style={{ color: 'var(--text3)' }}>{k}</span><span style={{ fontWeight: 700, color: 'var(--text)', textAlign: 'right' }}>{v}</span>
@@ -522,11 +614,13 @@ export default function PublicChildRegistration({ slug: slugProp, onRegisterAnot
                   ...(self ? [] : [['School year', c.year_group]]),
                   ['About them', [c.gender, c.pronouns, c.ethnicity, c.first_language, c.religion].filter(Boolean).join(' · ')],
                   ...CIRCUMSTANCES.filter(([k]) => !self || k === 'disability').map(([k, l]) => [l, (ANSWERS.find(([a]) => a === c[k]) || [])[1]]),
+                  ...(self ? [] : [['May collect', c.authorised_collectors]]),
                   ['Allergies', c.allergies || 'None recorded'],
                   ['SEN', c.sen],
                   ['Consents given', (self ? SELF_CONSENTS : CONSENTS).filter(([k]) => c[k]).length
                     ? (self ? SELF_CONSENTS : CONSENTS).filter(([k]) => c[k]).map(([k]) => ({
-                        consent_photo: 'Photo', consent_trip: 'Trips', consent_medical: 'Medical',
+                        consent_photo_internal: 'Photos (internal)', consent_photo_public: 'Photos (public)',
+                        consent_trip: 'Trips', consent_medical: 'Medical',
                         consent_data_sharing: 'Data sharing', travel_consent: 'Independent travel',
                       })[k]).join(', ')
                     : 'None selected'],
@@ -563,7 +657,11 @@ export default function PublicChildRegistration({ slug: slugProp, onRegisterAnot
           </div>
         )}
 
-        <div style={{ textAlign: 'center', fontSize: 11, color: 'var(--text-faint)', marginTop: 16 }}><Icon name="🔒" /> Your information is sent securely and only visible to {org.name}.</div>
+        <div style={{ textAlign: 'center', fontSize: 12, color: 'var(--text3)', marginTop: 16 }}>
+          <a href={privacyUrl(org)} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--org-ink)', fontWeight: 700, display: 'inline-block', padding: '6px 8px' }}>How we use your information</a>
+        </div>
+        <div style={{ textAlign: 'center', fontSize: 11, color: 'var(--text-faint)', marginTop: 4 }}><Icon name="🔒" /> Your information is sent securely and only visible to {org.name}.</div>
+        <div style={{ textAlign: 'center', fontSize: 10.5, color: 'var(--text-faint)', marginTop: 6 }}>Powered by LaunchSession</div>
       </div>
     </div>
   )

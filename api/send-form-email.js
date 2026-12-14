@@ -2,14 +2,15 @@ import { createClient } from '@supabase/supabase-js'
 import { safeError, secretEquals } from '../src/server/apiGuards.js'
 import webpush from 'web-push'
 import { refuseIfReadOnly } from '../src/server/orgLock.js'
-import { birthdayEmail, canWishNow, cleanNote, hasParentEmail, hasParentPhone, londonToday, nextBirthday } from '../src/lib/birthdayEmail.js'
-import { birthdayAlreadyError, claimBirthdayChannel } from '../src/server/birthdayMessages.js'
+import { birthdayEmail, cleanNote, londonToday } from '../src/lib/birthdayEmail.js'
+import { birthdayAlreadyError, claimBirthdayChannel, parseBirthdayRecipient, resolveBirthdayRecipient } from '../src/server/birthdayMessages.js'
 import { handleWhatsapp } from '../src/lib/whatsappCloud.js'
 import { DEFAULT_SUPPORT_INBOX, cleanSupportMessage, supportEmail } from '../src/lib/supportMessage.js'
 import { sendPublicEnquiry } from '../src/server/publicEnquiry.js'
 import { sendDetailsChecks } from '../src/server/detailsCheckSend.js'
 import { BULK_MAX } from '../src/lib/detailsCheck.js'
 import { donationReceiptEmail, thankYouEmail, declarationRequestEmail } from '../src/lib/fundraisingEmail.js'
+import { buildNotificationUrl, isUuid } from '../src/server/notificationUrl.js'
 
 
 // Server-generated notification copy — the frontend only ever sends an
@@ -22,7 +23,7 @@ const EVENT_TEMPLATES = {
   SAFEGUARDING_ACTION_REQUIRED: { title: 'Action required', body: 'A safeguarding item requires your attention in LaunchSession.', category: 'safeguarding', priority: 'critical', url: '/?tab=safeguarding' },
   NEW_MESSAGE:                  { title: 'New message', body: 'You have a new message in LaunchSession.', category: 'messaging', priority: 'normal', url: '/?tab=messaging' },
   SESSION_STARTING_SOON:        { title: 'Session starting soon', body: "A session you're assigned to starts in 30 minutes.", category: 'sessions', priority: 'high', url: '/?tab=registers' },
-  SESSION_CANCELLED:            { title: 'Session cancelled', body: 'A session you were assigned to has been cancelled.', category: 'sessions', priority: 'high', url: '/?tab=sessions' },
+  SESSION_CANCELLED:            { title: 'Session cancelled', body: 'A session you were assigned to has been cancelled.', category: 'sessions', priority: 'high', url: '/?tab=planner' },
   REGISTER_INCOMPLETE:          { title: 'Register needs attention', body: 'A session has ended with attendance still unresolved.', category: 'registers', priority: 'high', url: '/?tab=registers' },
   REGISTER_LEFT_OPEN:          { title: 'Register still open', body: "A session ended a while ago but its register hasn't been closed yet.", category: 'registers', priority: 'high', url: '/?tab=registers' },
   VOLUNTEER_COVER_REQUIRED:     { title: 'Volunteer cover needed', body: 'A session needs more volunteer cover.', category: 'volunteers', priority: 'normal', url: '/?tab=volunteers' },
@@ -33,11 +34,12 @@ const EVENT_TEMPLATES = {
   RESOURCE_BOOKING_UPDATE:      { title: 'Resource booking update', body: 'A resource booking has been approved or changed.', category: 'resources', priority: 'low', url: '/?tab=resources' },
   REFLECTION_DUE:                { title: 'Reflection due', body: 'A session is ready for its reflection to be written up.', category: 'reflections', priority: 'low', url: '/?tab=registers' },
   INVITATION_ACCEPTED:          { title: 'Invitation accepted', body: 'Someone has accepted your invitation.', category: 'volunteers', priority: 'low', url: '/?tab=volunteers' },
-  STAFF_ADDED_TO_SESSION:       { title: 'Added to a session', body: "You've been added to a session.", category: 'sessions', priority: 'normal', url: '/?tab=sessions' },
+  STAFF_ADDED_TO_SESSION:       { title: 'Added to a session', body: "You've been added to a session.", category: 'sessions', priority: 'normal', url: '/?tab=registers' },
   SESSION_CREATED:              { title: 'New session created', body: 'A new session has been created.', category: 'sessions', priority: 'normal', url: '/?tab=registers' },
   SESSION_EDITED:                { title: 'Session updated', body: 'A session you\u2019re assigned to has been updated.', category: 'sessions', priority: 'normal', url: '/?tab=registers' },
   SECURITY_ALERT:                { title: 'Security alert', body: 'A security-related event needs your attention.', category: 'security', priority: 'critical', url: '/?tab=settings' },
   CHILD_REGISTRATION_SUBMITTED: { title: 'New registration to authorise', body: 'A parent has submitted a new registration awaiting approval.', category: 'children', priority: 'high', url: '/?tab=children&sub=requests' },
+  VOLUNTEER_APPLICATION_SUBMITTED: { title: 'New volunteer application', body: 'Someone has applied to volunteer and is awaiting review.', category: 'volunteers', priority: 'high', url: '/?tab=volunteers' },
 }
 
 
@@ -75,6 +77,10 @@ const EVENT_TEMPLATES = {
 // (a user promoted to admin/owner) — org-wide rather than session-scoped, so
 // it passes an explicit recipient_ids array to db_event_push instead of a
 // session_id.
+// VOLUNTEER_APPLICATION_SUBMITTED is raised by
+// trg_notify_volunteer_application when an application becomes visible
+// (status 'pending': straight away, or on email verification). Same shape
+// as CHILD_REGISTRATION_SUBMITTED below.
 // CHILD_REGISTRATION_SUBMITTED is raised by trg_notify_child_registration on
 // child_registration_requests (INSERT). Submitted by a parent on the public
 // registration form with no logged-in session, so — like SECURITY_ALERT —
@@ -99,7 +105,7 @@ const IMPLEMENTED_EVENTS = new Set(['TEST_NOTIFICATION', 'SAFEGUARDING_ACTION_RE
 // still can't silence these.
 const CRITICAL_EVENT_TYPES = new Set(['SAFEGUARDING_ACTION_REQUIRED', 'SECURITY_ALERT'])
 
-async function deliverSweepPush(adminClient, { org_id, event_type, category, title, body, url, priority, recipientIds }) {
+async function deliverSweepPush(adminClient, { org_id, event_type, category, title, body, url, priority, recipientIds, bellAlreadyWritten = false }) {
   const ids = [...new Set(recipientIds)].filter(Boolean)
   if (ids.length === 0) return 0
 
@@ -120,9 +126,13 @@ async function deliverSweepPush(adminClient, { org_id, event_type, category, tit
     return true
   })
 
-  await adminClient.from('notifications').insert(ids.map(id => ({
-    org_id, user_id: id, category, event_type, title, body, target_url: url, priority,
-  })))
+  // DB triggers that already wrote the bell rows (so they land even without
+  // push configured) say so, and the rows are not written twice.
+  if (!bellAlreadyWritten) {
+    await adminClient.from('notifications').insert(ids.map(id => ({
+      org_id, user_id: id, category, event_type, title, body, target_url: url, priority,
+    })))
+  }
 
   if (eligibleIds.length === 0) return 0
 
@@ -287,7 +297,7 @@ export default async function handler(req, res) {
         return res.status(500).json({ error: 'Push notifications are not configured on the server yet' })
       }
 
-      const { event_type, session_id, actor_user_id, recipient_ids, org_id: bodyOrgId, body_override } = req.body || {}
+      const { event_type, session_id, actor_user_id, recipient_ids, org_id: bodyOrgId, body_override, bell_already_written } = req.body || {}
       if (!event_type || !EVENT_TEMPLATES[event_type]) return res.status(400).json({ error: 'Unknown or missing event_type' })
 
       const adminClient = createClient(REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_SERVICE_KEY)
@@ -298,6 +308,7 @@ export default async function handler(req, res) {
 
       if (session_id) {
         // Session-scoped events: SESSION_CREATED, SESSION_EDITED, REFLECTION_DUE.
+        if (!isUuid(session_id)) return res.status(400).json({ error: 'Invalid session_id' })
         const { data: sessionRow, error: sessionErr } = await adminClient.from('sessions').select('id, org_id, title, lead_staff_id').eq('id', session_id).maybeSingle()
         if (sessionErr || !sessionRow) return res.status(404).json({ error: 'Session not found' })
         orgId = sessionRow.org_id
@@ -306,14 +317,14 @@ export default async function handler(req, res) {
           // Only the lead needs to write the reflection — not the whole team.
           recipientIds = [sessionRow.lead_staff_id].filter(Boolean)
           notifBody = `The session "${sessionRow.title}" is ready for its reflection to be written up.`
-          notifUrl = `/?tab=registers&session=${sessionRow.id}`
+          notifUrl = buildNotificationUrl(template.url, event_type, { sessionId: sessionRow.id })
         } else {
           const { data: staffRows } = await adminClient.from('session_staff').select('user_id').eq('session_id', session_id).not('user_id', 'is', null)
           // Never notify whoever just made the change about their own action.
           recipientIds = [sessionRow.lead_staff_id, ...(staffRows || []).map(r => r.user_id)].filter(id => id && id !== actor_user_id)
           const verb = event_type === 'SESSION_CREATED' ? 'created' : 'updated'
           notifBody = `"${sessionRow.title}" has been ${verb}.`
-          notifUrl = `/?tab=registers&session=${sessionRow.id}`
+          notifUrl = buildNotificationUrl(template.url, event_type, { sessionId: sessionRow.id })
         }
       } else if (bodyOrgId && Array.isArray(recipient_ids)) {
         // Org-wide events with no single session to hang off, e.g. SECURITY_ALERT.
@@ -334,6 +345,7 @@ export default async function handler(req, res) {
         url: notifUrl,
         priority: template.priority,
         recipientIds,
+        bellAlreadyWritten: bell_already_written === true,
       })
 
       return res.status(200).json({ success: true, recipients: recipientIds.length, pushes_sent: sent })
@@ -406,7 +418,7 @@ export default async function handler(req, res) {
           category: startingSoonTemplate.category,
           title: startingSoonTemplate.title,
           body: `"${session.title}" starts in 30 minutes.`,
-          url: `/?tab=registers&session=${session.id}`,
+          url: buildNotificationUrl(startingSoonTemplate.url, 'SESSION_STARTING_SOON', { sessionId: session.id }),
           priority: startingSoonTemplate.priority,
           recipientIds,
         })
@@ -475,7 +487,7 @@ export default async function handler(req, res) {
           category: openTemplate.category,
           title: openTemplate.title,
           body: `"${session.title}" ended at ${String(session.end_time).slice(0, 5)} but its register is still open.${autoCloseOrgs.has(session.org_id) ? " If nobody closes it, it will close itself overnight without changing anyone's marks." : ''}`,
-          url: `/?tab=registers&session=${session.id}`,
+          url: buildNotificationUrl(openTemplate.url, 'REGISTER_LEFT_OPEN', { sessionId: session.id }),
           priority: openTemplate.priority,
           recipientIds,
         })
@@ -607,7 +619,7 @@ export default async function handler(req, res) {
           category: vcTemplate.category,
           title: vcTemplate.title,
           body: `"${session.title}" has ${count || 0}/${session.volunteer_limit} volunteers signed up and starts soon.`,
-          url: `/?tab=registers&session=${session.id}`,
+          url: buildNotificationUrl('/?tab=registers', 'VOLUNTEER_COVER_REQUIRED', { sessionId: session.id }),
           priority: vcTemplate.priority,
           recipientIds,
         })
@@ -701,7 +713,7 @@ export default async function handler(req, res) {
     if (req.body?.type === 'details_check_yearly') {
       const providedSecret = req.headers['x-db-event-secret']
       const { DB_EVENT_SECRET, REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_SERVICE_KEY } = process.env
-      if (!DB_EVENT_SECRET || providedSecret !== DB_EVENT_SECRET) return res.status(401).json({ error: 'Unauthorized' })
+      if (!DB_EVENT_SECRET || !secretEquals(providedSecret, DB_EVENT_SECRET)) return res.status(401).json({ error: 'Unauthorized' })
       if (!REACT_APP_SUPABASE_URL || !REACT_APP_SUPABASE_SERVICE_KEY) return res.status(500).json({ error: 'Server misconfiguration' })
       const adminClient = createClient(REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_SERVICE_KEY)
       const { data: due, error: dueErr } = await adminClient.rpc('children_due_details_check', { p_limit: 150 })
@@ -952,28 +964,31 @@ export default async function handler(req, res) {
       }
 
       // The young person must belong to the caller's own organisation. The
-      // address comes from this row, never from the request.
+      // address comes from this row, never from the request: the parent or
+      // carer's, or the young person's own when a direct wish was chosen
+      // (the resolver enforces the turning-13-or-older gate).
+      const recipient = parseBirthdayRecipient(req.body.recipient)
+      if (!recipient) return res.status(400).json({ error: 'Unknown birthday recipient.' })
       const { data: child } = await adminClient.from('children')
-        .select('id, org_id, first_name, date_of_birth, parent_name, parent_email')
+        .select('id, org_id, first_name, date_of_birth, parent_name, parent_email, young_person_email')
         .eq('id', childId).eq('org_id', profile.org_id).maybeSingle()
       if (!child) return res.status(404).json({ error: 'Not found in your organisation.' })
-      if (!hasParentEmail(child)) return res.status(400).json({ error: 'There is no parent or carer email on file.' })
 
       const today = londonToday()
-      const birthday = nextBirthday(child.date_of_birth, today)
-      if (!birthday || !canWishNow(child.date_of_birth, today)) {
-        return res.status(400).json({ error: 'Birthday emails can be sent in the week of the birthday.' })
-      }
+      const resolved = resolveBirthdayRecipient(child, { recipient, channel: 'email', today })
+      if (!resolved.ok) return res.status(resolved.status).json({ error: resolved.error })
+      const birthday = resolved.birthday
 
-      // Claim the email channel first. The unique
-      // (child_id, birthday_year, channel) stops a double-tap or a second
-      // member of staff sending two emails, while leaving WhatsApp free.
+      // Claim this recipient's email channel first. The unique
+      // (child_id, birthday_year, channel, recipient) stops a double-tap or
+      // a second member of staff sending the same email twice, while
+      // leaving the other channel and recipient free.
       const claimResult = await claimBirthdayChannel(adminClient, {
-        orgId: profile.org_id, childId: child.id, birthday, channel: 'email', status: 'sending',
-        sentBy: user.id, sentByName: profile.full_name || null,
+        orgId: profile.org_id, childId: child.id, birthday, channel: 'email', recipient,
+        status: 'sending', sentBy: user.id, sentByName: profile.full_name || null,
       })
       if (claimResult.already) {
-        return res.status(409).json({ error: birthdayAlreadyError('email'), already: true, ...(claimResult.prior || {}) })
+        return res.status(409).json({ error: birthdayAlreadyError('email', recipient), already: true, ...(claimResult.prior || {}) })
       }
       if (claimResult.error) {
         console.error('send-form-email(birthday_email): claim failed', claimResult.error.message)
@@ -984,7 +999,7 @@ export default async function handler(req, res) {
       const { data: org } = await adminClient.from('organisations')
         .select('name, primary_color, logo_url, email_logo_url, branding_enabled, email_sender_name, email_footer_text, contact_email')
         .eq('id', profile.org_id).maybeSingle()
-      const email = birthdayEmail({ child, orgName: org?.name, primaryColor: org?.primary_color, senderName: profile.full_name, note, today })
+      const email = birthdayEmail({ child, orgName: org?.name, primaryColor: org?.primary_color, senderName: profile.full_name, note, today, recipient })
 
       let ok = false
       try {
@@ -993,7 +1008,7 @@ export default async function handler(req, res) {
         // a one-off message, not a mailing list.
         const { data: r, error: fnErr } = await adminClient.functions.invoke('send-volunteer-broadcast', {
           body: {
-            recipients: [{ email: String(child.parent_email).trim() }],
+            recipients: [{ email: resolved.contacts.emailAddress }],
             subject: email.subject,
             preheader: `Birthday wishes from ${org?.name || 'us'}`,
             body_html: email.html,
@@ -1021,16 +1036,17 @@ export default async function handler(req, res) {
 
       const sentAt = new Date().toISOString()
       await adminClient.from('birthday_emails').update({ status: 'sent', sent_at: sentAt }).eq('id', claim.id)
-      return res.status(200).json({ success: true, channel: 'email', status: 'sent', sent_at: sentAt, sent_by_name: profile.full_name || null })
+      return res.status(200).json({ success: true, channel: 'email', recipient, status: 'sent', sent_at: sentAt, sent_by_name: profile.full_name || null })
     }
 
     if (req.body?.type === 'birthday_whatsapp') {
       // Records that a staff member opened WhatsApp with the birthday
       // message typed. Nothing is sent from here — the wa.me link opens on
       // their phone and they press send — so the row is 'shared', the same
-      // honest state Broadcast uses, never 'sent'. The WhatsApp claim is
-      // independent of email: either channel may be used, or both, but a
-      // second member of staff cannot record the same WhatsApp twice.
+      // honest state Broadcast uses, never 'sent'. The claim is per
+      // recipient and channel: a second member of staff cannot record the
+      // same WhatsApp twice, while the other channel and recipient stay
+      // free to use.
       if (await refuseIfReadOnly(res, adminClient, profile.org_id, user.id)) return
       const childId = String(req.body.child_id || '')
       if (!/^[0-9a-f-]{36}$/i.test(childId)) return res.status(400).json({ error: 'Missing child_id' })
@@ -1049,31 +1065,33 @@ export default async function handler(req, res) {
 
       // The number is re-checked here from the child's own record, in the
       // caller's organisation — the request never carries a phone number.
+      // A direct wish reads the young person's own mobile and must pass
+      // the turning-13-or-older gate in the resolver.
+      const recipient = parseBirthdayRecipient(req.body.recipient)
+      if (!recipient) return res.status(400).json({ error: 'Unknown birthday recipient.' })
       const { data: child } = await adminClient.from('children')
-        .select('id, org_id, first_name, date_of_birth, parent_phone')
+        .select('id, org_id, first_name, date_of_birth, parent_phone, young_person_phone')
         .eq('id', childId).eq('org_id', profile.org_id).maybeSingle()
       if (!child) return res.status(404).json({ error: 'Not found in your organisation.' })
-      if (!hasParentPhone(child)) return res.status(400).json({ error: 'There is no parent or carer mobile on file for WhatsApp.' })
 
       const today = londonToday()
-      const birthday = nextBirthday(child.date_of_birth, today)
-      if (!birthday || !canWishNow(child.date_of_birth, today)) {
-        return res.status(400).json({ error: 'Birthday messages can be sent in the week of the birthday.' })
-      }
+      const resolved = resolveBirthdayRecipient(child, { recipient, channel: 'whatsapp', today })
+      if (!resolved.ok) return res.status(resolved.status).json({ error: resolved.error })
+      const birthday = resolved.birthday
 
       const sharedAt = new Date().toISOString()
       const claimResult = await claimBirthdayChannel(adminClient, {
-        orgId: profile.org_id, childId: child.id, birthday, channel: 'whatsapp', status: 'shared', sentAt: sharedAt,
-        sentBy: user.id, sentByName: profile.full_name || null,
+        orgId: profile.org_id, childId: child.id, birthday, channel: 'whatsapp', recipient,
+        status: 'shared', sentAt: sharedAt, sentBy: user.id, sentByName: profile.full_name || null,
       })
       if (claimResult.already) {
-        return res.status(409).json({ error: birthdayAlreadyError('whatsapp'), already: true, ...(claimResult.prior || {}) })
+        return res.status(409).json({ error: birthdayAlreadyError('whatsapp', recipient), already: true, ...(claimResult.prior || {}) })
       }
       if (claimResult.error) {
         console.error('send-form-email(birthday_whatsapp): claim failed', claimResult.error.message)
         return res.status(500).json({ error: 'Birthday messages are not set up yet.' })
       }
-      return res.status(200).json({ success: true, channel: 'whatsapp', status: 'shared', sent_at: sharedAt, sent_by_name: profile.full_name || null })
+      return res.status(200).json({ success: true, channel: 'whatsapp', recipient, status: 'shared', sent_at: sharedAt, sent_by_name: profile.full_name || null })
     }
 
     // ── Push notifications (shares this function to stay within the Hobby
@@ -1108,18 +1126,18 @@ export default async function handler(req, res) {
         if (requested.length === 0) return res.status(400).json({ error: 'Missing target_user_ids' })
         const { data: members } = await adminClient.from('user_profiles').select('id').eq('org_id', profile.org_id).in('id', requested)
         recipientIds = (members || []).map(m => m.id).filter(id => id !== user.id)
-        if (thread_id) notifUrl = `/?tab=messaging&thread=${thread_id}`
+        notifUrl = buildNotificationUrl(template.url, event_type, { threadId: thread_id })
       } else if (event_type === 'STAFF_ADDED_TO_SESSION') {
         const requested = Array.isArray(target_user_ids) ? target_user_ids.slice(0, 200) : []
         if (requested.length === 0) return res.status(400).json({ error: 'Missing target_user_ids' })
         // Re-filter by org — a client can't push a colleague from another org this way.
         const { data: members } = await adminClient.from('user_profiles').select('id').eq('org_id', profile.org_id).in('id', requested)
         recipientIds = (members || []).map(m => m.id)
-        if (session_id) {
+        if (isUuid(session_id)) {
           const { data: sessionRow } = await adminClient.from('sessions').select('id, title').eq('id', session_id).eq('org_id', profile.org_id).maybeSingle()
           if (sessionRow) {
             notifBody = `You've been added to "${sessionRow.title}".`
-            notifUrl = `/?tab=registers&session=${sessionRow.id}`
+            notifUrl = buildNotificationUrl(template.url, event_type, { sessionId: sessionRow.id })
           }
         }
       }

@@ -5,7 +5,7 @@ import { useTerms } from '../../context/OrgContext'
 import { correctHeadcount, countProblem, headcountTotal, headcountWords, loadHeadcount, showTally } from '../../lib/headcount'
 import { useModuleAccess } from '../../context/ModuleAccessContext'
 import { makeModuleLevel } from '../../lib/moduleAccess'
-import { AFTER_ROLES, addAfter, addPeople, afterDefaults, afterTimesProblem, available, buildRoster, childMarkable, loadOptions, loadRoster, matches, notifyVolunteersAdded, removePerson, setWalkIn, teamMarkable } from '../../lib/sessionPeople'
+import { AFTER_ROLES, addAfter, addPeople, afterDefaults, afterTimesProblem, available, buildRoster, childMarkable, loadOptions, loadRoster, matches, notifyAddedToSession, removePerson, setWalkIn, teamMarkable } from '../../lib/sessionPeople'
 
 // Who is coming to a session, from its card: a strip of three counts on the
 // card, and a sheet to see everyone and add or take people off. Storage and
@@ -295,9 +295,13 @@ export function SessionPeopleSheet({ org, session, kind: startKind = 'young', ac
     changed.current = true; setPicked(new Set())
     await refresh()
     if (after) { if (alive.current) setNote(`Recorded ${ids.length === 1 ? '1 ' + nouns[kind](1) : `${ids.length} ${nouns[kind](ids.length)}`} as there, ${times.in}–${times.out}.`) }
-    else if (kind === 'volunteers' && tell) {
-      const { emailed } = await notifyVolunteersAdded(org, session, ids)
-      if (alive.current) setNote(emailed ? `Added, and emailed ${ids.length === 1 ? 'them' : `all ${ids.length}`} with a push notice.` : 'Added. The email could not be sent, so let them know yourself.')
+    else if ((kind === 'volunteers' || kind === 'staff') && tell) {
+      // Staff get the push (and its in-app notification) only: the email is
+      // worded for volunteers. Young people are never notified from here.
+      const { emailed, pushed } = await notifyAddedToSession(org, session, ids, { volunteerEmail: kind === 'volunteers' })
+      if (alive.current) setNote(kind === 'volunteers'
+        ? (emailed ? `Added, and emailed ${ids.length === 1 ? 'them' : `all ${ids.length}`} with a push notice.` : 'Added. The email could not be sent, so let them know yourself.')
+        : (pushed ? `Added, with a push notice to ${ids.length === 1 ? 'them' : `all ${ids.length}`}.` : 'Added. The push notice could not be sent, so let them know yourself.'))
     }
     if (alive.current) setBusy(null)
   }
@@ -329,9 +333,9 @@ export function SessionPeopleSheet({ org, session, kind: startKind = 'young', ac
   const over = cap && list.length + picked.size > cap
 
   const footer = canEdit && picked.size > 0 ? <div style={{ display: 'grid', gap: 10 }}>
-    {kind === 'volunteers' && !after && <label style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 44, fontSize: 13.5, fontWeight: 700, cursor: 'pointer' }}>
+    {(kind === 'volunteers' || kind === 'staff') && !after && <label style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 44, fontSize: 13.5, fontWeight: 700, cursor: 'pointer' }}>
       <input type="checkbox" checked={tell} onChange={e => setTell(e.target.checked)} style={{ width: 20, height: 20, accentColor: 'var(--org-primary, #1B9AAA)' }} />
-      Email them and send a push notice
+      {kind === 'volunteers' ? 'Email them and send a push notice' : 'Send a push notice'}
     </label>}
     <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
     <button onClick={() => setPicked(new Set())} disabled={busy === 'add'} style={flowButton}>Clear</button>
@@ -356,7 +360,7 @@ export function SessionPeopleSheet({ org, session, kind: startKind = 'young', ac
     </div>
 
     {loadError && <p role="alert" style={{ padding: 12, borderRadius: 10, background: 'var(--danger-bg)', color: 'var(--danger-text)', fontSize: 13 }}>{loadError} <button onClick={refresh} style={{ ...flowButton, minHeight: 36, padding: '4px 10px', marginLeft: 6 }}>Retry</button></p>}
-    {note && <p role="status" style={{ padding: 12, borderRadius: 10, background: (note.startsWith('Added, and') || note.startsWith('Recorded') || note.startsWith('Headcount saved')) ? 'var(--ok-bg)' : 'var(--warn-bg)', color: (note.startsWith('Added, and') || note.startsWith('Recorded') || note.startsWith('Headcount saved')) ? 'var(--ok-text)' : 'var(--warn-text)', fontSize: 13, margin: '0 0 12px' }}>{note}</p>}
+    {note && <p role="status" style={{ padding: 12, borderRadius: 10, background: (note.startsWith('Added, and') || note.startsWith('Added, with') || note.startsWith('Recorded') || note.startsWith('Headcount saved')) ? 'var(--ok-bg)' : 'var(--warn-bg)', color: (note.startsWith('Added, and') || note.startsWith('Added, with') || note.startsWith('Recorded') || note.startsWith('Headcount saved')) ? 'var(--ok-text)' : 'var(--warn-text)', fontSize: 13, margin: '0 0 12px' }}>{note}</p>}
     {problem && <p role="alert" style={{ padding: 12, borderRadius: 10, background: 'var(--danger-bg)', color: 'var(--danger-text)', fontSize: 13, margin: '0 0 12px' }}>{problem}</p>}
 
     {after && roster && <Tally items={[

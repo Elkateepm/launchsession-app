@@ -35,7 +35,7 @@ const columns = 'minmax(210px, 1.8fr) minmax(95px, .8fr) minmax(150px, 1.2fr) mi
 // logo plate and buttons as Sessions and Registers. It was a grey header with
 // a black title and LaunchSession-blue buttons, so the page people open most
 // after Home looked like it belonged to someone else.
-export function PeopleHeader({ org, terms, stats, loading, onAdd, onInvite, onQR, onOnSite }) {
+export function PeopleHeader({ org, terms, stats, loading, onAdd, onInvite, onOnSite }) {
   const mobile = useIsMobile()
   const onHero = heroButtons(orgBrand(org), button)
   const total = loading ? '…' : stats.total
@@ -47,7 +47,6 @@ export function PeopleHeader({ org, terms, stats, loading, onAdd, onInvite, onQR
       actions={<>
         <button onClick={onAdd} style={{ ...onHero.main, flex: mobile ? '1 1 100%' : undefined }}>+ Add {terms.person}</button>
         <button onClick={onInvite} style={{ ...onHero.quiet, flex: mobile ? 1 : undefined }}><Icon name="✉️" /> {mobile ? 'Invite' : 'Invite & register'}</button>
-        <button onClick={onQR} style={onHero.quiet}><Icon name="⊞" /> QR code</button>
         {/* The banner hides its shortcuts on a phone, so there the count
             joins the actions. */}
         {mobile && <OnSiteButton count={onSite} onClick={onOnSite} />}
@@ -231,12 +230,13 @@ export function PeopleRoster({
               <div style={{ marginTop: 5 }}>{person.parent_phone || person.parent_email || 'Contact details missing'}</div>
             </div>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+              {personAge != null && personAge >= 18 && <Chip tone="green">Adult participant (18+)</Chip>}
               {alerts.map(alert => <Chip key={alert.label} tone={alert.label === 'Allergy' ? 'amber' : 'red'}>{alert.label}</Chip>)}
               {person.has_behaviour_plan && <Chip tone="amber">Support plan</Chip>}
               {person.collection_restricted && <Chip tone="red">Collection restriction</Chip>}
               {person.profile_incomplete && <Chip tone="amber">Profile incomplete</Chip>}
               {consentDue && <Chip tone="amber">Check consents</Chip>}
-              {!alerts.length && !person.has_behaviour_plan && !person.collection_restricted && !person.profile_incomplete && !consentDue && <span style={{ fontSize: 12, color: UI.muted }}>No flags recorded</span>}
+              {!(personAge != null && personAge >= 18) && !alerts.length && !person.has_behaviour_plan && !person.collection_restricted && !person.profile_incomplete && !consentDue && <span style={{ fontSize: 12, color: UI.muted }}>No flags recorded</span>}
             </div>
             <div style={{ fontSize: 11.5, color: UI.muted, lineHeight: 1.5 }}>{onSite ? <Chip tone="green">● On site</Chip> : <>{compact && 'Last activity: '}{activityDate(att)}</>}</div>
             {!compact && <span style={{ color: 'var(--org-ink)', fontSize: 18 }} aria-hidden="true">↗</span>}

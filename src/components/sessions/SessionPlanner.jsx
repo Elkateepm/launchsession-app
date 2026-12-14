@@ -579,7 +579,7 @@ function SessionDetailDrawer({ session, org, onClose, onEdit, onVolunteers, volC
           {onBroadcast && (
             <div style={{ marginBottom: 14 }}>
               <div style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--text-faint)', letterSpacing: 0.4, marginBottom: 7 }}>BROADCASTS</div>
-              <BroadcastHistory sessionId={session.id} />
+              <BroadcastHistory orgId={org.id} sessionId={session.id} />
             </div>
           )}
 
@@ -1288,12 +1288,16 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
     return () => { cancelled = true }
   }, [orgId])
 
-  const autoReflectOpenedRef = React.useRef(false)
+  // Opens the reflection a link asked for (Home, a register, Forms). It
+  // remembers which one it opened, not just that it opened one: with a yes/no
+  // flag, a second "Continue to reflection" while this page stayed open did
+  // nothing, so the reflection looked out of reach.
+  const autoReflectOpenedRef = React.useRef(null)
   useEffect(() => {
     if (!initialReflectSessionId || sessions.length === 0) return
-    if (autoReflectOpenedRef.current) return
+    if (autoReflectOpenedRef.current === initialReflectSessionId) return
     const target = sessions.find(s => s.id === initialReflectSessionId)
-    if (target) { setReflectingSession(target); autoReflectOpenedRef.current = true }
+    if (target) { setReflectingSession(target); autoReflectOpenedRef.current = initialReflectSessionId }
   }, [initialReflectSessionId, sessions])
 
   const [clock, setClock] = useState(() => new Date())

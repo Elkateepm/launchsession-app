@@ -19,7 +19,7 @@ import {
   Camera, Image as ImageIcon, Images, Laptop,
   Download, Upload, Printer, Share2,
   GraduationCap, Sprout, Dumbbell, CloudRain, CloudSun, Sun,
-  Smile, Meh, Hand, Lightbulb, Info, CircleHelp, LogOut, LogIn,
+  Smile, Meh, Hand, Lightbulb, Info, CircleHelp, LogOut, LogIn, QrCode,
 } from 'lucide-react'
 
 // One place that decides what an icon means, so a glyph is not redefined in
@@ -51,13 +51,13 @@ const ICONS = {
   insights: ChartColumn, reports: TrendingUp, impact: Sprout, fundraising: PoundSterling,
   // Operations
   operations: Wrench, payments: CreditCard, resources: CalendarDays, events: Plane,
-  messaging: MessageSquare, gallery: ImageIcon, hr: Briefcase, parents: UsersRound,
+  messaging: MessageSquare, messageslog: Scroll, gallery: ImageIcon, hr: Briefcase, parents: UsersRound,
   templates: Files, policies: BookOpen,
   // Chrome
   home: Home, today: Zap, settings: Settings, branding: Palette,
   team: UsersRound,
   add: Plus, search: Search, bell: Bell, help: CircleHelp,
-  signout: LogOut, chevron: ChevronRight,
+  signout: LogOut, chevron: ChevronRight, qr: QrCode, pin: Pin,
   // Register tools
   print: Printer, import: Upload, export: Download, fields: Puzzle,
   history: RotateCw, addChild: UserPlus, groups: Tags,

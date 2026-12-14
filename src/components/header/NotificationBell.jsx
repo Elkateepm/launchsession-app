@@ -43,7 +43,7 @@ function notifDayLabel(iso) {
 // forms, medical, resources, reflections, messaging, ...) shows up here,
 // rather than two hand-picked counts that only covered safeguarding and
 // reflections.
-export default function NotificationBell({ userId, orgId, primary, onNavigate }) {
+export default function NotificationBell({ userId, orgId, primary, onNavigate, onDeepLink }) {
   const [open, setOpen] = React.useState(false)
   const [items, setItems] = React.useState([])
   const [filter, setFilter] = React.useState('all') // 'all' | 'unread'
@@ -106,6 +106,11 @@ export default function NotificationBell({ userId, orgId, primary, onNavigate })
     }
     setOpen(false)
     if (n.target_url) {
+      // The full stored url goes through Dashboard's deep-link applier, so
+      // a bell click opens the same record a push tap would (session
+      // register, thread, requests) instead of just the tab. The parse
+      // below is only a fallback for a caller without the applier.
+      if (onDeepLink) { onDeepLink(n.target_url); return }
       try {
         const params = new URLSearchParams(n.target_url.split('?')[1] || '')
         const tab = params.get('tab')

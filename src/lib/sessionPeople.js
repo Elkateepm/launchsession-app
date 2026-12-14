@@ -165,7 +165,7 @@ export function youngTile({ count, walkIn, phase, terms }) {
   return { value: count.total, label: walkIn ? `expected + walk-ins` : `${terms.people} expected` }
 }
 
-// ─── Telling volunteers ──────────────────────────────────────────
+// ─── Telling people they have been added ────────────────────────
 
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
 
@@ -181,23 +181,38 @@ export function volunteerAddedEmail(session) {
 }
 
 /**
- * Email and push the volunteers just added, the same two messages the
- * Volunteers page sends. Best effort: the booking has already saved, so a
- * failed notice is reported back rather than undoing anything. Both
- * endpoints check the sender's role and re-filter the ids by organisation.
+ * Tell the people just added: a STAFF_ADDED_TO_SESSION push (which also
+ * writes the in-app notification) for staff and volunteers alike, plus the
+ * volunteer-worded email when `volunteerEmail` is set — staff do not get
+ * that email. Best effort: the booking has already saved, so a failed
+ * notice is reported back rather than undoing anything. Both endpoints
+ * check the sender's role and re-filter the ids by organisation, and the
+ * push endpoint applies each recipient's own notification preferences, so
+ * nobody is excluded here — adding yourself notifies you, as it does for
+ * volunteers.
  */
-export async function notifyVolunteersAdded(org, session, ids) {
-  if (!ids.length) return { sent: false }
+export async function notifyAddedToSession(org, session, ids, { volunteerEmail = false } = {}) {
+  if (!ids.length) return { sent: false, pushed: false, emailed: false }
   const { data } = await supabase.auth.getSession()
   const token = data?.session?.access_token
-  if (!token) return { sent: false }
+  if (!token) return { sent: false, pushed: false, emailed: false }
   const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body) })
     .then(r => r.ok).catch(() => false)
-  const results = await Promise.all([
-    post('/api/send-form-email', { type: 'push', event_type: 'STAFF_ADDED_TO_SESSION', target_user_ids: ids, session_id: session.id }),
+  const push = post('/api/send-form-email', { type: 'push', event_type: 'STAFF_ADDED_TO_SESSION', target_user_ids: ids, session_id: session.id })
+  if (!volunteerEmail) {
+    const pushed = await push
+    return { sent: pushed, pushed, emailed: false }
+  }
+  const [pushed, emailed] = await Promise.all([
+    push,
     post('/api/send-volunteer-broadcast', { org_id: org.id, channel: 'email', ...volunteerAddedEmail(session), audience: { volunteer_ids: ids }, audience_label: `${session.title} volunteers` }),
   ])
-  return { sent: results.some(Boolean), emailed: results[1] }
+  return { sent: pushed || emailed, pushed, emailed }
+}
+
+/** Email and push the volunteers just added, as the Volunteers page does. */
+export async function notifyVolunteersAdded(org, session, ids) {
+  return notifyAddedToSession(org, session, ids, { volunteerEmail: true })
 }
 
 // ─── Correcting after the session ────────────────────────────────

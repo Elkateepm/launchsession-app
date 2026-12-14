@@ -30,7 +30,8 @@ export const CIRCUMSTANCES = [
 ]
 
 export const CONSENTS = [
-  ['photo', 'Photos'],
+  ['photo_internal', 'Photos — internal use'],
+  ['photo_public', 'Photos — public use'],
   ['trip', 'Trips off site'],
   ['medical', 'Emergency first aid'],
   ['data_sharing', 'Sharing with partners'],

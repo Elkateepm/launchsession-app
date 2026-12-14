@@ -13,7 +13,7 @@ import QuickActionsPanel from './QuickActionsPanel';
 import LiveRegister from "../registers/LiveRegister";
 import EndSessionFlow from "../registers/EndSessionFlow";
 import OverrunRow from './OverrunRow'
-import { londonInstant, sessionEndsAt } from '../../lib/volunteerHours'
+import { isVolunteerRow, londonInstant, sessionEndsAt } from '../../lib/volunteerHours'
 import PaperRegister from "../registers/PaperRegister";
 import AddPeopleToRegister from "../registers/AddPeopleToRegister";
 import { InviteParentModal, AddChildQuickModal } from "../children/ChildrenDirectory";
@@ -35,7 +35,7 @@ import GettingStarted from './GettingStarted'
 import { DaySpine, GlanceStats, QuickJump, LearningBrief, hubHomeKeyframes, CountUp } from './HubHomeSections'
 import { RiskRow, useSessionRisk, SessionRiskChip } from '../riskassessments/SessionRiskRow'
 import { WeekStrip, NextUpCard, BirthdaysCard, ComingUpCard, ArrivalsCard, PostSessionReviewCard } from './HomeWidgets'
-import { postSessionReviewItems, countBySession } from './postSessionReview'
+import { postSessionReviewItems, countBySession, liveReviewSessions } from './postSessionReview'
 import { AUDIENCES } from '../forms/sessionFeedback'
 import QuickReviewSheet from '../forms/QuickReview'
 import ReflectionModal from '../sessions/ReflectionModal'
@@ -55,12 +55,12 @@ import NotificationBell from '../header/NotificationBell'
 import { appPages } from '../header/headerSearch'
 import { usePeopleAccess } from '../sessions/SessionPeople'
 import OrbitIcon from '../orbit/OrbitIcon'
-import HeroOrbit, { HeroOrbitSatellite } from './HeroOrbit'
 import RegisterNameSearch from './RegisterNameSearch'
 import WalkInComposer from './WalkInComposer'
 import { exactNameMatches, walkInRecord } from '../../lib/walkIn'
 import HeadcountTally from '../registers/HeadcountTally'
 import InviteSheet from '../registers/InviteSheet'
+import { SignupQrButton } from '../shared/QRShareSheet'
 import InviteSignups from '../registers/InviteSignups'
 import { weekStrip, birthdaysSoon, comingUp, weeklyArrivals, nextSession } from './homeWidgetData'
 import { monthAttendance as calcMonthAttendance, reachedThisMonth as calcReachedThisMonth } from './glanceStats'
@@ -70,7 +70,7 @@ import OverlayPortal from '../shared/OverlayPortal'
 import Icon from '../../lib/icons'
 import { carryAssessmentToSession } from '../../lib/sessionRiskAssessment'
 import { withAlpha } from '../../lib/withAlpha'
-import { todayInLondon } from '../../lib/today'
+import { londonDayOffset, todayInLondon } from '../../lib/today'
 import { countRegister, loadRegisterRows, registerStates } from '../../lib/sessionCounts'
 import { autoCloseAttention } from '../registers/autoClose'
 import { printSheetHtml } from '../../lib/paperRegister'
@@ -1218,6 +1218,9 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
           </p>
         </div>
         <div style={{ position: 'relative', flexShrink: 0, display: 'flex', gap: 8, marginLeft: isMobile ? 'auto' : 0, order: isMobile ? 2 : 0 }}>
+          {canInvite && !kioskMode && (
+            <SignupQrButton org={org} compact={isMobile} style={{ padding: '0 14px', borderRadius: 13, border: '1px solid var(--rg-line2)', background: 'var(--rg-fill2)', color: 'var(--rg-text)' }} />
+          )}
           {canInvite && (
             <button type="button" onClick={() => setShowInvite(true)} title="Invite families to sign up for this session"
               style={{ height: 44, padding: isMobile ? '0 12px' : '0 16px', borderRadius: 13, border: 'none', background: 'var(--rg-cta-bg)', color: 'var(--rg-cta-text)', fontSize: 13.5, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit', display: 'inline-flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap' }}>
@@ -1444,15 +1447,6 @@ function SessionOverflowMenu({ isClosed, isUpcoming, duplicating, cancelling, on
       </div>
     </>
   )
-}
-
-// Orbit wears his Santa hat from 1 to 26 December (London time, like every
-// other date in the app); the rest of the year he waves.
-function isChristmasSeason() {
-  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', month: 'numeric', day: 'numeric' }).formatToParts(new Date())
-  const month = Number(parts.find(p => p.type === 'month')?.value)
-  const day = Number(parts.find(p => p.type === 'day')?.value)
-  return month === 12 && day >= 1 && day <= 26
 }
 
 // The status pill at the top of the register.
@@ -2583,7 +2577,7 @@ function HubNotesPanel({ notes, childList, onClose, onAdd, onRaiseSafeguarding }
 const hubInp = { width: '100%', boxSizing: 'border-box', padding: '10px 12px', borderRadius: 9, border: '1.5px solid rgba(255,255,255,0.14)', background: 'rgba(255,255,255,0.05)', color: '#fff', fontSize: 13, outline: 'none', fontFamily: 'inherit' }
 
 
-export default function Hub({ org, session, setTab, onNavigate, userProfile, onAvatarClick }) {
+export default function Hub({ org, session, setTab, onNavigate, userProfile, onAvatarClick, onAttentionCount }) {
   // Home was the one module page still hardcoding "Young People" / "Sessions",
   // so a sports club saw Players everywhere else and Young People here.
   const terms = useTerms()
@@ -2853,13 +2847,15 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
       supabase.from("session_volunteer_requests").select("id, session_id, user_id, created_at").eq("org_id", orgId).eq("status", "requested"),
       supabase.from("user_profiles").select("id, full_name, preferred_name").eq("org_id", orgId).eq("role", "volunteer"),
     ]);
-    // Large organisations hit the API's 1,000-row cap before today's
-    // registers. Today's are always read whole, in pages, by the same loader
-    // the Sessions page uses, so the two pages count the same rows.
+    // Home also shows overnight registers and the week ahead. The org-wide
+    // attendance response can stop partway through any of those registers.
     let homeAttendance = attendanceData || []
     {
-      const day = todayInLondon()
-      const ids = (sessionData || []).filter(s => s.session_date === day && !s.cancelled_at).map(s => s.id)
+      const firstDay = londonDayOffset(-1)
+      const lastDay = londonDayOffset(7)
+      const ids = (sessionData || []).filter(s =>
+        !s.cancelled_at && s.session_date >= firstDay && s.session_date <= lastDay
+      ).map(s => s.id)
       if (ids.length) {
         const { data, error } = await loadRegisterRows(supabase, orgId, ids, '*')
         if (!error) {
@@ -3114,15 +3110,15 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
   const searchNavCtx = { hasModule, moduleLevel, isAdmin: ['owner', 'admin'].includes(userProfile?.role), isManager: ['owner', 'admin', 'manager'].includes(userProfile?.role), hiddenItems: org?.hidden_nav_items || [] }
   // Young people and sessions only for those who may open them: the box
   // must not show names the side bar would not let them reach.
-  const searchSeesPeople = moduleLevel('people') !== 'none' && !searchNavCtx.hiddenItems.includes('children')
+  const canViewPeople = moduleLevel('people') !== 'none' && !searchNavCtx.hiddenItems.includes('children')
   const searchSeesSessions = ['planner', 'calendar', 'registers'].some(k => hasModule(k) && moduleLevel(k) !== 'none' && !searchNavCtx.hiddenItems.includes(k))
   const searchPages = appPages(searchNavCtx, terms)
   const searchPagesKey = searchPages.map(p => p.id).join(',')
   const searchActionsKey = searchActions.map(a => a.key).join(',')
   const headerSearch = useMemo(() => ({
-    children: searchSeesPeople ? children : [], sessions: searchSeesSessions ? sessions : [],
+    children: canViewPeople ? children : [], sessions: searchSeesSessions ? sessions : [],
     today, terms, focus: 'home', pages: searchPages, actions: searchActions,
-  }), [children, sessions, today, terms, searchPagesKey, searchActionsKey, searchSeesPeople, searchSeesSessions]) // eslint-disable-line react-hooks/exhaustive-deps
+  }), [children, sessions, today, terms, searchPagesKey, searchActionsKey, canViewPeople, searchSeesSessions]) // eslint-disable-line react-hooks/exhaustive-deps
   const actionRuns = useRef({})
   actionRuns.current = Object.fromEntries(searchActions.map(a => [a.key, a.run]))
   const pickSearchResult = (item) => {
@@ -3141,15 +3137,14 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
 
   // Staff/volunteer names per session, for the compact live-session launcher cards' avatar stack
   const [sessionStaffList, setSessionStaffList] = useState({});
-  const todaySessionIdsKey = useMemo(() => todaySessions.map(s => s.id).sort().join(','), [todaySessions]);
   const loadSessionStaff = useCallback(async (ids) => {
     if (!ids || ids.length === 0) { setSessionStaffList({}); return; }
-    const { data } = await supabase.from('session_staff').select('session_id, user_id, volunteer_id').in('session_id', ids);
+    const { data } = await supabase.from('session_staff').select('session_id, user_id, volunteer_id, role').eq('org_id', orgId).in('session_id', ids);
     const rows = data || [];
     const personIds = Array.from(new Set(rows.map(r => r.user_id || r.volunteer_id).filter(Boolean)));
     let names = {};
     if (personIds.length > 0) {
-      const { data: profiles } = await supabase.from('user_profiles').select('id, full_name').in('id', personIds);
+      const { data: profiles } = await supabase.from('user_profiles').select('id, full_name').eq('org_id', orgId).in('id', personIds);
       (profiles || []).forEach(p => { names[p.id] = p.full_name; });
     }
     const list = {};
@@ -3157,13 +3152,13 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
       const pid = row.user_id || row.volunteer_id;
       if (!pid) return;
       if (!list[row.session_id]) list[row.session_id] = [];
-      list[row.session_id].push({ id: pid, name: names[pid] || 'Staff', type: row.volunteer_id ? 'volunteer' : 'staff' });
+      list[row.session_id].push({ id: pid, name: names[pid] || 'Staff', type: isVolunteerRow(row) ? 'volunteer' : 'staff' });
     });
     setSessionStaffList(list);
-  }, []);
+  }, [orgId]);
   useEffect(() => {
-    loadSessionStaff(todaySessionIdsKey ? todaySessionIdsKey.split(',') : []);
-  }, [todaySessionIdsKey, loadSessionStaff]);
+    loadSessionStaff(todaySessions.map(s => s.id));
+  }, [todaySessions, loadSessionStaff]);
 
 
 
@@ -3250,19 +3245,80 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
   }, [orgId, sessions]);
   const reviewBase = useMemo(() => postSessionReviewItems(sessions, { reflections, today, limit: 50 }), [sessions, reflections, today]);
   const reviewIds = reviewBase.map(i => i.session.id).join(',');
+  // This person's snoozes, so a snoozed review leaves Waiting for them
+  // alone and returns at the chosen time. Lead names ride along for the
+  // card's context chips.
+  const [reviewSnoozes, setReviewSnoozes] = useState({});
+  const [reviewLeadNames, setReviewLeadNames] = useState({});
+  const myUserId = session?.user?.id;
   useEffect(() => {
-    if (!orgId || !reviewIds || !hasModule('forms')) return undefined;
+    if (!orgId || !myUserId) return undefined;
+    let cancelled = false;
+    supabase.from('session_review_snoozes').select('session_id, snoozed_until')
+      .eq('org_id', orgId).eq('user_id', myUserId)
+      .then(({ data }) => {
+        if (!cancelled) setReviewSnoozes(Object.fromEntries((data || []).map(r => [r.session_id, r.snoozed_until])));
+      }).catch(() => {});
+    return () => { cancelled = true };
+  }, [orgId, myUserId]);
+  useEffect(() => {
+    if (!orgId || !reviewIds) return undefined;
     let cancelled = false;
     const ids = reviewIds.split(',');
+    const leadIds = [...new Set(reviewBase.map(i => i.session.lead_staff_id).filter(Boolean))];
     Promise.all([
-      supabase.from('session_forms').select('session_id').eq('org_id', orgId).in('session_id', ids),
-      supabase.from('form_submissions').select('session_id').eq('org_id', orgId).in('session_id', ids),
-    ]).then(([asked, replies]) => {
-      if (!cancelled) setReviewCounts({ asked: countBySession(asked.data), replies: countBySession(replies.data) });
+      hasModule('forms') ? supabase.from('session_forms').select('session_id').eq('org_id', orgId).in('session_id', ids) : Promise.resolve({ data: [] }),
+      hasModule('forms') ? supabase.from('form_submissions').select('session_id').eq('org_id', orgId).in('session_id', ids) : Promise.resolve({ data: [] }),
+      leadIds.length ? supabase.from('user_profiles').select('id, full_name, preferred_name').eq('org_id', orgId).in('id', leadIds) : Promise.resolve({ data: [] }),
+    ]).then(([asked, replies, leads]) => {
+      if (cancelled) return;
+      setReviewCounts({ asked: countBySession(asked.data), replies: countBySession(replies.data) });
+      const names = Object.fromEntries((leads.data || []).map(p => [p.id, (p.preferred_name || '').trim() || p.full_name]));
+      setReviewLeadNames(Object.fromEntries(reviewBase
+        .filter(i => i.session.lead_staff_id)
+        .map(i => [i.session.id, i.session.lead_staff_id === myUserId ? 'You' : names[i.session.lead_staff_id] || null])
+        .filter(([, n]) => n)));
     }).catch(() => {});
     return () => { cancelled = true };
   }, [orgId, reviewIds]); // eslint-disable-line react-hooks/exhaustive-deps
-  const reviewItems = useMemo(() => postSessionReviewItems(sessions, { reflections, today, ...reviewCounts }), [sessions, reflections, today, reviewCounts]);
+  const reviewAttendance = useMemo(() => {
+    const map = {};
+    for (const item of reviewBase) {
+      const c = countRegister(attendance.filter(a => a.session_id === item.session.id));
+      if (c.total > 0) map[item.session.id] = { attended: c.onSite + c.signedOut, total: c.total, stillIn: c.onSite };
+    }
+    return map;
+  }, [reviewBase, attendance]);
+  const reviewItems = useMemo(() => postSessionReviewItems(sessions, {
+    reflections, today, ...reviewCounts,
+    snoozes: reviewSnoozes, attendance: reviewAttendance, leadNames: reviewLeadNames,
+  }), [sessions, reflections, today, reviewCounts, reviewSnoozes, reviewAttendance, reviewLeadNames]);
+  const reviewLive = useMemo(() => liveReviewSessions(sessions), [sessions, today]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Catch-up queue: saving one reflection opens the next waiting session.
+  const [reflectQueue, setReflectQueue] = useState([]);
+  const [reflectQueueTotal, setReflectQueueTotal] = useState(0);
+  const snoozeReview = useCallback(async (s, until) => {
+    if (!orgId || !myUserId) return false;
+    const { error } = await supabase.from('session_review_snoozes')
+      .upsert({ org_id: orgId, session_id: s.id, user_id: myUserId, snoozed_until: until.toISOString(), updated_at: new Date().toISOString() }, { onConflict: 'session_id,user_id' });
+    if (error) return false;
+    setReviewSnoozes(prev => ({ ...prev, [s.id]: until.toISOString() }));
+    return true;
+  }, [orgId, myUserId]);
+  const unsnoozeReview = useCallback(async (s) => {
+    if (!orgId || !myUserId) return false;
+    const { error } = await supabase.from('session_review_snoozes')
+      .delete().eq('org_id', orgId).eq('session_id', s.id).eq('user_id', myUserId);
+    if (error) return false;
+    setReviewSnoozes(prev => { const next = { ...prev }; delete next[s.id]; return next; });
+    return true;
+  }, [orgId, myUserId]);
+  const closeOutReview = useCallback(async (s, reason) => {
+    const { data, error } = await supabase.rpc('close_session_review', { p_session: s.id, p_reason: reason });
+    if (error || data !== true) return false;
+    requestHubReload();
+    return true;
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const widgetArrivals = useMemo(() => hasModule('registers') ? weeklyArrivals(attendance, sessions, today) : [], [attendance, sessions, today]); // eslint-disable-line react-hooks/exhaustive-deps
   // Quick actions follow the day: registers that ended but were never
   // closed, sessions with nobody on them, the oldest reflection still due.
@@ -3290,7 +3346,7 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
   const canCloseRegisters = canEdit('registers') && ['admin', 'owner', 'staff'].includes(userProfile?.role)
   // After assigning staff from the quick actions, reload the staff lists so
   // the Team-on count and the session cards update without a full reload.
-  const reloadSessionStaff = () => loadSessionStaff(todaySessionIdsKey ? todaySessionIdsKey.split(',') : [])
+  const reloadSessionStaff = () => loadSessionStaff(todaySessions.map(s => s.id))
   const railQuickActions = (
     (canCloseRegisters && todaySessions.some(s => !s.closed_at)) ||
     (canEdit('planner') && todaySessions.some(s => !s.closed_at)) ||
@@ -3412,6 +3468,10 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
   const reducedMotion = usePrefersReducedMotion()
   const showReviewSection = reviewItems.length > 0 && (hasModule('forms') || hasModule('planner'))
   const showRail = railNumbers.length > 0 || railQuickActions
+  // The bottom bar badges Home with this same count, reported up so the
+  // bar and the Attention pill below can never disagree.
+  const attentionCount = attentionItems.length
+  React.useEffect(() => { onAttentionCount && onAttentionCount(attentionCount) }, [attentionCount]) // eslint-disable-line react-hooks/exhaustive-deps
   const homeSections = [
     { id: 'home-attention', label: 'Attention', badge: attentionItems.length },
     todaySessions.length > 0 && { id: 'home-today', label: 'Today' },
@@ -3512,8 +3572,6 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
               as on the Registers and Sessions banners. */}
           <div aria-hidden="true" style={{ position: 'absolute', top: -70, right: -40, width: 260, height: 260, borderRadius: '50%', background: 'radial-gradient(circle, rgba(255,255,255,0.16), transparent 70%)', pointerEvents: 'none' }} />
           <div aria-hidden="true" style={{ position: 'absolute', width: 300, height: 300, right: isMobile ? -170 : -60, top: -170, borderRadius: '50%', border: `2px solid ${withAlpha(brand.secondary, 'A6')}`, pointerEvents: 'none' }} />
-          {/* Orbit on his rocket, flying along that ring. */}
-          {!isMobile && <HeroOrbitSatellite ring={{ width: 300, height: 300, right: -60, top: -170 }} />}
           <div aria-hidden="true" style={{ position: 'absolute', width: 260, height: 260, right: isMobile ? -160 : 300, bottom: -205, borderRadius: '50%', border: `2px solid ${withAlpha(brand.accent, 'B3')}`, pointerEvents: 'none' }} />
           <HeroSeasonDecor decor={heroSeason.decor} isMobile={isMobile} />
 
@@ -3528,7 +3586,7 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
                 <span style={{ fontSize: isMobile ? 10.5 : 11.5, fontWeight: 800, letterSpacing: 1.5, textTransform: 'uppercase', color: 'rgba(255,255,255,0.88)', overflowWrap: 'anywhere' }}>{orgName}</span>
               </div>
               <h1 style={{ margin: 0, fontSize: isMobile ? 21 : 30, fontWeight: 900, lineHeight: 1.12, fontFamily: 'var(--font-display, sans-serif)', letterSpacing: '-0.4px', color: '#fff' }}>
-                {getGreeting()}, {hubUserName.split(' ')[0]} <HeroOrbit icon={isChristmasSeason() ? 'christmas' : 'waving'} size={isMobile ? 38 : 52} firstName={hubUserName.split(' ')[0]} christmas={isChristmasSeason()} />
+                {getGreeting()}, {hubUserName.split(' ')[0]}
               </h1>
               {heroPersonal && <p data-testid="hero-personal" style={{ margin: '8px 0 0', fontSize: isMobile ? 13.5 : 15, fontWeight: 700, color: '#fff', lineHeight: 1.45 }}>{heroPersonal}</p>}
               <p style={{ margin: heroPersonal ? '3px 0 0' : '7px 0 0', fontSize: isMobile ? 12 : 13, color: 'rgba(255,255,255,0.9)', lineHeight: 1.6 }}>{heroSummary}</p>
@@ -3548,19 +3606,13 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
               )}
             </div>
 
-            {/* On phones this is a 2-column grid with the register CTA spanning
-                the full width underneath, so nothing gets clipped and the most
-                important action is the widest tap target on the screen. */}
+            {/* Keep the primary register action full width on a phone. */}
             <div style={{
               display: isMobile ? 'grid' : 'flex',
               gridTemplateColumns: isMobile ? 'repeat(2, minmax(0, 1fr))' : undefined,
               width: isMobile ? '100%' : 'auto',
               gap: isMobile ? 8 : 9, flexWrap: 'wrap', flexShrink: 0,
             }}>
-              {/* Invite child / Invite volunteer removed. Both are occasional
-                  admin jobs that already live on their own screens, and sitting
-                  them beside the register competed with the one thing this
-                  header exists to get you to. */}
               {todaySessions.length === 0 && canEdit('planner') && <button onClick={() => go('planner', { autoOpenWizard: true })} style={{ ...heroGlassBtn, background: 'var(--surface)', color: 'var(--org-ink)', gridColumn: '1 / -1' }}>Plan a {terms.session} →</button>}
               {todaySessions.length > 0 && hasModule('registers') && (
                 <button onClick={() => go('registers')} style={{
@@ -3570,6 +3622,7 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
                   {todayHasLiveSession ? 'Open live register →' : "Open today's register →"}
                 </button>
               )}
+              {canViewPeople && <SignupQrButton org={org} style={{ ...heroGlassBtn, border: '1px solid rgba(255,255,255,0.32)', gridColumn: '1 / -1' }} />}
             </div>
           </div>
 
@@ -3891,7 +3944,7 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
                         <span style={{ fontSize: 11, fontWeight: 700, color: 'rgba(255,255,255,0.72)', textTransform: 'uppercase', letterSpacing: 0.4 }}>{cardStatus === 'ended' ? 'Attended' : 'Signed in'}</span>
                       </div>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                        <span style={{ fontSize: 14, fontWeight: 900, color: '#fff' }}>{cardStatus === 'upcoming' ? stats.expected : stats.absent}</span>
+                        <span style={{ fontSize: 14, fontWeight: 900, color: '#fff' }}>{cardStatus === 'upcoming' ? attendeeTotal : stats.absent}</span>
                         <span style={{ fontSize: 11, fontWeight: 700, color: 'rgba(255,255,255,0.72)', textTransform: 'uppercase', letterSpacing: 0.4 }}>{cardStatus === 'upcoming' ? 'Expected' : 'Absent'}</span>
                       </div>
                       <div style={{ flex: 1 }} />
@@ -4053,11 +4106,14 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
         </div>
         </Reveal>
         {showReviewSection && <Reveal enabled={isMobile}><div id="home-review" {...rise(1)} style={{ ...rise(1).style, minWidth: 0, ...(isMobile ? { scrollMarginTop: 80 } : null), ...(isDesktop ? { gridColumn: 1, gridRow: 3 } : null) }}>
-          <PostSessionReviewCard items={reviewItems} terms={terms} animateRing={isMobile}
+          <PostSessionReviewCard items={reviewItems} live={reviewLive} terms={terms} animateRing={isMobile}
             audiences={hasModule('forms') ? REVIEW_AUDIENCES : []}
             org={org} userId={session?.user?.id}
             onAsk={(s, audience) => go('forms', { feedbackSessionId: s.id, feedbackAudience: audience })}
-            onReflect={canEdit('planner') ? s => openReflect(s) : null}
+            onReflect={canEdit('planner') ? (s, queueIds) => { setReflectQueue(queueIds || []); setReflectQueueTotal((queueIds || []).length); openReflect(s) } : null}
+            onSnooze={canEdit('planner') ? snoozeReview : null}
+            onUnsnooze={canEdit('planner') ? unsnoozeReview : null}
+            onCloseOut={canEdit('planner') ? closeOutReview : null}
             onReport={hasModule('planner') ? s => setReportSession(s) : null}
             onQuick={hasModule('forms') ? s => setQuickReviewFor(s) : null}
             onAll={hasModule('forms') ? () => go('forms', { section: 'reviews' }) : null}
@@ -4231,6 +4287,11 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
           <QuickReviewSheet org={org} session={quickReviewFor} userId={session?.user?.id} onClose={() => setQuickReviewFor(null)}
             onOpenReviews={() => go('forms', { section: 'reviews' })} />
         )}
+        {reflectSession && reflectQueueTotal > 1 && (
+          <div role="status" style={{ position: 'fixed', top: 'max(10px, env(safe-area-inset-top))', left: '50%', transform: 'translateX(-50%)', zIndex: 101, padding: '8px 14px', borderRadius: 99, background: 'var(--org-solid, var(--org-primary))', color: 'var(--org-on-solid, #fff)', fontSize: 12.5, fontWeight: 850, boxShadow: '0 10px 28px rgba(0,0,0,.28)' }}>
+            Catch-up · {reflectQueueTotal - reflectQueue.filter(id => id !== reflectSession.id).length} of {reflectQueueTotal}
+          </div>
+        )}
         {reflectSession && (
           <ReflectionModal session={reflectSession} org={org}
             existing={(reflections || []).find(r => r.session_id === reflectSession.id) || null}
@@ -4238,7 +4299,14 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
             existingActions={reflectActions}
             teamMembers={reflectTeam}
             onClose={() => setReflectSession(null)}
-            onSaved={(next) => { const done = reflectSession; setReflectSession(null); requestHubReload(); if (next?.report) setReportSession(done) }}
+            onSaved={(next) => {
+              const done = reflectSession; setReflectSession(null); requestHubReload();
+              if (next?.report) { setReflectQueue([]); setReportSession(done); return }
+              const rest = reflectQueue.filter(id => id !== done.id);
+              setReflectQueue(rest);
+              const nextSession = rest.map(id => sessions.find(x => x.id === id)).find(Boolean);
+              if (nextSession) openReflect(nextSession);
+            }}
           />
         )}
         {reportSession && <SessionReport org={org} sessionId={reportSession.id} onClose={() => setReportSession(null)}

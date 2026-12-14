@@ -148,13 +148,13 @@ export function BroadcastLog({ result, shareText, onRetry }) {
   )
 }
 
-function HistoryRow({ b, senderName }) {
+function HistoryRow({ b, senderName, orgId }) {
   const [open, setOpen] = useState(false)
   const [recipients, setRecipients] = useState(null)
   const [counts, setCounts] = useState(null)
   const loadRecipients = () => supabase.from('session_broadcast_recipients')
     .select('person_key, display_name, first_name, child_name, parent_name, parent_phone, source, email, status, error')
-    .eq('broadcast_id', b.id)
+    .eq('org_id', orgId).eq('broadcast_id', b.id)
     .then(({ data }) => data || [])
   useEffect(() => {
     if (!open || recipients) return undefined
@@ -162,7 +162,7 @@ function HistoryRow({ b, senderName }) {
     loadRecipients().then(data => { if (!cancelled) setRecipients(data) })
     return () => { cancelled = true }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, recipients, b.id])
+  }, [open, recipients, b.id, orgId])
   const shareText = [b.subject, b.body].filter(Boolean).join('\n\n')
   const shown = counts || b
   const result = recipients && {
@@ -204,7 +204,7 @@ function HistoryRow({ b, senderName }) {
 }
 
 /** Past broadcasts for one session, newest first. */
-export default function BroadcastHistory({ sessionId }) {
+export default function BroadcastHistory({ sessionId, orgId }) {
   const [rows, setRows] = useState(null)
   const [names, setNames] = useState({})
   const [error, setError] = useState('')
@@ -212,7 +212,7 @@ export default function BroadcastHistory({ sessionId }) {
     let cancelled = false
     supabase.from('session_broadcasts')
       .select('id, sender_id, audience, subject, body, channel, status, recipient_count, emailed_count, failed_count, skipped_count, created_at')
-      .eq('session_id', sessionId)
+      .eq('org_id', orgId).eq('session_id', sessionId)
       .order('created_at', { ascending: false })
       .limit(20)
       .then(async ({ data, error: e }) => {
@@ -221,18 +221,18 @@ export default function BroadcastHistory({ sessionId }) {
         setRows(data || [])
         const ids = [...new Set((data || []).map(b => b.sender_id).filter(Boolean))]
         if (ids.length) {
-          const { data: profiles } = await supabase.from('user_profiles').select('id, full_name').in('id', ids)
+          const { data: profiles } = await supabase.from('user_profiles').select('id, full_name').eq('org_id', orgId).in('id', ids)
           if (!cancelled) setNames(Object.fromEntries((profiles || []).map(p => [p.id, p.full_name])))
         }
       })
     return () => { cancelled = true }
-  }, [sessionId])
+  }, [sessionId, orgId])
   if (rows === null) return <p style={{ margin: 0, fontSize: 13, color: 'var(--text3)' }}>Loading broadcasts…</p>
   if (error) return <p role="alert" style={{ margin: 0, fontSize: 13, color: 'var(--danger-text)' }}>{error}</p>
   if (!rows.length) return <p style={{ margin: 0, fontSize: 13, color: 'var(--text3)', lineHeight: 1.5 }}>No broadcasts yet for this session. Messages you send to everyone involved will appear here.</p>
   return (
     <div style={{ display: 'grid', gap: 8 }}>
-      {rows.map(b => <HistoryRow key={b.id} b={b} senderName={names[b.sender_id]} />)}
+      {rows.map(b => <HistoryRow key={b.id} orgId={orgId} b={b} senderName={names[b.sender_id]} />)}
     </div>
   )
 }

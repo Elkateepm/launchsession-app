@@ -55,7 +55,12 @@ test('the 18-and-over link asks the person about themselves and sends them as on
     ? { data: { id: SID, title: 'Christmas meeting', session_date: '2026-12-10' }, error: null }
     : { data: 1, error: null }))
   render(<PublicChildRegistration slug="solidarity-sports" />)
-  expect(await screen.findByText('Sign up · 18 or over')).toBeInTheDocument()
+  expect(await screen.findByText('Adult participant sign-up · 18 or over')).toBeInTheDocument()
+  expect(screen.getByText("You're signing up as an adult participant (18+)")).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: /Registering a young person instead/ })).toHaveAttribute('href', '/register-child/solidarity-sports')
+  expect(screen.getByRole('link', { name: /Want to volunteer instead/ })).toHaveAttribute('href', '/register-volunteer/solidarity-sports')
+  // Emergency contact is captured for the adult themselves.
+  expect(screen.getByText('Emergency contact name *')).toBeInTheDocument()
   expect(screen.queryByText(/Parent \/ carer/)).not.toBeInTheDocument()
   await screen.findByTestId('signup-session')
 
@@ -70,10 +75,19 @@ test('the 18-and-over link asks the person about themselves and sends them as on
   expect(next).toBeDisabled()
 
   fireEvent.change(screen.getByLabelText('Date of birth *'), { target: { value: YEARS_AGO(40) } })
+  // Emergency contact is required, even for an adult signing themselves up.
+  expect(next).toBeDisabled()
+  fireEvent.change(screen.getByText('Emergency contact name *').nextSibling, { target: { value: 'Jo Lee' } })
+  fireEvent.change(screen.getByText('Emergency contact phone *').nextSibling, { target: { value: '07700900456' } })
+  // Home address and postcode are required too.
+  expect(next).toBeDisabled()
+  fireEvent.change(screen.getByText('Home address *').nextSibling, { target: { value: '1 High Street' } })
+  fireEvent.change(screen.getByText('Postcode *').nextSibling, { target: { value: 'WD18 0EU' } })
   expect(next).toBeEnabled()
   fireEvent.click(next)
   expect(screen.getByText('A bit more about you')).toBeInTheDocument()
-  expect(screen.getByText(/I consent to photos of me/)).toBeInTheDocument()
+  expect(screen.getByText(/I consent to photos of me being taken for the organisation's own use/)).toBeInTheDocument()
+  expect(screen.getByText(/I consent to photos of me being used publicly/)).toBeInTheDocument()
   expect(screen.queryByText(/travel home independently/)).not.toBeInTheDocument()
   expect(screen.queryByText(/free school meals/i)).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: /Add another/ })).not.toBeInTheDocument()
@@ -88,4 +102,75 @@ test('the 18-and-over link asks the person about themselves and sends them as on
   expect(args.p_children).toHaveLength(1)
   expect(args.p_children[0]).toMatchObject({ first_name: 'Sam', self_registered: true, travel_consent: true })
   expect(await screen.findByText("You're signed up")).toBeInTheDocument()
+})
+
+test('the young-person form links to the adult and volunteer forms', async () => {
+  window.history.pushState({}, '', '/register-child/solidarity-sports')
+  mockRpc.mockResolvedValue({ data: null, error: null })
+  render(<PublicChildRegistration slug="solidarity-sports" />)
+  expect(await screen.findByText("You're signing up as a parent or carer registering a young person")).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: /adult participant form/ })).toHaveAttribute('href', '/register-child/solidarity-sports?self=1')
+  expect(screen.getByRole('link', { name: /Want to volunteer instead/ })).toHaveAttribute('href', '/register-volunteer/solidarity-sports')
+})
+
+test('an adult date of birth on the young-person form signposts the adult form', async () => {
+  window.history.pushState({}, '', '/register-child/solidarity-sports')
+  mockRpc.mockResolvedValue({ data: null, error: null })
+  render(<PublicChildRegistration slug="solidarity-sports" />)
+  await screen.findByText('Register a young person')
+  fireEvent.change(screen.getByText('Parent / carer name *').nextSibling, { target: { value: 'Pat Lee' } })
+  fireEvent.change(screen.getByText('Phone').nextSibling, { target: { value: '07700900123' } })
+  // Relationship and an emergency contact are required before continuing.
+  expect(screen.getByRole('button', { name: /Continue/ })).toBeDisabled()
+  fireEvent.change(screen.getByLabelText('Your relationship to the young person'), { target: { value: 'Mother' } })
+  fireEvent.change(screen.getByText('Emergency contact name *').nextSibling, { target: { value: 'Jo Lee' } })
+  fireEvent.change(screen.getByText('Emergency contact phone *').nextSibling, { target: { value: '07700900456' } })
+  fireEvent.change(screen.getByText('Home address *').nextSibling, { target: { value: '1 High Street' } })
+  fireEvent.change(screen.getByText('Postcode *').nextSibling, { target: { value: 'WD18 0EU' } })
+  fireEvent.click(screen.getByRole('button', { name: /Continue/ }))
+  fireEvent.change(screen.getByText('First name *').nextSibling, { target: { value: 'Sam' } })
+  const dob = screen.getByText('Date of birth').nextSibling
+  fireEvent.change(dob, { target: { value: YEARS_AGO(10) } })
+  expect(screen.queryByText(/This date of birth is 18 or over/)).not.toBeInTheDocument()
+  fireEvent.change(dob, { target: { value: YEARS_AGO(25) } })
+  expect(screen.getByText(/This date of birth is 18 or over/)).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: /adult participant form \(18\+\)/ })).toHaveAttribute('href', '/register-child/solidarity-sports?self=1')
+  // Signposted, not blocked: a parent may still register an 18+ participant.
+  expect(screen.getByRole('button', { name: /Continue/ })).toBeEnabled()
+})
+
+test('the young-person form sends relationship, collectors, split photo consent and marketing choice', async () => {
+  window.history.pushState({}, '', '/register-child/solidarity-sports')
+  mockRpc.mockResolvedValue({ data: 1, error: null })
+  render(<PublicChildRegistration slug="solidarity-sports" />)
+  await screen.findByText('Register a young person')
+  expect(screen.getByRole('link', { name: 'How we use your information' }))
+    .toHaveAttribute('href', 'https://www.launchsession.co.uk/privacy.html')
+  fireEvent.change(screen.getByText('Parent / carer name *').nextSibling, { target: { value: 'Pat Lee' } })
+  fireEvent.change(screen.getByLabelText('Your relationship to the young person'), { target: { value: 'Other' } })
+  fireEvent.change(screen.getByText('Please say how you are related *').nextSibling, { target: { value: 'Grandmother' } })
+  fireEvent.change(screen.getByText('Phone').nextSibling, { target: { value: '07700900123' } })
+  fireEvent.change(screen.getByText('Emergency contact name *').nextSibling, { target: { value: 'Jo Lee' } })
+  fireEvent.change(screen.getByText('Emergency contact phone *').nextSibling, { target: { value: '07700900456' } })
+  fireEvent.change(screen.getByText('Home address *').nextSibling, { target: { value: '1 High Street' } })
+  fireEvent.change(screen.getByText('Postcode *').nextSibling, { target: { value: 'WD18 0EU' } })
+  fireEvent.click(screen.getByLabelText(/Keep me updated with news and events/))
+  fireEvent.click(screen.getByRole('button', { name: /Continue/ }))
+  fireEvent.change(screen.getByText('First name *').nextSibling, { target: { value: 'Sam' } })
+  fireEvent.change(screen.getByText('Who else may collect this child? (optional)').nextSibling, { target: { value: 'Uncle Bo' } })
+  fireEvent.click(screen.getByLabelText(/photos being taken for the organisation's own use/))
+  fireEvent.click(screen.getByRole('button', { name: /Continue/ }))
+  expect(screen.getByText('Grandmother')).toBeInTheDocument()
+  expect(screen.getByText('Uncle Bo')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Submit registration' }))
+  await waitFor(() => expect(mockRpc).toHaveBeenCalledWith('submit_child_registrations', expect.anything()))
+  const args = mockRpc.mock.calls.find(c => c[0] === 'submit_child_registrations')[1]
+  expect(args.p_emergency_contact_name).toBe('Jo Lee')
+  expect(args.p_children[0]).toMatchObject({
+    parent_relationship: 'Grandmother',
+    authorised_collectors: 'Uncle Bo',
+    consent_photo_internal: true,
+    consent_photo_public: false,
+    marketing_consent: true,
+  })
 })

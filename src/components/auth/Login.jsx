@@ -1,5 +1,6 @@
 import React, { useId, useState } from 'react'
 import { supabase } from '../../lib/supabase'
+import { useTurnstile, verificationMessage } from './useTurnstile'
 import { requestPasswordReset } from '../../lib/passwordReset'
 import { useBreakpoint } from '../../hooks/useIsMobile'
 import { useTerms } from '../../context/OrgContext'
@@ -37,6 +38,7 @@ export default function Login({ org }) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
+  const { verify, widget } = useTurnstile('staff_login')
   // A session ended because the account or organisation was suspended
   // arrives here with the reason, so say it rather than show a blank form.
   const [error, setError] = useState(() => hasSuspensionNotice() ? SUSPENDED_MESSAGE : '')
@@ -64,6 +66,7 @@ export default function Login({ org }) {
     if (loading || !org || !email.trim() || !password) return
     setLoading(true); setError('')
     try {
+      const proof = await verify()
       try {
         localStorage.setItem('ls_remember_me', rememberMe ? 'true' : 'false')
         // The same choice remembers the organisation, so the next visit skips
@@ -71,7 +74,7 @@ export default function Login({ org }) {
         if (rememberMe) localStorage.setItem('launchsession_remembered_org_slug', org.slug)
         else localStorage.removeItem('launchsession_remembered_org_slug')
       } catch (e) {}
-      const { error: authError } = await supabase.auth.signInWithPassword({ email: email.trim(), password })
+      const { error: authError } = await supabase.auth.signInWithPassword({ email: email.trim(), password, ...proof })
       if (authError) {
         const message = isSuspendedSignInError(authError)
           ? SUSPENDED_MESSAGE
@@ -80,11 +83,11 @@ export default function Login({ org }) {
           : authError.message === 'Email not confirmed'
             ? 'Please confirm your email address using the link in your inbox. If you need a new invitation, contact your organisation administrator.'
             : 'We could not sign you in. Please try again or contact your organisation administrator.'
-        setError(message); setLoading(false)
+        setError(verificationMessage(authError) || message); setLoading(false)
       }
       // App.js owns the successful auth transition and organisation access.
     } catch (e) {
-      setError('We could not connect. Check your connection and try again.')
+      setError(verificationMessage(e) || 'We could not connect. Check your connection and try again.')
       setLoading(false)
     }
   }
@@ -136,6 +139,7 @@ export default function Login({ org }) {
             <input type="checkbox" checked={rememberMe} disabled={loading} onChange={e => setRememberMe(e.target.checked)} aria-describedby={`${id}-remember-hint`} style={{ width: 19, height: 19, margin: '2px 0 0', flexShrink: 0, accentColor: primary }} />
             <span><span style={{ fontSize: 13, fontWeight: 650, color: AUTH.ink }}>Keep me signed in on this device</span><span id={`${id}-remember-hint`} style={{ display: 'block', color: AUTH.muted, fontSize: 11, lineHeight: 1.6, marginTop: 4 }}>Also remembers {org.name}. Only on a device you control; leave it off on shared devices.</span></span>
           </label>
+          {widget}
           <button type="submit" disabled={loading || !email.trim() || !password} style={authButton(loading || !email.trim() || !password)}>{loading ? 'Signing in…' : 'Sign in'}</button>
         </form>
         <p style={{ margin: '16px 0 0', fontSize: 12, color: AUTH.muted, lineHeight: 1.6 }}>

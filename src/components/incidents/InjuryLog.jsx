@@ -3,6 +3,11 @@ import { supabase } from '../../lib/supabase'
 import { format, differenceInDays } from 'date-fns'
 import { useTerms } from '../../context/OrgContext'
 import Icon from '../../lib/icons'
+import {
+  personName, filterAccidentRows, sortAccidentRows,
+  accidentStats, buildAccidentCsv, accidentCsvFilename,
+  fetchAllAccidentRows, ACCIDENT_RENDER_BATCH,
+} from './accidentBook'
 
 // ─── ACCIDENT BOOK ───────────────────────────────────────────
 // The reading and chasing side of the injury log.
@@ -20,6 +25,13 @@ import Icon from '../../lib/icons'
 // organisation, anyone else sees only the ones they logged. This screen does no
 // filtering of its own and must not start: a list that looks complete but is
 // quietly filtered in the client is worse than one that is obviously partial.
+//
+// The whole book is loaded, in ranged pages (fetchAllAccidentRows): it used
+// to stop at the newest 300, so search, the stats and the "Everything" CSV
+// silently subset any organisation past 300 entries. Rendering is batched
+// (ACCIDENT_RENDER_BATCH at a time, with a plain "showing X of Y" line) so
+// a long book stays usable on a phone, but that batch is display only --
+// search, counts and export always cover every loaded entry.
 
 const NOTIFY_METHODS = ['In person at collection', 'Phone call', 'Text message', 'Email']
 
@@ -37,19 +49,31 @@ export default function InjuryLog({ org, session, isAdmin }) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [filter, setFilter] = useState('outstanding')
+  const [search, setSearch] = useState('')
   const [openId, setOpenId] = useState(null)
   const [busyId, setBusyId] = useState(null)
   const [notifyFor, setNotifyFor] = useState(null)
+  const [visibleCount, setVisibleCount] = useState(ACCIDENT_RENDER_BATCH)
 
   const load = useCallback(async () => {
     setLoading(true); setError('')
-    const { data, error: err } = await supabase
-      .from('child_injuries')
-      .select('*, child:children(first_name, last_name, group_name), session:sessions(title, session_date)')
-      .order('occurred_at', { ascending: false })
-      .limit(300)
-    if (err) setError(err.message)
-    setRows(data || [])
+    try {
+      // Every entry RLS allows, page by page, with the exact count checked
+      // against the rows collected. The id tiebreak keeps the page
+      // boundaries stable when entries share a timestamp.
+      const data = await fetchAllAccidentRows((from, to) => supabase
+        .from('child_injuries')
+        .select('*, child:children(first_name, last_name, group_name), session:sessions(title, session_date)', { count: 'exact' })
+        .order('occurred_at', { ascending: false })
+        .order('id', { ascending: true })
+        .range(from, to))
+      setRows(data)
+    } catch (err) {
+      // Nothing partial is shown or exported: a book that looks complete
+      // but is missing its oldest entries is the failure this fixes.
+      setRows([])
+      setError(`${err?.message || 'Something went wrong.'} No partial list is shown — try again in a moment.`)
+    }
     setLoading(false)
   }, [])
 
@@ -63,20 +87,42 @@ export default function InjuryLog({ org, session, isAdmin }) {
   const outstanding = useMemo(
     () => rows.filter(r => !r.parent_notified || r.follow_up_needed), [rows])
   const hospital = useMemo(() => rows.filter(r => r.sent_to_hospital), [rows])
+  const parentNotInformed = useMemo(() => rows.filter(r => !r.parent_notified), [rows])
+  const stats = useMemo(() => accidentStats(rows), [rows])
 
-  const shown = useMemo(() => {
-    const list = filter === 'outstanding' ? outstanding
-      : filter === 'hospital' ? hospital
-        : rows
-    // What is unfinished first, then the most recent. Within that, a child who
-    // went to hospital and whose parent has not been told outranks a graze.
-    return [...list].sort((a, b) => {
-      const score = (r) => (r.parent_notified ? 0 : 2) + (r.follow_up_needed ? 1 : 0)
-      const d = score(b) - score(a)
-      if (d) return d
-      return new Date(b.occurred_at) - new Date(a.occurred_at)
-    })
-  }, [filter, rows, outstanding, hospital])
+  // The filter chip and the search combine, and the unfinished-first
+  // ordering survives both -- searching must not bury an untold parent.
+  const shown = useMemo(
+    () => sortAccidentRows(filterAccidentRows(rows, filter, search)),
+    [filter, rows, search])
+
+  // Display batching only: `shown` (search, counts, CSV) is always the
+  // full matching set; `visible` is the slice currently rendered.
+  const visible = shown.slice(0, visibleCount)
+  useEffect(() => { setVisibleCount(ACCIDENT_RENDER_BATCH) }, [filter, search])
+
+  // Admin-only, because only an admin is looking at the whole book: anyone
+  // else's rows are just their own entries, and a file called
+  // "accident-book-…" that quietly held a subset would mislead whoever it
+  // was handed to. Exports what is currently filtered and searched -- the
+  // full matching set, not just the rendered batch -- so the count on the
+  // button is the count in the file.
+  // There is no audit trail for exports yet -- no generic audit helper
+  // exists in the app to write one to.
+  const exportCsv = () => {
+    const csv = buildAccidentCsv(shown, { unknownPerson: `Unknown ${terms.person}` })
+    // The BOM is what makes Excel read the file as UTF-8 rather than
+    // mangling accented names.
+    const blob = new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = accidentCsvFilename()
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    URL.revokeObjectURL(url)
+  }
 
   const patch = async (row, values) => {
     setBusyId(row.id); setError('')
@@ -101,8 +147,15 @@ export default function InjuryLog({ org, session, isAdmin }) {
 
   const FILTERS = [
     ['outstanding', `Needs doing (${outstanding.length})`],
+    ['parent-not-informed', `Parent not informed (${parentNotInformed.length})`],
     ['hospital', `Hospital or doctor (${hospital.length})`],
     ['all', `Everything (${rows.length})`],
+  ]
+
+  const STATS = [
+    ['Entries', stats.total],
+    ['Parent not informed', stats.parentNotInformed],
+    ['This week', stats.thisWeek],
   ]
 
   if (loading) return <div style={{ textAlign: 'center', padding: 40, color: 'var(--text-faint)', fontSize: 13, fontWeight: 600 }}>Loading…</div>
@@ -120,10 +173,56 @@ export default function InjuryLog({ org, session, isAdmin }) {
         </div>
       )}
 
+      <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+        {STATS.map(([label, value]) => (
+          <div key={label} style={{ ...card, flex: 1, minWidth: 0, padding: '10px 12px', textAlign: 'center' }}>
+            <div style={{ fontSize: 19, fontWeight: 900, color: 'var(--text)', lineHeight: 1.1 }}>{value}</div>
+            <div style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--text-faint)', textTransform: 'uppercase', letterSpacing: 0.4, marginTop: 3 }}>{label}</div>
+          </div>
+        ))}
+      </div>
+
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
+        <div style={{ display: 'flex', flex: '1 1 200px', minWidth: 0 }}>
+          <input
+            type="search"
+            aria-label="Search the accident book"
+            placeholder={`Search name, ${terms.session}, injury or what happened`}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            style={{
+              flex: 1, minWidth: 0, minHeight: 44, padding: '0 13px', borderRadius: 10,
+              border: '1.5px solid var(--border)', background: 'var(--surface)',
+              color: 'var(--text)', fontFamily: 'inherit', fontSize: 14, fontWeight: 600,
+              boxSizing: 'border-box',
+            }}
+          />
+          {search && (
+            <button onClick={() => setSearch('')} aria-label="Clear search" style={{
+              minWidth: 44, minHeight: 44, marginLeft: 6, padding: '0 10px', borderRadius: 10,
+              border: '1.5px solid var(--border)', background: 'var(--surface)',
+              color: 'var(--text3)', cursor: 'pointer', fontFamily: 'inherit',
+              fontSize: 12.5, fontWeight: 800,
+            }}>Clear</button>
+          )}
+        </div>
+        {isAdmin && (
+          <button onClick={exportCsv} disabled={shown.length === 0} style={{
+            minHeight: 44, padding: '0 14px', borderRadius: 10, fontFamily: 'inherit',
+            border: '1.5px solid #0F172A', background: '#0F172A', color: '#fff',
+            fontSize: 12.5, fontWeight: 800,
+            cursor: shown.length === 0 ? 'default' : 'pointer',
+            opacity: shown.length === 0 ? 0.45 : 1,
+          }}>
+            {`Export CSV (${shown.length} ${shown.length === 1 ? 'entry' : 'entries'})`}
+          </button>
+        )}
+      </div>
+
       <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap', marginBottom: 14 }}>
         {FILTERS.map(([k, l]) => (
           <button key={k} onClick={() => setFilter(k)} style={{
-            minHeight: 38, padding: '7px 12px', borderRadius: 99, cursor: 'pointer', fontFamily: 'inherit',
+            minHeight: 44, padding: '7px 12px', borderRadius: 99, cursor: 'pointer', fontFamily: 'inherit',
             border: `1.5px solid ${filter === k ? '#0F172A' : 'var(--border)'}`,
             background: filter === k ? '#0F172A' : 'var(--surface)',
             color: filter === k ? '#fff' : 'var(--text3)',
@@ -141,17 +240,17 @@ export default function InjuryLog({ org, session, isAdmin }) {
           <div style={{ fontSize: 32, marginBottom: 10 }}><Icon name="🩹" /></div>
           <div style={{ fontSize: 13.5, fontWeight: 700 }}>
             {rows.length === 0 ? 'Nothing in the accident book yet.'
-              : filter === 'outstanding' ? 'Everything is finished — parents told, follow-ups closed.'
-                : 'Nothing here.'}
+              : search.trim() ? `No entries match “${search.trim()}” here.`
+                : filter === 'outstanding' ? 'Everything is finished — parents told, follow-ups closed.'
+                  : filter === 'parent-not-informed' ? 'Every parent or carer has been told.'
+                    : 'Nothing here.'}
           </div>
         </div>
       )}
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        {shown.map(r => {
-          // A report from someone with no account carries a typed name until a
-          // person matches it to a young person.
-          const name = r.child ? `${r.child.first_name} ${r.child.last_name}` : r.child_name || `Unknown ${terms.person}`
+        {visible.map(r => {
+          const name = personName(r, `Unknown ${terms.person}`)
           const isOpen = openId === r.id
           const editable = canEdit(r)
           const days = differenceInDays(new Date(), new Date(r.occurred_at))
@@ -247,6 +346,31 @@ export default function InjuryLog({ org, session, isAdmin }) {
           )
         })}
       </div>
+
+      {shown.length > ACCIDENT_RENDER_BATCH && (
+        <div style={{ textAlign: 'center', marginTop: 14 }}>
+          <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-faint)', lineHeight: 1.5, marginBottom: 10 }}>
+            {visible.length < shown.length
+              ? `Showing ${visible.length} of ${shown.length} matching entries. `
+              : `Showing all ${shown.length} matching entries. `}
+            Search, the counts above and CSV export cover the full book you can see
+            ({rows.length} {rows.length === 1 ? 'entry' : 'entries'}), not just this screen.
+          </div>
+          {visible.length < shown.length && (
+            <button
+              onClick={() => setVisibleCount(c => c + ACCIDENT_RENDER_BATCH)}
+              style={{
+                minHeight: 44, padding: '0 18px', borderRadius: 10, cursor: 'pointer',
+                fontFamily: 'inherit', border: '1.5px solid var(--border)',
+                background: 'var(--surface)', color: 'var(--text)',
+                fontSize: 13, fontWeight: 800,
+              }}
+            >
+              {`Show more entries (${shown.length - visible.length} more)`}
+            </button>
+          )}
+        </div>
+      )}
     </div>
   )
 }
