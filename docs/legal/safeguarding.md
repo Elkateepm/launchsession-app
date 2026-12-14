@@ -2,7 +2,7 @@
 title: Our safeguarding commitment
 slug: safeguarding
 version: 2026-12-07
-status: draft
+status: final
 description: How LaunchSession staff handle children's data, support access, and what we do if we see a concern about a child.
 ---
 LaunchSession holds records about children and young people for the organisations that use it. Those organisations are responsible for safeguarding the young people they work with. This page explains how **we**, the people who build and support LaunchSession, behave around that information, and what we do if we see something worrying. Our full internal procedure is available to customers on request.

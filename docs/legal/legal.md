@@ -2,7 +2,7 @@
 title: Legal documents and versions
 slug: legal
 version: 2026-12-07
-status: draft
+status: final
 description: Every version of LaunchSession's Terms of Service, Data Processing Agreement, Privacy Policy and other legal documents.
 ---
 Organisations accept the **Terms of Service** and the **Data Processing Agreement** when they sign up, and an owner or administrator is asked to accept again in the app when either changes. We record which version was accepted, when and by whom. Earlier versions stay here so you can always see what was agreed.
