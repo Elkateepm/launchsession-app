@@ -1,35 +1,34 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en-GB">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <title>Pricing & Packages | LaunchSession</title>
-<meta name="description" content="One price for the whole platform: £49.99 a month for the complete platform, with an optional Office (HR, resource booking and payments) and Branding Centre. Built for youth and community organisations." />
+<meta name="description" content="Youth club management software from £49.99 a month. Explore Office (HR, resource booking and payments) and Branding. Built for youth and community organisations." />
 <link rel="canonical" href="https://www.launchsession.co.uk/packages.html" />
 <meta property="og:type" content="website" />
 <meta property="og:title" content="Pricing & Packages | LaunchSession" />
-<meta property="og:description" content="One price for the whole platform: £49.99 a month for the complete platform, with an optional Office (HR, resource booking and payments) and Branding Centre. Built for youth and community organisations." />
+<meta property="og:description" content="Youth club management software from £49.99 a month. Explore Office (HR, resource booking and payments) and Branding. Built for youth and community organisations." />
 <meta property="og:url" content="https://www.launchsession.co.uk/packages.html" />
 <meta property="og:image" content="https://www.launchsession.co.uk/logo.png" />
 <meta property="og:site_name" content="LaunchSession" />
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="twitter:title" content="Pricing & Packages | LaunchSession" />
 <meta name="twitter:description" content="Simple plans for youth and community organisations of every size." />
-<meta name="theme-color" content="#06091A" />
+<meta name="theme-color" content="#131733" />
 <link rel="icon" href="/logo.png" />
 <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
 <link rel="apple-touch-icon" sizes="152x152" href="/apple-touch-icon-152.png" />
 <link rel="apple-touch-icon" sizes="167x167" href="/apple-touch-icon-167.png" />
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
 <link rel="manifest" href="/manifest.json" />
-<link rel="preconnect" href="https://fonts.googleapis.com" />
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<link rel="preload" as="font" href="/assets/fonts/plus-jakarta-latin.woff2" type="font/woff2" crossorigin />
 <style>
+@font-face{font-family:"Plus Jakarta Sans";src:url("/assets/fonts/plus-jakarta-latin.woff2") format("woff2");font-style:normal;font-weight:200 800;font-display:swap}
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
 :root{
-  --navy:#06091A;
-  --navy2:#0B0F27;
+  --navy:#131733;
+  --navy2:#1b1e41;
   --navy3:#111630;
   --blue:#3B82F6;
   --teal:#1B9AAA;
@@ -37,8 +36,8 @@
   --purple:#8B5CF6;
   --green:#22C55E;
   --text:#F1F5F9;
-  --text2:#94A3B8;
-  --text3:#64748B;
+  --text2:#c6cce3;
+  --text3:#afb9da;
   --border:rgba(255,255,255,0.07);
   --border2:rgba(255,255,255,0.12);
   --glass:rgba(255,255,255,0.04);
@@ -50,7 +49,7 @@
 html{scroll-behavior:smooth}
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
-  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
 body{background:var(--navy);color:var(--text);font-family:var(--font);line-height:1.6;overflow-x:hidden;-webkit-font-smoothing:antialiased}
 a{color:inherit;text-decoration:none}
@@ -441,12 +440,13 @@ section{padding:96px 5%}
 .pricing-toggle{display:flex;align-items:center;justify-content:center;gap:10px;margin-top:22px}
 .toggle-label{font-size:13px;font-weight:600;color:var(--text2)}
 .toggle-label.active{color:#fff}
-.toggle-pill{width:44px;height:24px;border-radius:99px;background:rgba(59,130,246,0.3);border:1px solid rgba(59,130,246,0.4);position:relative;cursor:pointer;transition:background 0.2s}
+.toggle-pill::before{content:"";position:absolute;inset:-11px 0}
+.toggle-pill{width:44px;flex:none;height:24px;border-radius:99px;background:rgba(59,130,246,0.3);border:1px solid rgba(59,130,246,0.4);position:relative;cursor:pointer;transition:background 0.2s}
 .toggle-pill-inner{width:18px;height:18px;border-radius:50%;background:#fff;position:absolute;top:2px;left:3px;transition:transform 0.2s;box-shadow:0 1px 4px rgba(0,0,0,0.3)}
 .save-badge{font-size:10px;font-weight:800;padding:3px 9px;border-radius:99px;background:linear-gradient(135deg,rgba(34,197,94,0.2),rgba(34,197,94,0.1));border:1px solid rgba(34,197,94,0.3);color:#4ADE80}
 
-.pricing-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;max-width:1060px;margin:0 auto}
-.pricing-card{background:var(--glass);border:1px solid var(--border);border-radius:22px;padding:32px;position:relative;transition:all 0.3s}
+.pricing-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;max-width:1060px;margin:0 auto}
+.pricing-card{background:var(--glass);border:1px solid var(--border);border-radius:22px;padding:32px;position:relative;transition:transform .3s,box-shadow .3s}
 .pricing-card.popular{border-color:rgba(59,130,246,0.45);background:rgba(59,130,246,0.05);box-shadow:0 0 0 1px rgba(59,130,246,0.15) inset}
 .popular-badge{position:absolute;top:-12px;left:50%;transform:translateX(-50%);padding:4px 16px;border-radius:99px;background:linear-gradient(135deg,#3B82F6,#6366F1);font-size:10px;font-weight:800;color:#fff;letter-spacing:0.5px;text-transform:uppercase;white-space:nowrap}
 .plan-name{font-size:12px;font-weight:800;color:var(--text3);text-transform:uppercase;letter-spacing:1.5px;margin-bottom:10px}
@@ -540,7 +540,7 @@ footer{padding:48px 5% 32px;border-top:1px solid var(--border);background:var(--
   .step-badge{width:68px;height:68px;border-radius:18px}
   .step-visual{width:68px;height:68px;margin-bottom:16px}
   .features-grid{grid-template-columns:1fr 1fr}
-  .pricing-grid{grid-template-columns:1fr;max-width:480px}
+  .pricing-grid{grid-template-columns:minmax(0,1fr);max-width:480px}
   .why-grid{grid-template-columns:1fr}
   .testi-grid{grid-template-columns:1fr}
   .footer-inner{flex-direction:column;gap:32px}
@@ -734,6 +734,24 @@ a, button, .faq-q, .step-card, .feature-card, .pricing-card {
   .pk-title{font-size:30px}
   .pk-sub{font-size:15px}
 }
+#plans,#pk-compare{scroll-margin-top:36px}
+.plan-features{text-align:left}
+@media(min-width:901px){
+  .plan-tagline{min-height:5.8em}
+  .plan-name{min-height:3.3em}
+  .pricing-card{padding-inline:clamp(18px,2vw,32px)}
+}
+@media(max-width:460px){.plan-price{font-size:38px}}
+.pk-size-card{display:flex;flex-direction:column}
+.pk-size-rec{margin-top:auto}
+.pk-compare .pk-cat-row td{background:#312c62;color:#e0dbff;padding:13px 18px}
+.pk-compare td:not(:first-child){font-size:14px}
+.pk-title span{background:linear-gradient(100deg,#a3c7ff,#bba8ff 55%,#77e2cf);background-clip:text;-webkit-background-clip:text}
+.btn-start,.btn-hero-cta,.popular-badge,.plan-btn-fill{background:#583bd4}
+.btn-start,.btn-signin,.hamburger,.plan-btn{min-height:44px}
+.hamburger{min-width:44px;justify-content:center;align-items:center}
+#plans>div>div:has(#billingSwitch){flex-wrap:wrap}
+@media (max-width:370px){.nav-right{gap:4px}.btn-start{display:none}.save-badge{width:fit-content}}
 </style>
 
 </head>
@@ -741,8 +759,8 @@ a, button, .faq-q, .step-card, .feature-card, .pricing-card {
 
 <div class="nav-wrap" id="navWrap">
   <nav>
-    <a href="/landing.html" class="logo">
-      <img src="/logo.png" alt="LaunchSession" />
+    <a href="/landing.html" class="logo" aria-label="LaunchSession home">
+      <img src="/logo.png" alt="" />
       <div class="logo-name">Launch<span>Session</span></div>
     </a>
     <div class="nav-links">
@@ -754,7 +772,7 @@ a, button, .faq-q, .step-card, .feature-card, .pricing-card {
     <div class="nav-right">
       <button class="btn-signin" onclick="window.location.href='https://app.launchsession.co.uk/members'">Sign in</button>
       <button class="btn-start" onclick="window.location.href='/signup'">Start free trial →</button>
-      <button class="hamburger" id="hamBtn" onclick="toggleMenu()" aria-label="Menu">
+      <button class="hamburger" id="hamBtn" onclick="toggleMenu()" aria-label="Menu" aria-expanded="false" aria-controls="mobileNav">
         <span></span><span></span><span></span>
       </button>
     </div>
@@ -837,12 +855,13 @@ a, button, .faq-q, .step-card, .feature-card, .pricing-card {
 </div>
 
 
+<main>
 <!-- PACKAGES HERO -->
 <section id="pk-hero">
   <div class="container">
     <div class="pk-eyebrow">Pricing</div>
-    <h1 class="pk-title">One price,<br><span>whatever your size</span></h1>
-    <p class="pk-sub">From a single youth club to a multi-site charity, everyone gets the whole platform for £49.99 a month. No feature tiers, no per-module pricing, and no cap on how many young people you support.</p>
+    <h1 class="pk-title">One subscription<br><span>for your whole team.</span></h1>
+    <p class="pk-sub">The Complete Platform costs £49.99 a month for your whole organisation. Add Office or Office with Branding as you grow.</p>
   </div>
 </section>
 
@@ -851,25 +870,25 @@ a, button, .faq-q, .step-card, .feature-card, .pricing-card {
   <div class="container">
     <div class="pk-size-grid">
 
-      <div class="pk-size-card" style="--sz-c:#3B82F6;--sz-bg:rgba(59,130,246,.12)" onclick="document.getElementById('plans').scrollIntoView({behavior:'smooth'})" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}">
+      <div class="pk-size-card" style="--sz-c:#85baff;--sz-bg:rgba(59,130,246,.12)" onclick="document.getElementById('plans').scrollIntoView({behavior:'smooth'})" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}">
         <div class="pk-size-icon"><svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg></div>
         <div class="pk-size-range">Any number of young people</div>
         <div class="pk-size-title">Single club or group</div>
-        <div class="pk-size-desc">One site, one team, one weekly session or a small handful. You get registers, session planning and safeguarding sorted properly — and everything else sitting there for when you grow into it.</div>
+        <div class="pk-size-desc">Plan your weekly sessions, take the register on a phone and make sure each safeguarding concern has someone to follow it up.</div>
         <div class="pk-size-rec">
-          <span class="pk-size-rec-label">You pay</span>
+          <span class="pk-size-rec-label">From</span>
           <span class="pk-size-rec-plan">£49.99</span>
           <span class="pk-size-go">›</span>
         </div>
       </div>
 
-      <div class="pk-size-card" style="--sz-c:#8B5CF6;--sz-bg:rgba(139,92,246,.12)" onclick="document.getElementById('plans').scrollIntoView({behavior:'smooth'})" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}">
+      <div class="pk-size-card" style="--sz-c:#b99cff;--sz-bg:rgba(139,92,246,.12)" onclick="document.getElementById('plans').scrollIntoView({behavior:'smooth'})" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}">
         <div class="pk-size-icon"><svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></div>
         <div class="pk-size-range">Unlimited young people</div>
         <div class="pk-size-title">Growing organisation</div>
-        <div class="pk-size-desc">Volunteers and parents need their own access, not a phone call to the office. Several sessions a week, maybe more than one venue, and a rota to keep straight.</div>
+        <div class="pk-size-desc">Spot sessions that need volunteers, review offers of help and send families a change of venue straight from the register.</div>
         <div class="pk-size-rec">
-          <span class="pk-size-rec-label">You pay</span>
+          <span class="pk-size-rec-label">From</span>
           <span class="pk-size-rec-plan">£49.99</span>
           <span class="pk-size-go">›</span>
         </div>
@@ -879,9 +898,9 @@ a, button, .faq-q, .step-card, .feature-card, .pricing-card {
         <div class="pk-size-icon"><svg viewBox="0 0 24 24"><path d="M3 21h18"/><path d="M5 21V7l7-4 7 4v14"/><path d="M9 9h1"/><path d="M9 13h1"/><path d="M14 9h1"/><path d="M14 13h1"/></svg></div>
         <div class="pk-size-range">Multi-site or funded programmes</div>
         <div class="pk-size-title">Established charity</div>
-        <div class="pk-size-desc">You answer to trustees and funders. You need evidence of impact and reporting you can hand over — not just software that works, but software that proves it's working. Add the Office when you need staff compliance tracked too.</div>
+        <div class="pk-size-desc">Bring attendance, volunteer hours and outcomes into a report for trustees or funders. Add Office if you also need HR records.</div>
         <div class="pk-size-rec">
-          <span class="pk-size-rec-label">You pay</span>
+          <span class="pk-size-rec-label">From</span>
           <span class="pk-size-rec-plan">£49.99</span>
           <span class="pk-size-go">›</span>
         </div>
@@ -895,29 +914,29 @@ a, button, .faq-q, .step-card, .feature-card, .pricing-card {
 <section id="plans">
   <div class="container" style="text-align:center">
     <div class="section-tag">Plans</div>
-    <h2 class="section-heading">One price. The whole platform.</h2>
-    <p class="section-sub" style="margin:0 auto 32px">No per-user fees and no cap on how many young people you support. Everyone gets the complete platform — the options below add the Office (HR, resource booking and payments), then your own branding on top.</p>
+    <h2 class="section-heading">Choose your package</h2>
+    <p class="section-sub" style="margin:0 auto 32px">Choose a plan for your whole team. There’s no limit on the number of staff, volunteers or young people you can add.</p>
 
     <div style="display:flex;align-items:center;justify-content:center;gap:12px;margin-bottom:48px">
       <span id="monthlyLabel" class="active" style="font-size:14px;font-weight:700;color:var(--text2)">Monthly</span>
-      <div class="toggle-pill" id="toggleInner" onclick="toggleBilling()" role="switch" aria-checked="false" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){toggleBilling()}">
-        <div class="toggle-pill-inner" id="toggleInner"></div>
-      </div>
+      <button type="button" class="toggle-pill" id="billingSwitch" onclick="toggleBilling()" role="switch" aria-checked="false" aria-label="Annual billing">
+        <span class="toggle-pill-inner" id="toggleInner"></span>
+      </button>
       <span id="yearlyLabel" style="font-size:14px;font-weight:700;color:var(--text2)">Annual</span>
-      <span class="save-badge">Save ~20%</span>
+      <span class="save-badge">Save 20%</span>
     </div>
 
     <div class="pricing-grid">
 
       <!-- COMPLETE PLATFORM -->
       <div class="pricing-card popular">
-        <div class="popular-badge">Most Popular</div>
+        <div class="popular-badge">Core plan</div>
         <div class="plan-name">Complete Platform</div>
         <div class="plan-price">£<span id="p1">49.99</span><span>/mo</span></div>
         <div class="plan-period" id="pp1">billed monthly</div>
-        <div class="plan-tagline">Everything you need to run sessions, people and safeguarding, for your whole organisation. No user limits, no cap on the number of young people.</div>
+        <div class="plan-tagline">Run sessions, manage safeguarding and report on the difference you make.</div>
         <button class="plan-btn plan-btn-fill" onclick="window.location.href='/signup'">Start Free Trial</button>
-        <div class="plan-divider">Everything included</div>
+        <div class="plan-divider">Included features</div>
         <ul class="plan-features">
           <li><span class="chk">✓</span> Sessions, Calendar &amp; Projects</li>
           <li><span class="chk">✓</span> Live Registers &amp; attendance history</li>
@@ -926,8 +945,8 @@ a, button, .faq-q, .step-card, .feature-card, .pricing-card {
           <li><span class="chk">✓</span> Volunteers, applications &amp; QR sign-up</li>
           <li><span class="chk">✓</span> Forms, Messaging &amp; Newsletter</li>
           <li><span class="chk">✓</span> Reports, Impact &amp; Outcomes</li>
-          <li><span class="chk">✓</span> Photo Gallery</li>
-          <li><span class="chk">✓</span> Mentoring &amp; Templates</li>
+          <li><span class="chk">✓</span> Fundraising &amp; grant tracking</li>
+          <li><span class="chk">✓</span> Broadcast Station, policies &amp; templates</li>
         </ul>
       </div>
 
@@ -936,7 +955,7 @@ a, button, .faq-q, .step-card, .feature-card, .pricing-card {
         <div class="plan-name">Platform + Office</div>
         <div class="plan-price">£<span id="p2">59.99</span><span>/mo</span></div>
         <div class="plan-period" id="pp2">billed monthly</div>
-        <div class="plan-tagline">The desk side of running an organisation — your staff, your spaces and what you're owed.</div>
+        <div class="plan-tagline">Add HR records, room and equipment bookings, and tools to manage fees.</div>
         <button class="plan-btn plan-btn-outline" onclick="window.location.href='/signup'">Start Free Trial</button>
         <div class="plan-divider">Everything above, plus</div>
         <ul class="plan-features">
@@ -954,7 +973,7 @@ a, button, .faq-q, .step-card, .feature-card, .pricing-card {
         <div class="plan-name">Platform + Office + Branding</div>
         <div class="plan-price">£<span id="p3">69.99</span><span>/mo</span></div>
         <div class="plan-period" id="pp3">billed monthly</div>
-        <div class="plan-tagline">Everything LaunchSession does — unmistakably yours, everywhere your families and funders see it.</div>
+        <div class="plan-tagline">Add your logo and colours to the app, forms and emails that families see.</div>
         <button class="plan-btn plan-btn-outline" onclick="window.location.href='/signup'">Start Free Trial</button>
         <div class="plan-divider">Everything above, plus</div>
         <ul class="plan-features">
@@ -968,64 +987,59 @@ a, button, .faq-q, .step-card, .feature-card, .pricing-card {
 
     </div>
 
-    <p style="margin-top:32px;font-size:13px;color:var(--text3)">Every price includes a 14-day free trial with full access. No contracts, no per-user fees, no limit on how many young people you support. Registered charity? <a href="mailto:hello@launchsession.co.uk" style="color:#60A5FA;font-weight:600">Ask about our discount →</a></p>
+    <p style="margin-top:32px;font-size:13px;color:var(--text3)">You can try all features for 14 days without a card. Registered UK charities save another 20% on monthly and annual plans. Registered charity? <a href="mailto:hello@launchsession.co.uk" style="color:#60A5FA;font-weight:600">Ask about our discount →</a></p>
   </div>
 </section>
 
 <!-- WHAT YOU GET — the complete module inventory -->
-<!-- Replaced a three-column comparison table. Under one all-inclusive price
-     every row was a tick in all three columns, which told the reader nothing;
-     what they actually need is what each module does. Branding Centre and HR
-     are the only two that vary, so they are called out at the end. -->
 <section id="pk-compare">
   <div class="container" style="text-align:center">
     <div class="section-tag">What you get</div>
-    <h2 class="section-heading">Everything in the platform</h2>
-    <p class="section-sub" style="margin:0 auto 40px">Every module below is included at £49.99 a month, for everyone in your organisation. Nothing here is an upsell.</p>
+    <h2 class="section-heading">Compare features and add-ons</h2>
+    <p class="section-sub" style="margin:0 auto 40px">The Complete Platform includes everything up to the Add-ons section. Each person’s role and permissions determine which tools they can use.</p>
   </div>
   <div class="container">
     <div class="pk-compare-wrap">
-      <table class="pk-compare">
+      <table class="pk-compare" aria-label="Features by category and optional add-ons">
         <tbody>
-
-          <tr class="pk-cat-row"><td colspan="2">Delivery</td></tr>
-          <tr><td><b>Sessions</b></td><td>Plan a session end to end — type, date, venue, capacity, staffing, the groups attending, and the consent or risk paperwork it needs before it runs.</td></tr>
-          <tr><td><b>Calendar</b></td><td>Everything scheduled in one view, by day, week or month, including multi-day trips and residentials.</td></tr>
-          <tr><td><b>Projects</b></td><td>Multi-day programmes that hold a run of sessions together, so a holiday scheme or a six-week course is one thing rather than eight loose entries.</td></tr>
-          <tr><td><b>Live Registers</b></td><td>Sign young people in and out on a phone at the door, with medical alerts surfaced as you go, latecomers tracked and absences recorded with a reason.</td></tr>
-          <tr><td><b>Attendance history</b></td><td>Every past register kept and correctable, with an audit trail of who changed what.</td></tr>
-          <tr><td><b>Mentoring</b></td><td>Referrals waiting to be matched, active mentor pairings and a record of check-ins.</td></tr>
-
-          <tr class="pk-cat-row"><td colspan="2">Your people</td></tr>
-          <tr><td><b>Young people</b></td><td>The full record — contacts, consents, groups, photo permissions and notes. Your organisation's own word for them is used throughout.</td></tr>
-          <tr><td><b>Bulk import</b></td><td>Bring an existing list in from a spreadsheet rather than typing it twice.</td></tr>
-          <tr><td><b>Public registration</b></td><td>A shareable link or QR code that lets a parent register a child themselves, straight into your directory.</td></tr>
-          <tr><td><b>Volunteers</b></td><td>Applications, onboarding, availability and a volunteer's own portal, plus QR sign-up on the day.</td></tr>
-
-          <tr class="pk-cat-row"><td colspan="2">Safety &amp; safeguarding</td></tr>
-          <tr><td><b>Safeguarding Hub</b></td><td>Raise a Cause for Concern, escalate it to a case, hand it over between staff, and give your DSL a dashboard of what is open.</td></tr>
-          <tr><td><b>Risk Assessments</b></td><td>Build an assessment against a session, record hazards and control measures, and route it for approval — with column-level rules so approvals cannot be self-signed.</td></tr>
-          <tr><td><b>Medical Alerts</b></td><td>Conditions, medication and allergies held per young person and surfaced to whoever is running the register.</td></tr>
-          <tr><td><b>Incidents &amp; accident book</b></td><td>Log an injury with a body map and keep the accident book that follows from it.</td></tr>
-          <tr><td><b>Data retention</b></td><td>Retention rules applied to records rather than left to memory.</td></tr>
-
+      <!-- app features: generated by scripts/sync-marketing.cjs -->
+          <tr class="pk-cat-row"><td colspan="2">Sessions</td></tr>
+          <tr><td><b>Sessions</b></td><td>Set times, capacity and staffing. Build a running order with activities and a kit list. Each session gets its own register.</td></tr>
+          <tr><td><b>Registers</b></td><td>Sign people in or out on a phone, add walk-ins and record absences. Print a paper register or correct a past one.</td></tr>
+          <tr><td><b>Calendar</b></td><td>Check the week across venues and download dates for Google, Outlook or Apple Calendar.</td></tr>
+          <tr><td><b>Projects</b></td><td>Set up a whole holiday programme at once. Carry the group and team into each day, then change individual dates as needed.</td></tr>
+          <tr><td><b>Events &amp; Trips</b></td><td>Plan a trip or residential from the calendar. Keep the dates, team and participants with your other sessions.</td></tr>
+          <tr><td><b>Templates</b></td><td>Reuse a session plan, email or spreadsheet template when you start a new programme.</td></tr>
+          <tr class="pk-cat-row"><td colspan="2">People</td></tr>
+          <tr><td><b>Young People</b></td><td>Invite families to register by link or QR code. Review their details, emergency contacts and consents before adding a profile.</td></tr>
+          <tr><td><b>Team</b></td><td>Invite colleagues by email or join link. Set access by role and adjust it for individual staff.</td></tr>
+          <tr><td><b>Volunteers</b></td><td>Spot gaps in cover and accept offers to help. Volunteers use their own portal to view shifts, messages and hours.</td></tr>
+          <tr><td><b>Import a spreadsheet</b></td><td>Bring in Excel or CSV records, match each column and check the rows before saving.</td></tr>
+          <tr><td><b>Let people sign themselves in</b></td><td>Set a tablet to kiosk mode at the door. Arrivals can find their name and sign in while staff welcome the group.</td></tr>
+          <tr><td><b>Record volunteer hours</b></td><td>Sign volunteers in and out alongside the group. Their hours feed into reports without a second timesheet.</td></tr>
+          <tr class="pk-cat-row"><td colspan="2">Safety</td></tr>
+          <tr><td><b>Safeguarding Hub</b></td><td>Give each concern an owner and follow-up date. Open a case, record decisions and review the audit log.</td></tr>
+          <tr><td><b>Medical Alerts</b></td><td>Check allergies, medication and care needs before a session. Staff with access can see alerts as people arrive.</td></tr>
+          <tr><td><b>Risk Assessments</b></td><td>Record hazards and controls, request approval and attach the assessment to a session. Log changes on the day.</td></tr>
+          <tr><td><b>Accident book</b></td><td>Log an injury with a body map and record what happened and how the team responded.</td></tr>
+          <tr><td><b>Policies</b></td><td>Share the latest safeguarding policy with staff and volunteers. Keep staff-only documents separate.</td></tr>
           <tr class="pk-cat-row"><td colspan="2">Communication</td></tr>
-          <tr><td><b>Messaging</b></td><td>Message parents, staff and volunteers from inside the system, against the records they relate to.</td></tr>
-          <tr><td><b>Newsletter</b></td><td>Compose and send a newsletter to your contacts, with unsubscribe handled properly.</td></tr>
-          <tr><td><b>Forms</b></td><td>Build consent, feedback and sign-up forms, share them publicly, and get submissions back attached to the right person.</td></tr>
-          <tr><td><b>Gallery</b></td><td>Session photos stored against permissions, so an image of a child without photo consent is not sitting in a shared folder.</td></tr>
-
-          <tr class="pk-cat-row"><td colspan="2">Running the organisation</td></tr>
-          <tr><td><b>Payments</b></td><td>Record what has been paid and what is owed, visible on the register as you sign a child in.</td></tr>
-          <tr><td><b>Resource Booking</b></td><td>Book rooms, vehicles and equipment, and keep track of inventory.</td></tr>
-          <tr><td><b>Templates</b></td><td>Reusable session templates and import templates for the things you set up again and again.</td></tr>
-          <tr><td><b>Reports</b></td><td>Attendance, engagement and safeguarding figures pulled from live data, ready for a funder or a trustee meeting.</td></tr>
-          <tr><td><b>Impact &amp; Outcomes</b></td><td>Record outcomes against young people over time and show distance travelled, not just headcount.</td></tr>
-
-          <tr class="pk-cat-row"><td colspan="2">Included options</td></tr>
-          <tr><td><b>Office</b> <span style="color:var(--text3);font-weight:600">£59.99</span></td><td>HR (staff records, roles, DBS and training expiry, onboarding and leave), resource booking and payments — so you know a coach is compliant before you roster them.</td></tr>
-          <tr><td><b>Branding Centre</b> <span style="color:var(--text3);font-weight:600">£69.99 with Office</span></td><td>Your logo and colours across the app, your forms, your public sign-up pages and your reports, and emails sent in your name.</td></tr>
-
+          <tr><td><b>Broadcast Station</b></td><td>Choose families from a session register, including just those signed in. Send email, post to a linked team chat or open WhatsApp or SMS on your device.</td></tr>
+          <tr><td><b>Forms</b></td><td>Collect consent, registrations and feedback by link or QR code. Review replies and choose who can see them.</td></tr>
+          <tr><td><b>Messaging</b></td><td>Keep staff and volunteer conversations together, with a thread for the team working on a session.</td></tr>
+          <tr><td><b>Newsletter</b></td><td>Build an email newsletter, preview it and choose who receives it. Readers can unsubscribe themselves.</td></tr>
+          <tr><td><b>Messages log</b></td><td>Look up a previous broadcast or birthday email and check the recorded email results before following up.</td></tr>
+          <tr class="pk-cat-row"><td colspan="2">Impact &amp; funding</td></tr>
+          <tr><td><b>Reports</b></td><td>Compare attendance, reach and volunteer hours. Save a Report Studio layout for your next trustee meeting or funder update.</td></tr>
+          <tr><td><b>Impact &amp; Outcomes</b></td><td>Set individual goals, record starting scores and see who needs a follow-up to measure progress.</td></tr>
+          <tr><td><b>Fundraising</b></td><td>Track donations against a campaign, record Gift Aid information and keep grant applications and deadlines together.</td></tr>
+          <tr><td><b>Write a reflection</b></td><td>After the session, capture what worked and agree a follow-up with an owner and date. Bring those reflections into reports.</td></tr>
+          <tr class="pk-cat-row"><td colspan="2">Add-ons</td></tr>
+          <tr><td><b>HR</b> (Office)</td><td>Keep staff records together, check DBS and training expiry dates and manage leave and supervision.</td></tr>
+          <tr><td><b>Payments</b> (Office)</td><td>Send families individual payment links and record cash or bank transfers. See which fees are still outstanding.</td></tr>
+          <tr><td><b>Resource Booking</b> (Office)</td><td>Find a free room, vehicle or piece of equipment and reserve it for the team.</td></tr>
+          <tr><td><b>Branding</b> (Office + Branding)</td><td>Use your logo and colours on the app, sign-in page, forms and emails. Available with Office.</td></tr>
+      <!-- end app features -->
         </tbody>
       </table>
     </div>
@@ -1045,7 +1059,7 @@ a, button, .faq-q, .step-card, .feature-card, .pricing-card {
           <span class="faq-chevron">⌄</span>
         </button>
         <div class="faq-a" id="pk-faq-0" role="region">
-          <p>No. You get 14 days of full access to the entire platform with no credit card required. If you decide to continue, it's £49.99 a month — the only choice is whether you also want the Office, and then your own branding.</p>
+          <p>No. Try every feature for 14 days without a payment card. If you haven’t subscribed by the end, you can still read your records. Choose a plan to start editing again.</p>
         </div>
       </div>
       <div class="faq-item">
@@ -1054,7 +1068,7 @@ a, button, .faq-q, .step-card, .feature-card, .pricing-card {
           <span class="faq-chevron">⌄</span>
         </button>
         <div class="faq-a" id="pk-faq-1" role="region">
-          <p>Yes, any time. You can add or drop the Office and Branding whenever you like — the rest of the platform is the same either way, and your data stays exactly where you left it.</p>
+          <p>Yes. Open Settings and choose Billing to change your package. Branding requires Office, so removing Office will also remove Branding.</p>
         </div>
       </div>
       <div class="faq-item">
@@ -1063,7 +1077,7 @@ a, button, .faq-q, .step-card, .feature-card, .pricing-card {
           <span class="faq-chevron">⌄</span>
         </button>
         <div class="faq-a" id="pk-faq-2" role="region">
-          <p>No. Everything for running sessions, people, safety and communication is included at £49.99, and nothing you can accidentally lock yourself out of. The only two decisions are whether you want the Office and whether you want your own branding.</p>
+          <p>The Complete Platform includes sessions, people, safety, communication, fundraising and reporting. Add Office for HR, resource booking and payments. Branding is available with Office.</p>
         </div>
       </div>
       <div class="faq-item">
@@ -1072,7 +1086,7 @@ a, button, .faq-q, .step-card, .feature-card, .pricing-card {
           <span class="faq-chevron">⌄</span>
         </button>
         <div class="faq-a" id="pk-faq-3" role="region">
-          <p>Yes. Get in touch with your charity number and we'll talk you through it.</p>
+          <p>Registered UK charities get 20% off any plan. Enter your charity number under Settings → Billing before checkout. You can combine this discount with annual billing.</p>
         </div>
       </div>
       <div class="faq-item">
@@ -1090,7 +1104,7 @@ a, button, .faq-q, .step-card, .feature-card, .pricing-card {
           <span class="faq-chevron">⌄</span>
         </button>
         <div class="faq-a" id="pk-faq-5" role="region">
-          <p>Yes. You can bring in your existing spreadsheet of children, staff or volunteers during setup rather than starting from scratch, on any plan.</p>
+          <p>Yes. Import your list of young people from Excel or CSV, match the columns and review the records before saving.</p>
         </div>
       </div>
       <div class="faq-item">
@@ -1110,8 +1124,8 @@ a, button, .faq-q, .step-card, .feature-card, .pricing-card {
 <section id="cta">
   <div class="cta-box">
     <div class="cta-tag">🚀 Get started today</div>
-    <h2 class="cta-title">Ready to transform how<br>your organisation runs?</h2>
-    <p class="cta-sub">Youth and community organisations are running smarter on LaunchSession. Your first 14 days are completely free — no card, no commitment.</p>
+    <h2 class="cta-title">Try your first session</h2>
+    <p class="cta-sub">Explore every feature with your team for 14 days. No payment card required.</p>
     <div class="cta-btns">
       <button class="btn-hero-cta" onclick="window.location.href='/signup'">Start your free trial →</button>
       <button class="btn-hero-ghost" onclick="window.location.href='mailto:hello@launchsession.co.uk'">Talk to us first</button>
@@ -1120,6 +1134,7 @@ a, button, .faq-q, .step-card, .feature-card, .pricing-card {
 </section>
 
 
+</main>
 <footer>
   <div class="footer-inner">
     <div>
@@ -1130,14 +1145,14 @@ a, button, .faq-q, .step-card, .feature-card, .pricing-card {
       <div class="footer-col-title">Product</div>
       <a href="/landing.html#features">Features</a>
       <a href="#plans">Pricing</a>
-      <a href="/landing.html#modules">Modules</a>
+      <a href="#pk-compare">Compare features</a>
       <a href="/signup">Start free trial</a>
     </div>
     <div class="footer-col">
       <div class="footer-col-title">Company</div>
       <a href="mailto:hello@launchsession.co.uk">Contact us</a>
-      <a href="#">About</a>
-      <a href="#">Blog</a>
+      <a href="/landing.html#mission">About</a>
+      <a href="/landing.html#faq">FAQs</a>
     </div>
     <div class="footer-col">
       <div class="footer-col-title">Legal</div>
@@ -1149,7 +1164,7 @@ a, button, .faq-q, .step-card, .feature-card, .pricing-card {
     </div>
   </div>
   <div class="footer-bottom">
-    <div class="footer-copy">© 2026 LaunchSession · Provided by LaunchNexus Ltd, registered in England and Wales, company no. 17333693 · 14 Souldern Street, Watford, WD18 0EU</div>
+    <div class="footer-copy">© 2026 LaunchSession · Provided by LaunchNexus Ltd, registered in England and Wales, company no. 17333693 · Souldern Street, Watford, WD18 0EU</div>
     <div class="footer-links">
       <a href="mailto:hello@launchsession.co.uk">hello@launchsession.co.uk</a>
     </div>
@@ -1166,6 +1181,7 @@ window.addEventListener('scroll', () => {
 function toggleMenu() {
   const nav = document.getElementById('mobileNav')
   nav.classList.toggle('open')
+  document.getElementById('hamBtn').setAttribute('aria-expanded', String(nav.classList.contains('open')))
   document.body.classList.toggle('menu-open', nav.classList.contains('open'))
 }
 
@@ -1178,6 +1194,7 @@ const prices = { monthly: ['49.99', '59.99', '69.99'], annual: ['39.99', '47.99'
 
 function toggleBilling() {
   annual = !annual
+  document.getElementById('billingSwitch').setAttribute('aria-checked', String(annual))
   const inner = document.getElementById('toggleInner')
   inner.style.transform = annual ? 'translateX(20px)' : 'translateX(0)'
   document.getElementById('monthlyLabel').classList.toggle('active', !annual)

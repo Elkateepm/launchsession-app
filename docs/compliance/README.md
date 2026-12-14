@@ -111,7 +111,7 @@ LaunchSession is a B2B tool, but public forms (registration, feedback, Quick rev
 
 ## Needs a solicitor or your own facts
 
-1. Review all seven public documents and the internal pack; remove the "Draft for legal review" banner (set `status: final` in each Markdown file and rerun the script) only after that.
+1. Review all seven public documents and the internal pack. The "Draft for legal review" banner came off the public pages on 14 December 2026 at the owner's request (`status: final` in each Markdown file), before that review; to show it again, set `status: draft` and rerun the script.
 2. ICO registration number.
 3. DPO decision and the name of the data protection lead.
 4. Named Designated Safeguarding Lead and deputy for LaunchSession; a monitored safeguarding inbox.

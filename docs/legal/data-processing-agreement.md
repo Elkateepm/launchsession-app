@@ -3,10 +3,10 @@ title: Data Processing Agreement
 slug: data-processing-agreement
 version: 2026-12-07
 previous: 2026-11-27
-status: draft
+status: final
 description: The Article 28 UK GDPR agreement between LaunchSession (processor) and each organisation that uses it (controller), including sub-processors and security measures.
 ---
-This Data Processing Agreement ("**DPA**") is between **LaunchNexus Ltd** (company no. 17333693), 14 Souldern Street, Watford, WD18 0EU, which provides LaunchSession ("**Processor**", "**we**"), and the organisation that uses LaunchSession ("**Controller**", "**you**"). It forms part of the [Terms of Service](/terms.html) and is accepted with them. It is intended to meet Article 28 of the UK GDPR.
+This Data Processing Agreement ("**DPA**") is between **LaunchNexus Ltd** (company no. 17333693), Souldern Street, Watford, WD18 0EU, which provides LaunchSession ("**Processor**", "**we**"), and the organisation that uses LaunchSession ("**Controller**", "**you**"). It forms part of the [Terms of Service](/terms.html) and is accepted with them. It is intended to meet Article 28 of the UK GDPR.
 
 > **In plain terms.** Your organisation decides what records to keep about young people, families, staff and volunteers, and why. We only store and process those records to run LaunchSession for you, following your instructions. We keep them secure, use only the suppliers listed here, tell you quickly if something goes wrong, help you answer people's requests, and delete everything when you leave.
 
@@ -146,4 +146,4 @@ Services the Controller connects under its own agreement (Stripe for collecting 
 
 ## Contact
 
-Data protection questions and breach reports: info@launchnexus.co.uk · LaunchNexus Ltd, 14 Souldern Street, Watford, WD18 0EU.
+Data protection questions and breach reports: info@launchnexus.co.uk · LaunchNexus Ltd, Souldern Street, Watford, WD18 0EU.
