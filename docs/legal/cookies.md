@@ -3,7 +3,7 @@ title: Cookie Policy
 slug: cookies
 version: 2026-12-07
 previous: 2026-11-27
-status: draft
+status: final
 description: What LaunchSession stores on your device and which outside services your browser contacts, and why no consent banner is needed.
 ---
 This policy covers launchsession.co.uk and the LaunchSession app (app.launchsession.co.uk and the installed app). It is provided by LaunchNexus Ltd.

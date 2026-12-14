@@ -3,7 +3,7 @@ title: Privacy Policy
 slug: privacy
 version: 2026-12-07
 previous: 2026-11-27
-status: draft
+status: final
 description: How LaunchSession (LaunchNexus Ltd) uses personal data, who is responsible for the records organisations keep about young people, and your rights.
 ---
 LaunchSession is provided by **LaunchNexus Ltd** (company no. 17333693), 14 Souldern Street, Watford, WD18 0EU. [ICO registration number: to add.] This policy explains what we do with personal data and who to ask about it.

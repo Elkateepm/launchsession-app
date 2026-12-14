@@ -3,7 +3,7 @@ title: Data Processing Agreement
 slug: data-processing-agreement
 version: 2026-12-07
 previous: 2026-11-27
-status: draft
+status: final
 description: The Article 28 UK GDPR agreement between LaunchSession (processor) and each organisation that uses it (controller), including sub-processors and security measures.
 ---
 This Data Processing Agreement ("**DPA**") is between **LaunchNexus Ltd** (company no. 17333693), 14 Souldern Street, Watford, WD18 0EU, which provides LaunchSession ("**Processor**", "**we**"), and the organisation that uses LaunchSession ("**Controller**", "**you**"). It forms part of the [Terms of Service](/terms.html) and is accepted with them. It is intended to meet Article 28 of the UK GDPR.
