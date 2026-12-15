@@ -1550,12 +1550,15 @@ export default function Dashboard({ session, org }) {
   {effectiveTab === 'payments'         && (userProfile?.role === 'volunteer' ? <RestrictedModule label="Payments" icon="💳" onNavigate={handleSetTab} /> : hasModule('payments')         ? <Payments org={org} session={session} isAdmin={isAdmin} />         : <LockedModule moduleKey="payments"         label="Payments"         icon="💳" onNavigate={handleSetTab} onTrial={onTrial} />)}
   {effectiveTab === 'resource_booking' && (hasModule('resource_booking') ? <ResourceCentre org={org} session={session} />                    : <LockedModule moduleKey="resource_booking" label="Resource Booking" icon="🗓️" onNavigate={handleSetTab} onTrial={onTrial} />)}
   {effectiveTab === 'templates'  && (isAdmin ? <Templates org={org} session={session} onNavigate={handleSetTab} /> : <RestrictedModule label="Templates" icon="🗂" onNavigate={handleSetTab} onTrial={onTrial} />)}
-  {effectiveTab === 'website' && <WebsiteHub org={org} userRole={userProfile?.role} userId={session?.user?.id} onStateChange={setWebsiteState} />}
   {effectiveTab === 'policies' && <PoliciesLibrary org={org} userRole={userProfile?.role} userId={session?.user?.id} />}
   {effectiveTab === 'parent_portal' && <ComingSoonModule icon="👨‍👧" label="Parent Portal" desc="Give parents a window into their child's journey. Coming soon." />}
               </Office>
             )
           )}
+
+          {/* The Website page stands on its own: inside the Office block above
+              it never rendered, because that block draws only Office tabs. */}
+          {effectiveTab === 'website' && <WebsiteHub org={org} userRole={userProfile?.role} userId={session?.user?.id} onStateChange={setWebsiteState} />}
 
           {/* ── CATCH-ALL ── */}
           {!['home','help','planner','calendar','events_trips','children','medical_alerts','team','templates','settings','branding','registers','volunteers','messaging','broadcast_station','messages_log','newsletter','safeguarding','forms','risk_assessments','reports','impact_outcomes','fundraising','hr','payments','resource_booking','mentoring','parent_portal','projects','projects_list','today','office','policies','website','__no_access'].includes(effectiveTab)
