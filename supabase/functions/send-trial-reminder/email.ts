@@ -70,23 +70,23 @@ export function copyFor(kind: string, orgName: string, days: number, deleteOn: s
 const charityLine = `Registered charity? Add your charity number in Billing and every plan is ${CHARITY_DISCOUNT_PERCENT}% off, for as long as you subscribe.`
 
 // The same look as every other email LaunchSession sends about an account
-// (send-password-reset-email, send-invite-email): the dark page, the violet
-// "L" mark, a gradient card and the "Empowering youth. Every session." footer.
+// (send-password-reset-email, send-invite-email): the dark page, the LS badge
+// in purple, a gradient card and the "Empowering youth. Every session." footer.
 // Change them together.
 const FONT = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
 const PAGE = '#070B16'
-const ACCENT = '#3B82F6'
-const ACCENT_LIGHT = '#6BA4FF'
-const ACCENT_DARK = '#0A2D79'
+const ACCENT = '#7C3AED'
+const ACCENT_LIGHT = '#A855F7'
+const ACCENT_DARK = '#2E1065'
+
+// The LaunchSession badge ("LS", the rocket and three young people, ringed
+// by "LaunchSession · Empowering Youth"): public/assets/ls-badge.png, 1140px,
+// 80 KB. It spells out LaunchSession itself, so it stands alone.
+const LOGO = 'https://app.launchsession.co.uk/assets/ls-badge.png'
 
 function logoMark(size: 'lg' | 'sm') {
-  const box = size === 'lg' ? 40 : 28
-  const font = size === 'lg' ? 20 : 15
-  const radius = size === 'lg' ? 12 : 9
-  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 auto;"><tr>
-<td width="${box}" height="${box}" align="center" valign="middle" bgcolor="#8B5CF6" style="background:linear-gradient(135deg,#8B5CF6,#A855F7);border-radius:${radius}px;font-family:${FONT};font-size:${Math.round(box * 0.55)}px;font-weight:800;color:#ffffff;line-height:${box}px;">L</td>
-<td style="padding-left:10px;font-family:${FONT};font-size:${font}px;font-weight:700;color:#ffffff;letter-spacing:-0.3px;">LaunchSession</td>
-</tr></table>`
+  const px = size === 'lg' ? 84 : 48
+  return `<img src="${LOGO}" alt="LaunchSession" width="${px}" height="${px}" style="display:block;margin:0 auto;width:${px}px;height:${px}px;border-radius:50%;border:0;outline:none;text-decoration:none;" />`
 }
 
 export function renderEmail(opts: { kind: string; orgName: string; days: number; link: string; plans: Plan[]; deleteOn?: string | null }) {
