@@ -452,8 +452,8 @@ function GlanceStatTile({ value, suffix, label, bg, colour, trend, onClick, isMo
 // well so the grid reads as one set rather than eight unrelated glyphs.
 export function QuickJump({ actions, isMobile, primary, wide = false, columns = null, row = false }) {
   if (!actions || actions.length === 0) return null
-  // `columns` pins a fixed grid, so the tiles can line up with another card
-  // (Home's week strip). `row` keeps them on one swipeable line, so a phone
+  // Home passes its visible shortcut count so a fixed grid never spills
+  // tiles onto a second row. `row` keeps them on one swipeable line, so a phone
   // isn't left with three rows and one tile on its own; tiles are sized so
   // the next one peeks in and shows there is more. Otherwise phones get
   // three across and desktops fill.
@@ -477,8 +477,8 @@ export function QuickJump({ actions, isMobile, primary, wide = false, columns = 
             transition: 'transform .2s ease, border-color .2s ease, background .2s ease',
           }}
         >
-          <span className="ls-q-ico" aria-hidden="true" style={{ width: 40, height: 40, borderRadius: 12, display: 'grid', placeItems: 'center', fontSize: 19, background: a.tone === 'alert' ? 'var(--danger-bg, #FEE2E2)' : a.hue ? `linear-gradient(135deg, ${withAlpha(a.hue, '24')}, ${withAlpha(a.hue, '10')})` : 'var(--org-a10)', color: a.tone === 'alert' ? 'var(--danger-text, #B91C1C)' : a.hue || 'var(--org-ink)', transition: 'transform .2s ease' }}><Icon name={a.icon} /></span>
-          <span style={{ fontSize: 12, fontWeight: 750, lineHeight: 1.25, color: 'var(--text, #141A2E)' }}>{a.label}</span>
+          <span className="ls-q-ico" aria-hidden="true" style={{ width: 40, maxWidth: '100%', height: 40, borderRadius: 12, display: 'grid', placeItems: 'center', fontSize: 19, background: a.tone === 'alert' ? 'var(--danger-bg, #FEE2E2)' : a.hue ? `linear-gradient(135deg, ${withAlpha(a.hue, '24')}, ${withAlpha(a.hue, '10')})` : 'var(--org-a10)', color: a.tone === 'alert' ? 'var(--danger-text, #B91C1C)' : a.hue || 'var(--org-ink)', transition: 'transform .2s ease' }}><Icon name={a.icon} /></span>
+          <span style={{ fontSize: 12, fontWeight: 750, lineHeight: 1.25, color: 'var(--text, #141A2E)', maxWidth: '100%', overflowWrap: 'anywhere' }}>{a.label}</span>
         </button>
   ))
   if (row) return <SlideRow style={{ display: 'grid', ...layout, gap: 8 }}>{tiles}</SlideRow>
