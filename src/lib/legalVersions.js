@@ -5,8 +5,8 @@
 // not current. If you publish a new version, change both, and keep the old
 // text under public/legal/archive/.
 export const LEGAL_VERSIONS = {
-  terms: '2026-12-07',
-  dpa: '2026-12-07',
+  terms: '2026-12-16',
+  dpa: '2026-12-16',
 }
 
 export const LEGAL_DOCS = {

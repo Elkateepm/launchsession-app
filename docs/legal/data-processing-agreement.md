@@ -1,8 +1,8 @@
 ---
 title: Data Processing Agreement
 slug: data-processing-agreement
-version: 2026-12-07
-previous: 2026-11-27
+version: 2026-12-16
+previous: 2026-12-07
 status: final
 description: The Article 28 UK GDPR agreement between LaunchSession (processor) and each organisation that uses it (controller), including sub-processors and security measures.
 ---
@@ -102,7 +102,7 @@ This Data Processing Agreement ("**DPA**") is between **LaunchNexus Ltd** (compa
 
 11.1 While the agreement lasts, the Controller can export its data from the Service at any time.
 
-11.2 When the agreement ends, the Processor will keep Customer Data available read-only for 60 days so the Controller can export it, then delete it from the live Service and allow it to expire from backups within [backup retention period: to confirm] days, unless the law requires the Processor to keep it. On request, the Processor will confirm deletion in writing.
+11.2 When the agreement ends, or a trial ends without a plan, the Processor will keep Customer Data available read-only for 30 days so the Controller can export it, tell the Controller's owners and administrators at least 7 days before deletion, then delete it from the live Service and allow it to expire from backups within [backup retention period: to confirm] days, unless the law requires the Processor to keep it. On request, the Processor will confirm deletion in writing.
 
 11.3 The Controller remains responsible for keeping any records it must keep after it stops using the Service (for example safeguarding records, which are often kept for many years), and must export them before deletion.
 
@@ -125,7 +125,7 @@ The Processor will not sell Customer Data, use it for marketing or profiling, co
 - **Hosting.** Database, file storage and server functions in Frankfurt, Germany. Files are private and opened only through short-lived signed links.
 - **Logging.** Changes to safeguarding, case, HR, attendance and access records are logged, as are support sessions.
 - **Support access.** Processor staff enter a workspace only with the Controller's approval, for at most 24 hours, with every action logged.
-- **Read-only, not deleted.** When a plan ends, records stay readable so safeguarding information is never lost through a billing problem.
+- **Read-only before deletion.** When a plan ends, records stay readable for 30 days, with a warning a week before deletion, so safeguarding information is not lost without notice through a billing problem.
 - **Minimising what leaves the platform.** Young people's names are replaced with placeholders before anything is sent to an AI provider; postcode lookups send only the postcode.
 - **Secrets.** Server keys never reach the browser; payment card data is handled only by Stripe.
 - **People.** Staff confidentiality, training, an internal safeguarding procedure, enhanced background checks for anyone with routine access to production data, and access removed on leaving.

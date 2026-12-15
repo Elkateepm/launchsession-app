@@ -1,14 +1,14 @@
 ---
 title: Terms of Service
 slug: terms
-version: 2026-12-07
-previous: 2026-11-27
+version: 2026-12-16
+previous: 2026-12-07
 status: final
 description: The terms on which organisations use LaunchSession, the session, register, volunteer and safeguarding platform for youth and community organisations.
 ---
 These Terms of Service ("**Terms**") are an agreement between **LaunchNexus Ltd**, a company registered in England and Wales under company number **17333693**, whose registered office is at **Souldern Street, Watford, United Kingdom, WD18 0EU** ("**LaunchSession**", "**we**", "**us**"), and the organisation that creates or uses a LaunchSession workspace ("**Customer**", "**you**").
 
-> **The short version.** LaunchSession is a tool your organisation uses to run sessions and keep records about young people. Your organisation owns those records and decides what goes in them; we look after them for you under the Data Processing Agreement. You get a 14-day free trial with no card. After it ends your workspace becomes read-only until you choose a plan: nothing is deleted. Plans are paid through Stripe, monthly or yearly, and you can cancel at any time. // This summary is for convenience. The numbered clauses below are what apply.
+> **The short version.** LaunchSession is a tool your organisation uses to run sessions and keep records about young people. Your organisation owns those records and decides what goes in them; we look after them for you under the Data Processing Agreement. You get a 14-day free trial with no card. After it ends your workspace becomes read-only until you choose a plan. From 15 January 2027, a workspace that stays read-only is archived after 5 days and deleted 30 days after it closed, and we email you a week before. Plans are paid through Stripe, monthly or yearly, and you can cancel at any time. // This summary is for convenience. The numbered clauses below are what apply.
 
 ## 1. The agreement
 
@@ -58,7 +58,7 @@ These Terms of Service ("**Terms**") are an agreement between **LaunchNexus Ltd*
 
 5.2 When the trial ends and no plan has been chosen, your workspace becomes **read-only**: your users can still sign in, read and export every record, and remove people's access, but cannot add or change records. This keeps safeguarding and medical records available to your organisation while it decides. Choosing a plan lifts the restriction straight away.
 
-5.3 If a workspace stays read-only for 12 months with no plan chosen, we will write to its owners at least 30 days before deleting it, so that you can export your data. We will not delete it sooner without telling you.
+5.3 **Archiving and deletion.** If a workspace stays read-only with no plan chosen, we archive it 5 days after it became read-only and **permanently delete it, with all Customer Data, 30 days after it became read-only**. We email its owners and administrators when it is archived and at least 7 days before it is deleted, so that you can export anything you need. An archived workspace can still be signed in to and read, and choosing a plan before deletion restores it. This clause applies from **15 January 2027**; nothing is deleted under it before that date.
 
 5.4 We may end or refuse a trial if we reasonably believe the sign-up is not a genuine organisation, or to prevent misuse.
 
@@ -108,7 +108,7 @@ These Terms of Service ("**Terms**") are an agreement between **LaunchNexus Ltd*
 
 10.2 Either of us may end the agreement by written notice if the other materially breaches it and does not put the breach right within 30 days of being asked to. We may end it immediately if you seriously or repeatedly break the Acceptable Use Policy in a way that puts people at risk.
 
-10.3 **After it ends.** Your workspace stays available read-only for **60 days** so that you can export your data. After that we delete Customer Data from the live Service, and from our backups as they expire (within a further [backup retention period: to confirm] days), unless the law requires us to keep it. We keep our own records of the account, billing and the acceptance of these Terms as our [Privacy Policy](/privacy.html) describes. If you need records to be transferred to another organisation (for example where a club closes and its safeguarding records must be kept), tell us before the 60 days end and we will help you export them.
+10.3 **After it ends.** Your workspace stays available read-only for **30 days** so that you can export your data, and is archived and deleted as clause 5.3 describes. After that we delete Customer Data from the live Service, and from our backups as they expire (within a further [backup retention period: to confirm] days), unless the law requires us to keep it. We keep our own records of the account, billing and the acceptance of these Terms as our [Privacy Policy](/privacy.html) describes. If you need records to be transferred to another organisation (for example where a club closes and its safeguarding records must be kept), tell us before the 30 days end and we will help you export them.
 
 ## 11. Liability
 

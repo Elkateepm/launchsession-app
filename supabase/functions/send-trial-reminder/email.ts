@@ -19,14 +19,40 @@ export const esc = (s: unknown) =>
 // £49.99, and £29 rather than £29.00.
 export const pounds = (pence: number) => `£${(pence / 100).toFixed(2).replace(/\.00$/, '')}`
 
-export function copyFor(kind: string, orgName: string, days: number) {
+// "15 January 2027", in London time.
+export const longDate = (iso: string | null | undefined) =>
+  iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/London' }) : ''
+
+// Closed workspaces are archived after 5 days and deleted 30 days after they
+// closed (Terms 5.3 and 10.3, version 2026-12-16, in force 15 January 2027).
+// deleteOn is null when LaunchSession has chosen to keep the workspace.
+export function copyFor(kind: string, orgName: string, days: number, deleteOn: string | null = null) {
+  const deleteLine = deleteOn
+    ? `If no plan is chosen, ${orgName} and everything in it will be permanently deleted on ${longDate(deleteOn)}.`
+    : ''
   if (kind === 'ended') {
     return {
-      subject: 'Your LaunchSession trial has ended — your data is safe',
+      subject: 'Your LaunchSession trial has ended',
       heading: 'Your free trial has ended',
       // "Open", not "open and export": export exists for cases, HR and
       // reports only, so promising it for everything would be untrue.
-      body: `${orgName} is now read-only. Every register, concern, risk assessment and record is exactly where you left it — nothing has been deleted, and you can still open and read all of it. Choose a plan to start making changes again.`,
+      body: `${orgName} is now read-only. Every register, concern, risk assessment and record is exactly where you left it, and you can still open and read all of it. Choose a plan to start making changes again. Read-only workspaces are kept for 30 days after they close, then deleted.`,
+      cta: 'Choose a plan',
+    }
+  }
+  if (kind === 'archived') {
+    return {
+      subject: `${orgName} has been archived`,
+      heading: 'Your workspace has been archived',
+      body: `${orgName} has been read-only for more than 5 days without a plan, so we have archived it. You can still sign in and read your records. ${deleteLine ? `${deleteLine} Choose a plan before then and everything carries on as it was.` : 'Choose a plan and everything carries on as it was.'}`,
+      cta: 'Choose a plan',
+    }
+  }
+  if (kind === 'deletion_warning') {
+    return {
+      subject: `${orgName} will be deleted on ${longDate(deleteOn)}`,
+      heading: `Your workspace will be deleted in 7 days`,
+      body: `${deleteLine} Registers, young people's records, concerns, risk assessments and every login will go, and cannot be recovered. Sign in now to save anything you need, or choose a plan to keep it. If you think this is a mistake, email info@launchnexus.co.uk.`,
       cta: 'Choose a plan',
     }
   }
@@ -34,7 +60,7 @@ export function copyFor(kind: string, orgName: string, days: number) {
   return {
     subject: `Your LaunchSession trial ends ${when}`,
     heading: `Your free trial ends ${when}`,
-    body: `${orgName} has full access until then. If you choose a plan before it runs out, nothing changes — you keep working and your remaining trial days are not charged for. If the trial does run out, your workspace goes read-only rather than away: nothing is ever deleted.`,
+    body: `${orgName} has full access until then. If you choose a plan before it runs out, nothing changes — you keep working and your remaining trial days are not charged for. If the trial does run out, your workspace goes read-only for 30 days, then it is deleted.`,
     cta: 'Choose a plan',
   }
 }
@@ -43,10 +69,10 @@ export function copyFor(kind: string, orgName: string, days: number) {
 // the subscription does.
 const charityLine = `Registered charity? Add your charity number in Billing and every plan is ${CHARITY_DISCOUNT_PERCENT}% off, for as long as you subscribe.`
 
-export function renderEmail(opts: { kind: string; orgName: string; days: number; link: string; plans: Plan[] }) {
-  const { kind, orgName, days, link, plans } = opts
+export function renderEmail(opts: { kind: string; orgName: string; days: number; link: string; plans: Plan[]; deleteOn?: string | null }) {
+  const { kind, orgName, days, link, plans, deleteOn = null } = opts
   const BRAND = '#1B9AAA'
-  const { subject, heading, body, cta } = copyFor(kind, orgName, days)
+  const { subject, heading, body, cta } = copyFor(kind, orgName, days, deleteOn)
 
   // "Unlimited young people" is said only while it is true of every plan on sale.
   const noCap = plans.length > 0 && plans.every(p => p.childLimit == null)

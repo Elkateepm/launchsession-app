@@ -11,8 +11,8 @@ Organisations accept the **Terms of Service** and the **Data Processing Agreemen
 
 | Document | Version | Accepted by organisations |
 |---|---|---|
-| [Terms of Service](/terms.html) | 7 December 2026 | Yes |
-| [Data Processing Agreement](/data-processing-agreement.html) | 7 December 2026 | Yes |
+| [Terms of Service](/terms.html) | 16 December 2026 | Yes |
+| [Data Processing Agreement](/data-processing-agreement.html) | 16 December 2026 | Yes |
 | [Privacy Policy](/privacy.html) | 7 December 2026 | No (information) |
 | [Cookie Policy](/cookies.html) | 7 December 2026 | No (information) |
 | [Sub-processors](/subprocessors.html) | 7 December 2026 | Part of the DPA |
@@ -23,6 +23,8 @@ Organisations accept the **Terms of Service** and the **Data Processing Agreemen
 
 | Document | Version | Replaced on |
 |---|---|---|
+| [Terms of Service](/legal/archive/terms-2026-12-07.html) | 7 December 2026 | 16 December 2026 |
+| [Data Processing Agreement](/legal/archive/data-processing-agreement-2026-12-07.html) | 7 December 2026 | 16 December 2026 |
 | [Terms of Service](/legal/archive/terms-2026-11-27.html) | 27 November 2026 | 7 December 2026 |
 | [Data Processing Agreement](/legal/archive/data-processing-agreement-2026-11-27.html) | 27 November 2026 | 7 December 2026 |
 | [Privacy Policy](/legal/archive/privacy-2026-11-27.html) | 27 November 2026 | 7 December 2026 |
