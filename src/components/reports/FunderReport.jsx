@@ -4,8 +4,11 @@ import { useTerms } from '../../context/OrgContext'
 import { areaByKey } from '../impact/impact_shared'
 import {
   getFunderMetrics, buildNarrative, buildCaveats, formatPeriod, AGE_BANDS, DOSE_BANDS,
+  getFunderFeedbackRows, funderFeedback, funderDelivery, funderCsvBlocks,
 } from '../../lib/funderReport'
-import { INK, MUTED, RULE, RULE_SOFT, PAPER, DocMasthead, DocFooter, docPalette, toBody } from './docShared'
+import { INK, MUTED, RULE, RULE_SOFT, PAPER, DocMasthead, DocFooter, docPalette, toBody, Table } from './docShared'
+import { loadInsights, downloadCsv } from '../../lib/insightsService'
+import { toCsv, csvFilename } from '../../lib/reportStudio'
 import { usePeopleMapData } from '../../hooks/usePeopleMapData'
 import { buildMapView, recordingNotes } from '../../lib/peopleMap'
 import { previousPeriod } from '../../lib/insights'
@@ -105,6 +108,11 @@ export default function FunderReport({ org, range, onClose }) {
   const isMobile = useIsMobile()
   const terms = useTerms()
   const [m, setM] = useState(null)
+  // The Insights aggregate (projects, session types, volunteers, safeguarding
+  // counts) and the feedback replies. Each is optional: if one cannot load,
+  // its section is left out and the rest of the report still stands.
+  const [model, setModel] = useState(null)
+  const [fbRows, setFbRows] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [from, setFrom] = useState(range?.from || '')
@@ -113,14 +121,20 @@ export default function FunderReport({ org, range, onClose }) {
   const load = useCallback(async () => {
     if (!from || !to) return
     setLoading(true); setError('')
+    const optional = (p) => p.catch(() => null)
     try {
-      setM(await getFunderMetrics({ from, to }))
+      const [metrics, insights, feedbackRows] = await Promise.all([
+        getFunderMetrics({ from, to }),
+        optional(loadInsights({ from, to })),
+        optional(getFunderFeedbackRows({ orgId: org?.id, from, to })),
+      ])
+      setM(metrics); setModel(insights); setFbRows(feedbackRows)
     } catch (e) {
       setError(e.message || 'Could not build the report.')
       setM(null)
     }
     setLoading(false)
-  }, [from, to])
+  }, [from, to, org?.id])
 
   useEffect(() => { load() }, [load])
 
@@ -135,7 +149,17 @@ export default function FunderReport({ org, range, onClose }) {
     : null), [mapData.settled, mapData.people, mapData.places, validDates, from, to, prev?.from, prev?.to, terms])
 
   const narrative = useMemo(() => buildNarrative(m, terms, org?.name || 'The organisation'), [m, terms, org])
-  const caveats = useMemo(() => [...buildCaveats(m, terms), ...(mapView ? recordingNotes(mapView, terms) : [])], [m, terms, mapView])
+  const caveats = useMemo(() => [
+    ...buildCaveats(m, terms), ...(mapView ? recordingNotes(mapView, terms) : []),
+    'Staff reflections on how sessions ran are not used anywhere in this report. Every figure comes from registers, outcome scores and feedback forms.',
+  ], [m, terms, mapView])
+  const extra = useMemo(() => funderDelivery(model), [model])
+  const feedback = useMemo(() => (fbRows ? funderFeedback({ ...fbRows, from, to, terms }) : null), [fbRows, from, to, terms])
+
+  const exportCsv = () => {
+    const blocks = funderCsvBlocks({ m, extra, feedback, org, from, to, terms })
+    downloadCsv(csvFilename(`${org?.name || 'organisation'} funder report`, { valid: validDates, from, to }), toCsv(blocks))
+  }
 
   const reach = m?.reach || {}
   const eng = m?.engagement || {}
@@ -171,6 +195,9 @@ export default function FunderReport({ org, range, onClose }) {
         <div style={{ fontSize: 13.5, fontWeight: 900, color: INK, marginRight: 'auto' }}>Funder report</div>
         <input type="date" value={from} onChange={e => setFrom(e.target.value)} style={ctl} aria-label="Period start" />
         <input type="date" value={to} onChange={e => setTo(e.target.value)} style={ctl} aria-label="Period end" />
+        <button onClick={exportCsv} disabled={!m} style={{
+          ...ctl, cursor: m ? 'pointer' : 'default', fontWeight: 800,
+        }}>Download CSV</button>
         <button onClick={() => window.print()} disabled={!m} style={{
           ...ctl, cursor: m ? 'pointer' : 'default', fontWeight: 800, border: 'none',
           background: m ? INK : 'var(--text-faint)', color: '#fff',
@@ -265,6 +292,26 @@ export default function FunderReport({ org, range, onClose }) {
                 { value: del.locations ?? 0, label: 'locations used' },
                 { value: att.rate != null ? `${att.rate}%` : '—', label: 'attendance rate' },
               ]} />
+              {extra?.avgPerSession != null && (
+                <p style={{ fontSize: 12.5, color: MUTED, marginTop: 16, marginBottom: 0 }}>
+                  On average {extra.avgPerSession} {terms.people} came to each {terms.session}.
+                </p>
+              )}
+              {extra?.byProject?.length > 0 && (
+                <div style={{ marginTop: 20 }}>
+                  <div style={{ fontSize: 11.5, fontWeight: 800, color: MUTED, marginBottom: 9 }}>BY PROJECT</div>
+                  <Table columns={[
+                    { key: 'label', label: 'Project' }, { key: 'sessions', label: terms.Sessions || 'Sessions' },
+                    { key: 'reached', label: `${terms.People} reached` }, { key: 'rateText', label: 'Attendance', strong: true },
+                  ]} rows={extra.byProject.map(p => ({ ...p, rateText: p.rate != null ? `${Math.round(p.rate)}%` : '—' }))} />
+                </div>
+              )}
+              {extra?.byType?.length > 1 && (
+                <div style={{ marginTop: 20 }}>
+                  <div style={{ fontSize: 11.5, fontWeight: 800, color: MUTED, marginBottom: 9 }}>BY TYPE OF {(terms.session || 'session').toUpperCase()}</div>
+                  <Table columns={[{ key: 'label', label: 'Type' }, { key: 'sessions', label: terms.Sessions || 'Sessions', strong: true }]} rows={extra.byType} />
+                </div>
+              )}
               {att.rate != null && att.prev_rate != null && (
                 <p style={{ fontSize: 12.5, color: MUTED, marginTop: 16, marginBottom: 0 }}>
                   Attendance was {att.prev_rate}% in the preceding period of the same length,
@@ -272,6 +319,39 @@ export default function FunderReport({ org, range, onClose }) {
                 </p>
               )}
             </Section>
+
+            {extra && (extra.volunteers > 0 || extra.volunteerHours > 0) && (
+              <Section title="Who gave their time" hint="Volunteers signed in and out on the register.">
+                <Figures isMobile={isMobile} items={[
+                  { value: extra.volunteers ?? 0, label: 'volunteers gave their time' },
+                  { value: extra.volunteerHours ? `${Math.round(extra.volunteerHours)}h` : '—', label: 'volunteer hours' },
+                ]} />
+              </Section>
+            )}
+
+            {feedback && feedback.replies > 0 && (
+              <Section title="What people told us"
+                hint={`From feedback forms filled in by ${terms.people}, parents and others who were there. Counts only: no comments or names are reproduced.`}>
+                <Figures isMobile={isMobile} items={[
+                  { value: feedback.replies, label: feedback.replies === 1 ? 'feedback reply' : 'feedback replies' },
+                  { value: feedback.sessions || '—', label: `${terms.sessions} with feedback` },
+                  { value: feedback.mood != null ? feedback.mood : '—', label: 'average rating, out of 10' },
+                  { value: feedback.positivePct != null ? `${feedback.positivePct}%` : '—', label: 'of rated replies were good or great' },
+                ]} />
+                {feedback.byWho.length > 1 && (
+                  <div style={{ marginTop: 20 }}>
+                    <div style={{ fontSize: 11.5, fontWeight: 800, color: MUTED, marginBottom: 9 }}>WHO REPLIED</div>
+                    <Distribution rows={feedback.byWho} total={feedback.replies} />
+                  </div>
+                )}
+                {feedback.tones.length > 0 && (
+                  <div style={{ marginTop: 20 }}>
+                    <div style={{ fontSize: 11.5, fontWeight: 800, color: MUTED, marginBottom: 9 }}>HOW IT FELT</div>
+                    <Distribution rows={feedback.tones} total={feedback.scored} />
+                  </div>
+                )}
+              </Section>
+            )}
 
             <Section title="What changed"
               hint={`Distance travelled: the difference between each ${terms.person}'s first and most recent score in the period. Only those scored at least twice can be included.`}>
@@ -334,6 +414,14 @@ export default function FunderReport({ org, range, onClose }) {
                   : `${m?.safeguarding?.open_concerns} ${m?.safeguarding?.open_concerns === 1 ? 'concern was' : 'concerns were'} open at the time this report was produced.`}
                 {' '}No identifying detail is included in a report of this kind.
               </p>
+              {extra?.safeguarding && (
+                <div style={{ marginTop: 16 }}>
+                  <Figures isMobile={isMobile} items={[
+                    { value: extra.safeguarding.raised, label: 'concerns raised in the period' },
+                    { value: extra.safeguarding.resolved, label: 'resolved in the period' },
+                  ]} />
+                </div>
+              )}
             </Section>
 
             <Section title="What this report does not cover"
@@ -348,7 +436,7 @@ export default function FunderReport({ org, range, onClose }) {
             <DocFooter
               org={org}
               generatedAt={m?.generated_at}
-              note="Figures are drawn directly from attendance registers and outcome records kept at the point of delivery."
+              note="Figures are drawn directly from attendance registers, outcome records and feedback forms kept at the point of delivery."
             />
           </>
         )}

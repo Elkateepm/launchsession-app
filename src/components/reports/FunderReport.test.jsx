@@ -14,6 +14,27 @@ jest.mock('../../lib/peopleMapService', () => ({
 jest.mock('../../lib/funderReport', () => ({
   ...jest.requireActual('../../lib/funderReport'),
   getFunderMetrics: jest.fn(),
+  getFunderFeedbackRows: async () => ({
+    forms: [
+      { id: 'yp', name: 'How was today?', purpose: 'Feedback', fields: [{ type: 'select', label: 'How was it?', options: ['Brilliant', 'Good', 'OK', 'Hard going'] }] },
+      { id: 'team', name: 'Team reflection', purpose: 'Team reflection', fields: [{ type: 'select', label: 'How did it go overall?', options: ['Brilliant', 'Good', 'OK', 'Hard going'] }, { type: 'textarea', label: 'What worked well?' }] },
+    ],
+    submissions: [
+      { id: 's1', form_id: 'yp', session_id: 'a', created_at: '2026-03-01T12:00:00Z', data: { 'How was it?': 'Brilliant' } },
+      { id: 's2', form_id: 'yp', session_id: 'b', created_at: '2026-03-08T12:00:00Z', data: { 'How was it?': 'Good' } },
+      { id: 's3', form_id: 'team', session_id: 'a', created_at: '2026-03-01T12:00:00Z', data: { 'How did it go overall?': 'Hard going', 'What worked well?': 'LEAD REFLECTION TEXT' } },
+    ],
+  }),
+}))
+jest.mock('../../lib/insightsService', () => ({
+  ...jest.requireActual('../../lib/insightsService'),
+  loadInsights: async () => ({
+    current: { sessions_delivered: 55, attendances: 307, volunteers: 4, volunteer_hours: 62, concerns_raised: 3 },
+    byProject: [{ id: 'p1', label: 'Saturday Football', sessions: 40, reached: 30, rate: 88 }],
+    byType: [{ label: 'Football', sessions: 40 }, { label: 'Boxing', sessions: 15 }],
+    canSeeSafeguarding: true,
+    safeguarding: { openNow: 6, resolvedInPeriod: 2, followUpOverdue: 0 },
+  }),
 }))
 
 // The real shape report_funder_metrics returns for Solidarity Sports.
@@ -75,6 +96,29 @@ describe('FunderReport document', () => {
     // Who they are says how many answered.
     expect(document.body.textContent).not.toContain('not recorded in this system')
     expect(document.body.textContent).toContain('not validated instruments')
+  })
+
+  it('adds projects, volunteers, feedback and safeguarding counts', async () => {
+    render(
+      <FunderReport org={org} range={{ from: '2026-01-01', to: '2026-08-30' }} onClose={() => {}} />)
+    await waitFor(() => expect(document.body.textContent).toContain('What people told us'))
+    const t = document.body.textContent
+    expect(t).toContain('Saturday Football')
+    expect(t).toContain('Boxing')
+    expect(t).toContain('Who gave their time')
+    expect(t).toContain('62h')
+    expect(t).toContain('5.6') // 307 attendances / 55 sessions
+    expect(t).toContain('concerns raised in the period')
+  })
+
+  it('never uses the lead\'s reflections', async () => {
+    render(
+      <FunderReport org={org} range={{ from: '2026-01-01', to: '2026-08-30' }} onClose={() => {}} />)
+    await waitFor(() => expect(document.body.textContent).toContain('What people told us'))
+    const t = document.body.textContent
+    expect(t).not.toContain('LEAD REFLECTION TEXT')
+    expect(t).toContain('2feedback replies') // the team reflection reply is not counted
+    expect(t).toContain('Staff reflections on how sessions ran are not used')
   })
 
   it('surfaces the failure rather than an empty document', async () => {

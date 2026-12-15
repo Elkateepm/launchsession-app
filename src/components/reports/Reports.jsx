@@ -119,6 +119,9 @@ export default function Reports({ org, session, userProfile, onNavigate, initial
         detail={savedReports.length ? `${savedReports.length} ready to rerun` : null}
         actions={<>
           <button type="button" onClick={() => setStudio({ initial: null })} style={{ ...onHero.main, flex: isMobile ? 1 : undefined }}><Icon name="add" size={16} />New report</button>
+          {/* The one report most organisations are asked for, a click away
+              rather than inside the ready-made list. */}
+          <button type="button" onClick={() => setShowFunder(true)} style={{ ...onHero.quiet, flex: isMobile ? 1 : undefined }}><Icon name="fundraising" size={16} />Funder report</button>
           {/* On a phone the tabs below already offer this, and two buttons
               side by side squeeze the label onto two lines. */}
           {!isMobile && <button type="button" onClick={() => setView('library')} style={onHero.quiet}>Ready-made reports</button>}
