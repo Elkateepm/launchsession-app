@@ -8,6 +8,7 @@
 import React, { useState } from 'react'
 import { trialDaysRemaining } from '../../lib/moduleAccess'
 import { useIsMobile } from '../../hooks/useIsMobile'
+import { useDeletionDate, deletionSentence } from '../../lib/orgRetention'
 
 // Under this many days the banner stops being informational and starts being a
 // prompt.
@@ -59,8 +60,9 @@ export function TrialBanner({ org, now, isAdmin, onChoosePlan }) {
 
 // Stays on screen once the plan has ended, under the wall and after it is
 // dismissed, so read-only never becomes a silent state.
-export function ReadOnlyBanner({ isAdmin, onChoosePlan }) {
+export function ReadOnlyBanner({ org, isAdmin, onChoosePlan }) {
   const isMobile = useIsMobile()
+  const deletion = deletionSentence(useDeletionDate(org?.id))
   return (
     <div style={{ padding: '6px 20px 0' }}>
       <div style={{
@@ -71,7 +73,7 @@ export function ReadOnlyBanner({ isAdmin, onChoosePlan }) {
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
           <span style={{ fontSize: 13 }} aria-hidden="true">🔒</span>
           <span style={{ fontSize: 13, color: 'var(--danger-text)', fontWeight: 600 }}>
-            Read-only — your plan has ended. Nothing has been deleted.
+            Read-only — your plan has ended. {deletion || 'Nothing has been deleted.'}
           </span>
         </div>
         {isAdmin && (
@@ -105,6 +107,7 @@ export function PlanEndedWall({ org, isAdmin, onChoosePlan, onDismiss }) {
   const isMobile = useIsMobile()
   const [busy, setBusy] = useState(false)
   const orgName = org?.name || 'This organisation'
+  const deletion = deletionSentence(useDeletionDate(org?.id))
 
   return (
     <div
@@ -130,9 +133,9 @@ export function PlanEndedWall({ org, isAdmin, onChoosePlan, onDismiss }) {
         </h2>
         <p style={{ margin: '0 0 18px', fontSize: 14.5, lineHeight: 1.65, color: 'var(--text3, #64748B)' }}>
           {orgName} is now read-only. Every register, concern, risk assessment and
-          record is exactly where you left it — nothing has been deleted, and
-          you can still open and export it. Choose a plan to start making
-          changes again.
+          record is exactly where you left it, and you can still open and
+          export it. Choose a plan to start making changes again.
+          {deletion ? ` ${deletion}` : ' Nothing has been deleted.'}
         </p>
 
         {isAdmin ? (

@@ -245,7 +245,7 @@ export default async function handler(req, res) {
       // their answer, and a reminder about a trial that ended in August would
       // read as a bug, which it would be.
       const results = []
-      for (const kind of ['ending_soon', 'ended']) {
+      for (const kind of ['ending_soon', 'ended', 'archived', 'deletion_warning']) {
         const { data: due, error: dueErr } = await adminClient.rpc('orgs_due_trial_reminder', { p_kind: kind })
         if (dueErr) {
           console.error(`send-form-email(trial_reminders): failed to list ${kind}`, dueErr)
@@ -269,6 +269,12 @@ export default async function handler(req, res) {
           })
           if (fnErr) {
             console.error(`send-form-email(trial_reminders): send failed for ${org.org_id}`, fnErr.message)
+            // A deletion warning that did not go out must be retried, not
+            // counted: run_org_retention() deletes only a week after the
+            // warning's claim, so a stuck claim would delete unwarned.
+            if (kind === 'archived' || kind === 'deletion_warning') {
+              await adminClient.from('trial_reminders_sent').delete().eq('org_id', org.org_id).eq('kind', kind)
+            }
           } else {
             sent += 1
           }

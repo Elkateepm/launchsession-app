@@ -48,7 +48,7 @@ serve(async (req) => {
 
   try {
     const { org_id, kind } = await req.json()
-    if (!org_id || !['ending_soon', 'ended'].includes(kind)) {
+    if (!org_id || !['ending_soon', 'ended', 'archived', 'deletion_warning'].includes(kind)) {
       return json({ error: 'org_id and a valid kind are required' }, 400)
     }
 
@@ -59,7 +59,7 @@ serve(async (req) => {
 
     const { data: org, error: orgErr } = await admin
       .from('organisations')
-      .select('id, name, slug, contact_email, trial_expires_at, plan')
+      .select('id, name, slug, contact_email, trial_expires_at, plan, deletes_on:org_deletes_on')
       .eq('id', org_id)
       .maybeSingle()
     if (orgErr || !org) return json({ error: 'Organisation not found' }, 404)
@@ -104,7 +104,7 @@ serve(async (req) => {
     const expiry = org.trial_expires_at ? new Date(org.trial_expires_at) : null
     const days = expiry ? Math.max(0, Math.ceil((expiry.getTime() - Date.now()) / 86400000)) : 0
     const link = `${APP_URL}/?org=${encodeURIComponent(org.slug)}&tab=settings&section=billing`
-    const { subject, html, text } = renderEmail({ kind, orgName: org.name, days, link, plans })
+    const { subject, html, text } = renderEmail({ kind, orgName: org.name, days, link, plans, deleteOn: (org as { deletes_on?: string | null }).deletes_on ?? null })
 
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',

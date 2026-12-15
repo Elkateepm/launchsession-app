@@ -1419,7 +1419,7 @@ export default function Dashboard({ session, org }) {
             onReview={goToSupportSettings}
           />
           {planEnded
-            ? <ReadOnlyBanner isAdmin={isAdmin} onChoosePlan={goToBilling} />
+            ? <ReadOnlyBanner org={org} isAdmin={isAdmin} onChoosePlan={goToBilling} />
             : effectiveTab !== 'home' && <TrialBanner org={org} now={trialNow} isAdmin={isAdmin} onChoosePlan={goToBilling} />}
           {effectiveTab === '__no_access' && (
             <NoModuleAccess
