@@ -26,6 +26,7 @@ import Templates from '../templates/Templates'
 import Office from '../office/Office'
 import OfficeOverview from '../office/OfficeOverview'
 import SafeguardingHub from '../safeguarding/SafeguardingHub'
+import WebsiteHub from '../website/WebsiteHub'
 import NewsletterStudio from '../messaging/NewsletterStudio'
 import Reports from '../reports/Reports'
 import Messaging from '../messaging/Messaging'
@@ -715,7 +716,19 @@ export default function Dashboard({ session, org }) {
   const refreshOrgCtx = useOrg()?.refreshOrg
   // Module access is resolved centrally (see lib/moduleAccess) so the sidebar,
   // Hub and Calendar can't disagree, and so an active trial grants everything.
-  const hasModule = makeHasModule(org)
+  // The Website add-on is switched on per organisation by LaunchSession, not
+  // bought as a module, so it is read from my_website_state() and answered
+  // here alongside the modules.
+  const [websiteState, setWebsiteState] = useState(null)
+  useEffect(() => {
+    if (!org?.id) return
+    let live = true
+    supabase.rpc('my_website_state').then(({ data }) => { if (live) setWebsiteState(data || {}) })
+    return () => { live = false }
+  }, [org?.id])
+  const websiteOn = !!websiteState?.enabled
+  const baseHasModule = makeHasModule(org)
+  const hasModule = key => (key === 'website' ? websiteOn : baseHasModule(key))
   // Sidebar entries the organisation has switched off in Settings > Display.
   const hiddenItems = React.useMemo(() => org?.hidden_nav_items || [], [org?.hidden_nav_items])
   const { levels: accessLevels } = useModuleAccess()
@@ -810,7 +823,7 @@ export default function Dashboard({ session, org }) {
   const visibleOfficeTabs = React.useMemo(
     () => visibleItems(OFFICE_TABS, { hasModule, isAdmin, isManager, moduleLevel, hiddenItems }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [org?.id, org?.modules, isAdmin, accessLevels, hiddenItems]
+    [org?.id, org?.modules, websiteOn, isAdmin, accessLevels, hiddenItems]
   )
   const officeTabKeys = React.useMemo(() => OFFICE_TABS.map(t => t.tab), [])
 
@@ -821,7 +834,7 @@ export default function Dashboard({ session, org }) {
     () => dockDestinations({ hasModule, isAdmin, isManager, moduleLevel, hiddenItems })
       .map(d => ({ ...d, label: itemLabel(d, terms) })),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [org?.id, org?.modules, isAdmin, terms, accessLevels, hiddenItems]
+    [org?.id, org?.modules, websiteOn, isAdmin, terms, accessLevels, hiddenItems]
   )
 
   const mobileMoreSections = React.useMemo(
@@ -830,7 +843,7 @@ export default function Dashboard({ session, org }) {
       { exclude: mobileDock.map(d => d.tab), officeTabCount: visibleOfficeTabs.length },
     ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [org?.id, org?.modules, isAdmin, accessLevels, hiddenItems, mobileDock, visibleOfficeTabs]
+    [org?.id, org?.modules, websiteOn, isAdmin, accessLevels, hiddenItems, mobileDock, visibleOfficeTabs]
   )
 
   const prefersReducedMotion = useReducedMotion()
@@ -851,13 +864,13 @@ export default function Dashboard({ session, org }) {
     () => visibleItems(CREATE_ACTIONS, { hasModule, isAdmin, isManager, moduleLevel, hiddenItems: createHiddenTabs })
       .map(a => ({ ...a, label: a.label || `${a.labelPrefix || ''}${terms[a.termKey] || ''}`.trim() })),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [org?.id, org?.modules, isAdmin, terms, accessLevels, createHiddenTabs]
+    [org?.id, org?.modules, websiteOn, isAdmin, terms, accessLevels, createHiddenTabs]
   )
 
   const helpAccess = React.useMemo(
     () => ({ hasModule, isAdmin, isManager, moduleLevel, hiddenItems }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [org, isAdmin, isManager, accessLevels, hiddenItems]
+    [org, websiteOn, isAdmin, isManager, accessLevels, hiddenItems]
   )
 
   const [unreadSubs, setUnreadSubs] = useState([])
@@ -955,7 +968,7 @@ export default function Dashboard({ session, org }) {
   const headerPages = React.useMemo(
     () => appPages({ hasModule, isAdmin, isManager, moduleLevel, hiddenItems }, terms),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [org?.id, org?.modules, isAdmin, isManager, terms, accessLevels, hiddenItems]
+    [org?.id, org?.modules, websiteOn, isAdmin, isManager, terms, accessLevels, hiddenItems]
   )
   const headerActions = React.useMemo(
     () => orderActions(createActions.map(a => ({ key: a.id, label: a.label, icon: a.icon })), effectiveTab),
@@ -1537,6 +1550,7 @@ export default function Dashboard({ session, org }) {
   {effectiveTab === 'payments'         && (userProfile?.role === 'volunteer' ? <RestrictedModule label="Payments" icon="💳" onNavigate={handleSetTab} /> : hasModule('payments')         ? <Payments org={org} session={session} isAdmin={isAdmin} />         : <LockedModule moduleKey="payments"         label="Payments"         icon="💳" onNavigate={handleSetTab} onTrial={onTrial} />)}
   {effectiveTab === 'resource_booking' && (hasModule('resource_booking') ? <ResourceCentre org={org} session={session} />                    : <LockedModule moduleKey="resource_booking" label="Resource Booking" icon="🗓️" onNavigate={handleSetTab} onTrial={onTrial} />)}
   {effectiveTab === 'templates'  && (isAdmin ? <Templates org={org} session={session} onNavigate={handleSetTab} /> : <RestrictedModule label="Templates" icon="🗂" onNavigate={handleSetTab} onTrial={onTrial} />)}
+  {effectiveTab === 'website' && <WebsiteHub org={org} userRole={userProfile?.role} userId={session?.user?.id} onStateChange={setWebsiteState} />}
   {effectiveTab === 'policies' && <PoliciesLibrary org={org} userRole={userProfile?.role} userId={session?.user?.id} />}
   {effectiveTab === 'parent_portal' && <ComingSoonModule icon="👨‍👧" label="Parent Portal" desc="Give parents a window into their child's journey. Coming soon." />}
               </Office>
@@ -1544,7 +1558,7 @@ export default function Dashboard({ session, org }) {
           )}
 
           {/* ── CATCH-ALL ── */}
-          {!['home','help','planner','calendar','events_trips','children','medical_alerts','team','templates','settings','branding','registers','volunteers','messaging','broadcast_station','messages_log','newsletter','safeguarding','forms','risk_assessments','reports','impact_outcomes','fundraising','hr','payments','resource_booking','mentoring','parent_portal','projects','projects_list','today','office','policies','__no_access'].includes(effectiveTab)
+          {!['home','help','planner','calendar','events_trips','children','medical_alerts','team','templates','settings','branding','registers','volunteers','messaging','broadcast_station','messages_log','newsletter','safeguarding','forms','risk_assessments','reports','impact_outcomes','fundraising','hr','payments','resource_booking','mentoring','parent_portal','projects','projects_list','today','office','policies','website','__no_access'].includes(effectiveTab)
             // Every Office tab renders inside Office above; missing one here put
             // "This module is being built" under Policies (3 Dec 2026).
             && !officeTabKeys.includes(effectiveTab) && (

@@ -16,7 +16,7 @@ import {
   CreditCard, PoundSterling, Wallet, Receipt,
   Palette, Settings, Wrench, Puzzle, Compass, SlidersHorizontal,
   Paperclip, Link as LinkIcon, Pin, Tag, Tags,
-  Camera, Image as ImageIcon, Images, Laptop,
+  Camera, Image as ImageIcon, Images, Laptop, Globe,
   Download, Upload, Printer, Share2,
   GraduationCap, Sprout, Dumbbell, CloudRain, CloudSun, Sun,
   Smile, Meh, Hand, Lightbulb, Info, CircleHelp, LogOut, LogIn, QrCode,
@@ -53,6 +53,7 @@ const ICONS = {
   operations: Wrench, payments: CreditCard, resources: CalendarDays, events: Plane,
   messaging: MessageSquare, messageslog: Scroll, gallery: ImageIcon, hr: Briefcase, parents: UsersRound,
   templates: Files, policies: BookOpen,
+  website: Globe, megaphone: Megaphone, mail: Mail,
   // Chrome
   home: Home, today: Zap, settings: Settings, branding: Palette,
   team: UsersRound,

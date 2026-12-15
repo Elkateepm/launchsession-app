@@ -67,6 +67,17 @@ export const NAV_SECTIONS = [
       { id: 'medical_alerts', label: 'Medical Alerts', icon: 'medical', tab: 'medical_alerts', moduleKey: 'medical_alerts' },
     ],
   },
+  {
+    // The organisation's own website, run from here. An add-on LaunchSession
+    // switches on by request (organisations.website_enabled). Until then
+    // owners and admins still see the row: it opens what the add-on does and
+    // a way to ask for it. Managers see it once it is on.
+    id: 'online',
+    label: 'Online',
+    items: [
+      { id: 'website', label: 'Website', icon: 'website', tab: 'website', moduleKey: 'website', managerOnly: true, requestable: true },
+    ],
+  },
 ]
 
 // Collapsed by default. These are things staff consult occasionally rather than
@@ -145,7 +156,9 @@ export function isItemVisible(item, { hasModule, isAdmin, isManager, moduleLevel
   // says "we don't use this", not "we can't". The route still resolves, so a
   // bookmark or a deep link into a hidden tab keeps working.
   if (hiddenItems && item.id && hiddenItems.includes(item.id)) return false
-  if (item.moduleKey && !hasModule(item.moduleKey)) return false
+  // A requestable add-on stays visible to admins while it is off, so they can
+  // ask for it from its own page.
+  if (item.moduleKey && !hasModule(item.moduleKey) && !(item.requestable && isAdmin)) return false
   // Per-member access. Some items have no moduleKey because they are core
   // rather than purchasable (Young People, Projects); accessKey names the
   // module that governs them so they can still be restricted per person.
