@@ -142,3 +142,33 @@ describe('sessionReportText', () => {
     expect(text).not.toContain('Amira')
   })
 })
+
+describe('headcounts at the door', () => {
+  const today = '2026-12-03'
+  const glance = spec => spec.sections.find(s => s.title === 'At a glance')
+
+  it('a headcount-only session reports who was counted, not "no register"', () => {
+    const spec = buildSessionReport({ ...data, attendance: [], headcount: { new: 15, returning: 27, correctedAt: null } }, { today })
+    const g = glance(spec)
+    expect(g.prose.join(' ')).toContain('42 counted at the door without names (15 new, 27 returning).')
+    expect(g.prose.join(' ')).not.toContain('No register was taken')
+    expect(g.figures.filter(Boolean)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ label: 'Young People attended', value: '42' }),
+      expect.objectContaining({ label: 'New at the door', value: '15', note: '27 returning' }),
+    ]))
+  })
+
+  it('names and a headcount add up, and a correction is said', () => {
+    const spec = buildSessionReport({ ...data, headcount: { new: 1, returning: 2, correctedAt: '2026-11-29T10:00:00Z' } }, { today })
+    const g = glance(spec)
+    expect(g.figures.find(f => f && f.label === 'Young People attended')).toMatchObject({ value: '5', note: '3 counted at the door' })
+    expect(g.prose.join(' ')).toContain('as well as the 2 signed in by name. The headcount was corrected after the session.')
+    expect(sessionReportText({ ...data, headcount: { new: 1, returning: 2 } })).toContain('Counted at the door: 3 (1 new · 2 returning)')
+  })
+
+  it('without a headcount nothing changes', () => {
+    const g = glance(buildSessionReport(data, { today }))
+    expect(g.figures.find(f => f && f.label === 'Young People attended')).toMatchObject({ value: '2' })
+    expect(g.figures.find(f => f && f.label === 'New at the door')).toBeUndefined()
+  })
+})

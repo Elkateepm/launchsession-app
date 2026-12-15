@@ -1,5 +1,5 @@
 import React from 'react'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import Registers from './Registers'
 import { supabase } from '../../lib/supabase'
 import { useTodaySession, useChildren, useAttendance } from '../../lib/hooks'
@@ -20,7 +20,7 @@ beforeEach(() => {
   useChildren.mockReturnValue({ children: people, setChildren: jest.fn(), loading: false })
   useAttendance.mockReturnValue({ attendance: [{ session_id: 's1', child_id: 'p1', status: 'expected' }], loading: false })
   query = { then: resolve => Promise.resolve({ data: [], error: null }).then(resolve) }
-  for (const method of ['select', 'update', 'eq', 'in', 'order', 'limit', 'not', 'is']) query[method] = jest.fn(() => query)
+  for (const method of ['select', 'update', 'eq', 'in', 'order', 'limit', 'not', 'is', 'range']) query[method] = jest.fn(() => query)
   supabase.from.mockReturnValue(query)
 })
 
@@ -53,4 +53,20 @@ test('archive access queries only this organisation', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Archived registers' }))
   await waitFor(() => expect(query.eq).toHaveBeenCalledWith('org_id', 'o1'))
   expect(query.not).toHaveBeenCalledWith('archived_at', 'is', null)
+})
+
+test("every session today gets a card with counts read in pages, and each opens its own register", async () => {
+  const football = { id: 's2', title: 'Football', start_time: '18:00' }
+  useTodaySession.mockReturnValue({ sessions: [selectedSession, football], session: selectedSession, loading: false })
+  query.then = resolve => Promise.resolve({ data: [{ session_id: 's2', child_id: 'p1', status: 'signed_in' }], error: null }).then(resolve)
+  const onNavigate = jest.fn()
+  render(<Registers org={org} onNavigate={onNavigate} />)
+  const card = screen.getByRole('article', { name: /Football/ })
+  await waitFor(() => expect(within(card).getByLabelText('1 of 1 on site now')).toBeInTheDocument())
+  expect(query.in).toHaveBeenCalledWith('session_id', ['s1', 's2'])
+  expect(query.range).toHaveBeenCalledWith(0, 999)
+  fireEvent.click(card)
+  expect(onNavigate).toHaveBeenCalledWith('registers', { sessionId: 's2' })
+  fireEvent.click(within(screen.getByRole('article', { name: /Afternoon club/ })).getByRole('button', { name: /Take attendance/ }))
+  expect(onNavigate).toHaveBeenLastCalledWith('registers', { sessionId: 's1' })
 })

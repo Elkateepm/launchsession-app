@@ -4,10 +4,14 @@ import Icon from '../../lib/icons'
 
 // Public unsubscribe page, reached from the link in a newsletter.
 //
-// The token in the URL is the newsletter_recipients row id -- a random uuid
-// that only ever appeared in that one person's email. Using it instead of the
-// address means the email itself never travels in a URL, which would otherwise
-// end up in browser history, referrer headers and shared screenshots.
+// The token in the URL is an opaque random value minted for that one
+// recipient's email; only its SHA-256 hash is stored, so the token
+// itself never appears in any database row or delivery log. (Links
+// sent before 10 Dec 2026 carry the recipient row id instead; those
+// still work through the legacy RPC.) Using a token instead of the
+// address means the email itself never travels in a URL, which would
+// otherwise end up in browser history, referrer headers and shared
+// screenshots.
 //
 // Deliberately does not act on page load. Mail clients and security scanners
 // pre-fetch links in email, and an unsubscribe that fires on GET would opt
@@ -35,7 +39,10 @@ export default function Unsubscribe() {
 
   const confirm = async () => {
     setState('working')
-    const { data, error } = await supabase.rpc('unsubscribe_newsletter', { p_token: TOKEN })
+    const isLegacyId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(TOKEN || '')
+    const { data, error } = isLegacyId
+      ? await supabase.rpc('unsubscribe_newsletter', { p_token: TOKEN })
+      : await supabase.rpc('unsubscribe_by_token', { p_token: TOKEN })
     if (error) {
       setState('error')
       setMessage('That unsubscribe link is not valid. It may have already been used, or the newsletter may have been deleted.')

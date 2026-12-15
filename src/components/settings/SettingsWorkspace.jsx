@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import Icon from '../../lib/icons'
+import { planLabel } from '../../lib/moduleAccess'
 
 export const SETTINGS_NAV = [
   { key: 'organisation', icon: '🏢', label: 'Organisation', group: 'Workspace', description: 'Profile, contact details and organisation type', keywords: 'name address email phone charity groups', requiresAdmin: true },
@@ -86,7 +87,7 @@ export default function SettingsWorkspace({ org, active, items, onNavigate, chil
           </div>
           {overview && <div style={{ display: 'flex', alignItems: 'center', gap: 11, padding: '12px 16px', border: '1px solid var(--border)', background: 'var(--surface)', borderRadius: 14, minWidth: 0, maxWidth: '100%', boxSizing: 'border-box' }}>
             <span style={{ width: 40, height: 40, flexShrink: 0, display: 'grid', placeItems: 'center', borderRadius: 10, background: 'var(--org-a10)', color: 'var(--org-ink)', overflow: 'hidden' }}>{org?.logo_url ? <img src={org.logo_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'contain' }} /> : <Icon name="🏢" />}</span>
-            <span style={{ minWidth: 0 }}><strong style={{ display: 'block', fontSize: 13, overflowWrap: 'anywhere' }}>{org?.name || 'Your organisation'}</strong><span style={{ display: 'block', fontSize: 11, marginTop: 4, color: 'var(--text3)', textTransform: 'capitalize' }}>{org?.plan ? `${org.plan} plan` : 'Organisation workspace'}</span></span>
+            <span style={{ minWidth: 0 }}><strong style={{ display: 'block', fontSize: 13, overflowWrap: 'anywhere' }}>{org?.name || 'Your organisation'}</strong><span style={{ display: 'block', fontSize: 11, marginTop: 4, color: 'var(--text3)' }}>{org?.plan ? planLabel(org.plan) : 'Organisation workspace'}</span></span>
           </div>}
         </div>
       </header>

@@ -1,3 +1,6 @@
+import { confirmInvite, inviteReceipt } from '../../lib/invitations'
+import { inviteStatus } from '../../lib/inviteStatus'
+import { sendTeamInvite, resendTeamInvite } from '../team/teamJoin'
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { supabase } from '../../lib/supabase'
 import { format, differenceInDays, isWithinInterval, parseISO } from 'date-fns'
@@ -35,13 +38,13 @@ function initials(name) {
   return ((parts[0]?.[0] || '') + (parts[1]?.[0] || '')).toUpperCase() || name[0].toUpperCase()
 }
 
-function AccountBadge({ status }) {
+function AccountBadge({ status, invite }) {
   const cfg = {
     active:   { label: 'Active login',   color: 'var(--ok-text)', bg: 'var(--ok-bg)' },
-    pending:  { label: 'Invite pending', color: 'var(--warn-text)', bg: 'var(--warn-bg)' },
+    pending:  { label: inviteStatus(invite), color: 'var(--warn-text)', bg: 'var(--warn-bg)' },
     none:     { label: 'Not invited',    color: 'var(--text3)', bg: 'var(--surface2)' },
   }[status] || { label: 'Not invited', color: 'var(--text3)', bg: 'var(--surface2)' }
-  return <span style={{ background: cfg.bg, color: cfg.color, borderRadius: 8, padding: '3px 9px', fontSize: 11, fontWeight: 800, whiteSpace: 'nowrap' }}>{cfg.label}</span>
+  return <span style={{ background: cfg.bg, color: cfg.color, borderRadius: 8, padding: '3px 9px', fontSize: 11, fontWeight: 800, overflowWrap: 'anywhere' }}>{cfg.label}</span>
 }
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -104,7 +107,7 @@ function KpiCard({ icon, label: lbl, value, color, sub, onClick, active }) {
 // ─────────────────────────────────────────────────────────────────────────
 // Staff profile slide-over
 // ─────────────────────────────────────────────────────────────────────────
-function StaffPanel({ staff, org, accountStatus, accountProfile, onClose, onUpdate, onInviteSent, showToast, viewerRole }) {
+function StaffPanel({ staff, org, accountStatus, accountProfile, pendingInvite, onClose, onUpdate, onInviteSent, showToast, viewerRole }) {
   const vet = useVetting()
   const L = t => localiseVetting(t, vet)
   const isMobile = useIsMobile()
@@ -148,21 +151,18 @@ function StaffPanel({ staff, org, accountStatus, accountProfile, onClose, onUpda
 
   const sendInvite = async () => {
     if (!staff.email) { showToast('Add an email address first', 'error'); return }
+    const role = pendingInvite?.role || accountRole
+    if (inviting || !confirmInvite(org, { ...staff, role }, !!pendingInvite)) return
     setInviting(true)
     try {
-      const { data: { session: liveSession } } = await supabase.auth.getSession()
-      const res = await fetch('/api/invite-volunteer', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${liveSession?.access_token}` },
-        body: JSON.stringify({ email: staff.email, name: staff.full_name, org_id: org.id, org_slug: org.slug, role: accountRole }),
-      })
-      const json = await res.json()
-      if (json.error) throw new Error(json.error)
-      showToast(json.existing_user ? `${staff.email} already had an account — added to ${org?.name}.` : `Invite sent to ${staff.email}.`, 'success')
-      onInviteSent()
+      const result = pendingInvite?.status === 'pending'
+        ? await resendTeamInvite({ org, inviteId: pendingInvite.id })
+        : await sendTeamInvite({ org, email: staff.email, name: staff.full_name, role })
+      showToast(inviteReceipt(result, staff.email), 'success')
     } catch (err) {
       showToast(err.message || 'Failed to send invite', 'error')
     }
+    onInviteSent()
     setInviting(false)
   }
 
@@ -232,7 +232,7 @@ function StaffPanel({ staff, org, accountStatus, accountProfile, onClose, onUpda
                 <div style={{ display: 'flex', gap: 6, marginTop: 6, flexWrap: 'wrap' }}>
                   <span style={{ background: dbs.bg, color: dbs.color, borderRadius: 8, padding: '3px 9px', fontSize: 11, fontWeight: 800 }}><Icon name="🔍" /> {vet.scheme}: {dbs.label}</span>
                   {staff.is_active === false && <span style={{ background: 'var(--danger-bg)', color: 'var(--danger-text)', borderRadius: 8, padding: '3px 9px', fontSize: 11, fontWeight: 800 }}>Inactive</span>}
-                  <AccountBadge status={accountStatus} />
+                  <AccountBadge status={accountStatus} invite={pendingInvite} />
                 </div>
               </div>
             </div>
@@ -371,11 +371,11 @@ function StaffPanel({ staff, org, accountStatus, accountProfile, onClose, onUpda
             <div style={{ background: 'var(--surface2)', borderRadius: 14, padding: 18, marginBottom: 16 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
                 <div style={{ fontSize: 13, fontWeight: 800 }}>LaunchSession Login</div>
-                <AccountBadge status={accountStatus} />
+                <AccountBadge status={accountStatus} invite={pendingInvite} />
               </div>
               <div style={{ fontSize: 13, color: 'var(--text3)', lineHeight: 1.6, marginBottom: 14 }}>
                 {accountStatus === 'active' && 'This person already has an active LaunchSession account and can sign in.'}
-                {accountStatus === 'pending' && 'An invite has been sent — they haven\'t set their password yet.'}
+                {accountStatus === 'pending' && 'Resending keeps their existing role.'}
                 {accountStatus === 'none' && 'This person has no LaunchSession login yet. Send them an invite so they can sign in, view their sessions and record their own ' + vet.scheme + '/training documents.'}
               </div>
               {accountStatus === 'active' && accountProfile && (
@@ -396,7 +396,7 @@ function StaffPanel({ staff, org, accountStatus, accountProfile, onClose, onUpda
                 <>
                   <div style={{ marginBottom: 10 }}>
                     <label style={label}>ACCOUNT ROLE</label>
-                    <select value={accountRole} onChange={e => setAccountRole(e.target.value)} style={inp}>
+                    <select disabled={!!pendingInvite} value={pendingInvite?.role || accountRole} onChange={e => setAccountRole(e.target.value)} style={inp}>
                       {ACCOUNT_ROLES.map(r => <option key={r} value={r}>{r === 'admin' ? 'Admin (full access)' : 'Staff'}</option>)}
                     </select>
                   </div>
@@ -440,7 +440,8 @@ function AddStaffModal({ org, onClose, onAdded, showToast }) {
   const primary = org?.primary_color || '#1B9AAA'
 
   const submit = async () => {
-    if (!form.full_name) return
+    if (!form.full_name || saving) return
+    if (sendInvite && form.email && !confirmInvite(org, { ...form, role: accountRole })) return
     setSaving(true)
     const { data, error } = await supabase.from('hr_staff').insert({ ...form, org_id: org.id, is_active: true }).select().single()
     if (error) { showToast(error.message, 'error'); setSaving(false); return }
@@ -448,15 +449,8 @@ function AddStaffModal({ org, onClose, onAdded, showToast }) {
     let inviteMsg = null
     if (sendInvite && form.email) {
       try {
-        const { data: { session: liveSession } } = await supabase.auth.getSession()
-        const res = await fetch('/api/invite-volunteer', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${liveSession?.access_token}` },
-          body: JSON.stringify({ email: form.email, name: form.full_name, org_id: org.id, org_slug: org.slug, role: accountRole }),
-        })
-        const json = await res.json()
-        if (json.error) throw new Error(json.error)
-        inviteMsg = json.existing_user ? `Added — ${form.email} already had an account.` : `Added and invited — ${form.email} will get a branded email.`
+        const result = await sendTeamInvite({ org, email: form.email, name: form.full_name, role: accountRole })
+        inviteMsg = inviteReceipt(result, form.email)
       } catch (err) {
         inviteMsg = `Staff record added, but the invite failed to send: ${err.message}`
       }
@@ -549,8 +543,8 @@ export default function HR({ org, session, userProfile }) {
     setLoading(true)
     const [staffRes, profilesRes, invitesRes, leaveRes] = await Promise.all([
       supabase.from('hr_staff').select('*, staff_leave(count)').eq('org_id', org.id).order('full_name'),
-      supabase.from('user_profiles').select('id,email,role,status').eq('org_id', org.id),
-      supabase.from('admin_invites').select('id,email,role,status,created_at').eq('org_id', org.id).eq('status', 'pending'),
+      supabase.from('user_profiles').select('id,email,role,status,invite_email_status,invite_sent_at').eq('org_id', org.id),
+      supabase.from('admin_invites').select('id,email,role,status,created_at,invite_email_status,invite_sent_at').eq('org_id', org.id).eq('status', 'pending'),
       supabase.from('staff_leave').select('id,staff_id,type,start_date,end_date').eq('org_id', org.id).gte('end_date', format(today, 'yyyy-MM-dd')),
     ])
     setStaff(staffRes.data || [])
@@ -578,6 +572,9 @@ export default function HR({ org, session, userProfile }) {
 
   const getAccountStatus = (member) => member.email ? (accountStatusByEmail[member.email.toLowerCase()] || 'none') : 'none'
   const getAccountProfile = (member) => member.email ? profileByEmail[member.email.toLowerCase()] : null
+  const getPendingInvite = member => getAccountStatus(member) === 'pending'
+    ? pendingInvites.find(inv => inv.email?.toLowerCase() === member.email?.toLowerCase()) || getAccountProfile(member)
+    : null
 
   const onLeaveTodayIds = useMemo(() => {
     const set = new Set()
@@ -635,23 +632,22 @@ export default function HR({ org, session, userProfile }) {
     showToast(`Exported ${rows.length} staff record${rows.length !== 1 ? 's' : ''}.`, 'success')
   }
 
+  const [resending, setResending] = useState(false)
   const resendAllPending = async () => {
+    if (resending) return
     if (pendingInvites.length === 0) { showToast('No pending invites to resend', 'error'); return }
-    if (!window.confirm(`Resend ${pendingInvites.length} pending invite(s)?`)) return
-    const { data: { session: liveSession } } = await supabase.auth.getSession()
+    if (!window.confirm(`Resend ${pendingInvites.length} pending invite(s) for ${org.name}?\n\n${pendingInvites.map(i => i.email).join('\n')}`)) return
+    setResending(true)
     let sent = 0
     for (const invite of pendingInvites) {
       try {
-        const res = await fetch('/api/invite-volunteer', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${liveSession?.access_token}` },
-          body: JSON.stringify({ email: invite.email, name: invite.email.split('@')[0], org_id: org.id, org_slug: org.slug, role: invite.role }),
-        })
-        const json = await res.json()
-        if (!json.error) sent += 1
+        await resendTeamInvite({ org, inviteId: invite.id })
+        sent += 1
       } catch { /* continue */ }
     }
-    showToast(`Resent ${sent} of ${pendingInvites.length} invites.`, 'success')
+    showToast(`Resent ${sent} of ${pendingInvites.length} invites.`, sent === pendingInvites.length ? 'success' : 'error')
+    setResending(false)
+    load()
   }
 
   const donutSegments = [
@@ -807,7 +803,7 @@ export default function HR({ org, session, userProfile }) {
                   <div style={{ fontSize: 11, color: 'var(--text3)' }}>{member.role}</div>
                   <span style={{ background: dbs.bg, color: dbs.color, borderRadius: 7, padding: '2px 7px', fontSize: 10, fontWeight: 800, display: 'inline-block', marginTop: 4 }}><Icon name="🔍" /> {dbs.label}</span>
                 </div>
-                <AccountBadge status={getAccountStatus(member)} />
+                <AccountBadge status={getAccountStatus(member)} invite={getPendingInvite(member)} />
               </div>
             )
           })}
@@ -844,7 +840,7 @@ export default function HR({ org, session, userProfile }) {
                       ? <span style={{ background: 'var(--warn-bg)', color: 'var(--warn-text)', borderRadius: 8, padding: '3px 9px', fontSize: 11, fontWeight: 800 }}>On Leave</span>
                       : <span style={{ background: 'var(--ok-bg)', color: 'var(--ok-text)', borderRadius: 8, padding: '3px 9px', fontSize: 11, fontWeight: 800 }}>Active</span>}
                 </div>
-                <div><AccountBadge status={getAccountStatus(member)} /></div>
+                <div><AccountBadge status={getAccountStatus(member)} invite={getPendingInvite(member)} /></div>
               </motion.div>
             )
           })}
@@ -859,7 +855,7 @@ export default function HR({ org, session, userProfile }) {
             org={org}
             session={session}
             accountStatus={getAccountStatus(selected)}
-            accountProfile={getAccountProfile(selected)}
+            accountProfile={getAccountProfile(selected)} pendingInvite={getPendingInvite(selected)}
             onClose={() => setSelected(null)}
             onUpdate={u => { setStaff(s => s.map(x => x.id === u.id ? { ...x, ...u } : x)); setSelected(u) }}
             onInviteSent={load}

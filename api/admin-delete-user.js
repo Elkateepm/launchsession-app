@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
+import { isActiveProfile, safeError } from '../src/server/apiGuards.js'
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
@@ -34,11 +35,11 @@ export default async function handler(req, res) {
   // Verify caller is admin/owner in their org
   const { data: profile } = await adminClient
     .from('user_profiles')
-    .select('role, org_id')
+    .select('role, org_id, status')
     .eq('id', user.id)
     .single()
 
-  if (!profile || !['admin', 'owner'].includes(profile.role)) {
+  if (!profile || !isActiveProfile(profile) || !['admin', 'owner'].includes(profile.role)) {
     return res.status(403).json({ error: 'Forbidden: admin role required' })
   }
 
@@ -65,7 +66,7 @@ export default async function handler(req, res) {
   // lose the dangling link), deletes the user_profiles row, then deletes
   // the auth.users row itself.
   const { error } = await adminClient.rpc('delete_user', { user_id })
-  if (error) return res.status(500).json({ error: error.message })
+  if (error) return safeError(res, 500, 'Could not delete that user', error, 'admin-delete-user')
 
   return res.status(200).json({ success: true })
 }

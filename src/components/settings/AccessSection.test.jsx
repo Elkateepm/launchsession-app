@@ -53,7 +53,7 @@ test('lists the team with what each can open, and opens the first person who can
   expect(within(list).getAllByRole('listitem').map(b => b.textContent)).toEqual([
     expect.stringContaining('Marcio Santos'), expect.stringContaining('Julia Tarajkowicz'), expect.stringContaining('Edviges Tavares Lima'),
   ])
-  expect(within(list).getByText('Julia Tarajkowicz').closest('button').textContent).toContain('Everything except HR')
+  expect(within(list).getByText('Julia Tarajkowicz').closest('button').textContent).toContain('Everything except sensitive information')
   expect(screen.getByRole('heading', { name: 'Marcio Santos' })).toBeInTheDocument()
 })
 

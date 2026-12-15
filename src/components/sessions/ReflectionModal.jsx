@@ -44,12 +44,31 @@ const RATING_REACTIONS = {
   5: { emoji: '🤩', text: 'Brilliant! Absolutely smashed it.' },
 }
 
+// An unpicked star must not look picked. Every star was a full yellow emoji,
+// so five unpicked stars read as "already 5 out of 5": people filled in the
+// rest, never tapped a star, and could not work out why they could not save
+// or go on (Livity, 9 Dec 2026). Unpicked stars are now grey.
+const starFace = lit => ({ display: 'inline-block', filter: lit ? 'none' : 'grayscale(1)', opacity: lit ? 1 : 0.4, transition: 'filter 0.15s, opacity 0.15s' })
+
+// Shown when someone tries to save or go on without a rating.
+function RatingNudge() {
+  return (
+    <div role="alert" style={{ marginTop: 10, fontSize: 12.5, fontWeight: 700, color: 'var(--danger-text)', background: 'var(--danger-bg)', border: '1px solid var(--danger-border)', borderRadius: 10, padding: '8px 12px' }}>
+      Tap a star to say how the session went, 1 to 5. It's the one thing needed to save.
+    </div>
+  )
+}
+
+const nudgeRing = on => (on ? { outline: '2px solid var(--danger-text)', outlineOffset: 6, borderRadius: 14 } : {})
+
 // The one-page reflection: a rating, one thing that worked, one thing to
 // change, one follow-up and the safeguarding tick. About a minute on a phone
 // at the end of a session. Everything it writes is the same row the full
 // reflection writes, so "Add more detail" carries on rather than starting again.
 function QuickReflectionBody({ form, set, actions, setActions, primary, secondary, isMobile, error, saving, existing, restored, onStartOver, onMore, onSave, ta, label, hint, setFocused }) {
   const [hover, setHover] = useState(0)
+  const [nudge, setNudge] = useState(false)
+  const starsRef = React.useRef(null)
   const first = actions[0] || null
   const setAction = patch => setActions(a => (a.length ? a.map((x, i) => (i === 0 ? { ...x, ...patch } : x)) : [{ title: '', owner_id: '', due_date: '', status: 'open', ...patch }]))
   const ready = form.overall_rating > 0
@@ -69,17 +88,18 @@ function QuickReflectionBody({ form, set, actions, setActions, primary, secondar
 
         <ReflectionField i={0}>
           <label style={label} id="quick-rating">How did it go?</label>
-          <div role="radiogroup" aria-labelledby="quick-rating" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          <div ref={starsRef} role="radiogroup" aria-labelledby="quick-rating" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', ...nudgeRing(nudge && !ready) }}>
             {[1, 2, 3, 4, 5].map(n => {
               const lit = shown >= n
               return (
                 <motion.button key={n} role="radio" aria-checked={form.overall_rating === n} aria-label={`${n} out of 5`}
-                  whileTap={{ scale: 0.9 }} onMouseEnter={() => setHover(n)} onMouseLeave={() => setHover(0)} onClick={() => set('overall_rating', n)}
-                  style={{ width: 48, height: 48, borderRadius: 13, border: `1.5px solid ${lit ? '#F59E0B' : 'var(--border, #E5E7EB)'}`, background: lit ? 'linear-gradient(135deg,var(--warn-bg),#FDE68A)' : 'var(--surface, #fff)', cursor: 'pointer', fontSize: 20 }}>⭐</motion.button>
+                  whileTap={{ scale: 0.9 }} onMouseEnter={() => setHover(n)} onMouseLeave={() => setHover(0)} onClick={() => { set('overall_rating', n); setNudge(false) }}
+                  style={{ width: 48, height: 48, borderRadius: 13, border: `1.5px solid ${lit ? '#F59E0B' : 'var(--border, #E5E7EB)'}`, background: lit ? 'linear-gradient(135deg,var(--warn-bg),#FDE68A)' : 'var(--surface, #fff)', cursor: 'pointer', fontSize: 20 }}><span style={starFace(lit)}>⭐</span></motion.button>
               )
             })}
-            <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text2)', marginLeft: 4 }}>{RATING_REACTIONS[shown]?.emoji} {shown ? RATING_REACTIONS[shown].text : ''}</span>
+            <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text2)', marginLeft: 4 }}>{shown ? `${RATING_REACTIONS[shown].emoji} ${RATING_REACTIONS[shown].text}` : 'Not rated yet'}</span>
           </div>
+          {nudge && !ready && <RatingNudge />}
         </ReflectionField>
 
         <ReflectionField i={1}>
@@ -124,8 +144,10 @@ function QuickReflectionBody({ form, set, actions, setActions, primary, secondar
       </div>
       <div style={{ padding: '14px 20px calc(14px + env(safe-area-inset-bottom, 0px))', borderTop: '1px solid var(--border)', display: 'flex', gap: 10, flexShrink: 0, background: 'var(--surface, #fff)' }}>
         <button onClick={onMore} style={{ minHeight: 44, padding: '12px 14px', borderRadius: 12, border: '1.5px solid var(--border)', background: 'var(--surface, #fff)', color: 'var(--text2, #374151)', fontWeight: 700, cursor: 'pointer' }}>Add more detail</button>
-        <motion.button whileTap={{ scale: 0.97 }} onClick={onSave} disabled={!ready || saving} style={{ minHeight: 44, flex: 1, padding: 12, borderRadius: 12, border: 'none', background: !ready || saving ? 'var(--text-faint)' : `linear-gradient(135deg, ${primary}, ${secondary})`, color: '#fff', fontWeight: 800, fontSize: 14, cursor: ready && !saving ? 'pointer' : 'default' }}>
-          {saving ? 'Saving…' : !ready ? 'Pick a rating to save' : existing ? 'Update reflection' : 'Save reflection'}
+        <motion.button whileTap={{ scale: 0.97 }} disabled={saving}
+          onClick={() => { if (ready) onSave(); else { setNudge(true); starsRef.current?.scrollIntoView?.({ block: 'center', behavior: 'smooth' }) } }}
+          style={{ minHeight: 44, flex: 1, padding: 12, borderRadius: 12, border: 'none', background: saving ? 'var(--text-faint)' : `linear-gradient(135deg, ${primary}, ${secondary})`, opacity: ready ? 1 : 0.75, color: '#fff', fontWeight: 800, fontSize: 14, cursor: saving ? 'default' : 'pointer' }}>
+          {saving ? 'Saving…' : !ready ? 'Rate the session to save' : existing ? 'Update reflection' : 'Save reflection'}
         </motion.button>
       </div>
     </>
@@ -185,7 +207,8 @@ export default function ReflectionModal({ session, org, onClose, existing, plann
   }
 
   const goTo = (n) => { setDirection(n > step ? 1 : -1); setStep(Math.max(0, Math.min(REFLECT_STEPS.length - 1, n))) }
-  const goNext = () => goTo(step + 1)
+  const [ratingNudge, setRatingNudge] = useState(false)
+  const goNext = () => { if (step === 0 && !(form.overall_rating > 0)) { setRatingNudge(true); return } goTo(step + 1) }
   const goBack = () => goTo(step - 1)
   const isLast = step === REFLECT_STEPS.length - 1
   const canAdvance = step === 0 ? form.overall_rating > 0 : true
@@ -321,7 +344,7 @@ export default function ReflectionModal({ session, org, onClose, existing, plann
                         {RATING_REACTIONS[hoverStar || form.overall_rating]?.emoji}
                       </motion.div>
                       <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text, #111)', marginBottom: 22, minHeight: 20 }}>{RATING_REACTIONS[hoverStar || form.overall_rating]?.text}</div>
-                      <div style={{ display: 'flex', gap: 8, justifyContent: 'center' }}>
+                      <div style={{ display: 'flex', gap: 8, justifyContent: 'center', ...nudgeRing(ratingNudge && !canAdvance) }}>
                         {[1,2,3,4,5].map(n => {
                           const lit = (hoverStar || form.overall_rating) >= n
                           return (
@@ -329,14 +352,16 @@ export default function ReflectionModal({ session, org, onClose, existing, plann
                               key={n}
                               whileHover={{ scale: 1.12, y: -3 }} whileTap={{ scale: 0.9 }}
                               onMouseEnter={() => setHoverStar(n)} onMouseLeave={() => setHoverStar(0)}
-                              onClick={() => set('overall_rating', n)}
+                              onClick={() => { set('overall_rating', n); setRatingNudge(false) }}
+                              aria-label={`${n} out of 5`} aria-pressed={form.overall_rating === n}
                               style={{ width: 52, height: 52, borderRadius: 14, border: `1.5px solid ${lit ? '#F59E0B' : 'var(--border, #E5E7EB)'}`, background: lit ? 'linear-gradient(135deg,var(--warn-bg),#FDE68A)' : 'var(--surface, #fff)', cursor: 'pointer', fontSize: 22, boxShadow: lit ? '0 6px 16px rgba(245,158,11,0.3)' : 'none', transition: 'background 0.15s, box-shadow 0.15s' }}
                             >
-                              ⭐
+                              <span style={starFace(lit)}>⭐</span>
                             </motion.button>
                           )
                         })}
                       </div>
+                      {ratingNudge && !canAdvance && <RatingNudge />}
                       {scoreRow('engagement_rating', 'How engaged were young people?')}
                       {scoreRow('inclusion_rating', 'How inclusive did the session feel?')}
                     </div>
@@ -479,8 +504,8 @@ export default function ReflectionModal({ session, org, onClose, existing, plann
                 <motion.button whileTap={{ scale: 0.97 }} onClick={goBack} style={{ minHeight: 44, padding: '12px 16px', borderRadius: 12, border: '1.5px solid var(--border)', background: 'var(--surface, #fff)', color: 'var(--text3, #5D6472)', fontWeight: 700, cursor: 'pointer' }}><Icon name="←" /> Back</motion.button>
               )}
               {!isLast ? (
-                <motion.button whileTap={{ scale: 0.97 }} disabled={!canAdvance} onClick={goNext} style={{ minHeight: 44, flex: 1, padding: 12, borderRadius: 12, border: 'none', background: canAdvance ? `linear-gradient(135deg, ${primary}, ${secondary})` : 'var(--text-faint)', color: '#fff', fontWeight: 800, fontSize: 14, cursor: canAdvance ? 'pointer' : 'default', boxShadow: canAdvance ? `0 8px 20px var(--org-a20)` : 'none' }}>
-                  Next →
+                <motion.button whileTap={{ scale: 0.97 }} onClick={goNext} style={{ minHeight: 44, flex: 1, padding: 12, borderRadius: 12, border: 'none', background: `linear-gradient(135deg, ${primary}, ${secondary})`, opacity: canAdvance ? 1 : 0.75, color: '#fff', fontWeight: 800, fontSize: 14, cursor: 'pointer', boxShadow: canAdvance ? `0 8px 20px var(--org-a20)` : 'none' }}>
+                  {canAdvance ? 'Next →' : 'Rate the session to go on'}
                 </motion.button>
               ) : (
                 <motion.button whileTap={{ scale: 0.97 }} onClick={handleSave} disabled={saving} style={{ minHeight: 44, flex: 1, padding: 12, borderRadius: 12, border: 'none', background: saving ? 'var(--text-faint)' : `linear-gradient(135deg, ${primary}, ${secondary})`, color: '#fff', fontWeight: 800, fontSize: 14, cursor: 'pointer', boxShadow: saving ? 'none' : `0 8px 20px var(--org-a20)` }}>

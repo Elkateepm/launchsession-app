@@ -15,6 +15,8 @@ const conditions = {
   95: ['storm', 'Thunderstorm'], 96: ['storm', 'Storm with hail'], 99: ['storm', 'Storm with hail'],
 }
 const condition = code => conditions[code] || ['cloud', 'Forecast unavailable']
+/** "Light rain", or null for a code we don't know. Home's intro card uses it. */
+export const weatherLabel = code => conditions[code]?.[1] || null
 const degrees = value => value == null ? '—' : `${value}°`
 const weekday = new Intl.DateTimeFormat('en-GB', { weekday: 'short', timeZone: 'Europe/London' })
 const fullDate = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Europe/London' })

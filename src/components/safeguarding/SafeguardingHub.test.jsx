@@ -29,12 +29,12 @@ jest.mock('../../lib/supabase', () => {
   }
   const make = (table) => {
     const chain = {
-      select: () => chain, eq: () => chain, is: () => chain, in: () => chain, order: () => chain, limit: () => chain, ilike: () => chain,
+      select: () => chain, eq: () => chain, is: () => chain, in: () => chain, order: () => chain, limit: () => chain, ilike: () => chain, range: () => chain,
       maybeSingle: () => Promise.resolve({ data: null }),
       single: () => Promise.resolve({ data: null }),
       insert: () => Promise.resolve({ error: null }),
       update: () => chain,
-      then: (resolve) => Promise.resolve({ data: rows[table] || [] }).then(resolve),
+      then: (resolve) => Promise.resolve({ data: rows[table] || [], count: (rows[table] || []).length }).then(resolve),
     }
     return chain
   }

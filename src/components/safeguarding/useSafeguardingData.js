@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import { londonToday } from './sgModel'
+import { fetchAllRows } from '../../lib/pagedRows'
 
 // Everything the Safeguarding Hub reads, loaded once for the whole hub.
 //
@@ -26,12 +27,42 @@ export default function useSafeguardingData(org) {
   const load = useCallback(async () => {
     if (!orgId) return
     const day = londonToday()
+    // A paged table that fails to load whole leaves its list empty, as
+    // every other table here already does on error, rather than breaking
+    // the hub -- and never presents a partial set as the complete counts.
+    const loadAll = async (fetchPage, errorMessage) => {
+      try {
+        return { data: await fetchAllRows(fetchPage, { errorMessage }) }
+      } catch (error) {
+        return { data: [], error }
+      }
+    }
     const [con, cs, tasks, inj, chk, kids, sess] = await Promise.all([
       supabase.from('cause_for_concern').select('*').eq('org_id', orgId).order('created_at', { ascending: false }),
       supabase.from('cases').select('id, child_id, child_name, category, case_type, summary, status, risk_level, priority, assigned_to, assigned_to_user_id, next_review_date, requires_dsl, immediate_danger, risk_ack_at, archived, resolved_at, created_at, updated_at, source_concern_id').eq('org_id', orgId).order('created_at', { ascending: false }),
       supabase.from('case_tasks').select('id, case_id, title, due_date, completed').eq('org_id', orgId).eq('completed', false),
-      supabase.from('child_injuries').select('id, child_id, child_name, session_id, occurred_at, injury_type, body_part, what_happened, parent_notified, follow_up_needed, sent_to_hospital, created_at').eq('org_id', orgId).order('occurred_at', { ascending: false }).limit(300),
-      supabase.from('wellbeing_checks').select('id, child_id, mood, note, created_at').eq('org_id', orgId).order('created_at', { ascending: false }).limit(300),
+      // The whole accident book, paged: the hub counts entries still to
+      // finish, and a newest-300 cap undercounted exactly the oldest
+      // unfinished ones.
+      loadAll((from, to) => supabase
+        .from('child_injuries')
+        .select('id, child_id, child_name, session_id, occurred_at, injury_type, body_part, what_happened, parent_notified, follow_up_needed, sent_to_hospital, created_at', { count: 'exact' })
+        .eq('org_id', orgId)
+        .order('occurred_at', { ascending: false })
+        .order('id', { ascending: true })
+        .range(from, to), 'The full accident book could not be loaded.'),
+      // Every wellbeing check, paged the same way: the hub's low-mood
+      // counts and each child's check-in history read from this list, and
+      // the old newest-300 cap dropped the oldest checks silently once an
+      // organisation passed 300. created_at then id is the stable order
+      // the pages need; the columns and org scope are unchanged.
+      loadAll((from, to) => supabase
+        .from('wellbeing_checks')
+        .select('id, child_id, mood, note, created_at', { count: 'exact' })
+        .eq('org_id', orgId)
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: true })
+        .range(from, to), 'The full wellbeing check history could not be loaded.'),
       supabase.from('children').select('*').eq('org_id', orgId).eq('active', true).order('first_name'),
       supabase.from('sessions').select('id, title, session_date, start_time, end_time, location, status').eq('org_id', orgId).eq('session_date', day).order('start_time'),
     ])

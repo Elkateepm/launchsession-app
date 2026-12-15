@@ -139,3 +139,16 @@ describe('Fundraising on mobile', () => {
     expect(allTabs(noAccess)).not.toContain('fundraising')
   })
 })
+
+describe('the accident book row', () => {
+  it('sits under Safety in More, opening the hub injuries view', () => {
+    const safety = moreSections(ctx(), { officeTabCount: 3 }).find(s => s.id === 'safety')
+    const book = safety.items.find(i => i.id === 'accident_book')
+    expect(book).toMatchObject({ label: 'Accident book', tab: 'safeguarding', subTab: 'injuries' })
+  })
+
+  it('is absent when safeguarding is not reachable', () => {
+    const sections = moreSections(ctx({ hasModule: k => k !== 'safeguarding' }), { officeTabCount: 3 })
+    expect(sections.flatMap(s => s.items.map(i => i.id))).not.toContain('accident_book')
+  })
+})

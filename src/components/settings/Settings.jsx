@@ -1,3 +1,5 @@
+import { callInviteApi, confirmInvite, inviteReceipt } from '../../lib/invitations'
+import { inviteStatus } from '../../lib/inviteStatus'
 import React, { useState, useEffect, useId } from 'react'
 import { SafeguardingPolicySetting } from '../policies/SafeguardingPolicyParts'
 import { useIsMobile } from '../../hooks/useIsMobile'
@@ -36,12 +38,6 @@ import { NATIONS, jurisdictionFor } from '../../lib/jurisdiction'
 // Shown everywhere an org logo would go, whenever the org hasn't set one (or has removed one)
 const FALLBACK_LOGO_URL = '/launchsession-badge.png'
 
-const BRANDING_PREMIUM_FEATURES = [
-  ['Workspace identity', 'Logo, app icon, colours, type and interface feel across the team app.'],
-  ['First impression', 'A branded sign-in screen and welcome message before staff reach Home.'],
-  ['External communications', 'Email sender, footer and logo controls for supported messages.'],
-  ['Brand handover', 'Downloadable brand guide for designers, funders and communications teams.'],
-]
 
 function SettingCard({ title, description, children }) {
   const isMobile = useIsMobile()
@@ -235,6 +231,51 @@ function SidebarDisplayCard({ org, isAdmin }) {
         )}
         {msg && <span style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text2)' }}>{msg}</span>}
       </div>
+    </SettingCard>
+  )
+}
+
+// ── CLOSE REGISTERS AUTOMATICALLY ─────────────────────────────────────────
+// A register left open after its session ends keeps saying young people are on
+// site. With this on (the default), each register closes itself at midnight
+// after its session ends (organisations.auto_close_registers, swept by
+// auto_close_registers() every 15 minutes). Nobody's mark changes: anyone
+// still signed in or not marked stays that way, and the register says it
+// closed automatically until someone checks it.
+export function AutoCloseRegistersCard({ org, canEdit }) {
+  const { refreshOrg } = useOrg()
+  const [on, setOn] = useState(org?.auto_close_registers !== false)
+  const [saving, setSaving] = useState(false)
+  const [msg, setMsg] = useState('')
+
+  useEffect(() => { setOn(org?.auto_close_registers !== false) }, [org?.auto_close_registers])
+
+  const flip = async () => {
+    const next = !on
+    setOn(next); setSaving(true); setMsg('')
+    const { error } = await supabase.from('organisations').update({ auto_close_registers: next }).eq('id', org?.id)
+    setSaving(false)
+    if (error) { setOn(!next); setMsg('Could not save: ' + error.message); return }
+    setMsg(next ? 'Registers will close themselves at midnight from now on.' : 'Registers now stay open until someone closes them.')
+    if (refreshOrg) refreshOrg()
+  }
+
+  return (
+    <SettingCard
+      title="Close registers automatically"
+      description="A register someone forgets to close keeps saying young people are on site. This closes it for you at midnight after the session ends."
+    >
+      <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text)' }}>Close at midnight</div>
+          <div style={{ fontSize: 12.5, color: 'var(--text3)', marginTop: 2, lineHeight: 1.5 }}>
+            {on ? 'On. ' : 'Off. '}Nobody is signed out or marked absent for you. Anyone still signed in or not marked stays that way, and the register is flagged on Home until someone checks it.
+          </div>
+        </div>
+        <SettingsSwitch value={on} disabled={saving || !canEdit} label="Close registers automatically at midnight" onChange={flip} />
+      </div>
+      {!canEdit && <div style={{ marginTop: 10, fontSize: 12, color: 'var(--text3)' }}>Only an owner or admin can change this.</div>}
+      {msg && <div role="status" style={{ marginTop: 12, fontSize: 12.5, fontWeight: 700, color: 'var(--text2)' }}>{msg}</div>}
     </SettingCard>
   )
 }
@@ -440,7 +481,7 @@ function NationCard({ org }) {
 }
 
 const profileFromOrg = org => ({
-  ...Object.fromEntries(['name', 'charity_number', 'website', 'address', 'contact_email', 'contact_phone', 'description'].map(key => [key, org?.[key] || ''])),
+  ...Object.fromEntries(['name', 'charity_number', 'website', 'privacy_url', 'address', 'contact_email', 'contact_phone', 'description'].map(key => [key, org?.[key] || ''])),
   show_sign_in_profile: org?.show_sign_in_profile === true,
 })
 
@@ -505,6 +546,8 @@ function OrgSection({ org, onDirtyChange }) {
               <Field label="Charity number (optional)"><input style={inp} value={form.charity_number} onChange={e => set('charity_number', e.target.value)} placeholder="e.g. 1234567" /></Field>
             </div>
             <Field label="Website"><input autoComplete="url" inputMode="url" style={inp} value={form.website} onChange={e => set('website', e.target.value)} placeholder="https://your-organisation.org" /></Field>
+            <Field label="Privacy page (optional)"><input autoComplete="url" inputMode="url" style={inp} value={form.privacy_url} onChange={e => set('privacy_url', e.target.value)} placeholder="https://your-organisation.org/privacy" /></Field>
+            <div style={{ fontSize: 12, color: 'var(--text3)', margin: '-6px 0 14px', lineHeight: 1.5 }}>Linked as “How we use your information” on your sign-up forms. Leave blank to use the LaunchSession privacy page.</div>
             <Field label="Address"><textarea autoComplete="street-address" rows={2} style={{ ...inp, resize: 'vertical' }} value={form.address} onChange={e => set('address', e.target.value)} placeholder="Street, town and postcode" /></Field>
             <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'minmax(0, 1fr)' : 'repeat(2, minmax(0, 1fr))', columnGap: 20 }}>
               <Field label="Contact email"><input autoComplete="email" style={inp} type="email" value={form.contact_email} onChange={e => set('contact_email', e.target.value)} placeholder="hello@your-organisation.org" /></Field>
@@ -1868,7 +1911,7 @@ function ComingSoon({ label }) {
 }
 
 
-function GroupsSection({ org, refreshOrg }) {
+function GroupsSection({ org, refreshOrg, isAdmin = false }) {
   const [collectionRequired, setCollectionRequired] = useState(org?.collection_recording_required !== false)
   const [identityCheckRequired, setIdentityCheckRequired] = useState(org?.identity_check_required || false)
   const [staffRatio, setStaffRatio] = useState(org?.default_staff_ratio || 8)
@@ -1935,6 +1978,8 @@ function GroupsSection({ org, refreshOrg }) {
           {saving ? 'Saving...' : saved ? '✓ Saved' : 'Save Register Options'}
         </button>
       </SettingCard>
+
+      <AutoCloseRegistersCard org={org} canEdit={isAdmin} />
 
       <SettingCard title="Data Retention" description="Control how long closed registers stay in your main Past Registers list before moving to Archive, and whether they're eventually deleted for good.">
         <Field label="Archive registers after" hint="Closed registers older than this move from Past Registers into the Archive tab. They're still fully viewable there — this just keeps your main list to recent sessions.">
@@ -2303,7 +2348,7 @@ function UserRow({ user, isAdmin, isSelf, busy, onRoleChange, onRemove }) {
         <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 6 }}>
           <span style={{ overflowWrap: 'anywhere', minWidth: 0 }}>{user.full_name || user.email}</span>
           {isSelf && <span style={{ fontSize: 10, color: 'var(--text3)', fontWeight: 600 }}>(you)</span>}
-          {user.status === 'pending_invite' && <span style={{ fontSize: 9, fontWeight: 800, color: 'var(--warn-text)', background: 'var(--warn-bg)', borderRadius: 99, padding: '1px 7px' }}>PENDING</span>}
+          {user.status === 'pending_invite' && <span style={{ fontSize: 9, fontWeight: 800, color: 'var(--warn-text)', background: 'var(--warn-bg)', borderRadius: 99, padding: '1px 7px' }}>{inviteStatus(user)}</span>}
         </div>
         <div style={{ fontSize: 12, color: 'var(--text3)', overflowWrap: 'anywhere' }}>{user.email}</div>
       </div>
@@ -2347,16 +2392,12 @@ function InviteUserModal({ org, session, onClose, onInvited }) {
 
   const handleInvite = async () => {
     if (!email.trim()) { setError('Enter an email address.'); return }
+    if (sending || !confirmInvite(org, { email, name, role })) return
     setSending(true)
     setError('')
     try {
-      const res = await fetch('/api/invite-volunteer', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${session?.access_token}` },
-        body: JSON.stringify({ email: email.trim(), name: name.trim(), org_id: org.id, org_slug: org.slug, role, ...(choosingAccess ? inviteAccessBody(accessChoice) : {}) }),
-      })
-      const json = await res.json()
-      if (json.error) throw new Error(json.error)
+      const result = await callInviteApi({ email: email.trim(), name: name.trim(), org_id: org.id, org_slug: org.slug, role, ...(choosingAccess ? inviteAccessBody(accessChoice) : {}) })
+      window.alert(inviteReceipt(result, email.trim()))
       onInvited()
     } catch (e) {
       setError(e.message || 'Failed to send invite')
@@ -2396,7 +2437,6 @@ function InviteUserModal({ org, session, onClose, onInvited }) {
 }
 
 export default function Settings({ org, session, userProfile, initialSection, onOpenHelp, onOpenPolicies }) {
-  const isMobile = useIsMobile()
   const { refreshOrg } = useOrg()
   const brandingEnabled = org?.branding_enabled !== false
   const isAdmin = userProfile?.role === 'admin' || userProfile?.role === 'owner'
@@ -2419,38 +2459,19 @@ export default function Settings({ org, session, userProfile, initialSection, on
           <div style={{ fontSize: 14, color: 'var(--text3)' }}>Organisation settings can only be changed by an admin. Ask your organisation's admin if you need something updated here.</div>
         </div>
       )
-      case 'branding':       return brandingEnabled ? (isAdmin ? <BrandingCentre key={org.id} org={org} refreshOrg={refreshOrg} /> : (
-        <div style={{ textAlign: 'center', padding: '60px 24px', background: 'var(--surface2)', borderRadius: 16, border: '1.5px dashed #CBD5E1' }}>
-          <div style={{ fontSize: 48, marginBottom: 16 }}><Icon name="🎨" /></div>
-          <div style={{ fontSize: 20, fontWeight: 900, color: 'var(--text)', marginBottom: 8 }}>Admin access required</div>
-          <div style={{ fontSize: 14, color: 'var(--text3)' }}>Branding can only be changed by an admin. Ask your organisation's admin if you need something updated here.</div>
-        </div>
-      )) : (
-        <div style={{ background: '#07120E', color: '#F7F5EC', borderRadius: 18, overflow: 'hidden', border: '1px solid rgba(255,255,255,0.12)', boxShadow: '0 26px 70px rgba(7,18,14,0.18)' }}>
-          <div style={{ padding: isMobile ? 26 : 34, display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'minmax(0,1.1fr) minmax(260px,.9fr)', gap: 26, alignItems: 'center', background: `radial-gradient(circle at 15% 0%, ${withAlpha((org?.primary_color || 'var(--org-primary)'), '66')}, transparent 45%), #07120E` }}>
-            <div>
-              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '6px 9px', borderRadius: 999, background: 'rgba(255,255,255,0.09)', border: '1px solid rgba(255,255,255,0.16)', color: '#D9E8DC', fontSize: 11, fontWeight: 900, textTransform: 'uppercase', letterSpacing: 1.2, marginBottom: 16 }}>
-                <Icon name="🎨" /> Premium add-on
-              </div>
-              <h2 style={{ margin: 0, fontSize: isMobile ? 28 : 38, lineHeight: 1.05, letterSpacing: -1.1, color: '#fff' }}>Make LaunchSession feel like your organisation.</h2>
-              <p style={{ margin: '14px 0 0', fontSize: 14, lineHeight: 1.7, color: '#C9D7CE', maxWidth: 580 }}>The Branding Centre turns a generic workspace into a polished member, parent and staff experience, with control over the places people actually see.</p>
-              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 24 }}>
-                <a href="mailto:hello@launchsession.co.uk?subject=Enable%20Branding%20Centre" style={{ padding: '12px 18px', borderRadius: 10, background: '#F7F5EC', color: '#07120E', fontWeight: 900, fontSize: 13, textDecoration: 'none' }}>Enable Branding Centre</a>
-                <a href="mailto:hello@launchsession.co.uk?subject=Branding%20Centre%20demo" style={{ padding: '12px 18px', borderRadius: 10, background: 'rgba(255,255,255,0.08)', color: '#F7F5EC', border: '1px solid rgba(255,255,255,0.16)', fontWeight: 800, fontSize: 13, textDecoration: 'none' }}>Ask for a walkthrough</a>
-              </div>
-            </div>
-            <div style={{ border: '1px solid rgba(255,255,255,0.14)', background: 'rgba(255,255,255,0.07)', borderRadius: 14, padding: 18 }}>
-              <div style={{ fontSize: 12, fontWeight: 900, color: '#fff', marginBottom: 13 }}>What unlocks</div>
-              {BRANDING_PREMIUM_FEATURES.map(([title, text]) => (
-                <div key={title} style={{ display: 'flex', gap: 11, padding: '12px 0', borderTop: '1px solid rgba(255,255,255,0.1)' }}>
-                  <span style={{ width: 20, height: 20, borderRadius: 999, display: 'grid', placeItems: 'center', background: 'rgba(255,255,255,0.12)', color: '#BFE8D1', fontSize: 11, flexShrink: 0 }}>✓</span>
-                  <span><strong style={{ display: 'block', fontSize: 12.5, color: '#fff' }}>{title}</strong><span style={{ display: 'block', color: '#BDCCC3', fontSize: 11.5, lineHeight: 1.55, marginTop: 3 }}>{text}</span></span>
-                </div>
-              ))}
-            </div>
+      case 'branding':
+        // Packages without branding get the centre locked on
+        // LaunchSession branding (Moe, 12 Dec): previews of what their
+        // team and families actually see, editing disabled, and an
+        // honest account of what upgrading unlocks. No pretend editor.
+        if (!isAdmin) return (
+          <div style={{ textAlign: 'center', padding: '60px 24px', background: 'var(--surface2)', borderRadius: 16, border: '1.5px dashed #CBD5E1' }}>
+            <div style={{ fontSize: 48, marginBottom: 16 }}><Icon name="🎨" /></div>
+            <div style={{ fontSize: 20, fontWeight: 900, color: 'var(--text)', marginBottom: 8 }}>Admin access required</div>
+            <div style={{ fontSize: 14, color: 'var(--text3)' }}>Branding can only be changed by an admin. Ask your organisation's admin if you need something updated here.</div>
           </div>
-        </div>
-      )
+        )
+        return <BrandingCentre key={org.id} org={org} refreshOrg={refreshOrg} locked={!brandingEnabled} />
       case 'display':        return isAdmin ? <><SidebarDisplayCard org={org} isAdmin={isAdmin} /><OrbitCard org={org} /></> : (
         <div style={{ textAlign: 'center', padding: '60px 24px', background: 'var(--surface2)', borderRadius: 16, border: '1.5px dashed #CBD5E1' }}>
           <div style={{ fontSize: 48, marginBottom: 16 }}><Icon name="🔒" /></div>
@@ -2466,7 +2487,7 @@ export default function Settings({ org, session, userProfile, initialSection, on
       case 'notifications':  return <NotificationsSection org={org} session={session} />
       case 'integrations':   return <IntegrationsSection isAdmin={isAdmin} />
       case 'billing':        return <><BillingSection org={org} session={session} isAdmin={isAdmin} refreshOrg={refreshOrg} />{isAdmin && <LegalRecordCard />}</>
-      case 'registers':      return <GroupsSection org={org} refreshOrg={refreshOrg} />
+      case 'registers':      return <GroupsSection org={org} refreshOrg={refreshOrg} isAdmin={isAdmin} />
       case 'sessions':       return <VenuesSection org={org} isAdmin={isAdmin} />
       case 'safeguarding':   return <SafeguardingSection org={org} onOpenPolicies={onOpenPolicies} />
       case 'help':           return <GoToHelp onOpen={onOpenHelp} />

@@ -1,5 +1,5 @@
 import React from 'react'
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react'
 import LiveRegister from './LiveRegister'
 import { supabase } from '../../lib/supabase'
 import { todayInLondon } from '../../lib/today'
@@ -35,6 +35,20 @@ beforeEach(() => {
     query.update = patch => { updates.push({ table, patch }); return query }
     return query
   })
+})
+
+test('opening the mobile sign-up code keeps the current group and does not write attendance', async () => {
+  render(<LiveRegister session={session} org={{ id: 'o1', slug: 'youth-sports' }} userRole="admin" authUserId="u1" />)
+  await screen.findByText('Alex Example')
+  const filter = screen.getByRole('combobox', { name: 'Filter register by group' })
+  fireEvent.change(filter, { target: { value: 'Juniors' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Sign-up QR code' }))
+  const dialog = screen.getByRole('dialog', { name: 'Sign-up QR code' })
+  expect(dialog).toHaveTextContent('/register-child/youth-sports')
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+  expect(filter).toHaveValue('Juniors')
+  expect(screen.getByText('Alex Example')).toBeInTheDocument()
+  expect(updates).toEqual([])
 })
 
 test('group filtering and the on-site shortcut preserve the full headcount', async () => {

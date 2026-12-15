@@ -14,6 +14,7 @@ import { useTerms } from '../../context/OrgContext'
 import { londonDate, sessionPhase } from '../../lib/sessionPhase'
 import SessionSheet, { flowButton, flowInput } from './SessionSheet'
 import ReflectionModal from './ReflectionModal'
+import { DELETE_SESSION_WARNING } from '../../lib/sessionDelete'
 import { withAlpha } from '../../lib/withAlpha'
 import OrgPageHero, { orgBrand, heroButtons } from '../shared/OrgPageHero'
 import VolunteerRequestStrip from './VolunteerRequestStrip'
@@ -23,6 +24,20 @@ import Hint from '../shared/Hint'
 import ActivityLibrary from './builder/ActivityLibrary'
 import { planSummary } from '../../lib/sessionPlan'
 import { useScrollFade } from '../../hooks/useScrollFade'
+import { PeopleStrip, SessionPeopleSheet, usePeopleAccess } from './SessionPeople'
+import { teamCounts, youngTile } from '../../lib/sessionPeople'
+import { countRegister, countsBySession, loadRegisterRows } from '../../lib/sessionCounts'
+import { headcountTotal, loadHeadcounts } from '../../lib/headcount'
+import { Share2, Megaphone } from 'lucide-react'
+import ShareSessionSheet from './share/ShareSessionSheet'
+import SessionCardPreview, { useCardLogo } from './share/SessionCardPreview'
+import BroadcastSheet from './broadcast/BroadcastSheet'
+import BroadcastHistory from './broadcast/BroadcastHistory'
+import { makeHasModule } from '../../lib/moduleAccess'
+import { useModuleAccess } from '../../context/ModuleAccessContext'
+import { canSendBroadcast } from '../../lib/sessionBroadcast'
+import { reflectionMarkedDone, canMarkReflectionsDone, withReflectionsMarked } from '../../lib/reflectionsDone'
+import MarkReflectionsDone from '../shared/MarkReflectionsDone'
 
 const SESSION_TYPES = [
   { key: 'activity',  label: 'Activity',  icon: '🏃', color: '#1B9AAA' },
@@ -430,105 +445,6 @@ function SessionForm({ initial, onSave, onCancel, saving, bubbleDefs, org, sessi
   )
 }
 
-// ─── VOLUNTEER PANEL ──────────────────────────────────────────
-function VolunteerPanel({ session, org, onClose }) {
-  const [assigned, setAssigned] = useState([])
-  const [allVolunteers, setAllVolunteers] = useState([])
-  const [loading, setLoading] = useState(true)
-  const [saving, setSaving] = useState(null)
-  const [error, setError] = useState('')
-  const [query, setQuery] = useState('')
-  const primary = org?.primary_color || '#1B9AAA'
-  const needed = session.volunteer_limit || 0
-
-  useEffect(() => {
-    if (!session?.id || !org?.id) return
-    Promise.all([
-      supabase.from('session_staff').select('*, volunteer:user_profiles(id,full_name,photo_url,phone)').eq('session_id', session.id).eq('org_id', org.id),
-      supabase.from('user_profiles').select('id,full_name,photo_url,phone').eq('org_id', org.id).eq('role', 'volunteer').eq('status', 'active').order('full_name'),
-    ]).then(([{ data: staff }, { data: vols }]) => {
-      setAssigned(staff || [])
-      setAllVolunteers(vols || [])
-      setLoading(false)
-    })
-  }, [session?.id, org?.id])
-
-  const assignedIds = new Set(assigned.map(a => a.user_id))
-  const unassigned = allVolunteers.filter(v => !assignedIds.has(v.id) && (v.full_name || '').toLowerCase().includes(query.trim().toLowerCase()))
-  const covered = needed === 0 || assigned.length >= needed
-
-  async function saveAssignment(userId, operation, update) {
-    setSaving(userId); setError('')
-    try { const { error: saveError } = await operation(); if (saveError) throw saveError; setAssigned(update) }
-    catch (err) { setError(err.message || 'Could not save. Please try again.') }
-    finally { setSaving(null) }
-  }
-  const addVolunteer = vol => saveAssignment(vol.id, () => supabase.from('session_staff').insert({ session_id: session.id, user_id: vol.id, org_id: org.id, role: 'volunteer', status: 'confirmed' }), prev => [...prev, { user_id: vol.id, status: 'confirmed', volunteer: vol }])
-  const removeVolunteer = row => saveAssignment(row.user_id, () => supabase.from('session_staff').delete().eq('session_id', session.id).eq('user_id', row.user_id).eq('org_id', org.id), prev => prev.filter(a => a.user_id !== row.user_id))
-  const updateStatus = (row, status) => saveAssignment(row.user_id, () => supabase.from('session_staff').update({ status }).eq('session_id', session.id).eq('user_id', row.user_id).eq('org_id', org.id), prev => prev.map(a => a.user_id === row.user_id ? { ...a, status } : a))
-  return <SessionSheet title="Volunteer cover" subtitle={session.title} onClose={onClose} busy={!!saving} width={560} footer={<button onClick={onClose} disabled={!!saving} style={{ ...flowButton, width: '100%', background: primary, borderColor: primary, color: '#fff' }}>Done</button>}>
-    {error && <p role="alert" style={{ padding: 14, background: 'var(--danger-bg)', color: 'var(--danger-text)', borderRadius: 10 }}>{error}</p>}
-    <div style={{ padding: 16, background: covered ? 'var(--ok-bg)' : 'var(--warn-bg)', borderRadius: 12, marginBottom: 20 }}><strong>{assigned.length}{needed ? ` / ${needed}` : ''} volunteers assigned</strong><div style={{ marginTop: 6, fontSize: 13 }}>{covered ? 'Volunteer cover in place' : `${needed - assigned.length} more needed`}</div></div>
-    <input type="search" aria-label="Search volunteers" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search available volunteers…" style={{ ...flowInput, marginBottom: 20 }} />
-          {loading ? (
-            <div style={{ textAlign: 'center', padding: 40, color: 'var(--text-faint)' }}>Loading...</div>
-          ) : (
-            <>
-              <div style={{ marginBottom: 24 }}>
-                <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text, #111)', marginBottom: 12 }}>Assigned ({assigned.length})</div>
-                {assigned.length === 0 ? (
-                  <div style={{ background: 'var(--warn-bg)', borderRadius: 12, padding: 16, textAlign: 'center', border: '1.5px dashed #F5D000' }}>
-                    <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--warn-text)' }}>No volunteers assigned yet</div>
-                    <div style={{ fontSize: 12, color: 'var(--warn-text)', opacity: 0.7, marginTop: 4 }}>Add from the list below</div>
-                  </div>
-                ) : assigned.map(a => (
-                  <div key={a.user_id} style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', padding: '10px 12px', background: a.status === 'confirmed' ? 'var(--ok-bg)' : 'var(--warn-bg)', borderRadius: 12, border: `1.5px solid ${a.status === 'confirmed' ? 'var(--ok-border)' : 'var(--warn-border)'}`, marginBottom: 8 }}>
-                    <div style={{ width: 36, height: 36, borderRadius: 10, background: primary + '22', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', flexShrink: 0 }}>
-                      {a.volunteer?.photo_url ? <SignedImg bucket="staff-photos" src={a.volunteer.photo_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : <span style={{ fontSize: 14, fontWeight: 900, color: 'var(--org-ink)' }}>{(a.volunteer?.full_name || '?')[0]}</span>}
-                    </div>
-                    <div style={{ flex: '1 1 110px', minWidth: 0 }}>
-                      <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text, #111)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{a.volunteer?.full_name || 'Volunteer'}</div>
-                      {a.volunteer?.phone && <div style={{ fontSize: 11, color: 'var(--text3)' }}>{a.volunteer.phone}</div>}
-                    </div>
-                    <select aria-label={`Status for ${a.volunteer?.full_name || 'volunteer'}`} value={a.status || 'pending'} onChange={e => updateStatus(a, e.target.value)} disabled={!!saving}
-                      style={{ minHeight: 44, fontSize: 16, fontWeight: 700, padding: '4px 8px', borderRadius: 8, border: '1.5px solid var(--border)', background: 'var(--surface)', cursor: 'pointer', color: a.status === 'confirmed' ? '#16A34A' : 'var(--warn-text)' }}>
-                      <option value="pending">Pending</option>
-                      <option value="confirmed">Confirmed</option>
-                    </select>
-                    <button aria-label={`Remove ${a.volunteer?.full_name || 'volunteer'}`} onClick={() => removeVolunteer(a)} disabled={!!saving} style={{ width: 44, height: 44, borderRadius: 8, border: '1px solid #FFE5E5', background: 'var(--danger-bg)', cursor: 'pointer', fontSize: 14, color: '#C00', flexShrink: 0 }}>×</button>
-                  </div>
-                ))}
-              </div>
-
-              {unassigned.length > 0 && (
-                <div>
-                  <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text, #111)', marginBottom: 12 }}>Add Volunteers ({unassigned.length} available)</div>
-                  {unassigned.map(v => (
-                    <div key={v.id} style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', padding: '10px 12px', background: 'var(--surface2, #F9FAFB)', borderRadius: 12, border: '1.5px solid var(--border)', marginBottom: 8 }}>
-                      <div style={{ width: 36, height: 36, borderRadius: 10, background: 'var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', flexShrink: 0 }}>
-                        {v.photo_url ? <SignedImg bucket="staff-photos" src={v.photo_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : <span style={{ fontSize: 14, fontWeight: 900, color: 'var(--text3)' }}>{(v.full_name || '?')[0]}</span>}
-                      </div>
-                      <div style={{ flex: 1, fontSize: 13, fontWeight: 700, color: 'var(--text, #111)' }}>{v.full_name}</div>
-                      <button onClick={() => addVolunteer(v)} disabled={!!saving} style={{ minHeight: 44, padding: '6px 14px', borderRadius: 8, border: 'none', background: primary, color: '#fff', fontSize: 12, fontWeight: 800, cursor: 'pointer', flexShrink: 0 }}>
-                        {saving === v.id ? '...' : '+ Add'}
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {allVolunteers.length === 0 && (
-                <div style={{ background: 'var(--info-bg)', borderRadius: 12, padding: 16, textAlign: 'center', border: '1.5px solid var(--info-border)' }}>
-                  <div style={{ fontSize: 13, fontWeight: 700, color: '#0369A1' }}>No volunteers in your workspace yet</div>
-                  <div style={{ fontSize: 12, color: '#0369A1', opacity: 0.7, marginTop: 4 }}>Manage your team in People & HR</div>
-                </div>
-              )}
-            </>
-          )}
-    </SessionSheet>
-}
-
-
 // ── Dual rings, matching the Hub's live session cards ────────────
 // Same geometry, colour semantics and fill language as Hub.jsx's rings so
 // a session reads identically wherever it appears. Kept as local copies
@@ -559,7 +475,7 @@ function Chipline({ icon, text }) {
   )
 }
 
-function SessionDetailDrawer({ session, org, onClose, onEdit, onVolunteers, volCount, attendanceCounts, hasReflection, project, onOpenProject, onOpenRegister, onReflect, hasRiskAssessment, onRisk, onPlan, onAskFeedback, onReport }) {
+function SessionDetailDrawer({ session, org, onClose, onEdit, onVolunteers, volCount, attendanceCounts, hasReflection, project, onOpenProject, onOpenRegister, onReflect, hasRiskAssessment, onRisk, onPlan, onAskFeedback, onReport, onBroadcast }) {
   const terms = useTerms(), primary = org?.primary_color || '#1B9AAA'
   const phase = sessionPhase(session), isPast = phase === 'completed'
   const needed = session.volunteer_limit || 0, covered = needed === 0 || volCount >= needed
@@ -575,7 +491,7 @@ function SessionDetailDrawer({ session, org, onClose, onEdit, onVolunteers, volC
   const timeLabel = session.start_time ? `${session.start_time.slice(0, 5)}${session.end_time ? ` – ${session.end_time.slice(0, 5)}` : ''}` : 'Time to be confirmed'
   return <SessionSheet title={session.title} subtitle={`${phase === 'live' ? 'Live now' : phase.charAt(0).toUpperCase() + phase.slice(1)} · ${dateLabel}`} onClose={onClose}
     footer={<div style={{ display: 'flex', gap: 8 }}><button onClick={() => { onEdit(session); onClose() }} style={{ ...flowButton, flex: 1 }}>Edit details</button>{phase !== 'cancelled' && <button onClick={() => { if (phase === 'draft') onEdit(session); else onOpenRegister(session); onClose() }} style={{ ...flowButton, flex: 2, background: primary, color: '#fff', borderColor: primary }}>{phase === 'draft' ? 'Continue planning' : isPast ? 'View register' : 'Open register →'}</button>}</div>}>
-    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: 16, background: 'var(--surface2)', border: '1px solid var(--border)', borderRadius: 12, marginBottom: 20 }}><div><div style={{ color: 'var(--text3)', fontSize: 12, marginBottom: 5 }}>Attendance</div><strong style={{ fontSize: 22 }}>{phase === 'live' || isPast ? ac.signedIn : ac.total}</strong><span style={{ color: 'var(--text3)', fontSize: 13 }}> {phase === 'live' ? 'signed in' : isPast ? 'attended' : 'expected'}</span></div><span style={{ fontSize: 13, color: 'var(--text3)' }}>{ac.total ? `${ac.total} on the register` : 'No one added yet'}</span></div>
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: 16, background: 'var(--surface2)', border: '1px solid var(--border)', borderRadius: 12, marginBottom: 20 }}><div><div style={{ color: 'var(--text3)', fontSize: 12, marginBottom: 5 }}>Attendance</div><strong style={{ fontSize: 22 }}>{phase === 'live' || isPast ? ac.signedIn + (ac.counted || 0) : ac.total}</strong><span style={{ color: 'var(--text3)', fontSize: 13 }}> {phase === 'live' ? 'signed in' : isPast ? 'attended' : 'expected'}</span></div><span style={{ fontSize: 13, color: 'var(--text3)' }}>{[ac.total ? `${ac.total} on the register` : ac.counted ? '' : 'No one added yet', ac.counted ? `${ac.counted} counted at the door` : ''].filter(Boolean).join(' · ')}</span></div>
     {project && <button onClick={() => onOpenProject(project)} style={{ ...flowButton, width: '100%', textAlign: 'left', marginBottom: 14 }}>Project: {project.name} →</button>}
           {/* Key facts as a compact 2-up grid rather than one row each */}
           <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) minmax(0,1fr)', gap: 10, marginBottom: 14 }}>
@@ -660,6 +576,13 @@ function SessionDetailDrawer({ session, org, onClose, onEdit, onVolunteers, volC
             </div>
           )}
 
+          {onBroadcast && (
+            <div style={{ marginBottom: 14 }}>
+              <div style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--text-faint)', letterSpacing: 0.4, marginBottom: 7 }}>BROADCASTS</div>
+              <BroadcastHistory orgId={org.id} sessionId={session.id} />
+            </div>
+          )}
+
           {isPast && absentees && absentees.length > 0 && (
             <div style={{ padding: '14px 0 4px' }}>
               <div style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--danger-text)', textTransform: 'uppercase', letterSpacing: 0.4, marginBottom: 8 }}>⚠️ Didn't Attend ({absentees.length})</div>
@@ -677,7 +600,7 @@ function SessionDetailDrawer({ session, org, onClose, onEdit, onVolunteers, volC
             </div>
           )}
 
-    <div style={{ borderTop: '1px solid var(--border)', paddingTop: 16, marginTop: 16, display: 'grid', gap: 10 }}><div style={{ fontSize: 13, fontWeight: 800 }}>Next steps</div><button onClick={() => { onVolunteers(session); onClose() }} style={{ ...flowButton, textAlign: 'left' }}>Manage volunteer cover · {volCount} assigned →</button>{session.risk_assessment_required && <button onClick={onRisk} style={{ ...flowButton, textAlign: 'left' }}>{hasRiskAssessment ? 'View linked risk assessment' : 'Add a risk assessment'} →</button>}{isPast && <button onClick={() => { onReflect(session); onClose() }} style={{ ...flowButton, textAlign: 'left' }}>{hasReflection ? 'View or update reflection' : `Reflect on this ${terms.session}`} →</button>}{isPast && onAskFeedback && <button onClick={() => { onClose(); onAskFeedback(session) }} style={{ ...flowButton, textAlign: 'left' }}>Ask people how it went →</button>}{isPast && onReport && <button onClick={() => { onClose(); onReport(session) }} style={{ ...flowButton, textAlign: 'left' }}>{terms.Session} report · print or share →</button>}</div>
+    <div style={{ borderTop: '1px solid var(--border)', paddingTop: 16, marginTop: 16, display: 'grid', gap: 10 }}><div style={{ fontSize: 13, fontWeight: 800 }}>Next steps</div>{onBroadcast && <button onClick={() => { onClose(); onBroadcast(session) }} style={{ ...flowButton, textAlign: 'left', display: 'inline-flex', alignItems: 'center', gap: 8 }}><Megaphone size={16} aria-hidden="true" /> Broadcast to everyone involved →</button>}<button onClick={() => { onVolunteers(session); onClose() }} style={{ ...flowButton, textAlign: 'left' }}>Manage volunteer cover · {volCount} assigned →</button>{session.risk_assessment_required && <button onClick={onRisk} style={{ ...flowButton, textAlign: 'left' }}>{hasRiskAssessment ? 'View linked risk assessment' : 'Add a risk assessment'} →</button>}{isPast && <button onClick={() => { onReflect(session); onClose() }} style={{ ...flowButton, textAlign: 'left' }}>{hasReflection ? 'View or update reflection' : `Reflect on this ${terms.session}`} →</button>}{isPast && onAskFeedback && <button onClick={() => { onClose(); onAskFeedback(session) }} style={{ ...flowButton, textAlign: 'left' }}>Ask people how it went →</button>}{isPast && onReport && <button onClick={() => { onClose(); onReport(session) }} style={{ ...flowButton, textAlign: 'left' }}>{terms.Session} report · print or share →</button>}</div>
   </SessionSheet>
 }
 
@@ -939,7 +862,7 @@ function getReviewIssues(s, { hasReflection, counts, openConcerns = 0, hasRiskAs
   }
 
   if (!s.closed_at) issues.push({ kind: 'admin', label: 'Session not closed' })
-  if (!hasReflection) issues.push({ kind: 'admin', label: 'Reflection outstanding' })
+  if (!hasReflection && s.reflection_required !== false && !reflectionMarkedDone(s)) issues.push({ kind: 'admin', label: 'Reflection outstanding' })
   if (openActions > 0) issues.push({ kind: 'admin', label: `${openActions} learning action${openActions === 1 ? '' : 's'} open` })
 
   return issues.sort((a, b) => REVIEW_SEVERITY[a.kind] - REVIEW_SEVERITY[b.kind])
@@ -1055,7 +978,28 @@ function CardMenu({ status, onView, onEdit, onDuplicate, onDelete, onSaveTemplat
   )
 }
 
-function SessionRowCard({ s, status, counts, volCount, hasReflection, issues, project, onOpenProject, isMobile, onView, onEdit, onDelete, onDuplicate, onSaveTemplate, onVolunteers, onReflect, onOpenRegister, primary, brandGradient, hasRiskAssessment, requests, names, userId, onRequestsChanged, onPlan, onAskFeedback, onReport }) {
+function ShareButton({ session, onShare, compact = false }) {
+  const terms = useTerms()
+  if (!onShare) return null
+  return <button type="button" aria-label={`Share ${terms.session} · ${session.title}`} onClick={() => onShare(session.id)}
+    style={{ ...flowButton, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 7,
+      color: 'var(--org-ink)', background: 'var(--org-a10)', borderColor: 'var(--org-a20)',
+      ...(compact ? { width: '100%', marginTop: 6, padding: '8px 3px', fontSize: 12 } : {}) }}>
+    <Share2 size={compact ? 15 : 17} aria-hidden="true" />{compact ? 'Share' : `Share ${terms.session}`}
+  </button>
+}
+
+function BroadcastButton({ session, onBroadcast, compact = false }) {
+  const terms = useTerms()
+  if (!onBroadcast) return null
+  return <button type="button" aria-label={`Broadcast ${terms.session} · ${session.title}`} onClick={() => onBroadcast(session)}
+    style={{ ...flowButton, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 7,
+      ...(compact ? { width: '100%', marginTop: 6, padding: '8px 3px', fontSize: 12 } : {}) }}>
+    <Megaphone size={compact ? 15 : 17} aria-hidden="true" />Broadcast
+  </button>
+}
+
+function SessionRowCard({ focused = false, s, org, logo, compact, onShare, onBroadcast, status, counts, volCount, hasReflection, issues, project, onOpenProject, isMobile, onView, onEdit, onDelete, onDuplicate, onSaveTemplate, onVolunteers, onReflect, onOpenRegister, primary, brandGradient, hasRiskAssessment, requests, names, userId, onRequestsChanged, onPlan, onAskFeedback, onReport, staffNames = [], volunteerNames = [], canEditPeople, canEditAfter, onPeople }) {
   const [menuOpen, setMenuOpen] = useState(false)
   const terms = useTerms()
   const past = status === 'completed' || status === 'review'
@@ -1071,7 +1015,14 @@ function SessionRowCard({ s, status, counts, volCount, hasReflection, issues, pr
   // none, then its report. The register stays one tap away under Details.
   const action = status === 'draft' ? onEdit : past && !hasReflection ? onReflect : past && onReport ? onReport : onOpenRegister
   const actionLabel = status === 'draft' ? 'Continue planning' : past && !hasReflection ? 'Add reflection' : past && onReport ? 'Session report' : past ? 'View register' : 'Open register'
-  return <article style={{ position: 'relative', background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, padding: isMobile ? 16 : 20, marginBottom: 12 }}>
+  const widePreview = onShare && !compact
+  const controls = (
+    <div style={{ display: 'flex', flexShrink: 0, flexDirection: widePreview ? 'row-reverse' : 'column', alignItems: widePreview ? 'flex-start' : 'flex-end', gap: widePreview ? 16 : 2 }}>
+      <div style={{ position: 'relative' }}><button aria-label={`Actions for ${s.title}`} aria-expanded={menuOpen} onClick={() => setMenuOpen(v => !v)} style={{ ...flowButton, width: 44, padding: 0, border: 0, fontSize: 18 }}>•••</button>{menuOpen && <CardMenu status={status} onClose={() => setMenuOpen(false)} onView={onView} onEdit={onEdit} onDuplicate={onDuplicate} onDelete={onDelete} onSaveTemplate={onSaveTemplate} onAskFeedback={onAskFeedback} onReport={onReport} />}</div>
+      {onShare && <SessionCardPreview org={org} logo={logo} session={s} phase={past ? 'completed' : status} compact={compact} onShare={onShare} />}
+    </div>
+  )
+  const details = <div style={{ flex: 1, minWidth: 0 }}>
     <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
       {!isMobile && <div style={{ width: 58, flexShrink: 0, background: 'var(--org-a10)', border: '1px solid var(--org-a20)', borderRadius: 10, padding: '12px 0', textAlign: 'center', boxSizing: 'border-box' }}><div style={{ fontSize: 11, fontWeight: 800, color: 'var(--org-ink)', textTransform: 'uppercase' }}>{s.session_date ? format(parseISO(s.session_date), 'MMM') : 'Date'}</div><strong style={{ display: 'block', fontSize: 22, color: 'var(--text)' }}>{s.session_date ? format(parseISO(s.session_date), 'dd') : '—'}</strong></div>}
       <div style={{ flex: 1, minWidth: 0 }}><span style={{ display: 'inline-flex', fontSize: 11, fontWeight: 800, color: tone.color, background: tone.bg, borderRadius: 6, padding: '4px 7px', marginBottom: 5 }}>{labels[status]}</span>
@@ -1080,12 +1031,24 @@ function SessionRowCard({ s, status, counts, volCount, hasReflection, issues, pr
         {s.location && <div style={{ fontSize: 13, color: 'var(--text3)', marginTop: 3, overflowWrap: 'anywhere' }}><Icon name="📍" /> {s.location}</div>}
         {project && <button onClick={() => onOpenProject(project)} style={{ ...flowButton, border: 0, background: 'none', color: 'var(--org-ink)', padding: '6px 0', textAlign: 'left', fontSize: 12 }}>{project.name}{s.project_day_number ? ` · Day ${s.project_day_number}` : ''} →</button>}
       </div>
-      <div style={{ position: 'relative', flexShrink: 0 }}><button aria-label={`Actions for ${s.title}`} aria-expanded={menuOpen} onClick={() => setMenuOpen(v => !v)} style={{ ...flowButton, width: 44, padding: 0, border: 0, fontSize: 18 }}>•••</button>{menuOpen && <CardMenu status={status} onClose={() => setMenuOpen(false)} onView={onView} onEdit={onEdit} onDuplicate={onDuplicate} onDelete={onDelete} onSaveTemplate={onSaveTemplate} onAskFeedback={onAskFeedback} onReport={onReport} />}</div>
+      {!widePreview && controls}
     </div>
-    <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', padding: '14px 0', marginTop: 10, borderTop: '1px solid var(--border-soft)' }}><MetaStat value={status === 'live' || past ? counts?.signedIn || 0 : counts?.total || 0} label={status === 'live' ? 'signed in' : past ? 'attended' : 'expected'} />{status === 'live' && <MetaStat value={counts?.expected || 0} label="to arrive" />}<MetaStat value={volCount} label={volCount === 1 ? 'volunteer' : 'volunteers'} />{past && <MetaStat value={counts?.absent || 0} label="absent" />}</div>
+    {onPeople ? <PeopleStrip isMobile={isMobile} canEdit={status !== 'cancelled' && (past ? canEditAfter : canEditPeople)} past={past} onOpen={onPeople}
+      {...(() => { const t = youngTile({ count: { total: counts?.total || 0, signedIn: counts?.signedIn || 0, counted: counts?.counted || 0 }, walkIn: !!s.allow_walk_ins, phase: status === 'live' ? 'live' : past ? 'past' : 'upcoming', terms }); return { youngCount: t.value, youngLabel: t.label } })()}
+      walkIn={!!s.allow_walk_ins && !past}
+      staffNames={staffNames} volunteerNames={volunteerNames} volunteerLimit={s.volunteer_limit || null}
+      extra={past && counts?.absent ? <MetaStat value={counts.absent} label="absent" /> : null} />
+      : <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', padding: '14px 0', marginTop: 10, borderTop: '1px solid var(--border-soft)' }}><MetaStat value={status === 'live' || past ? (counts?.signedIn || 0) + (counts?.counted || 0) : counts?.total || 0} label={status === 'live' ? 'signed in' : past ? 'attended' : 'expected'} />{status === 'live' && <MetaStat value={counts?.expected || 0} label="to arrive" />}<MetaStat value={volCount} label={volCount === 1 ? 'volunteer' : 'volunteers'} />{past && <MetaStat value={counts?.absent || 0} label="absent" />}</div>}
     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: issues?.length || needsVols || s.risk_assessment_required ? 12 : 0 }}>{(issues || []).map((issue, i) => <span key={i} style={{ fontSize: 12, color: (REVIEW_TONES[issue.kind] || REVIEW_TONES.admin).color, background: (REVIEW_TONES[issue.kind] || REVIEW_TONES.admin).bg, padding: '5px 8px', borderRadius: 6 }}>{issue.label}</span>)}{!past && needsVols && <StatusPill tone="amber">{s.volunteer_limit - volCount} {s.volunteer_limit - volCount === 1 ? 'volunteer' : 'volunteers'} needed</StatusPill>}{!past && s.risk_assessment_required && !hasRiskAssessment && <StatusPill tone="amber">Risk assessment needed</StatusPill>}</div>
     {!past && status !== 'cancelled' && <VolunteerRequestStrip session={s} requests={requests} names={names} userId={userId} onChanged={onRequestsChanged} full={!!s.volunteer_limit && volCount >= s.volunteer_limit} />}
-    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{status !== 'cancelled' && <button onClick={action} style={{ ...flowButton, flex: isMobile ? '1 1 auto' : undefined, background: brandGradient || primary, borderColor: 'transparent', color: '#fff' }}>{actionLabel} →</button>}{onPlan && status !== 'cancelled' && (() => { const p = planSummary(s); return (p.count || !past) ? <button onClick={onPlan} aria-label={p.count ? `Session plan for ${s.title}: ${p.count} activities` : `Build a plan for ${s.title}`} style={flowButton}><Icon name="📋" /> {p.count ? `Plan · ${p.count}` : 'Build plan'}</button> : null })()}{past && onAskFeedback && status !== 'cancelled' && <button onClick={onAskFeedback} aria-label={`Ask the people at ${s.title} how it went`} style={flowButton}><Icon name="📤" /> Ask how it went</button>}<button onClick={onView} aria-label={`View ${terms.session} details for ${s.title}`} style={flowButton}>Details</button>{!isMobile && !past && needsVols && <button onClick={onVolunteers} style={flowButton}>Assign volunteers</button>}</div>
+    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{status !== 'cancelled' && <button onClick={action} style={{ ...flowButton, flex: isMobile ? '1 1 auto' : undefined, background: brandGradient || primary, borderColor: 'transparent', color: '#fff' }}>{actionLabel} →</button>}{onPlan && status !== 'cancelled' && (() => { const p = planSummary(s); return (p.count || !past) ? <button onClick={onPlan} aria-label={p.count ? `Session plan for ${s.title}: ${p.count} activities` : `Build a plan for ${s.title}`} style={flowButton}><Icon name="📋" /> {p.count ? `Plan · ${p.count}` : 'Build plan'}</button> : null })()}{past && onAskFeedback && status !== 'cancelled' && <button onClick={onAskFeedback} aria-label={`Ask the people at ${s.title} how it went`} style={flowButton}><Icon name="📤" /> Ask how it went</button>}<button onClick={onView} aria-label={`View ${terms.session} details for ${s.title}`} style={flowButton}>Details</button><ShareButton session={s} onShare={onShare} /><BroadcastButton session={s} onBroadcast={onBroadcast} />{!isMobile && !past && needsVols && <button onClick={onVolunteers} style={flowButton}>Assign volunteers</button>}</div>
+  </div>
+  return <article data-session-card={s.id} tabIndex={focused ? -1 : undefined} aria-label={focused ? `${s.title}, from Home` : undefined}
+    className={focused ? 'ls-session-card-focus' : undefined}
+    style={{ position: 'relative', display: 'flex', gap: 24, background: 'var(--surface)', border: `1px solid ${focused ? 'var(--org-solid, var(--org-primary))' : 'var(--border)'}`, borderRadius: 14, padding: isMobile ? 16 : 20, marginBottom: 12, scrollMarginTop: 96, outline: 'none' }}>
+    {focused && <style>{`@keyframes lsSessionCardFocus{0%,100%{box-shadow:0 0 0 0 var(--org-a20)}50%{box-shadow:0 0 0 6px var(--org-a20)}}.ls-session-card-focus{animation:lsSessionCardFocus 1.4s ease-in-out 3}@media (prefers-reduced-motion:reduce){.ls-session-card-focus{animation:none;box-shadow:0 0 0 4px var(--org-a20)}}`}</style>}
+    {details}
+    {widePreview && controls}
   </article>
 }
 
@@ -1124,7 +1087,7 @@ function InsightsStrip({ completed, attendancePct, noShows, reached }) {
   )
 }
 
-export default function SessionPlanner({ org, session, onSessionSaved, initialReflectSessionId, autoOpenWizard, initialEditSessionId, initialEditStep, initialPlanDate, initialPlanType, initialViewSessionId, autoOpenDuplicate, onNavigate, userRole }) {
+export default function SessionPlanner({ org, session, onSessionSaved, initialReflectSessionId, autoOpenWizard, initialEditSessionId, initialEditStep, initialPlanDate, initialPlanType, initialViewSessionId, initialFocusSessionId, autoOpenDuplicate, onNavigate, userRole }) {
   const orgId = org?.id
   const terms = useTerms()
   const preferencesKey = `ls_planner_view_${orgId}`
@@ -1135,9 +1098,14 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
   const bubbleDefs = normaliseBubbleDefs(orgGroups)
   const isMobile = useIsMobile()
   const { isTablet } = useBreakpoint()
+  // Leave room for the sidebar and all three people tiles before giving the poster a column.
+  const compactPreview = useIsMobile(1180)
 
   const [sessions, setSessions] = useState([])
   const [volCounts, setVolCounts] = useState({})
+  const [teamBySession, setTeamBySession] = useState({}) // session id -> { staffIds, volunteerIds }
+  const [peopleSheet, setPeopleSheet] = useState(null) // { session, kind }
+  const peopleAccess = usePeopleAccess(org, userRole)
   // Volunteers who asked to help from the portal, by session.
   const [volRequests, setVolRequests] = useState({})
   const [attendanceCounts, setAttendanceCounts] = useState({})
@@ -1150,6 +1118,19 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
   const [raSessions, setRaSessions] = useState({}) // session_id -> true when a risk assessment is attached
   const [reflectingSession, setReflectingSession] = useState(null)
   const [reportingSession, setReportingSession] = useState(null)
+  const [sharingId, setSharingId] = useState(null)
+  const [broadcasting, setBroadcasting] = useState(null)
+  const { levels: accessLevels } = useModuleAccess() || {}
+  const canBroadcast = canSendBroadcast({
+    role: userRole,
+    hasMessagingModule: makeHasModule(org)('messaging'),
+    messagingLevel: accessLevels?.messaging || 'edit',
+  })
+  // Match Home's Share today access. Resolve from the current organisation's
+  // rows so a refreshed or cancelled session cannot leave a stale card open.
+  const shareSession = ['owner', 'admin', 'manager', 'staff'].includes(userRole) ? setSharingId : null
+  const cardLogo = useCardLogo(shareSession && (org?.logo_url || org?.icon_url))
+  const sharing = shareSession && sharingId && sessions.find(s => s.id === sharingId && s.org_id === orgId)
   const [loading, setLoading] = useState(true)
   const [view, setView] = useState(preferences.view || 'list') // 'list' | 'week' | 'form' | 'wizard'
   const [tab, setTab] = useState(preferences.tab || 'upcoming') // 'upcoming' | 'live' | 'completed' | 'needs_review'
@@ -1188,7 +1169,6 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
     return () => clearTimeout(timer)
   }, [savedNote])
   const [saving, setSaving] = useState(false)
-  const [selectedSession, setSelectedSession] = useState(null)
   const [viewingSession, setViewingSession] = useState(null)
   const [templates, setTemplates] = useState([])
   const [templatesLoading, setTemplatesLoading] = useState(true)
@@ -1208,7 +1188,7 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
     if (!orgId) return
     const [{ data: sess }, { data: staff }, { data: refl }, { data: concerns }, { data: raLinks }, { data: projs }, { data: outcomes }, { data: actions }, { data: team }, { data: asks }] = await Promise.all([
       supabase.from('sessions').select('*').eq('org_id', orgId).order('session_date').order('start_time'),
-      supabase.from('session_staff').select('session_id').eq('org_id', orgId),
+      supabase.from('session_staff').select('session_id, user_id, volunteer_id, role').eq('org_id', orgId),
       supabase.from('session_reflections').select('*').eq('org_id', orgId),
       supabase.from('cause_for_concern').select('session_id, status, resolved_at').eq('org_id', orgId),
       supabase.from('risk_assessment_sessions').select('session_id, assessment_id').eq('org_id', orgId),
@@ -1219,9 +1199,11 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
       supabase.from('session_volunteer_requests').select('id, session_id, user_id, created_at').eq('org_id', orgId).eq('status', 'requested').order('created_at'),
     ])
     setSessions(sess || [])
-    const counts = {}
-    ;(staff || []).forEach(r => { counts[r.session_id] = (counts[r.session_id] || 0) + 1 })
-    setVolCounts(counts)
+    // Volunteers and staff counted apart: "volunteers needed" used to count
+    // the lead and support staff as volunteers.
+    const perSession = teamCounts(staff)
+    setTeamBySession(perSession)
+    setVolCounts(Object.fromEntries(Object.entries(perSession).map(([id, c]) => [id, c.volunteers])))
     const askMap = {}
     ;(asks || []).forEach(r => { askMap[r.session_id] = [...(askMap[r.session_id] || []), r] })
     setVolRequests(askMap)
@@ -1258,14 +1240,19 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
     // Attendance counts per session (for progress bars + Children Expected stat)
     const sessionIds = (sess || []).map(s => s.id)
     if (sessionIds.length > 0) {
-      const { data: att } = await supabase.from('attendance').select('session_id, status').in('session_id', sessionIds)
-      const acMap = {}
-      ;(att || []).forEach(a => {
-        if (!acMap[a.session_id]) acMap[a.session_id] = { total: 0, signedIn: 0, absent: 0, expected: 0 }
-        acMap[a.session_id].total += 1
-        if (a.status === 'signed_in' || a.status === 'signed_out') acMap[a.session_id].signedIn += 1
-        else if (a.status === 'absent') acMap[a.session_id].absent += 1
-        else acMap[a.session_id].expected += 1
+      // Read in pages (lib/sessionCounts): one request stopped at 1,000 rows
+      // and cut today's register short, so this page disagreed with Home.
+      const [{ data: att }, heads] = await Promise.all([
+        loadRegisterRows(supabase, orgId, sessionIds, 'session_id, status'),
+        loadHeadcounts(orgId, sessionIds),
+      ])
+      const acMap = countsBySession(att)
+      // Counted at the door without names (headcounts): kept apart from the
+      // register so the attendance rate stays about the people expected.
+      Object.entries(heads).forEach(([id, h]) => {
+        if (!acMap[id]) acMap[id] = countRegister([])
+        acMap[id].counted = headcountTotal(h)
+        acMap[id].headcount = h
       })
       setAttendanceCounts(acMap)
     } else {
@@ -1301,12 +1288,16 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
     return () => { cancelled = true }
   }, [orgId])
 
-  const autoReflectOpenedRef = React.useRef(false)
+  // Opens the reflection a link asked for (Home, a register, Forms). It
+  // remembers which one it opened, not just that it opened one: with a yes/no
+  // flag, a second "Continue to reflection" while this page stayed open did
+  // nothing, so the reflection looked out of reach.
+  const autoReflectOpenedRef = React.useRef(null)
   useEffect(() => {
     if (!initialReflectSessionId || sessions.length === 0) return
-    if (autoReflectOpenedRef.current) return
+    if (autoReflectOpenedRef.current === initialReflectSessionId) return
     const target = sessions.find(s => s.id === initialReflectSessionId)
-    if (target) { setReflectingSession(target); autoReflectOpenedRef.current = true }
+    if (target) { setReflectingSession(target); autoReflectOpenedRef.current = initialReflectSessionId }
   }, [initialReflectSessionId, sessions])
 
   const [clock, setClock] = useState(() => new Date())
@@ -1451,10 +1442,13 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
     if (onSessionSaved) onSessionSaved()
   }
 
+  // Deleting a session takes its register, team, reflection, notes, tasks,
+  // outcomes and bookings with it (the database cascades). Injuries, form
+  // replies, payments, photos and messages stay, unlinked from the session.
   const handleDelete = async (id) => {
-    if (!window.confirm('Delete this session?')) return
-    await supabase.from('attendance').delete().eq('session_id', id).eq('org_id', orgId)
-    await supabase.from('sessions').delete().eq('id', id).eq('org_id', orgId)
+    if (!window.confirm(DELETE_SESSION_WARNING)) return
+    const { error } = await supabase.from('sessions').delete().eq('id', id).eq('org_id', orgId)
+    if (error) { alert(`Could not delete this session: ${error.message}`); return }
     setSessions(prev => prev.filter(s => s.id !== id))
     if (onSessionSaved) onSessionSaved()
   }
@@ -1522,6 +1516,8 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
     openActions: (followUpActions[s.id] || []).filter(a => a.status === 'open').length,
   }), [reflections, attendanceCounts, openConcerns, raSessions, followUpActions])
 
+  // Finished sessions still owed a reflection: what "Mark all as done" clears.
+  const reflectionsOwed = React.useMemo(() => pastSessionsAll.filter(s => !s.cancelled_at && !reflections[s.id] && s.reflection_required !== false && !reflectionMarkedDone(s)), [pastSessionsAll, reflections])
   const needsReviewSessions = React.useMemo(() =>
     pastSessionsAll
       .map(s => ({ s, issues: reviewIssuesFor(s) }))
@@ -1590,6 +1586,33 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
     return true
   })
 
+  // Arriving from Home's session card ("Manage in Sessions"): show the tab
+  // that holds the session with no filters hiding it, scroll its card into
+  // view and ring it for a few seconds, so everything else about the
+  // session is done on its own card.
+  const [focusId, setFocusId] = useState(null)
+  const focusHandled = React.useRef(null)
+  useEffect(() => {
+    if (!initialFocusSessionId || loading || focusHandled.current === initialFocusSessionId) return
+    focusHandled.current = initialFocusSessionId
+    const lists = { live: liveSessions, upcoming: strictlyUpcomingSessions, needs_review: needsReviewSessions, completed: completedSessions, draft: draftSessions, cancelled: cancelledSessions }
+    const home = Object.keys(lists).find(k => lists[k].some(x => x.id === initialFocusSessionId))
+    if (!home) return
+    clearFilters()
+    setTab(home)
+    setFocusId(initialFocusSessionId)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialFocusSessionId, loading, sessions])
+  useEffect(() => {
+    if (!focusId) return undefined
+    const t1 = setTimeout(() => {
+      const el = typeof document !== 'undefined' && document.querySelector(`[data-session-card="${focusId}"]`)
+      if (el) { el.scrollIntoView?.({ behavior: 'smooth', block: 'center' }); el.focus?.({ preventScroll: true }) }
+    }, 120)
+    const t2 = setTimeout(() => setFocusId(null), 6000)
+    return () => { clearTimeout(t1); clearTimeout(t2) }
+  }, [focusId])
+
   const grouped = React.useMemo(
     () => groupSessions(displayed, tab === 'completed' || tab === 'needs_review' ? 'past' : 'future'),
     [displayed, tab]
@@ -1611,11 +1634,12 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
 
   // ── Last-7-days summary, from data already loaded ──
   const summary7 = React.useMemo(() => {
-    let attended = 0, noShows = 0, expectedTotal = 0
+    let attended = 0, counted = 0, noShows = 0, expectedTotal = 0
     past7DaysSessions.forEach(s => {
       const c = attendanceCounts[s.id]
       if (!c) return
       attended += c.signedIn
+      counted += c.counted || 0
       noShows += c.absent
       expectedTotal += c.total
     })
@@ -1623,7 +1647,7 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
       completed: past7DaysSessions.length,
       attendancePct: expectedTotal > 0 ? Math.round((attended / expectedTotal) * 100) : 0,
       noShows,
-      reached: attended,
+      reached: attended + counted,
     }
   }, [past7DaysSessions, attendanceCounts])
   // ── PLANNING OR EDITING A SESSION ──
@@ -1797,6 +1821,13 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
             Plan it here. On the day, open its register from Home and sign people in. When everyone has gone, close the register; it then waits under Follow-up to be reviewed.
           </Hint>
         )}
+        {tab === 'needs_review' && canMarkReflectionsDone(userRole) && reflectionsOwed.length > 0 && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
+            <span style={{ flex: '1 1 220px', fontSize: 13, color: 'var(--text3)' }}>{reflectionsOwed.length} finished {reflectionsOwed.length === 1 ? terms.session : terms.sessions} still {reflectionsOwed.length === 1 ? 'waits' : 'wait'} for a reflection.</span>
+            <MarkReflectionsDone orgId={orgId} count={reflectionsOwed.length} style={{ flex: '0 1 auto' }}
+              onDone={({ markedAt }) => setSessions(prev => withReflectionsMarked(prev, reflectionsOwed.map(s => s.id), markedAt))} />
+          </div>
+        )}
 
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 16 }}>
           <input type="search" aria-label={`Search ${terms.sessions}`} value={search} onChange={e => setSearch(e.target.value)} placeholder="Search by name or location…" style={{ ...flowInput, flex: '1 1 240px' }} />
@@ -1855,11 +1886,22 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
                 </div>
                 {g.items.map(s => (
                   <SessionRowCard
+                    org={org}
+                    logo={cardLogo}
+                    compact={compactPreview}
+                    onShare={s.org_id === orgId ? shareSession : null}
+                    onBroadcast={s.org_id === orgId && canBroadcast ? setBroadcasting : null}
                     key={s.id}
                     s={s}
+                    focused={focusId === s.id}
                     status={tab === 'needs_review' ? 'review' : sessionPhase(s, clock)} primary={primary} brandGradient={brand.gradient} hasRiskAssessment={!!raSessions[s.id]}
                     counts={attendanceCounts[s.id]}
                     volCount={volCounts[s.id] || 0}
+                    staffNames={(teamBySession[s.id]?.staffIds || []).map(id => memberNames[id] || 'Team member')}
+                    volunteerNames={(teamBySession[s.id]?.volunteerIds || []).map(id => memberNames[id] || 'Volunteer')}
+                    canEditPeople={peopleAccess.team || peopleAccess.young}
+                    canEditAfter={peopleAccess.afterTeam}
+                    onPeople={kind => setPeopleSheet({ session: s, kind })}
                     hasReflection={!!reflections[s.id]}
                     issues={tab === 'needs_review' ? reviewIssuesFor(s) : undefined}
                     project={s.project_id ? projects[s.project_id] : null}
@@ -1870,7 +1912,7 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
                     onDelete={() => handleDelete(s.id)}
                     onDuplicate={() => handleDuplicateSession(s)}
                     onSaveTemplate={() => handleSaveSessionAsTemplate(s)}
-                    onVolunteers={() => setSelectedSession(s)}
+                    onVolunteers={() => setPeopleSheet({ session: s, kind: 'volunteers' })}
                     onReflect={() => setReflectingSession(s)}
                     onOpenRegister={() => onNavigate && onNavigate('registers', { sessionId: s.id, closed: !!s.closed_at, returnTo: 'planner' })}
                     requests={volRequests[s.id]} names={memberNames} userId={session?.user?.id} onRequestsChanged={loadData}
@@ -1926,7 +1968,7 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
                       <button onClick={() => openNew(dateStr)} style={{ width: '100%', border: '1.5px dashed var(--border)', borderRadius: 12, background: 'none', padding: isMobile ? '13px 0' : '24px 0', minHeight: isMobile ? 44 : 0, cursor: 'pointer', color: 'var(--text-faint)', fontSize: 12, fontWeight: 700 }}>+ Add</button>
                     ) : daySessions.map(s => {
                       const phase = sessionPhase(s, clock)
-                      return <div key={s.id} style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 12, padding: 12, marginBottom: 8 }}><button onClick={() => setViewingSession(s)} style={{ ...flowButton, border: 0, padding: 0, textAlign: 'left', width: '100%', overflowWrap: 'anywhere' }}>{s.title}</button><div style={{ fontSize: 12, color: 'var(--text3)', margin: '6px 0', lineHeight: 1.7 }}>{(s.start_time || '').slice(0, 5)}{s.end_time ? `–${s.end_time.slice(0, 5)}` : ''}<br />{s.location}</div>{phase !== 'cancelled' && <button onClick={() => { if (phase === 'draft') { openWizard({ edit: s }) } else if (onNavigate) onNavigate('registers', { sessionId: s.id, closed: !!s.closed_at, returnTo: 'planner' }) }} style={{ ...flowButton, width: '100%', padding: '8px 5px', fontSize: 12, color: 'var(--org-ink)' }}>{phase === 'draft' ? 'Continue plan' : 'Open register'} →</button>}</div>
+                      return <div key={s.id} style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 12, padding: 12, marginBottom: 8 }}><button onClick={() => setViewingSession(s)} style={{ ...flowButton, border: 0, padding: 0, textAlign: 'left', width: '100%', overflowWrap: 'anywhere' }}>{s.title}</button><div style={{ fontSize: 12, color: 'var(--text3)', margin: '6px 0', lineHeight: 1.7 }}>{(s.start_time || '').slice(0, 5)}{s.end_time ? `–${s.end_time.slice(0, 5)}` : ''}<br />{s.location}</div>{phase !== 'cancelled' && <button onClick={() => { if (phase === 'draft') { openWizard({ edit: s }) } else if (onNavigate) onNavigate('registers', { sessionId: s.id, closed: !!s.closed_at, returnTo: 'planner' }) }} style={{ ...flowButton, width: '100%', padding: '8px 5px', fontSize: 12, color: 'var(--org-ink)' }}>{phase === 'draft' ? 'Continue plan' : 'Open register'} →</button>}<ShareButton session={s} onShare={shareSession} compact /><BroadcastButton session={s} onBroadcast={canBroadcast ? setBroadcasting : null} compact /></div>
                     })}
                   </div>
                 )
@@ -2033,7 +2075,6 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
       {savedNote && createPortal(<div role="status" style={{ position: 'fixed', zIndex: 10600, left: 16, right: 16, bottom: isMobile ? 'calc(92px + env(safe-area-inset-bottom, 0px))' : 28, display: 'flex', justifyContent: 'center', pointerEvents: 'none' }}>
         <span style={{ maxWidth: 480, padding: '13px 18px', borderRadius: 13, background: 'var(--org-solid)', color: 'var(--org-on-solid)', fontSize: 14, fontWeight: 700, lineHeight: 1.4, boxShadow: '0 12px 34px rgba(15,23,42,.28)' }}>{savedNote}</span>
       </div>, document.body)}
-      {selectedSession && <VolunteerPanel session={selectedSession} org={org} onClose={() => { setSelectedSession(null); loadData() }} />}
       <AnimatePresence>
         {viewingSession && (
           <SessionDetailDrawer
@@ -2044,7 +2085,7 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
             onRisk={() => { setViewingSession(null); if (typeof raSessions[viewingSession.id] === 'string') { onNavigate && onNavigate('risk_assessments', { openAssessmentId: raSessions[viewingSession.id] }) } else { openWizard({ edit: viewingSession, step: 'risk' }) } }}
             onClose={() => setViewingSession(null)}
             onEdit={s => { openWizard({ edit: s }) }}
-            onVolunteers={setSelectedSession}
+            onVolunteers={s => setPeopleSheet({ session: s, kind: 'volunteers' })}
             volCount={volCounts[viewingSession.id] || 0}
             attendanceCounts={attendanceCounts}
             hasReflection={!!reflections[viewingSession.id]}
@@ -2054,6 +2095,7 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
             onPlan={(sess) => { setViewingSession(null); setBuildingSession(sess) }}
             onAskFeedback={onNavigate && (sess => onNavigate('forms', { feedbackSessionId: sess.id }))}
             onReport={setReportingSession}
+            onBroadcast={canBroadcast ? setBroadcasting : null}
           />
         )}
       </AnimatePresence>
@@ -2077,6 +2119,13 @@ export default function SessionPlanner({ org, session, onSessionSaved, initialRe
         />
       )}
       </AnimatePresence>
+      {peopleSheet && (
+        <SessionPeopleSheet org={org} session={peopleSheet.session} kind={peopleSheet.kind} access={peopleAccess}
+          past={['completed', 'review'].includes(sessionPhase(peopleSheet.session, clock)) || !!peopleSheet.session.closed_at}
+          onClose={() => setPeopleSheet(null)} onChanged={loadData} />
+      )}
+      {sharing && <ShareSessionSheet key={sharing.id} org={org} logo={cardLogo} session={sharing} phase={sessionPhase(sharing, clock)} onClose={() => setSharingId(null)} />}
+      {broadcasting && canBroadcast && <BroadcastSheet key={broadcasting.id} org={org} session={broadcasting} onClose={() => setBroadcasting(null)} />}
       {reportingSession && (
         <SessionReport
           org={org}

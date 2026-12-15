@@ -11,10 +11,21 @@
 
 const DEFAULT_ICON = '/logo192.png'
 const DEFAULT_BADGE = '/favicon.png'
-const SHELL_CACHE = 'ls-shell-v1'
+// Bump on every change to this file. The versioned cache name is what makes
+// activate() purge the previous shell: with a fixed name, stale entries from
+// retired deploys lingered for ever and could be served after a release.
+const SW_VERSION = '2026-12-12.1'
+const SHELL_CACHE = `ls-shell-${SW_VERSION}`
 
-self.addEventListener('install', (event) => {
-  self.skipWaiting()
+// Deliberately no skipWaiting() on install. A new worker waits until the
+// page offers the user an "update available" refresh (see
+// src/services/appUpdate.js) and posts SKIP_WAITING — swapping the shell
+// mid-register could strand an in-flight screen on retired chunks. The very
+// first install has no predecessor, so it still activates immediately.
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting()
+  }
 })
 
 self.addEventListener('activate', (event) => {
@@ -32,6 +43,31 @@ self.addEventListener('activate', (event) => {
 // served from cache when the network is unavailable. In practice this means
 // the app becomes fully openable offline after the first normal (online)
 // visit — including a fresh Safari launch, not just an already-open tab.
+// Store a shell response for offline use. Cache.put refuses partial
+// responses — Chrome throws "Failed to execute 'put' on 'Cache': Partial
+// response (status code 206) is unsupported" — and 206 is still
+// response.ok, so an ok check is not enough: only complete 200s are
+// stored, and range requests are left alone entirely (their response is
+// a slice of the file, not the file). Cross-origin requests never reach
+// here (the fetch handler returns early), so every response seen is
+// same-origin 'basic'. A failed put must never break the page load, so
+// it is fire-and-forget with its rejection swallowed.
+const cacheShell = (request, response) => {
+  if (!response || response.status !== 200) return
+  if (request.headers && request.headers.has('range')) return
+  const copy = response.clone()
+  caches.open(SHELL_CACHE).then((cache) => cache.put(request, copy)).catch(() => {})
+}
+
+// Every respondWith below must settle on a real Response: resolving to
+// undefined is a network error in the browser ("Failed to convert value
+// to 'Response'"), which is what an offline first visit with an empty
+// cache used to hit.
+const offlineResponse = (status) => new Response(
+  status === 503 ? 'LaunchSession could not load. Check your connection and try again.' : '',
+  { status, headers: { 'Content-Type': 'text/plain' } }
+)
+
 self.addEventListener('fetch', (event) => {
   const { request } = event
   if (request.method !== 'GET') return
@@ -42,14 +78,18 @@ self.addEventListener('fetch', (event) => {
   // try the network first for freshness, fall back to the cached shell.
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request)
+      // no-store: the HTML shell names the current build's hashed chunks,
+      // so it must never come from an HTTP cache after a deploy.
+      fetch(request, { cache: 'no-store' })
         .then((response) => {
-          const copy = response.clone()
-          caches.open(SHELL_CACHE).then((cache) => cache.put(request, copy))
+          cacheShell(request, response)
           return response
         })
         .catch(() =>
-          caches.match(request).then((cached) => cached || caches.match('/index.html'))
+          caches.match(request)
+            .then((cached) => cached || caches.match('/index.html'))
+            .then((cached) => cached || offlineResponse(503))
+            .catch(() => offlineResponse(503))
         )
     )
     return
@@ -58,18 +98,17 @@ self.addEventListener('fetch', (event) => {
   // Static assets (JS/CSS/images/icons): cache-first, refresh in the
   // background so the next load picks up any change.
   event.respondWith(
-    caches.match(request).then((cached) => {
-      const networkFetch = fetch(request)
-        .then((response) => {
-          if (response && response.ok) {
-            const copy = response.clone()
-            caches.open(SHELL_CACHE).then((cache) => cache.put(request, copy))
-          }
-          return response
-        })
-        .catch(() => cached)
-      return cached || networkFetch
-    })
+    caches.match(request)
+      .catch(() => undefined)
+      .then((cached) => {
+        const networkFetch = fetch(request)
+          .then((response) => {
+            cacheShell(request, response)
+            return response
+          })
+          .catch(() => cached || offlineResponse(504))
+        return cached || networkFetch
+      })
   )
 })
 
@@ -110,17 +149,27 @@ self.addEventListener('notificationclick', (event) => {
 
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
-      // Focus an existing LaunchSession tab if one is open, and navigate it.
+      // Focus an existing LaunchSession tab if one is open. The tap is
+      // handed to the app as a message so it can open the associated page
+      // in place — navigate() would reload the whole app (and is ignored
+      // by some iOS PWA builds), losing whatever register was open. Only
+      // when the message cannot be posted at all do we fall back to
+      // navigating the window.
       for (const client of clientList) {
         try {
           const clientUrl = new URL(client.url)
-          if (clientUrl.origin === self.location.origin && 'focus' in client) {
-            client.postMessage({ type: 'PUSH_NOTIFICATION_CLICK', url: targetUrl })
-            if ('navigate' in client) {
-              client.navigate(targetUrl).catch(() => {})
-            }
-            return client.focus()
+          if (clientUrl.origin !== self.location.origin || !('focus' in client)) continue
+          let posted = false
+          if ('postMessage' in client) {
+            try {
+              client.postMessage({ type: 'PUSH_NOTIFICATION_CLICK', url: targetUrl })
+              posted = true
+            } catch (e) {}
           }
+          if (!posted && 'navigate' in client) {
+            client.navigate(targetUrl).catch(() => {})
+          }
+          return client.focus()
         } catch (e) {}
       }
       // No LaunchSession window open — open a new one.

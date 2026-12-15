@@ -3,10 +3,10 @@ title: Terms of Service
 slug: terms
 version: 2026-12-07
 previous: 2026-11-27
-status: draft
+status: final
 description: The terms on which organisations use LaunchSession, the session, register, volunteer and safeguarding platform for youth and community organisations.
 ---
-These Terms of Service ("**Terms**") are an agreement between **LaunchNexus Ltd**, a company registered in England and Wales under company number **17333693**, whose registered office is at **14 Souldern Street, Watford, United Kingdom, WD18 0EU** ("**LaunchSession**", "**we**", "**us**"), and the organisation that creates or uses a LaunchSession workspace ("**Customer**", "**you**").
+These Terms of Service ("**Terms**") are an agreement between **LaunchNexus Ltd**, a company registered in England and Wales under company number **17333693**, whose registered office is at **Souldern Street, Watford, United Kingdom, WD18 0EU** ("**LaunchSession**", "**we**", "**us**"), and the organisation that creates or uses a LaunchSession workspace ("**Customer**", "**you**").
 
 > **The short version.** LaunchSession is a tool your organisation uses to run sessions and keep records about young people. Your organisation owns those records and decides what goes in them; we look after them for you under the Data Processing Agreement. You get a 14-day free trial with no card. After it ends your workspace becomes read-only until you choose a plan: nothing is deleted. Plans are paid through Stripe, monthly or yearly, and you can cancel at any time. // This summary is for convenience. The numbered clauses below are what apply.
 
@@ -152,4 +152,4 @@ Each of us will keep the other's confidential information confidential, use it o
 
 ## 16. Contact
 
-LaunchNexus Ltd, 14 Souldern Street, Watford, WD18 0EU · info@launchnexus.co.uk
+LaunchNexus Ltd, Souldern Street, Watford, WD18 0EU · info@launchnexus.co.uk

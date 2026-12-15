@@ -4,6 +4,7 @@ import { supabase } from '../../lib/supabase'
 import { useOrgSettings } from '../../hooks/useOrgSettings'
 import EndSessionFlow from './EndSessionFlow'
 import OverlayPortal from '../shared/OverlayPortal'
+import { SignupQrButton } from '../shared/QRShareSheet'
 import PastSessionRegister from './PastSessionRegister'
 import RegisterPaymentBadge from '../payments/RegisterPaymentBadge'
 import AttendanceCorrectionModal from './AttendanceCorrectionModal'
@@ -19,10 +20,14 @@ import { orgBrand } from '../shared/OrgPageHero'
 import RegisterTeam from './RegisterTeam'
 import { allergyLabel } from '../../lib/allergyLabel'
 import { medicalFlag } from '../../lib/medicalFlag'
+import AskAdminLock from '../shared/AskAdminLock'
 import { useScrollFade } from '../../hooks/useScrollFade'
 import SessionRiskRow from '../riskassessments/SessionRiskRow'
 import { useModuleAccess } from '../../context/ModuleAccessContext'
 import { displayTitle } from '../../lib/sessionForm'
+import BroadcastSheet from '../sessions/broadcast/BroadcastSheet'
+import { makeHasModule } from '../../lib/moduleAccess'
+import { canSendBroadcast } from '../../lib/sessionBroadcast'
 
 const COLLECTION_TYPES = [
   { key: 'approved_adult', label: 'Approved adult' },
@@ -118,6 +123,12 @@ export default function LiveRegister({ session: initialSession, org, authUserId,
   const [signOutChild, setSignOutChild] = useState(null)
   const [absentChild, setAbsentChild] = useState(null)
   const [showWalkIn, setShowWalkIn] = useState(false)
+  const [showBroadcast, setShowBroadcast] = useState(false)
+  const canBroadcast = canSendBroadcast({
+    role: userRole,
+    hasMessagingModule: makeHasModule(org)('messaging'),
+    messagingLevel: accessLevels?.messaging || 'edit',
+  })
   const [showClosure, setShowClosure] = useState(false)
   const [showNotes, setShowNotes] = useState(false)
   const [toast, setToast] = useState(null)
@@ -404,13 +415,18 @@ export default function LiveRegister({ session: initialSession, org, authUserId,
   // Pieces of the register, arranged differently on a phone below.
   const header = (
     <RegisterHero org={org} mobile={isMobile} backLabel={backLabel} onBack={onClose} title={displayTitle(session)}
-      status={<BandPill color={STATE_BAND_COLOR[registerState]} pulse={registerState === 'live' && (
-        <motion.span
-          animate={{ opacity: [1, 0.35, 1], scale: [1, 1.25, 1] }}
-          transition={{ duration: 1.6, repeat: Infinity, ease: 'easeInOut' }}
-          style={{ width: 6, height: 6, borderRadius: 99, background: STATE_BAND_COLOR[registerState], display: 'inline-block' }}
-        />
-      )}>{STATE_LABEL[registerState]}</BandPill>}
+      status={<>
+        {(!accessLevels?.registers || accessLevels.registers === 'edit') && (
+          <SignupQrButton org={org} compact={isMobile} style={{ marginLeft: 'auto', padding: '0 14px', borderRadius: 13, border: '1px solid #ffffff38', background: '#ffffff1f', color: '#fff' }} />
+        )}
+        <BandPill color={STATE_BAND_COLOR[registerState]} pulse={registerState === 'live' && (
+          <motion.span
+            animate={{ opacity: [1, 0.35, 1], scale: [1, 1.25, 1] }}
+            transition={{ duration: 1.6, repeat: Infinity, ease: 'easeInOut' }}
+            style={{ width: 6, height: 6, borderRadius: 99, background: STATE_BAND_COLOR[registerState], display: 'inline-block' }}
+          />
+        )}>{STATE_LABEL[registerState]}</BandPill>
+      </>}
       // On a phone this line wrapped to three rows before you could see a
       // single child. The long weekday and the full month name are the first
       // things to go: if you are standing at the door running this register,
@@ -526,6 +542,7 @@ export default function LiveRegister({ session: initialSession, org, authUserId,
       {(search || groupFilter !== 'all') && <button style={ghostBtn} onClick={() => { setSearch(''); setGroupFilter('all') }}>Clear filters</button>}
       {/* A walk-in makes a new young person's record, which stays with staff. */}
       {!isVolunteerView && <button onClick={() => setShowWalkIn(true)} style={ghostBtn}>+ Walk-in</button>}
+      {canBroadcast && <button onClick={() => setShowBroadcast(true)} style={ghostBtn}>📣 Broadcast</button>}
       {/* On a phone the tab strip scrolls and Team sits at its far end. */}
       {isMobile && <button onClick={() => { setTab('team'); setSearch('') }} aria-pressed={tab === 'team'} style={ghostBtn}>👥 Team {signedInStaffCount}/{staffRows.length}</button>}
       <button onClick={() => setShowNotes(true)} style={ghostBtn}>📝 Notes {notes.length > 0 && <span style={{ color: 'var(--violet-text)' }}>({notes.length})</span>}</button>
@@ -652,6 +669,9 @@ export default function LiveRegister({ session: initialSession, org, authUserId,
       )}
       {showWalkIn && (
         <WalkInModal org={org} session={session} allChildren={children.filter(child => child.active !== false)} onClose={() => setShowWalkIn(false)} onDone={() => { setShowWalkIn(false); load() }} onSignIn={handleSignIn} />
+      )}
+      {showBroadcast && canBroadcast && (
+        <BroadcastSheet org={org} session={session} onClose={() => setShowBroadcast(false)} />
       )}
       {showNotes && (
         <NotesPanel notes={notes} onClose={() => setShowNotes(false)} onAdd={handleAddNote} onRaiseSafeguarding={handleRaiseSafeguardingConcern} children={children} />
@@ -859,6 +879,12 @@ function SignOutSheet({ child, onClose, onConfirm, identityCheckRequired }) {
     <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', zIndex: 10300, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }} onClick={onClose}>
       <div style={{ background: 'var(--surface)', borderRadius: '20px 20px 0 0', width: '100%', maxWidth: 480, padding: 20, maxHeight: '80dvh', overflowY: 'auto' }} onClick={e => e.stopPropagation()}>
         <div style={{ fontSize: 15, fontWeight: 800, marginBottom: 14 }}>Who is {child.first_name} leaving with?</div>
+        {child.collection_restricted && (
+          <div role="alert" style={{ marginBottom: 12, padding: '10px 12px', borderRadius: 10, background: 'var(--danger-bg, #FEF2F2)', color: 'var(--danger-text, #B91C1C)', fontSize: 12.5, fontWeight: 700 }}>
+            ⚠ Collection restricted{child.collection_restriction_note ? `: ${child.collection_restriction_note}` : child.collection_hidden ? ': check with an admin before they leave' : ''}
+          </div>
+        )}
+        {child.travel_consent === true && <div style={{ marginBottom: 12, fontSize: 12, color: 'var(--ok-text)', fontWeight: 700 }}>Can travel home alone</div>}
         {contacts.length > 0 && (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}>
             {contacts.map((c, i) => (
@@ -1034,7 +1060,9 @@ function ChildQuickInfo({ child, att, onClose, groupLabel }) {
     <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', zIndex: 10300, display: 'flex', alignItems: 'center', justifyContent: 'center' }} onClick={onClose}>
       <div style={{ background: 'var(--surface)', borderRadius: 16, padding: 20, width: 340, maxWidth: 'calc(100vw - 32px)', boxSizing: 'border-box' }} onClick={e => e.stopPropagation()}>
         <div style={{ fontSize: 16, fontWeight: 800, marginBottom: 4 }}>{child.first_name} {child.last_name}</div>
-        <div style={{ fontSize: 12.5, color: 'var(--text3)', marginBottom: 12 }}>{groupLabel(child.group_name)}{child.date_of_birth ? ` · ${new Date().getFullYear() - new Date(child.date_of_birth).getFullYear()} yrs` : ''}</div>
+        <div style={{ fontSize: 12.5, color: 'var(--text3)', marginBottom: 12 }}>{groupLabel(child.group_name)}{child.date_of_birth ? ` · ${new Date().getFullYear() - new Date(child.date_of_birth).getFullYear()} yrs` : Number.isInteger(child.age_years) ? ` · ${child.age_years} yrs` : ''}</div>
+        {child.medical_hidden && <div style={{ marginBottom: 10 }}><AskAdminLock compact>Medical information hidden: ask an admin for access</AskAdminLock></div>}
+        {child.details_hidden && <div style={{ marginBottom: 10 }}><AskAdminLock compact>Contacts hidden: ask an admin for access</AskAdminLock></div>}
         {child.allergies && <InfoLine label="Allergies" value={child.allergies} />}
         {child.medical_notes && <InfoLine label="Medical notes" value={child.medical_notes} />}
         {child.emergency_contact_name && <InfoLine label="Emergency contact" value={`${child.emergency_contact_name} · ${child.emergency_contact_phone || ''}`} />}

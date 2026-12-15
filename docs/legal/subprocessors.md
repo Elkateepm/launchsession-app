@@ -2,7 +2,7 @@
 title: Sub-processors
 slug: subprocessors
 version: 2026-12-07
-status: draft
+status: final
 description: The suppliers LaunchSession uses to process organisations' data, what each does and where.
 ---
 These are the suppliers LaunchNexus Ltd uses to provide LaunchSession, under the [Data Processing Agreement](/data-processing-agreement.html). We give organisations at least 30 days' notice before adding or replacing one (DPA clause 6).

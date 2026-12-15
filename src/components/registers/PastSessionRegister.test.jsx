@@ -81,3 +81,38 @@ test('volunteers cannot change a closed sheet', () => {
   renderWithReflection({ userRole: 'volunteer' })
   expect(screen.queryByRole('button', { name: /Enter from paper/ })).not.toBeInTheDocument()
 })
+
+// ── Closed automatically at midnight ────────────────────────────────────────
+
+test('a register that closed itself says so, keeps the marks, and staff can mark it checked', async () => {
+  const { supabase } = require('../../lib/supabase')
+  const q = { update: jest.fn(() => q), eq: jest.fn(() => q), then: r => Promise.resolve({ error: null }).then(r) }
+  supabase.from.mockReturnValue(q)
+  const onReload = jest.fn()
+  const auto = { ...session, closed_at: '2026-12-10T00:10:00Z', closed_by: null, auto_closed_at: '2026-12-10T00:10:00Z', auto_close_onsite: 1, auto_close_unmarked: 1 }
+  const grouped = { expected: [{ child: child('b', 'Ben'), att: null }], signed_in: [{ child: child('a', 'Amara'), att: { status: 'signed_in' } }], absent: [], signed_out: [] }
+  render(<PastSessionRegister session={auto} org={{ id: 'o1', name: 'Club' }} grouped={grouped} rows={[...grouped.expected, ...grouped.signed_in]} staffRows={[]} peopleProfiles={{}}
+    notes={[]} auditLog={[]} userRole="staff" authUserId="u1" groupLabel={g => g || 'Ungrouped'} safeguardingCount={0}
+    onClose={() => {}} onOpenNotes={() => {}} onOpenChild={() => {}} onReload={onReload} />)
+  expect(screen.getByText(/Closed automatically .* by LaunchSession/)).toBeInTheDocument()
+  expect(screen.getByRole('alert')).toHaveTextContent('Closed automatically at midnight')
+  expect(screen.getByRole('alert')).toHaveTextContent('Nobody was signed out or marked absent for you')
+  expect(screen.getByRole('alert')).toHaveTextContent('It still has 1 person not signed out and 1 person not marked')
+  fireEvent.click(screen.getByRole('button', { name: 'Mark as checked' }))
+  await screen.findByRole('button', { name: 'Mark as checked' })
+  await new Promise(r => setTimeout(r, 0))
+  expect(supabase.from).toHaveBeenCalledWith('sessions')
+  expect(q.update).toHaveBeenCalledWith(expect.objectContaining({ auto_close_reviewed_by: 'u1' }))
+  expect(q.eq).toHaveBeenCalledWith('org_id', 'o1')
+  expect(onReload).toHaveBeenCalled()
+})
+
+test('a volunteer sees the notice but cannot mark it checked', () => {
+  const auto = { ...session, auto_closed_at: '2026-12-10T00:10:00Z', auto_close_onsite: 1, auto_close_unmarked: 0 }
+  const grouped = { expected: [], signed_in: [{ child: child('a', 'Amara'), att: { status: 'signed_in' } }], absent: [], signed_out: [] }
+  render(<PastSessionRegister session={auto} org={{ id: 'o1', name: 'Club' }} grouped={grouped} rows={grouped.signed_in} staffRows={[]} peopleProfiles={{}}
+    notes={[]} auditLog={[]} userRole="volunteer" authUserId="u2" groupLabel={g => g || 'Ungrouped'} safeguardingCount={0}
+    onClose={() => {}} onOpenNotes={() => {}} onOpenChild={() => {}} onReload={() => {}} />)
+  expect(screen.getByRole('alert')).toHaveTextContent('1 person not signed out')
+  expect(screen.queryByRole('button', { name: 'Mark as checked' })).not.toBeInTheDocument()
+})

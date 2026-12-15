@@ -136,7 +136,7 @@ export default async function handler(req, res) {
     }
   } catch (err) {
     console.error('stripe-webhook: signature verification failed', err.message)
-    return res.status(400).json({ error: `Webhook signature verification failed: ${err.message}` })
+    return res.status(400).json({ error: 'Webhook signature verification failed' })
   }
 
   // Every branch below resolves the organisation the same way: the id Stripe

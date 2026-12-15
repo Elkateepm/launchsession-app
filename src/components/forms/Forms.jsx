@@ -23,6 +23,7 @@ import QuickReviewSheet from './QuickReview'
 import { buildReviews, reviewPulse } from './reviewRules'
 import { useTerms } from '../../context/OrgContext'
 import SessionReport from '../reports/SessionReport'
+import FeedbackReport from '../reports/FeedbackReport'
 
 
 const CATEGORIES = [
@@ -619,6 +620,7 @@ export default function Forms({ org, session, isAdmin, askAbout, onNavigate, ini
   const [reflections, setReflections] = useState([]) // session_reflections, for Reviews
   const [quickFor, setQuickFor] = useState(null) // session whose Quick review QR is open
   const [reportFor, setReportFor] = useState(null) // session whose full report is open
+  const [feedbackReport, setFeedbackReport] = useState(null) // { formId, sessionId } while the branded download is open
   const [reviewOpen, setReviewOpen] = useState(null) // { id, token }: a review to open in Reviews
   const [asking, setAsking] = useState(null) // { session } while "Ask how it went" is open
   const [loading, setLoading] = useState(true)
@@ -765,8 +767,8 @@ export default function Forms({ org, session, isAdmin, askAbout, onNavigate, ini
 
   const openForEdit = (form) => { setSelectedForm({ ...form, fields: form.fields || [] }); setView('builder') }
   const openBlank = () => { setSelectedForm(null); setView('builder') }
-  const openReplies = ({ filter = 'all', formId = null, openId = null } = {}) => {
-    setReplyTarget(t => ({ filter, formId, openId, n: t.n + 1 }))
+  const openReplies = ({ filter = 'all', formId = null, sessionId = null, openId = null } = {}) => {
+    setReplyTarget(t => ({ filter, formId, sessionId, openId, n: t.n + 1 }))
     setSection('replies')
   }
 
@@ -810,6 +812,12 @@ export default function Forms({ org, session, isAdmin, askAbout, onNavigate, ini
           style={{ minHeight: 46, padding: '0 16px', borderRadius: 12, border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', fontSize: 14, fontWeight: 800, fontFamily: 'inherit', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8, flex: isMobile ? '1 1 100%' : '0 0 auto' }}>
           <Icon name="help" /> How Forms works
         </button>
+        {(isAdmin || forms.some(canViewSubmissions)) && (
+          <button type="button" onClick={() => setFeedbackReport({})}
+            style={{ minHeight: 46, padding: '0 16px', borderRadius: 12, border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', fontSize: 14, fontWeight: 800, fontFamily: 'inherit', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8, flex: isMobile ? '1 1 100%' : '0 0 auto' }}>
+            <Icon name="⬇" /> Download feedback
+          </button>
+        )}
         {isAdmin && (
           <NewFormMenu
             fullWidth={isMobile}
@@ -867,7 +875,7 @@ export default function Forms({ org, session, isAdmin, askAbout, onNavigate, ini
           onQuick={setQuickFor}
           onReport={s => setReportFor(s)}
           onReflect={onNavigate && (id => onNavigate('planner', { reflectSessionId: id }))}
-          onReplies={() => openReplies({})}
+          onReplies={s => openReplies({ sessionId: s.id })}
         />
       )}
       {section === 'reviews' && !loading && (
@@ -884,8 +892,10 @@ export default function Forms({ org, session, isAdmin, askAbout, onNavigate, ini
           sessions={sessions}
           initialFilter={replyTarget.filter}
           initialFormId={replyTarget.formId}
+          initialSessionId={replyTarget.sessionId}
           initialOpenId={replyTarget.openId}
           onChanged={refreshQuietly}
+          onDownload={setFeedbackReport}
         />
       )}
 
@@ -952,6 +962,16 @@ export default function Forms({ org, session, isAdmin, askAbout, onNavigate, ini
       {reportFor && (
         <SessionReport org={org} sessionId={reportFor.id} onClose={() => setReportFor(null)}
           onReflect={onNavigate && (sess => { setReportFor(null); onNavigate('planner', { reflectSessionId: sess.id }) })} />
+      )}
+      {feedbackReport && (
+        <FeedbackReport org={org}
+          forms={forms.filter(canViewSubmissions)}
+          submissions={submissions}
+          sessions={sessions}
+          reflections={reflections}
+          initialFormId={feedbackReport.formId}
+          initialSessionId={feedbackReport.sessionId}
+          onClose={() => setFeedbackReport(null)} />
       )}
       {tutorial && <FormsTutorial isAdmin={isAdmin} onClose={() => setTutorial(false)} onGo={key => (key === 'replies' ? openReplies() : setSection(key))} />}
       {previewFor && <FormPreviewSheet url={formLink(org, previewFor)} title={previewFor.name} onClose={() => setPreviewFor(null)} />}

@@ -1,5 +1,6 @@
 import Stripe from 'stripe'
 import { createClient } from '@supabase/supabase-js'
+import { safeError, allowedReturnUrl } from '../src/server/apiGuards.js'
 
 export default async function handler(req, res) {
   try {
@@ -54,13 +55,15 @@ export default async function handler(req, res) {
     if (!org.stripe_customer_id) return res.status(400).json({ error: 'This organisation has no billing account yet. Upgrade a plan first.' })
 
     const stripe = new Stripe(STRIPE_SECRET_KEY)
-    const origin = req.headers.origin || 'https://app.launchsession.co.uk'
+    // The Origin header is client-supplied; only our own hosts (or the
+    // exact preview origin) may become the base for Stripe return URLs.
+    const origin = new URL(allowedReturnUrl(req.headers.origin, 'https://app.launchsession.co.uk', req.headers.origin)).origin
 
     let session
     try {
       session = await stripe.billingPortal.sessions.create({
         customer: org.stripe_customer_id,
-        return_url: return_url || `${origin}/?tab=settings&section=billing`,
+        return_url: allowedReturnUrl(return_url, `${origin}/?tab=settings&section=billing`, origin),
         // The live Stripe account is shared with LaunchNexus, whose portal is
         // the account default. Without this, customers would manage their
         // LaunchSession plan in LaunchNexus's portal, offered its products.
@@ -79,6 +82,6 @@ export default async function handler(req, res) {
     return res.status(200).json({ url: session.url })
   } catch (err) {
     console.error('create-portal-session: unhandled exception', err)
-    return res.status(500).json({ error: 'Internal server error', detail: err?.message || String(err) })
+    return safeError(res, 500, 'Internal server error', err, 'create-portal-session')
   }
 }

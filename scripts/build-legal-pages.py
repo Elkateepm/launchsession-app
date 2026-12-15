@@ -117,7 +117,7 @@ def main():
         review = ''
         if status == 'draft':
             review = ('<div class="legal-review" role="note"><strong>Draft for legal review.</strong> '
-                      'This version has not yet been reviewed by a solicitor. Contact %s with any question about it.</div>') % CONTACT
+                      'Contact %s with any question about it.</div>') % CONTACT
         version_line = 'Version %s &middot; published %s' % (meta['version'], human(meta['version']))
         if meta.get('previous'):
             version_line += ' &middot; <a href="/legal.html">earlier versions</a>'

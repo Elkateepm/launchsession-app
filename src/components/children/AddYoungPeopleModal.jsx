@@ -20,10 +20,10 @@ const londonToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/L
 const newId = () => (window.crypto?.randomUUID ? window.crypto.randomUUID()
   : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16) }))
 
-const inp = { width: '100%', minHeight: 44, boxSizing: 'border-box', padding: '10px 12px', borderRadius: 10, border: '1.5px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', fontSize: 14, fontFamily: 'inherit', outline: 'none' }
+export const inp = { width: '100%', minHeight: 44, boxSizing: 'border-box', padding: '10px 12px', borderRadius: 10, border: '1.5px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', fontSize: 14, fontFamily: 'inherit', outline: 'none' }
 const lab = { display: 'block', fontSize: 12, fontWeight: 700, color: 'var(--text2)', marginBottom: 5 }
 
-function Field({ label, hint, children, wide }) {
+export function Field({ label, hint, children, wide }) {
   return (
     <label style={{ display: 'block', gridColumn: wide ? '1 / -1' : undefined, minWidth: 0 }}>
       <span style={lab}>{label}</span>
@@ -33,11 +33,11 @@ function Field({ label, hint, children, wide }) {
   )
 }
 
-function Grid({ mobile, children }) {
+export function Grid({ mobile, children }) {
   return <div style={{ display: 'grid', gridTemplateColumns: mobile ? '1fr' : 'repeat(2, minmax(0, 1fr))', gap: 12 }}>{children}</div>
 }
 
-function Part({ title, note, children }) {
+export function Part({ title, note, children }) {
   return (
     <section style={{ marginTop: 20 }}>
       <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text)' }}>{title}</div>
@@ -47,12 +47,12 @@ function Part({ title, note, children }) {
   )
 }
 
-function Select({ value, onChange, children, label }) {
+export function Select({ value, onChange, children, label }) {
   return <select aria-label={label} value={value} onChange={e => onChange(e.target.value)} style={{ ...inp, appearance: 'auto' }}>{children}</select>
 }
 
 // A tick that is a proper 44px target and reads as on/off at a glance.
-function Toggle({ on, onChange, children }) {
+export function Toggle({ on, onChange, children }) {
   return (
     <button type="button" role="switch" aria-checked={on} onClick={() => onChange(!on)}
       style={{ minHeight: 44, display: 'inline-flex', alignItems: 'center', gap: 8, padding: '0 14px', borderRadius: 99, cursor: 'pointer', fontFamily: 'inherit', fontSize: 13, fontWeight: 700,
@@ -64,7 +64,7 @@ function Toggle({ on, onChange, children }) {
   )
 }
 
-function Answer({ label, value, onChange }) {
+export function Answer({ label, value, onChange }) {
   return (
     <div role="radiogroup" aria-label={label} style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', padding: '6px 0' }}>
       <span style={{ flex: '1 1 180px', fontSize: 13, color: 'var(--text2)', fontWeight: 600 }}>{label}</span>

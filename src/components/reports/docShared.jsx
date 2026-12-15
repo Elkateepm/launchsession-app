@@ -122,6 +122,10 @@ export const PRINT_CSS = `
   }
   /* Everything except the document. The old Print button printed the
      dashboard, the nav and the modal chrome along with the report. */
+  /* The app pins html and body to one screen with overflow hidden (index.css),
+     which cut every printed document off after its first page (Livity's
+     funder report, 9 Dec 2026). Let the page grow to the document. */
+  html, body { height: auto !important; min-height: 0 !important; overflow: visible !important; background: #fff !important; }
   body > * { display: none !important; }
   body > #ls-doc-print-root { display: block !important; }
   #ls-doc-print-root { position: static !important; inset: auto !important;

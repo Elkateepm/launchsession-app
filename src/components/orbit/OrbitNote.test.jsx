@@ -12,6 +12,7 @@ describe('OrbitNote', () => {
     expect(container.querySelector('[data-orbit="celebrating"]')).not.toBeNull()
     expect(container.querySelector('.ls-orbit-note')).not.toBeNull()
     expect(container.querySelector('.ls-orbit-note-text')).not.toBeNull()
+    expect(container.querySelector('.ls-orbit-note-tada')).not.toBeNull()
   })
 
   it('runs its action when the button is tapped', () => {

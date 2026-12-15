@@ -23,7 +23,7 @@ beforeEach(() => {
   useModuleAccess.mockReturnValue({ levels: {} })
   supabase.from.mockImplementation(() => {
     const query = { then: resolve => Promise.resolve({ data: [], error: null }).then(resolve) }
-    for (const method of ['select', 'eq', 'order', 'is', 'in', 'not', 'limit', 'gte', 'lte', 'single']) query[method] = () => query
+    for (const method of ['select', 'eq', 'order', 'range', 'is', 'in', 'not', 'limit', 'gte', 'lte', 'single']) query[method] = () => query
     return query
   })
 })
@@ -42,6 +42,30 @@ test('risk assessment picker escapes the card and has no session photo upload', 
   expect(openCard).not.toHaveBeenCalled()
   expect(screen.queryByRole('button', { name: /Add Photo/ })).not.toBeInTheDocument()
   expect(container.querySelector('input[type="file"]')).toBeNull()
+})
+
+test('Home opens the organisation sign-up codes without navigating away, even on an empty day', async () => {
+  const onNavigate = jest.fn()
+  render(<Hub org={{ ...org, slug: 'community-club' }} userProfile={{ role: 'admin' }} onNavigate={onNavigate} />)
+  const trigger = await screen.findByRole('button', { name: 'Sign-up QR code' })
+  fireEvent.click(trigger)
+  const dialog = screen.getByRole('dialog', { name: 'Sign-up QR code' })
+  expect(dialog).toHaveTextContent('/register-child/community-club')
+  fireEvent.click(within(dialog).getByRole('button', { name: /An adult/ }))
+  expect(dialog).toHaveTextContent('/register-child/community-club?self=1')
+  fireEvent.click(within(dialog).getByRole('button', { name: /A volunteer/ }))
+  expect(dialog).toHaveTextContent('/register-volunteer/community-club')
+  fireEvent.keyDown(dialog, { key: 'Escape' })
+  expect(dialog).not.toBeInTheDocument()
+  expect(trigger).toHaveFocus()
+  expect(onNavigate).not.toHaveBeenCalled()
+})
+
+test('Home respects people access for the sign-up shortcut', async () => {
+  useModuleAccess.mockReturnValue({ levels: { people: 'none' } })
+  render(<Hub org={{ ...org, slug: 'club' }} userProfile={{ role: 'staff' }} onNavigate={jest.fn()} />)
+  await screen.findByRole('region', { name: 'Daily command centre' })
+  expect(screen.queryByRole('button', { name: 'Sign-up QR code' })).not.toBeInTheDocument()
 })
 
 test('Home renders one week-ahead list and routes its actions without the old filler banner', async () => {
@@ -112,7 +136,7 @@ test('once sessions have run this month, impact and learning appear', async () =
   const delivered = { id: 'd1', org_id: org.id, title: 'Football', session_date: earlier, start_time: '10:00:00', end_time: '11:00:00', closed_at: `${earlier}T11:00:00Z`, status: 'completed' }
   supabase.from.mockImplementation(table => {
     const query = { then: resolve => Promise.resolve({ data: table === 'sessions' ? [delivered] : [], error: null }).then(resolve) }
-    for (const method of ['select', 'eq', 'order', 'is', 'in', 'not', 'limit', 'gte', 'lte', 'single']) query[method] = () => query
+    for (const method of ['select', 'eq', 'order', 'range', 'is', 'in', 'not', 'limit', 'gte', 'lte', 'single']) query[method] = () => query
     return query
   })
   render(<Hub org={org} userProfile={{ role: 'admin' }} onNavigate={jest.fn()} />)
@@ -177,26 +201,26 @@ test('failed attachment keeps the picker open and shows the save error', async (
   expect(screen.getByRole('button', { name: /Day trip assessment/ })).toBeEnabled()
 })
 
-test('an overrun row opens the original paper sheet directly, and still offers review and the live register', async () => {
+test('an overrun row only reports and offers the register; the rest is on the session card in Sessions', async () => {
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date())
   const item = { id: 'late', org_id: org.id, title: 'Morning club', session_date: today, start_time: '00:00', end_time: '00:00', location: 'Hall' }
   supabase.storage = { from: () => ({ list: async () => ({ data: [] }) }) }
   supabase.from.mockImplementation(table => {
     const query = { then: resolve => Promise.resolve({ data: table === 'sessions' ? [item] : [], error: null }).then(resolve) }
-    for (const method of ['select', 'eq', 'order', 'is', 'in', 'not', 'limit', 'gte', 'lte', 'single']) query[method] = () => query
+    for (const method of ['select', 'eq', 'order', 'range', 'is', 'in', 'not', 'limit', 'gte', 'lte', 'single']) query[method] = () => query
     return query
   })
-  render(<Hub org={org} userProfile={{ role: 'staff' }} onNavigate={jest.fn()} />)
+  const onNavigate = jest.fn()
+  render(<Hub org={org} userProfile={{ role: 'staff' }} onNavigate={onNavigate} />)
   const row = within(await screen.findByRole('article', { name: 'Morning club open register' }))
   expect(row.getByText('No names on the register yet')).toBeInTheDocument()
-  expect(row.getByRole('button', { name: 'Review & close' })).toBeInTheDocument()
-  fireEvent.click(row.getByRole('button', { name: 'Enter from paper' }))
-  expect(await screen.findByRole('dialog', { name: /Type up a paper register/ })).toHaveTextContent('Morning club')
-  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
-  fireEvent.click(screen.getByRole('button', { name: /Leave the register/ }))
+  expect(row.queryByRole('button', { name: 'Review & close' })).not.toBeInTheDocument()
+  expect(row.queryByRole('button', { name: 'Enter from paper' })).not.toBeInTheDocument()
+  fireEvent.click(row.getByRole('button', { name: 'Manage Morning club in Sessions' }))
+  expect(onNavigate).toHaveBeenCalledWith('planner', { focusSessionId: 'late' })
   fireEvent.click(row.getByRole('button', { name: 'Open register' }))
-  expect(screen.getByText('Took attendance on paper?')).toBeInTheDocument()
-  expect(screen.queryByRole('dialog', { name: /Type up a paper register/ })).not.toBeInTheDocument()
+  // Paper entry is still there, at the foot of the register itself.
+  expect(within(screen.getByRole('dialog', { name: 'Register' })).getByRole('button', { name: /Enter from paper/ })).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: /Leave the register/ }))
 })
 
@@ -232,7 +256,7 @@ test('quick actions follow the day: open registers, missing staff, oldest reflec
   supabase.from.mockImplementation(table => {
     const data = table === 'sessions' ? [ended] : table === 'attendance' ? attendanceRows : []
     const query = { then: resolve => Promise.resolve({ data, error: null }).then(resolve) }
-    for (const method of ['select', 'eq', 'order', 'is', 'in', 'not', 'limit', 'gte', 'lte', 'single']) query[method] = () => query
+    for (const method of ['select', 'eq', 'order', 'range', 'is', 'in', 'not', 'limit', 'gte', 'lte', 'single']) query[method] = () => query
     return query
   })
   const fullOrg = { ...org, modules: ['reports', 'registers', 'safeguarding', 'forms'] }
@@ -255,7 +279,7 @@ test('a volunteer gets the concern action but no register or injury actions', as
   supabase.from.mockImplementation(table => {
     const data = table === 'sessions' ? [ended] : []
     const query = { then: resolve => Promise.resolve({ data, error: null }).then(resolve) }
-    for (const method of ['select', 'eq', 'order', 'is', 'in', 'not', 'limit', 'gte', 'lte', 'single']) query[method] = () => query
+    for (const method of ['select', 'eq', 'order', 'range', 'is', 'in', 'not', 'limit', 'gte', 'lte', 'single']) query[method] = () => query
     return query
   })
   const fullOrg = { ...org, modules: ['reports', 'registers', 'safeguarding', 'forms'] }
@@ -333,7 +357,7 @@ describe('mobile Home shortcuts', () => {
     const delivered = { id: 'd1', org_id: org.id, title: 'Football', session_date: earlier, start_time: '10:00:00', end_time: '11:00:00', closed_at: `${earlier}T11:00:00Z`, status: 'completed' }
     supabase.from.mockImplementation(table => {
       const query = { then: resolve => Promise.resolve({ data: table === 'sessions' ? [delivered] : [], error: null }).then(resolve) }
-      for (const method of ['select', 'eq', 'order', 'is', 'in', 'not', 'limit', 'gte', 'lte', 'single']) query[method] = () => query
+      for (const method of ['select', 'eq', 'order', 'range', 'is', 'in', 'not', 'limit', 'gte', 'lte', 'single']) query[method] = () => query
       return query
     })
     render(<Hub org={org} userProfile={{ role: 'admin' }} onNavigate={jest.fn()} />)

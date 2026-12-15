@@ -5,8 +5,8 @@ import { enterTarget, statusOf } from '../../lib/registerOpening'
 const statuses = { expected: 'Expected', signed_in: 'Signed in', signed_out: 'Signed out', absent: 'Absent' }
 const actions = { expected: 'Sign in', signed_in: 'Sign out' }
 const button = {
-  minHeight: 44, padding: '0 12px', borderRadius: 10, border: '1px solid rgba(255,255,255,.22)',
-  background: 'transparent', color: '#fff', font: 'inherit', fontSize: 13, fontWeight: 700, cursor: 'pointer',
+  minHeight: 44, padding: '0 12px', borderRadius: 10, border: '1px solid var(--rg-line2, rgba(255,255,255,.22))',
+  background: 'transparent', color: 'var(--rg-text, #fff)', font: 'inherit', fontSize: 13, fontWeight: 700, cursor: 'pointer',
 }
 
 export default function RegisterNameSearch({ value, onChange, rosterMatches, findWalkInMatches, onPick, onWalkIn, onClear, pendingIds, closed, isMobile, trailing }) {
@@ -85,14 +85,14 @@ export default function RegisterNameSearch({ value, onChange, rosterMatches, fin
           placeholder={isMobile ? 'Find a name' : 'Search or choose a name'}
           onFocus={() => setOpen(true)} onClick={() => setOpen(true)} onKeyDown={handleKeyDown}
           onChange={event => { onChange(event.target.value); setActiveId(null); setOpen(true) }}
-          style={{ width: '100%', minHeight: 44, boxSizing: 'border-box', padding: '0 36px 0 12px', borderRadius: 11, border: '1.5px solid rgba(255,255,255,.24)', background: 'rgba(255,255,255,.07)', color: '#fff', fontFamily: 'inherit', fontSize: isMobile ? 16 : 14 }} />
-        <ChevronDown size={17} aria-hidden="true" style={{ position: 'absolute', right: 12, top: 14, pointerEvents: 'none', color: '#CBD5E1', transform: expanded ? 'rotate(180deg)' : undefined }} />
+          style={{ width: '100%', minHeight: 44, boxSizing: 'border-box', padding: '0 36px 0 12px', borderRadius: 11, border: '1.5px solid var(--rg-line2, rgba(255,255,255,.24))', background: 'var(--rg-fill, rgba(255,255,255,.07))', color: 'var(--rg-text, #fff)', fontFamily: 'inherit', fontSize: isMobile ? 16 : 14 }} />
+        <ChevronDown size={17} aria-hidden="true" style={{ position: 'absolute', right: 12, top: 14, pointerEvents: 'none', color: 'var(--rg-text2, #CBD5E1)', transform: expanded ? 'rotate(180deg)' : undefined }} />
       </div>
       {onClear && <button type="button" style={button} onClick={() => { onClear(); setActiveId(null); input.current?.focus(); setOpen(true) }}>Clear</button>}
       {trailing}
     </div>
     {expanded && <div id={listId} role="listbox" aria-label="Matching people"
-      style={{ marginTop: 5, maxHeight: 'min(240px, 35dvh)', overflowY: 'auto', overscrollBehavior: 'contain', padding: 4, borderRadius: 11, border: '1px solid rgba(255,255,255,.22)', background: '#172338' }}>
+      style={{ marginTop: 5, maxHeight: 'min(240px, 35dvh)', overflowY: 'auto', overscrollBehavior: 'contain', padding: 4, borderRadius: 11, border: '1px solid var(--rg-line2, rgba(255,255,255,.22))', background: 'var(--rg-menu, #172338)' }}>
       {matches.map(({ child, att }) => {
         const status = statusOf(att)
         const label = att ? statuses[status] : 'Not on register'
@@ -101,12 +101,12 @@ export default function RegisterNameSearch({ value, onChange, rosterMatches, fin
         const busy = pendingIds?.has(child.id)
         return <button key={child.id} id={`${listId}-${child.id}`} role="option" type="button" tabIndex={-1}
           aria-selected={selected} disabled={busy} onMouseDown={event => event.preventDefault()} onClick={() => pick({ child, att })}
-          style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, width: '100%', minHeight: 48, padding: '6px 10px', border: 0, borderRadius: 7, color: '#fff', textAlign: 'left', fontFamily: 'inherit', background: selected ? '#32465F' : 'transparent', cursor: busy ? 'wait' : 'pointer' }}>
+          style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, width: '100%', minHeight: 48, padding: '6px 10px', border: 0, borderRadius: 7, color: 'var(--rg-text, #fff)', textAlign: 'left', fontFamily: 'inherit', background: selected ? 'var(--rg-menu-on, #32465F)' : 'transparent', cursor: busy ? 'wait' : 'pointer' }}>
           <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
             <strong style={{ display: 'block', fontSize: 14 }}>{child.first_name} {child.last_name}</strong>
-            <span style={{ color: '#CBD5E1', fontSize: 12 }}>{[child.group_name, label].filter(Boolean).join(' · ')}</span>
+            <span style={{ color: 'var(--rg-text2, #CBD5E1)', fontSize: 12 }}>{[child.group_name, label].filter(Boolean).join(' · ')}</span>
           </span>
-          <span style={{ flexShrink: 0, fontSize: 12, color: '#C4E2FF', fontWeight: 700 }}>{busy ? 'Saving…' : action}</span>
+          <span style={{ flexShrink: 0, fontSize: 12, color: 'var(--rg-info, #C4E2FF)', fontWeight: 700 }}>{busy ? 'Saving…' : action}</span>
         </button>
       })}
     </div>}

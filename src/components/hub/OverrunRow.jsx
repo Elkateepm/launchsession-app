@@ -1,5 +1,5 @@
 import React from 'react'
-import { ChevronDown, ClipboardPenLine, Clock3, LockKeyhole, MapPin } from 'lucide-react'
+import { ArrowRight, Clock3, MapPin, Star } from 'lucide-react'
 import { useIsMobile } from '../../hooks/useIsMobile'
 
 const button = {
@@ -9,7 +9,11 @@ const button = {
 }
 const icon = { size: 17, 'aria-hidden': true }
 
-export default function OverrunRow({ session, stats, staffCount = 0, end, onOpen, onPaper, onReview, onExpand }) {
+// Home's card for a register left open past its end. Like the other session
+// cards on Home it tells you how things stand and offers only the register
+// and the Quick review; everything else is done on the session's own card on
+// the Sessions page (onManage).
+export default function OverrunRow({ session, stats, staffCount = 0, end, onOpen, onQuickReview, onManage }) {
   const mobile = useIsMobile()
   const mins = Math.max(0, Math.floor((Date.now() - end) / 60000))
   const elapsed = mins >= 60 ? Math.floor(mins / 60) + 'h ' + mins % 60 + 'm' : mins + 'm'
@@ -49,9 +53,8 @@ export default function OverrunRow({ session, stats, staffCount = 0, end, onOpen
       </div>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7, width: mobile ? '100%' : undefined, marginLeft: 'auto' }}>
         <button type="button" onClick={onOpen} style={{ ...button, flex: mobile ? '1 1 40%' : undefined, background: 'var(--org-solid, var(--org-primary))', color: 'var(--org-on-solid, #fff)', border: 'none' }}>Open register</button>
-        {onPaper && <button type="button" onClick={onPaper} style={{ ...button, flex: mobile ? '1 1 40%' : undefined }}><ClipboardPenLine {...icon} /> Enter from paper</button>}
-        {onReview && <button type="button" onClick={onReview} style={{ ...button, flex: mobile ? 1 : undefined }}><LockKeyhole {...icon} /> Review &amp; close</button>}
-        <button type="button" aria-label={'More options for ' + session.title} title="More options" onClick={onExpand} style={{ ...button, minWidth: 44, padding: 0 }}><ChevronDown {...icon} /></button>
+        {onQuickReview && <button type="button" onClick={onQuickReview} title="Show a QR code for a short survey about this session" style={{ ...button, flex: mobile ? '1 1 40%' : undefined }}><Star {...icon} /> Quick review</button>}
+        {onManage && <button type="button" onClick={onManage} aria-label={`Manage ${session.title} in Sessions`} style={{ ...button, flex: mobile ? '1 1 100%' : undefined }}>Manage in Sessions <ArrowRight {...icon} /></button>}
       </div>
     </article>
   )

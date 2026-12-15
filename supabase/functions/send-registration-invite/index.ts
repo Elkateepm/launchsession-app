@@ -40,6 +40,23 @@ function fromHeader(displayName, branded) {
     : `${safeName} via LaunchSession <hello@launchsession.co.uk>`
 }
 
+// Only LaunchSession's own server may send through this function. Its API
+// routes call with the service role key; the gateway (verify_jwt) has already
+// checked the token's signature, so its role claim can be trusted. Without
+// this, the public anon key -- shipped in every browser -- could send any
+// email, to anyone, from hello@launchsession.co.uk under any display name.
+function calledByServer(req) {
+  const token = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '')
+  const part = token.split('.')[1]
+  if (!part) return false
+  try {
+    const b64 = part.replace(/-/g, '+').replace(/_/g, '/')
+    return JSON.parse(atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4))).role === 'service_role'
+  } catch {
+    return false
+  }
+}
+
 serve(async (req) => {
   const corsHeaders = {
     'Access-Control-Allow-Origin': '*',
@@ -48,6 +65,10 @@ serve(async (req) => {
 
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders })
+  }
+
+  if (!calledByServer(req)) {
+    return new Response(JSON.stringify({ error: 'Not allowed' }), { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
   }
 
   try {
@@ -66,7 +87,10 @@ serve(async (req) => {
       // Decided by the caller from organisations.branding_enabled, which the
       // plan sets: no LaunchSession marks anywhere in the email.
       branded,
+      // The 18-and-over invite: written to the person signing themselves up.
+      self_signup,
     } = await req.json()
+    const self = self_signup === true
 
     const primary = isHex(org_color) ? org_color : '#1B9AAA'
     const secondary = isHex(org_color2) && org_color2.toLowerCase() !== primary.toLowerCase() ? org_color2 : '#123B30'
@@ -74,7 +98,7 @@ serve(async (req) => {
     const headerSubTextColor = headerTextColor === '#ffffff' ? 'rgba(255,255,255,0.75)' : 'rgba(15,23,42,0.65)'
     const senderDisplayName = org_sender_name || org_name
     const greetingName = parent_name ? esc(parent_name) : 'there'
-    const subject = `Register your child with ${org_name}`
+    const subject = self ? `Sign up with ${org_name}` : `Register your child with ${org_name}`
     const hasOrgLogo = !!org_logo
     const ctaTextColor = isLight(primary) && isLight(secondary) ? '#0F172A' : '#ffffff'
 
@@ -92,12 +116,19 @@ serve(async (req) => {
 
     // What a parent will need on hand — set expectations before they click through,
     // rather than surprising them mid-form.
-    const checklistItems = [
+    const checklistItems = self ? [
+      'Your full name and date of birth',
+      'Your contact details and an emergency contact',
+      'Any allergies, medical conditions, or support needs',
+      'Your photo, trip, and medical treatment consent decisions',
+    ] : [
       "Your child's full name and date of birth",
       'Your contact details and an emergency contact',
       'Any allergies, medical conditions, or support needs',
       'Photo, trip, and medical treatment consent decisions',
     ]
+    const heading = self ? 'Sign up' : 'Register your child'
+    const invitedTo = self ? 'sign up' : 'register your child'
     const checklistHtml = checklistItems.map(item => `
       <tr>
         <td style="padding:4px 0;vertical-align:top;width:20px;"><span style="color:${primary};font-weight:900;">✓</span></td>
@@ -128,11 +159,11 @@ serve(async (req) => {
         <tr>
           <td style="padding:40px 32px 28px;">
             <table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 auto 18px;">
-              <tr><td width="56" height="56" align="center" valign="middle" style="background:${primary};background-image:linear-gradient(135deg, ${primary}, ${secondary});border-radius:16px;font-size:26px;box-shadow:0 8px 20px ${rgba(primary, 0.35)};">🧒</td></tr>
+              <tr><td width="56" height="56" align="center" valign="middle" style="background:${primary};background-image:linear-gradient(135deg, ${primary}, ${secondary});border-radius:16px;font-size:26px;box-shadow:0 8px 20px ${rgba(primary, 0.35)};">${self ? '👋' : '🧒'}</td></tr>
             </table>
-            <h1 style="margin:0 0 12px;font-size:25px;font-weight:900;color:#0F172A;text-align:center;letter-spacing:-0.4px;">Register your child</h1>
+            <h1 style="margin:0 0 12px;font-size:25px;font-weight:900;color:#0F172A;text-align:center;letter-spacing:-0.4px;">${heading}</h1>
             <p style="margin:0 0 26px;font-size:15px;color:#475569;line-height:1.7;text-align:center;">
-              Hi ${greetingName} — ${sender_name ? `${esc(sender_name)} at ` : ''}<strong style="color:#0F172A;">${esc(org_name)}</strong> has invited you to register your child. It takes about five minutes.
+              Hi ${greetingName} — ${sender_name ? `${esc(sender_name)} at ` : ''}<strong style="color:#0F172A;">${esc(org_name)}</strong> has invited you to ${invitedTo}. It takes about five minutes.
             </p>
 
             <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="margin:0 0 26px;">
@@ -210,7 +241,7 @@ serve(async (req) => {
 </body>
 </html>`
 
-    const text = `Register your child with ${org_name}\n\nHi ${parent_name || 'there'} — ${sender_name ? `${sender_name} at ` : ''}${org_name} has invited you to register your child.\n\nWhat you'll need:\n${checklistItems.map(i => `- ${i}`).join('\n')}\n\nStart Registration:\n${registration_url}\n\nYour submission goes to ${org_name} for review — they'll be in touch once it's approved.\n\n---\n${org_footer_text ? `${org_footer_text}\n` : branded ? `${org_name}\n` : ''}${branded ? '' : 'LaunchSession · Organisation OS for charities\n'}If you weren't expecting this, you can safely ignore this email.`
+    const text = `${subject}\n\nHi ${parent_name || 'there'} — ${sender_name ? `${sender_name} at ` : ''}${org_name} has invited you to ${invitedTo}.\n\nWhat you'll need:\n${checklistItems.map(i => `- ${i}`).join('\n')}\n\nStart Registration:\n${registration_url}\n\nYour submission goes to ${org_name} for review — they'll be in touch once it's approved.\n\n---\n${org_footer_text ? `${org_footer_text}\n` : branded ? `${org_name}\n` : ''}${branded ? '' : 'LaunchSession · Organisation OS for charities\n'}If you weren't expecting this, you can safely ignore this email.`
 
     const emailPayload = {
       from: fromHeader(senderDisplayName, branded),

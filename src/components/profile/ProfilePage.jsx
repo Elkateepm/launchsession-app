@@ -3,6 +3,7 @@ import TwoStepCard from './TwoStepCard'
 import { createPortal } from 'react-dom'
 import { motion, useReducedMotion } from 'framer-motion'
 import { supabase } from '../../lib/supabase'
+import { withPrivate, isPrivateField, savePrivateDetails } from '../../lib/memberPrivate'
 import { useIsMobile, useBreakpoint } from '../../hooks/useIsMobile'
 import SignedImg from '../shared/SignedImg'
 import { uploadStaffPhoto } from '../../lib/staffPhoto'
@@ -74,7 +75,7 @@ export default function ProfilePage({ session, org, onClose, onSignOut, onProfil
   useEffect(() => {
     if (!userId) return
     supabase.from('user_profiles').select('*').eq('id', userId).single()
-      .then(({ data }) => { if (data) setProfile(data) })
+      .then(async ({ data }) => { if (data) setProfile(await withPrivate(data)) })
   }, [userId])
 
   useEffect(() => {
@@ -113,7 +114,11 @@ export default function ProfilePage({ session, org, onClose, onSignOut, onProfil
   // Resolves to an error message, or null once saved.
   const saveField = async (field, value) => {
     const clean = typeof value === 'string' ? value.trim() : value
-    const { error } = await supabase.from('user_profiles').update({ [field]: clean || null }).eq('id', userId)
+    // Private details (emergency contact, DBS number, ...) are kept apart
+    // from the profile everyone in the organisation can read.
+    const { error } = isPrivateField(field)
+      ? await savePrivateDetails(userId, { [field]: clean || null })
+      : await supabase.from('user_profiles').update({ [field]: clean || null }).eq('id', userId)
     if (error) return 'That did not save. Check your connection and try again.'
     setProfile(p => ({ ...p, [field]: clean || null }))
     if (onProfileUpdate) onProfileUpdate()

@@ -2,6 +2,7 @@ import React from 'react'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { addDays, format, parseISO } from 'date-fns'
 import SessionPlanner from './SessionPlanner'
+import * as cardCanvas from './share/cardCanvas'
 import { supabase } from '../../lib/supabase'
 import { londonDate } from '../../lib/sessionPhase'
 
@@ -19,7 +20,7 @@ function serve(sessions) {
   supabase.from.mockImplementation(table => {
     const result = { data: table === 'sessions' ? sessions : [], error: null }
     const query = { then: (resolve, reject) => Promise.resolve(result).then(resolve, reject) }
-    for (const method of ['select', 'eq', 'in', 'gte', 'lte', 'order', 'limit', 'not', 'is', 'single', 'maybeSingle']) query[method] = jest.fn(() => query)
+    for (const method of ['select', 'eq', 'in', 'gte', 'lte', 'order', 'range', 'limit', 'not', 'is', 'single', 'maybeSingle']) query[method] = jest.fn(() => query)
     return query
   })
 }
@@ -111,7 +112,7 @@ test('a template saves with no capacity, and the field says it is optional', asy
   supabase.from.mockImplementation(table => {
     const result = { data: [], error: null }
     const query = { then: (resolve, reject) => Promise.resolve(result).then(resolve, reject) }
-    for (const method of ['select', 'eq', 'in', 'gte', 'lte', 'order', 'limit', 'not', 'is', 'single', 'maybeSingle']) query[method] = jest.fn(() => query)
+    for (const method of ['select', 'eq', 'in', 'gte', 'lte', 'order', 'range', 'limit', 'not', 'is', 'single', 'maybeSingle']) query[method] = jest.fn(() => query)
     query.insert = jest.fn(payload => { inserts.push([table, payload]); return query })
     query.update = jest.fn(() => query)
     return query
@@ -126,4 +127,68 @@ test('a template saves with no capacity, and the field says it is optional', asy
   await waitFor(() => expect(inserts.length).toBe(1))
   expect(inserts[0][0]).toBe('session_templates')
   expect(inserts[0][1]).toMatchObject({ name: 'Friday club', max_capacity: null, volunteer_limit: null })
+})
+
+test('staff can share the selected card and adjust its public details without editing the session', async () => {
+  const row = { id: 'share1', org_id: org.id, title: 'Cook and Create', location: 'Club kitchen', session_date: tomorrow, status: 'scheduled', internal_notes: 'Staff only' }
+  serve([row, { ...row, id: 'share2', title: 'Football' }])
+  const canvas = jest.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
+  try {
+    render(<SessionPlanner org={org} userRole="staff" />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Share session · Cook and Create' }))
+    expect(screen.getByRole('dialog', { name: 'Share session' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Artwork')).toHaveValue('cooking')
+    fireEvent.click(screen.getByRole('button', { name: 'Preview message' }))
+    expect(screen.getByLabelText('Message to share').value).toContain('Club kitchen')
+    fireEvent.click(screen.getByLabelText('Venue'))
+    expect(screen.getByLabelText('Message to share').value).not.toMatch(/Club kitchen|Staff only|Football/)
+    fireEvent.click(screen.getByRole('button', { name: 'Close panel' }))
+    expect(screen.getAllByText(/Club kitchen/).length).toBeGreaterThan(0)
+    fireEvent.click(screen.getByRole('button', { name: 'Share session · Football' }))
+    expect(screen.getByLabelText('Artwork')).toHaveValue('football')
+    expect(screen.getByLabelText('Venue')).toBeChecked()
+  } finally { canvas.mockRestore() }
+})
+
+test.each([1440, 390])('at %ipx the row previews the same public card it opens', async width => {
+  const originalWidth = window.innerWidth
+  window.innerWidth = width
+  const paint = jest.spyOn(cardCanvas, 'paintCard').mockReturnValue(() => {})
+  try {
+    const row = { id: 's1', org_id: org.id, title: 'Friday Youth Night', session_date: tomorrow, location: 'Club hall', internal_notes: 'Staff only' }
+    serve([row, { ...row, id: 's2', title: 'Football' }])
+    render(<SessionPlanner org={org} userRole="staff" />)
+    const preview = await screen.findByRole('button', { name: 'Preview and share session · Football' })
+    const thumbnail = paint.mock.calls.find(([canvas]) => preview.contains(canvas))[1]
+    expect(thumbnail.card).toMatchObject({ title: 'Football', name: org.name, scene: 'football' })
+    expect(thumbnail.card.message).toContain('Club hall')
+    expect(thumbnail.card.message).not.toContain('Staff only')
+    fireEvent.click(preview)
+    const dialog = screen.getByRole('dialog', { name: 'Share session' })
+    const fullSize = paint.mock.calls.find(([canvas]) => dialog.contains(canvas))[1]
+    expect(fullSize).toEqual(thumbnail)
+  } finally {
+    paint.mockRestore()
+    window.innerWidth = originalWidth
+  }
+})
+
+test('the external share action follows the staff roles used by Share today', async () => {
+  serve([{ id: 'private', org_id: org.id, title: 'Football', session_date: tomorrow, status: 'scheduled' }])
+  render(<SessionPlanner org={org} userRole="volunteer" />)
+  await screen.findByRole('button', { name: 'View session details for Football' })
+  expect(screen.queryByRole('button', { name: /share session/i })).not.toBeInTheDocument()
+})
+
+test('Manage in Sessions from Home clears a search that would hide the session and rings its card', async () => {
+  supabase.rpc.mockResolvedValue({ data: [], error: null })
+  sessionStorage.setItem('ls_planner_view_o1', JSON.stringify({ tab: 'cancelled', search: 'nothing matches this' }))
+  const scroll = jest.fn()
+  Element.prototype.scrollIntoView = scroll
+  serve([{ id: 's9', org_id: 'o1', title: 'Swimming Session', session_date: tomorrow, start_time: '16:30:00', end_time: '17:30:00', status: 'scheduled' }])
+  const { container } = render(<SessionPlanner org={org} onNavigate={() => {}} initialFocusSessionId="s9" />)
+  await waitFor(() => expect(container.querySelector('[data-session-card="s9"]')).toHaveClass('ls-session-card-focus'))
+  expect(screen.getByRole('searchbox', { name: /Search/ })).toHaveValue('')
+  await waitFor(() => expect(scroll).toHaveBeenCalled())
+  expect(document.activeElement).toBe(container.querySelector('[data-session-card="s9"]'))
 })

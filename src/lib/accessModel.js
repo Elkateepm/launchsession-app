@@ -21,13 +21,15 @@ export const LEVELS = ['none', 'view', 'edit']
 export const LEVEL_LABEL = { none: 'No access', view: 'View only', edit: 'Full access' }
 export const LEVEL_SHORT = { none: 'None', view: 'View', edit: 'Full' }
 
-// Sensitive information: safeguarding records, medical alerts, payments, HR
-// and disciplinary records. Closed to staff until an admin opens it (for one
+// Sensitive information: safeguarding records, medical information, personal
+// details (dates of birth, addresses, family contacts, background, consents,
+// volunteer applications, colleagues' private details), payments, HR and
+// disciplinary records. Closed to staff until an admin opens it (for one
 // person, or for every staff member), and only an admin can change it for
 // anyone -- module_access_legacy_default() and enforce_module_grant_rules()
 // in the database say the same. Raising a safeguarding concern is not
 // "seeing" it: anyone on the team can always raise one.
-export const SENSITIVE_KEYS = ['safeguarding', 'medical_alerts', 'payments', 'fundraising', 'hr', 'hr_sensitive']
+export const SENSITIVE_KEYS = ['safeguarding', 'medical_alerts', 'personal_details', 'payments', 'fundraising', 'hr', 'hr_sensitive']
 export const isSensitive = key => SENSITIVE_KEYS.includes(key)
 
 export const ACCESS_GROUPS = [
@@ -36,7 +38,7 @@ export const ACCESS_GROUPS = [
   { key: 'insights', label: 'Insights', modules: ['reports', 'impact_outcomes'] },
   {
     key: 'sensitive', label: 'Sensitive information', sensitive: true, modules: SENSITIVE_KEYS,
-    note: 'Staff can only see these if an admin turns them on. Anyone can still raise a safeguarding concern, and sees only the concerns they raised. Fundraising donor details, exports and refunds stay with admins; staff Full access there records event cash only.',
+    note: 'Staff can only see these if an admin turns them on. Without Medical Alerts or Personal details, a young person\'s record shows their name and group and says "Ask an admin for access" in place of the rest. Anyone can still raise a safeguarding concern, and sees only the concerns they raised. Fundraising donor details, exports and refunds stay with admins; staff Full access there records event cash only.',
   },
 ]
 

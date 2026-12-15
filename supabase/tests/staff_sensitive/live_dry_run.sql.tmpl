@@ -1,0 +1,158 @@
+-- Rolled-back dry run of 20261209170000_staff_sensitive_lockdown.sql on live.
+-- Built by make_dry_run.sh: the migration text is spliced in below. One DO
+-- block that always raises at the end, so nothing (DDL included) is kept.
+do $dry$
+declare
+  v_org   uuid := '1b96d2b6-d598-42e2-9528-a76c0de1b3d1';  -- Solidarity Sports
+  v_staff uuid := '00000000-0000-4000-8000-00000000aa01';
+  v_grant uuid := '00000000-0000-4000-8000-00000000aa03';
+  v_admin uuid := '00000000-0000-4000-8000-00000000aa02';
+  v_mgr   uuid := '00000000-0000-4000-8000-00000000aa04';
+  v_kid   uuid;
+  out text := '';
+  n bigint; m bigint; t text; ok boolean;
+  b_kids bigint; b_allergy bigint; b_dob bigint; b_cons bigint; b_req bigint; b_app bigint;
+begin
+  perform set_config('lock_timeout', '3s', true);
+
+  -- what an admin of this org can see before
+  select count(*), count(allergies) filter (where allergies <> ''), count(date_of_birth)
+    into b_kids, b_allergy, b_dob from public.children where org_id = v_org;
+  select count(*) into b_cons from public.child_consents where org_id = v_org;
+  select count(*) into b_req from public.child_registration_requests where org_id = v_org;
+
+  insert into auth.users(id, email, aud, role, instance_id) values
+    (v_staff,'probe-staff@example.invalid','authenticated','authenticated','00000000-0000-0000-0000-000000000000'),
+    (v_grant,'probe-granted@example.invalid','authenticated','authenticated','00000000-0000-0000-0000-000000000000'),
+    (v_admin,'probe-admin@example.invalid','authenticated','authenticated','00000000-0000-0000-0000-000000000000'),
+    (v_mgr,'probe-manager@example.invalid','authenticated','authenticated','00000000-0000-0000-0000-000000000000');
+  insert into public.user_profiles(id, org_id, role, status, approval_status, email, full_name, emergency_contact_phone, date_of_birth)
+    values (v_staff, v_org, 'staff','active','approved','probe-staff@example.invalid','Probe Staff', null, null),
+           (v_grant, v_org, 'staff','active','approved','probe-granted@example.invalid','Probe Granted', null, null),
+           (v_admin, v_org, 'admin','active','approved','probe-admin@example.invalid','Probe Admin', '07700 900000', '1980-01-02'),
+           (v_mgr,   v_org, 'manager','active','approved','probe-manager@example.invalid','Probe Manager', null, null);
+  insert into public.volunteer_applications(org_id, first_name, last_name, email, address, postcode, dob)
+    values (v_org, 'Probe', 'Applicant', 'probe-applicant@example.invalid', '1 Test Street', 'AB1 2CD', '1999-09-09');
+  select count(*) into b_app from public.volunteer_applications where org_id = v_org;
+
+  -- ===== the migration, verbatim =====
+  execute $mig$__MIGRATION__$mig$;
+
+  -- the admin's private details were filed on the way in (before the migration they were inserted)
+  select count(*) into n from public.user_profiles where id = v_admin and emergency_contact_phone is null;
+  select count(*) into m from public.member_private_details where user_id = v_admin and emergency_contact_phone = '07700 900000';
+  out := out || format(E'\nfiled admin private details on migrate: %s', (n = 1 and m = 1));
+
+  -- the granted staff member: an admin opens both areas for this one person
+  insert into public.module_access_grants(org_id, user_id, module_key, level)
+    values (v_org, v_grant, 'personal_details', 'view'), (v_org, v_grant, 'medical_alerts', 'view');
+
+  -- ===== reads, per person =====
+  declare
+    who uuid; label text;
+    a_kids bigint; a_allergy bigint; a_dob bigint; a_hidden bigint; a_age bigint; a_cons bigint; a_req bigint; a_app bigint; a_priv bigint; a_vol text;
+  begin
+    for who, label in select * from (values (v_staff,'staff, no grant'), (v_grant,'staff, granted'), (v_mgr,'manager'), (v_admin,'admin')) x loop
+      perform set_config('request.jwt.claims', json_build_object('sub', who, 'role','authenticated','aal','aal2')::text, true);
+      perform set_config('request.jwt.claim.sub', who::text, true);
+      perform set_config('role', 'authenticated', true);
+      select count(*), count(allergies) filter (where allergies <> ''), count(date_of_birth),
+             count(*) filter (where medical_hidden and details_hidden), count(age_years)
+        into a_kids, a_allergy, a_dob, a_hidden, a_age from public.children where org_id = v_org;
+      select count(*) into a_cons from public.child_consents;
+      select count(*) into a_req from public.child_registration_requests;
+      select count(*) into a_app from public.volunteer_applications;
+      select count(*) into a_priv from public.member_private_details where user_id = v_admin;
+      begin
+        execute 'select count(dob) from public.volunteers' into n; a_vol := 'readable';
+      exception when insufficient_privilege then a_vol := 'refused';
+      end;
+      execute 'reset role';
+      out := out || format(E'\n%s: young people %s/%s, with allergies %s/%s, with DOB %s/%s, fully masked %s, with age %s, consents %s/%s, registrations %s/%s, volunteer applications %s/%s, admin private row %s, volunteers.dob %s',
+        label, a_kids, b_kids, a_allergy, b_allergy, a_dob, b_dob, a_hidden, a_age, a_cons, b_cons, a_req, b_req, a_app, b_app, a_priv, a_vol);
+    end loop;
+  end;
+
+  -- ===== writes as the staff member without the grant =====
+  perform set_config('request.jwt.claims', json_build_object('sub', v_staff, 'role','authenticated','aal','aal2')::text, true);
+  perform set_config('request.jwt.claim.sub', v_staff::text, true);
+  perform set_config('role', 'authenticated', true);
+
+  -- add a young person with medical details (write-only: allowed)
+  insert into public.children(org_id, first_name, last_name, allergies, has_epipen, parent_phone)
+    values (v_org, 'Probe', 'Child', 'Peanuts', true, '07700 900111')
+    returning id into v_kid;
+  select allergies is null and medical_hidden and parent_phone is null into ok from public.children where id = v_kid;
+  out := out || format(E'\nstaff adds a young person with allergies, reads back masked: %s', ok);
+
+  -- rename them (allowed), with the hidden fields blank as shown
+  update public.children set first_name = 'Probed', allergies = null, has_epipen = null where id = v_kid;
+  get diagnostics n = row_count;
+  out := out || format(E'\nstaff renames (hidden fields sent blank): %s row', n);
+
+  -- try to overwrite allergies they cannot see (refused)
+  begin
+    update public.children set allergies = 'None' where id = v_kid;
+    out := out || E'\nstaff overwrites hidden allergies: ALLOWED (BAD)';
+  exception when insufficient_privilege then
+    out := out || E'\nstaff overwrites hidden allergies: refused';
+  end;
+
+  -- own private details, through user_profiles as the app does today
+  update public.user_profiles set date_of_birth = '1990-05-05', postcode = 'ZZ1 1ZZ' where id = v_staff;
+  select count(*) into n from public.member_private_details where user_id = v_staff and postcode = 'ZZ1 1ZZ';
+  out := out || format(E'\nstaff saves own DOB/postcode -> filed and readable by self: %s', n = 1);
+  begin
+    select count(*) into n from public.volunteers where dob is not null;
+    out := out || E'\nstaff reads volunteers.dob: ALLOWED (BAD)';
+  exception when insufficient_privilege then
+    out := out || E'\nstaff reads volunteers.dob: refused';
+  end;
+  select count(*) into n from public.volunteers;
+  out := out || format(E'\nstaff still lists volunteers by name: %s rows', n);
+  execute 'reset role';
+
+  -- ===== admin sees what staff wrote =====
+  perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role','authenticated','aal','aal2')::text, true);
+  perform set_config('request.jwt.claim.sub', v_admin::text, true);
+  perform set_config('role', 'authenticated', true);
+  select format('%s|%s|%s|%s', first_name, allergies, has_epipen, parent_phone) into t from public.children where id = v_kid;
+  out := out || format(E'\nadmin reads the new young person: %s', t);
+  select count(*) into n from public.member_private_details where user_id = v_staff and postcode = 'ZZ1 1ZZ';
+  out := out || format(E'\nadmin reads staff private details: %s', n);
+  update public.children set allergies = 'Peanuts, sesame' where id = v_kid;
+  select allergies into t from public.children where id = v_kid;
+  out := out || format(E'\nadmin edits allergies: %s', t);
+  delete from public.children where id = v_kid;
+  get diagnostics n = row_count;
+  out := out || format(E'\nadmin deletes through the view: %s row', n);
+  begin
+    perform public.set_children_password('probe-pass');
+    select public.children_password_status() and public.verify_children_password('probe-pass') and not public.verify_children_password('wrong') into ok;
+    out := out || format(E'\nchildren password set/verify via private table: %s', ok);
+    perform public.clear_children_password();
+  end;
+  execute 'reset role';
+
+  -- ===== manager cannot open it for staff =====
+  perform set_config('request.jwt.claims', json_build_object('sub', v_mgr, 'role','authenticated','aal','aal2')::text, true);
+  perform set_config('request.jwt.claim.sub', v_mgr::text, true);
+  perform set_config('role', 'authenticated', true);
+  begin
+    insert into public.module_access_grants(org_id, user_id, module_key, level) values (v_org, v_staff, 'personal_details', 'view');
+    out := out || E'\nmanager grants personal_details: ALLOWED (BAD)';
+  exception when others then
+    out := out || E'\nmanager grants personal_details: refused';
+  end;
+  execute 'reset role';
+
+  -- ===== nobody signed in (public forms' definer functions, cron) =====
+  perform set_config('request.jwt.claims', '', true);
+  perform set_config('request.jwt.claim.sub', '', true);
+  select count(allergies) into n from public.children where org_id = v_org;
+  out := out || format(E'\nservice context sees allergies unmasked: %s', n = (select count(allergies) from private.children_records where org_id = v_org));
+  select count(*) into n from information_schema.columns where table_schema='public' and table_name='organisations' and column_name like '%password_hash';
+  out := out || format(E'\nhash columns kept (always empty): %s', n);
+
+  raise exception 'DRY RUN (rolled back)%', out;
+end $dry$;

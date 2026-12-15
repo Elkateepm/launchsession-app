@@ -143,3 +143,64 @@ export function CreditCardIcon(props) {
     </svg>
   )
 }
+
+// A plaster, for Log an injury. Deliberately not a shield: injury and
+// safeguarding sit side by side in the sheet and must never read as the
+// same action.
+export function BandageIcon(props) {
+  return (
+    <svg {...base} {...props}>
+      <rect x="3" y="8.5" width="18" height="7" rx="3.5" transform="rotate(-45 12 12)" />
+      <circle cx="12" cy="12" r="1.6" />
+      <path d="M8.2 8.2h.01M15.8 15.8h.01M15.8 8.2h.01M8.2 15.8h.01" />
+    </svg>
+  )
+}
+
+export function MessageIcon(props) {
+  return (
+    <svg {...base} {...props}>
+      <path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v9a1.5 1.5 0 0 1-1.5 1.5H9l-4.2 3.6c-.4.3-.8 0-.8-.5Z" />
+      <path d="M7.5 9h9M7.5 12.5h5.5" />
+    </svg>
+  )
+}
+
+export function SearchIcon(props) {
+  return (
+    <svg {...base} {...props}>
+      <circle cx="10.5" cy="10.5" r="6" />
+      <path d="m15.5 15.5 4.5 4.5" />
+    </svg>
+  )
+}
+
+export function CheckIcon(props) {
+  return (
+    <svg {...base} {...props}>
+      <path d="m4.5 12.5 5 5 10-11" />
+    </svg>
+  )
+}
+
+export function ClipboardCheckIcon(props) {
+  return (
+    <svg {...base} {...props}>
+      <rect x="5" y="4" width="14" height="17" rx="2" />
+      <path d="M9 4.5V3h6v1.5" />
+      <path d="m9 13.5 2 2 4-4.5" />
+    </svg>
+  )
+}
+
+// Three dots for More — the hamburger read as a menu of pages; the dots
+// read as "everything else", which is what the sheet holds.
+export function MoreDotsIcon(props) {
+  return (
+    <svg {...base} {...props}>
+      <circle cx="5" cy="12" r="1.7" fill="currentColor" stroke="none" />
+      <circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none" />
+      <circle cx="19" cy="12" r="1.7" fill="currentColor" stroke="none" />
+    </svg>
+  )
+}

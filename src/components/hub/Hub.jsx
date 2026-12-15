@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState, useRef, useCallback } from "react";
 import { useHrAttention } from '../../lib/hrAccess'
-import { motion, AnimatePresence } from "framer-motion";
+import { motion } from "framer-motion";
 import { createPortal } from "react-dom";
 import { supabase } from "../../lib/supabase";
 import { useIsMobile, useBreakpoint } from "../../hooks/useIsMobile";
@@ -8,23 +8,24 @@ import { useRealtimeTable } from "../../lib/useRealtimeTable";
 import { useCoalescedReload } from "../../lib/coalescedReload";
 import { useOrgSettings } from "../../hooks/useOrgSettings";
 import CauseForConcernForm from "../safeguarding/CauseForConcernForm";
-import ReportChips from "../incidents/ReportChips";
 import ReportShareSheet from "../incidents/ReportShareSheet";
 import QuickActionsPanel from './QuickActionsPanel';
 import LiveRegister from "../registers/LiveRegister";
 import EndSessionFlow from "../registers/EndSessionFlow";
 import OverrunRow from './OverrunRow'
-import { londonInstant, sessionEndsAt } from '../../lib/volunteerHours'
+import { isVolunteerRow, londonInstant, sessionEndsAt } from '../../lib/volunteerHours'
 import PaperRegister from "../registers/PaperRegister";
 import AddPeopleToRegister from "../registers/AddPeopleToRegister";
 import { InviteParentModal, AddChildQuickModal } from "../children/ChildrenDirectory";
 import AddPersonChooser from "../children/AddPersonChooser";
 import HandoverRegistration from "../children/HandoverRegistration";
-import AddVolunteersToSessionModal from "../volunteers/AddVolunteersToSessionModal";
 import { isPushSupported, getNotificationPermission, subscribeToPush } from "../../services/pushNotifications";
 import { notifyEvent } from "../../services/notifyEvent";
 import { makeModuleLevel, makeHasModule, trialDaysRemaining, planLabel } from '../../lib/moduleAccess'
 import { orgBrand, OrgLogo } from '../shared/OrgPageHero'
+import RegisterFrame from '../registers/RegisterFrame'
+import { registerTheme } from '../registers/registerTheme'
+import { useIsDarkTheme } from '../../hooks/useIsDarkTheme'
 import { darken } from '../../lib/brandColors'
 import { useNow } from '../../hooks/useNow'
 import { useTrialClock } from '../../hooks/useTrialClock'
@@ -34,21 +35,34 @@ import GettingStarted from './GettingStarted'
 import { DaySpine, GlanceStats, QuickJump, LearningBrief, hubHomeKeyframes, CountUp } from './HubHomeSections'
 import { RiskRow, useSessionRisk, SessionRiskChip } from '../riskassessments/SessionRiskRow'
 import { WeekStrip, NextUpCard, BirthdaysCard, ComingUpCard, ArrivalsCard, PostSessionReviewCard } from './HomeWidgets'
-import { postSessionReviewItems, countBySession } from './postSessionReview'
+import { postSessionReviewItems, countBySession, liveReviewSessions } from './postSessionReview'
 import { AUDIENCES } from '../forms/sessionFeedback'
 import QuickReviewSheet from '../forms/QuickReview'
 import ReflectionModal from '../sessions/ReflectionModal'
+import { DELETE_SESSION_WARNING } from '../../lib/sessionDelete'
 import SessionReport from '../reports/SessionReport'
 import AttentionList from './AttentionList'
 import { MobileShortcutsBar, BackToTopPill, Reveal, usePrefersReducedMotion } from './MobileHomeNav'
 import ActivityShuffle from './ActivityShuffle'
+import OrbitPlayCorner from './OrbitPlayCorner'
 import WeatherSheet from './WeatherSheet'
-import Orbit from '../orbit/Orbit'
+import { weatherLabel } from './WeatherStrip'
+import { HeroFacts, HeroSeasonDecor, HeroSeasonTag } from './HeroIntroParts'
+import { greetingFor, heroDate, heroFacts, personalLine, seasonFor } from './heroIntro'
+import DaySnapshot from './DaySnapshot'
+import AppHeader from '../header/AppHeader'
+import NotificationBell from '../header/NotificationBell'
+import { appPages } from '../header/headerSearch'
+import { usePeopleAccess } from '../sessions/SessionPeople'
 import OrbitIcon from '../orbit/OrbitIcon'
 import RegisterNameSearch from './RegisterNameSearch'
 import WalkInComposer from './WalkInComposer'
 import { exactNameMatches, walkInRecord } from '../../lib/walkIn'
-import { weekStrip, birthdaysSoon, comingUp, weeklyArrivals } from './homeWidgetData'
+import HeadcountTally from '../registers/HeadcountTally'
+import InviteSheet from '../registers/InviteSheet'
+import { SignupQrButton } from '../shared/QRShareSheet'
+import InviteSignups from '../registers/InviteSignups'
+import { weekStrip, birthdaysSoon, comingUp, weeklyArrivals, nextSession } from './homeWidgetData'
 import { monthAttendance as calcMonthAttendance, reachedThisMonth as calcReachedThisMonth } from './glanceStats'
 import { useTerms } from '../../context/OrgContext'
 import SignedImg from '../shared/SignedImg'
@@ -56,10 +70,14 @@ import OverlayPortal from '../shared/OverlayPortal'
 import Icon from '../../lib/icons'
 import { carryAssessmentToSession } from '../../lib/sessionRiskAssessment'
 import { withAlpha } from '../../lib/withAlpha'
-import { todayInLondon } from '../../lib/today'
+import { londonDayOffset, todayInLondon } from '../../lib/today'
+import { countRegister, loadRegisterRows, registerStates } from '../../lib/sessionCounts'
+import { autoCloseAttention } from '../registers/autoClose'
 import { printSheetHtml } from '../../lib/paperRegister'
 import { registerIsOpen, startsOnSignIn, openedSession, startSessionOnFirstSignIn, searchRegister, rowAction, undoPatch, bulkSignOutAllowed, collectorCheck } from '../../lib/registerOpening'
 import { openRequests, requestUrgency, requestHeadline, requestDetail } from '../../lib/volunteerRequests'
+import { reflectionMarkedDone, canMarkReflectionsDone, withReflectionsMarked } from '../../lib/reflectionsDone'
+import MarkReflectionsDone from '../shared/MarkReflectionsDone'
 
 // Participants first: the card is mainly for asking the people who came.
 const REVIEW_AUDIENCES = ['young', 'parents', 'volunteers', 'staff'].map(k => AUDIENCES.find(a => a.key === k)).filter(Boolean)
@@ -293,26 +311,14 @@ function TimeRing({ kind, target, totalSeconds, isClosed, onClick }) {
 // grace at drop-off doesn't flag everyone as late.
 const LATE_ARRIVAL_GRACE_MINUTES = 10
 
-// One definition of "expected", used by every count in this file.
-//
-// Session creation writes rows with status 'expected', but a row can also
-// legitimately end up with no status at all -- an attendance correction back to
-// "unmarked" sets it to null, and rows created by other paths don't always set
-// it. The register lists anything that isn't signed in / signed out / absent as
-// Expected, so the counts have to use the same rule or the tab disagrees with
-// the list under it.
-function isExpectedStatus(status) {
-  return !status || status === 'expected'
-}
+// "Expected" (not marked yet, including no status) comes from
+// lib/sessionCounts, the one rule Home and the Sessions page share.
 
 function AttendanceBreakdownModal({ session, attendance, onClose }) {
   const records = attendance.filter(a => a.session_id === session.id)
-  const signedIn = records.filter(r => r.status === 'signed_in' || r.status === 'signed_out').length
-  const absent = records.filter(r => r.status === 'absent').length
-  // A row with no status is still someone who hasn't been marked yet, so it
-  // belongs in Expected. The register lists it that way; counting only the
-  // literal 'expected' made the tally disagree with the list beneath it.
-  const expected = records.filter(r => isExpectedStatus(r.status)).length
+  // The shared count (lib/sessionCounts): signed in = attended, and a row
+  // with no status is Expected, as the register lists it.
+  const { attended: signedIn, absent, expected } = countRegister(records)
   const startDT = session.start_time ? new Date(`${session.session_date}T${session.start_time}`) : null
   const late = startDT ? records.filter(r => {
     if (r.status !== 'signed_in' && r.status !== 'signed_out') return false
@@ -604,6 +610,8 @@ export function ModalEdgeFade({ colour = '#0B1023' }) {
 export function LiveSessionPanel({ sessions, childList, attendance, primary, secondary, orgId, org, authUserId, userRole, reflections, onNavigate, getLiveSessionStats, onViewDetails, onClosed, autoStartKiosk, onAutoKioskHandled, initiallyPaper = false, onPaperSaved, onRegisterClosed }) {
   const isMobile = useIsMobile()
   const terms = useTerms()
+  // Brand colours with the branding package, a plain white panel without.
+  const registerLook = registerTheme(org, { dark: useIsDarkTheme() })
   const [activeSession, setActiveSession] = useState(sessions[0])
   // Only staff/admin/owner can close a register — volunteers can sign
   // children in and out, but the register must stay open until a staff
@@ -629,6 +637,7 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
   const [showClosure, setShowClosure] = useState(false)
   const [showNotes, setShowNotes] = useState(false)
   const [showPaper, setShowPaper] = useState(initiallyPaper)
+  const [showInvite, setShowInvite] = useState(false)
   // { msg, undo? } -- a sign-in, sign-out or absence can be taken back for a
   // few seconds, which is what a mis-tap at a busy door needs.
   const [regToast, setRegToastState] = useState(null)
@@ -762,12 +771,8 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
   // not something to re-derive from bubbles on the client.
   const stats = React.useMemo(() => {
     if (!activeSession) return { signedIn: 0, expected: 0, absent: 0, signedOut: 0, percent: 0 }
-    const si = sessionAttendance.filter(a => a.status === 'signed_in').length
-    const so = sessionAttendance.filter(a => a.status === 'signed_out').length
-    const absent = sessionAttendance.filter(a => a.status === 'absent').length
-    const expected = sessionAttendance.filter(a => isExpectedStatus(a.status)).length
-    const total = sessionAttendance.length
-    return { signedIn: si, absent, signedOut: so, expected, percent: total > 0 ? Math.round((si / total) * 100) : 0 }
+    const c = countRegister(sessionAttendance)
+    return { signedIn: c.onSite, absent: c.absent, signedOut: c.signedOut, expected: c.expected, percent: c.total > 0 ? Math.round((c.onSite / c.total) * 100) : 0 }
   }, [activeSession, sessionAttendance])
 
   const { groups: orgGroups } = useOrgSettings(orgId)
@@ -1106,7 +1111,6 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
   const signedInStaffCount = sessionStaff.filter(s => s.signed_in_at).length || sessionStaff.length
   const currentRatio = signedInStaffCount > 0 ? stats.signedIn / signedInStaffCount : null
   const ratioBreached = currentRatio !== null && signedInStaffCount > 0 && currentRatio > requiredRatio
-  const processedCount = regGrouped.signed_in.length + regGrouped.absent.length + regGrouped.signed_out.length
 
   const [nowTick, setNowTick] = React.useState(() => new Date())
   React.useEffect(() => {
@@ -1117,6 +1121,9 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
   const endDT = sessionEndsAt(activeSession)
   const isSessionEnded = !!endDT && endDT <= nowTick
   const canUsePaper = (!registerAccess?.registers || registerAccess.registers === 'edit') && (!activeSession?.closed_at || canCloseRegister)
+  // Invite sends the public sign-up form for this session; it needs the org's
+  // public link and a register still taking people.
+  const canInvite = !!org?.slug && !activeSession?.closed_at && (!registerAccess?.registers || registerAccess.registers === 'edit')
   const registerDate = activeSession?.session_date
     ? new Date(activeSession.session_date + 'T12:00:00Z').toLocaleDateString('en-GB', { timeZone: 'Europe/London', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
     : ''
@@ -1176,9 +1183,8 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
 
   const handleCancelSession = async () => {
     if (!activeSession || cancelling) return
-    if (!window.confirm(`Cancel "${activeSession.title}"? This can't be undone.`)) return
+    if (!window.confirm(`Cancel "${activeSession.title}"?\n\n${DELETE_SESSION_WARNING}`)) return
     setCancelling(true)
-    await supabase.from('attendance').delete().eq('session_id', activeSession.id)
     const { error } = await supabase.from('sessions').delete().eq('id', activeSession.id)
     setCancelling(false)
     if (error) { showRegToast('Could not cancel session'); return }
@@ -1187,31 +1193,42 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
   }
 
   return (
-    <div ref={kioskContainerRef} style={{ position: 'relative' }}>
-    <div style={{ background: `linear-gradient(160deg, var(--org-a35) 0%, ${withAlpha(secondary, '33')} 45%, transparent 100%), linear-gradient(160deg, #0B1023 0%, #131B33 55%, #0F1729 100%)`, borderRadius: sessionPhase === 'ending' ? '22px 22px 0 0' : 22, overflow: 'hidden', position: 'relative', boxShadow: `0 1px 0 rgba(255,255,255,0.06) inset, 0 24px 60px -20px rgba(0,0,0,0.5), 0 0 0 1px rgba(255,255,255,0.07)`, marginBottom: 0 }}>
+    <div ref={kioskContainerRef} data-register-branded={registerLook.branded ? 'true' : 'false'} style={{ ...registerLook.vars, position: 'relative' }}>
+    <div style={{ background: 'var(--rg-bg)', color: 'var(--rg-text)', borderRadius: 22, overflow: 'hidden', position: 'relative', boxShadow: 'var(--rg-shadow)', marginBottom: 0 }}>
 
       {/* Ambient brand glow, clipped on its own layer: hanging past the
           panel's edge it made the panel scrollable sideways, and focusing the
           walk-in box then slid the whole register off to one side. */}
       <div aria-hidden="true" style={{ position: 'absolute', inset: 0, overflow: 'hidden', pointerEvents: 'none' }}>
-        <div style={{ position: 'absolute', top: -60, right: -40, width: 260, height: 200, borderRadius: '50%', background: `radial-gradient(circle, var(--org-a10), transparent 70%)` }} />
-        <div style={{ position: 'absolute', bottom: -50, left: -30, width: 220, height: 180, borderRadius: '50%', background: `radial-gradient(circle, ${withAlpha(secondary, '18')}, transparent 70%)` }} />
+        <div style={{ position: 'absolute', top: -60, right: -40, width: 260, height: 200, borderRadius: '50%', background: 'radial-gradient(circle, var(--rg-glow-a), transparent 70%)' }} />
+        <div style={{ position: 'absolute', bottom: -50, left: -30, width: 220, height: 180, borderRadius: '50%', background: 'radial-gradient(circle, var(--rg-glow-b), transparent 70%)' }} />
       </div>
 
       {/* ═══ HEADER — one row in every state: logo, status and title, ••• ═══ */}
-      <div style={{ padding: isMobile ? '16px 14px 14px 16px' : '20px 20px 18px 22px', borderBottom: '1px solid rgba(255,255,255,0.07)', position: 'relative', zIndex: 3, display: 'flex', alignItems: 'flex-start', gap: isMobile ? 12 : 16 }}>
+      <div style={{ padding: isMobile ? '16px 14px 14px 16px' : '20px 20px 18px 22px', borderBottom: '1px solid var(--rg-line)', position: 'relative', zIndex: 3, display: 'flex', alignItems: 'flex-start', gap: isMobile ? 12 : 16, flexWrap: isMobile ? 'wrap' : 'nowrap' }}>
         <OrgLogo org={org} height={isMobile ? 44 : 52} maxWidth={isMobile ? 80 : 104} />
-        <div style={{ flex: 1, minWidth: 0 }}>
+        {/* On a phone the title gets its own full-width line under the logo
+            and buttons, rather than being squeezed between them. */}
+        <div style={{ flex: isMobile ? '1 0 100%' : 1, minWidth: 0, order: isMobile ? 3 : 0 }}>
           <RegisterPhasePill phase={sessionPhase} registerOpen={registerOpen} />
-          <h2 style={{ margin: '6px 0 0', fontSize: isMobile ? 19 : 23, lineHeight: 1.2, fontWeight: 900, color: '#fff', letterSpacing: -0.5, fontFamily: 'var(--font-display, sans-serif)', overflowWrap: 'anywhere' }}>{activeSession?.title}</h2>
-          <p style={{ margin: '4px 0 0', fontSize: 13, lineHeight: 1.4, color: 'rgba(255,255,255,0.72)', fontWeight: 500 }}>
+          <h2 style={{ margin: '6px 0 0', fontSize: isMobile ? 19 : 23, lineHeight: 1.2, fontWeight: 900, color: 'var(--rg-text)', letterSpacing: -0.5, fontFamily: 'var(--font-display, sans-serif)', overflowWrap: 'anywhere' }}>{activeSession?.title}</h2>
+          <p style={{ margin: '4px 0 0', fontSize: 13, lineHeight: 1.4, color: 'var(--rg-text2)', fontWeight: 500 }}>
             {registerDate && registerDate + ' · '}{activeSession?.start_time ? String(activeSession.start_time).slice(0, 5) : ''}{activeSession?.end_time ? `–${String(activeSession.end_time).slice(0, 5)}` : ''}
             {activeSession?.location ? ` · ${activeSession.location}` : ''}
           </p>
         </div>
-        <div style={{ position: 'relative', flexShrink: 0 }}>
+        <div style={{ position: 'relative', flexShrink: 0, display: 'flex', gap: 8, marginLeft: isMobile ? 'auto' : 0, order: isMobile ? 2 : 0 }}>
+          {canInvite && !kioskMode && (
+            <SignupQrButton org={org} compact={isMobile} style={{ padding: '0 14px', borderRadius: 13, border: '1px solid var(--rg-line2)', background: 'var(--rg-fill2)', color: 'var(--rg-text)' }} />
+          )}
+          {canInvite && (
+            <button type="button" onClick={() => setShowInvite(true)} title="Invite families to sign up for this session"
+              style={{ height: 44, padding: isMobile ? '0 12px' : '0 16px', borderRadius: 13, border: 'none', background: 'var(--rg-cta-bg)', color: 'var(--rg-cta-text)', fontSize: 13.5, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit', display: 'inline-flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap' }}>
+              <span aria-hidden="true">✉</span> Invite
+            </button>
+          )}
           <button onClick={() => setShowOverflowMenu(v => !v)} aria-label="More actions" title="More actions" aria-expanded={showOverflowMenu}
-            style={{ width: 44, height: 44, borderRadius: 13, border: '1px solid rgba(255,255,255,0.2)', background: 'rgba(255,255,255,0.1)', color: '#fff', fontSize: 15, fontWeight: 900, cursor: 'pointer', backdropFilter: 'blur(6px)' }}>
+            style={{ width: 44, height: 44, borderRadius: 13, border: '1px solid var(--rg-line2)', background: 'var(--rg-fill2)', color: 'var(--rg-text)', fontSize: 15, fontWeight: 900, cursor: 'pointer', backdropFilter: 'blur(6px)' }}>
             •••
           </button>
           {showOverflowMenu && (
@@ -1232,23 +1249,8 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
         </div>
       </div>
       {sessionPhase === 'ending' && !canCloseRegister && (
-        <div style={{ padding: '10px 22px 0', fontSize: 12, color: 'rgba(255,255,255,0.6)', textAlign: 'center' }}>
+        <div style={{ padding: '10px 22px 0', fontSize: 12, color: 'var(--rg-text3)', textAlign: 'center' }}>
           Only a staff member can close this register — it'll stay open until one does.
-        </div>
-      )}
-
-      {(sessionPhase === 'overrun' || sessionPhase === 'closed') && canUsePaper && (
-        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, padding: isMobile ? 14 : '16px 22px', background: 'rgba(255,255,255,.06)', position: 'relative' }}>
-          <div style={{ flex: '1 1 230px', color: '#fff' }}>
-            <strong style={{ fontSize: 16 }}>Took attendance on paper?</strong>
-            <div style={{ marginTop: 4, fontSize: 13, lineHeight: 1.45, color: '#E2E8F0' }}>
-              Record arrivals, departures and absences for {registerDate}.
-              {activeSession.closed_at ? ' Changes are logged as corrections.' : ' The live controls below use the current time.'}
-            </div>
-          </div>
-          <button type="button" onClick={() => setShowPaper(true)} style={{ width: isMobile ? '100%' : undefined, minHeight: 46, padding: '0 18px', background: '#fff', color: '#111827', border: 0, borderRadius: 11, cursor: 'pointer', font: 'inherit', fontWeight: 800 }}>
-            <Icon name="📝" /> Enter from paper
-          </button>
         </div>
       )}
 
@@ -1260,7 +1262,7 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
           expanded={showDetailsForClosed} onToggleExpanded={() => setShowDetailsForClosed(v => !v)}
           onNavigate={onNavigate}
         >
-          <RegisterAndStaffContent
+          <RegisterAndStaffContent orgId={orgId}
             regTab={regTab} setRegTab={setRegTab} regSearch={regSearch} setRegSearch={setRegSearch}
             regGrouped={regGrouped} regSearchFiltered={regSearchFiltered} stats={stats}
               bubbleGroups={bubbleGroups} bubbleFilter={bubbleFilter} setBubbleFilter={setBubbleFilter}
@@ -1279,7 +1281,7 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
       ) : (
         <div style={{ padding: isMobile ? '14px 14px 18px' : '16px 22px 20px' }}>
           {ratioBreached && (
-            <div style={{ marginBottom: 14, background: 'rgba(239,68,68,0.14)', border: '1px solid rgba(239,68,68,0.35)', borderRadius: 12, padding: '10px 14px', fontSize: 12, fontWeight: 700, color: 'var(--danger-text)' }}>
+            <div style={{ marginBottom: 14, background: 'rgba(239,68,68,0.14)', border: '1px solid rgba(239,68,68,0.35)', borderRadius: 12, padding: '10px 14px', fontSize: 12, fontWeight: 700, color: 'var(--rg-danger)' }}>
               ⚠ Staff-to-child ratio is currently 1:{currentRatio.toFixed(1)}. Required ratio: 1:{requiredRatio}.
             </div>
           )}
@@ -1293,7 +1295,7 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
             />
           )}
           {registerOpen && (
-            <RegisterAndStaffContent
+            <RegisterAndStaffContent orgId={orgId}
               regTab={regTab} setRegTab={setRegTab} regSearch={regSearch} setRegSearch={setRegSearch}
               regGrouped={regGrouped} regSearchFiltered={regSearchFiltered} stats={stats}
               bubbleGroups={bubbleGroups} bubbleFilter={bubbleFilter} setBubbleFilter={setBubbleFilter}
@@ -1308,27 +1310,23 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
               terms={terms}
               searchAll={searchAll} onSearchPick={handleSearchPick} pendingIds={pendingIds}
               onBulkSignIn={handleBulkSignIn} onBulkSignOut={bulkSignOutAllowed(org) ? handleBulkSignOut : undefined}
-              onPaperRegister={canUsePaper && !isSessionEnded ? () => setShowPaper(true) : undefined}
+              onPaperRegister={canUsePaper ? () => setShowPaper(true) : undefined}
               sessionStaff={sessionStaff} staffProfiles={staffProfiles} onStaffSignIn={handleStaffSignIn} onStaffSignOut={handleStaffSignOut}
               sessionNotes={sessionNotes} onOpenNotes={() => setShowNotes(true)}
               canCloseRegister={canCloseRegister} onOpenClosure={() => setShowClosure(true)}
-              showStatBar processedCount={processedCount} totalCount={regRows.length}
+              showStatBar
+              onInvite={canInvite ? () => setShowInvite(true) : undefined}
+              inviteSlot={<InviteSignups orgId={orgId} sessionId={activeSession?.id} authUserId={authUserId} canApprove={canCloseRegister}
+                onToast={msg => showRegToast(msg)}
+                onApproved={(child, att) => {
+                  setAddedPeople(prev => [...prev, child])
+                  if (att) { writeSeq.current += 1; setLocalAttendance(prev => [...prev, att]); setRegTab('expected') }
+                }} />}
+              onReflect={isSessionEnded && !hasReflection && onNavigate ? () => onNavigate('planner', { reflectSessionId: activeSession?.id }) : undefined}
+              closeEmphasis={sessionPhase === 'ending' || sessionPhase === 'overrun'}
             />
           )}
 
-          {isSessionEnded && !hasReflection && (
-            <button onClick={() => onNavigate('planner', { reflectSessionId: activeSession?.id })}
-              style={{ marginTop: 14, width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '12px 16px', borderRadius: 12, border: '1px solid rgba(245,158,11,0.35)', background: 'rgba(245,158,11,0.12)', cursor: 'pointer', textAlign: 'left' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <span style={{ fontSize: 18 }}><Icon name="⭐" /></span>
-                <div>
-                  <div style={{ fontSize: 13, fontWeight: 800, color: '#FCD34D' }}>Complete Reflection</div>
-                  <div style={{ fontSize: 11, color: 'rgba(252,211,77,0.75)', marginTop: 1 }}>This session has ended — capture what went well while it's fresh</div>
-                </div>
-              </div>
-              <span style={{ color: '#FCD34D', fontSize: 16 }}><Icon name="→" /></span>
-            </button>
-          )}
         </div>
       )}
 
@@ -1348,31 +1346,6 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
       document.body
     )}
 
-    {/* Sticky footer — only for the ending state, stays visible while the register scrolls */}
-    {sessionPhase === 'ending' && (
-      <div style={{
-        position: 'sticky', bottom: 0, zIndex: 2,
-        display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap',
-        padding: '14px 22px', borderRadius: '0 0 22px 22px',
-        background: 'linear-gradient(180deg, rgba(154,52,18,0.92), rgba(124,45,18,0.97))',
-        borderTop: '1px solid rgba(249,115,22,0.4)',
-        boxShadow: '0 -12px 24px -12px rgba(0,0,0,0.4)',
-        backdropFilter: 'blur(8px)',
-      }}>
-        <div style={{ fontSize: 12.5, color: '#fff', fontWeight: 700 }}>
-          Finishing soon.
-        </div>
-        {canCloseRegister ? (
-          <button onClick={() => setShowClosure(true)}
-            style={{ padding: '9px 18px', borderRadius: 10, border: 'none', background: 'var(--surface)', color: '#9A3412', fontSize: 12.5, fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap' }}>
-            Review & close session
-          </button>
-        ) : (
-          <span style={{ fontSize: 11, color: 'rgba(255,255,255,0.75)', fontWeight: 600 }}>Only a staff member can close this register</span>
-        )}
-      </div>
-    )}
-
     {signOutChild && (
       <HubSignOutSheet child={signOutChild} onClose={() => setSignOutChild(null)} onConfirm={handleConfirmSignOut} identityCheckRequired={!!org?.identity_check_required} />
     )}
@@ -1383,6 +1356,9 @@ export function LiveSessionPanel({ sessions, childList, attendance, primary, sec
       <AddPeopleToRegister people={people} onRegisterIds={sessionChildIds} sessionTitle={activeSession?.title} terms={terms}
         groupOf={child => configuredGroupLabels.get((child.group_name || '').trim().toLowerCase()) || null}
         onClose={() => setShowAddPeople(false)} onAdd={handleAddExpected} />
+    )}
+    {showInvite && canInvite && (
+      <InviteSheet org={org} session={activeSession} onClose={() => setShowInvite(false)} />
     )}
     {showNotes && (
       <HubNotesPanel notes={sessionNotes} childList={targetedChildren} onClose={() => setShowNotes(false)} onAdd={handleAddRegNote} onRaiseSafeguarding={handleRaiseSafeguardingConcern} />
@@ -1445,7 +1421,7 @@ function SessionOverflowMenu({ isClosed, isUpcoming, duplicating, cancelling, on
       <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 4 }} />
       <div style={{
         position: 'absolute', top: '110%', right: 0, zIndex: 5, minWidth: 200,
-        background: '#16203D', border: '1px solid rgba(255,255,255,0.14)', borderRadius: 14,
+        background: 'var(--rg-menu, #16203D)', border: '1px solid var(--rg-line2, rgba(255,255,255,0.14))', borderRadius: 14,
         boxShadow: '0 20px 50px rgba(0,0,0,0.4)', padding: 6, overflow: 'hidden',
       }}>
         {[
@@ -1460,10 +1436,10 @@ function SessionOverflowMenu({ isClosed, isUpcoming, duplicating, cancelling, on
           <button key={i} onClick={item.onClick} disabled={item.disabled}
             style={{
               display: 'block', width: '100%', minHeight: 44, textAlign: 'left', padding: '10px 12px', borderRadius: 9,
-              border: 'none', background: 'transparent', color: item.danger ? 'var(--danger-border)' : 'var(--surface)',
+              border: 'none', background: 'transparent', color: item.danger ? 'var(--rg-danger, var(--danger-border))' : 'var(--rg-text, var(--surface))',
               fontSize: 12.5, fontWeight: 700, cursor: item.disabled ? 'default' : 'pointer', opacity: item.disabled ? 0.5 : 1,
             }}
-            onMouseEnter={e => !item.disabled && (e.currentTarget.style.background = 'rgba(255,255,255,0.08)')}
+            onMouseEnter={e => !item.disabled && (e.currentTarget.style.background = 'var(--rg-menu-on, rgba(255,255,255,0.08))')}
             onMouseLeave={e => e.currentTarget.style.background = 'transparent'}>
             {item.label}
           </button>
@@ -1473,22 +1449,13 @@ function SessionOverflowMenu({ isClosed, isUpcoming, duplicating, cancelling, on
   )
 }
 
-// Orbit wears his Santa hat from 1 to 26 December (London time, like every
-// other date in the app); the rest of the year he waves.
-function isChristmasSeason() {
-  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', month: 'numeric', day: 'numeric' }).formatToParts(new Date())
-  const month = Number(parts.find(p => p.type === 'month')?.value)
-  const day = Number(parts.find(p => p.type === 'day')?.value)
-  return month === 12 && day >= 1 && day <= 26
-}
-
 // The status pill at the top of the register.
 const PHASE_PILLS = {
-  closed: { label: 'CLOSED', color: 'var(--text-faint)', bg: 'rgba(148,163,184,0.16)', border: 'rgba(148,163,184,0.35)' },
-  overrun: { label: 'OVERRUN · STILL OPEN', color: '#FDE68A', bg: 'rgba(251,191,36,.12)', border: 'rgba(251,191,36,.32)' },
-  ending: { label: 'ENDING', color: '#FB923C', bg: 'rgba(249,115,22,0.14)', border: 'rgba(249,115,22,0.35)', pulse: true },
-  upcoming: { label: 'UPCOMING', color: '#FBBF24', bg: 'rgba(251,191,36,0.14)', border: 'rgba(251,191,36,0.32)' },
-  live: { label: 'LIVE SESSION', color: '#4ADE80', bg: 'rgba(34,197,94,0.14)', border: 'rgba(34,197,94,0.32)', pulse: true },
+  closed: { label: 'CLOSED', color: 'var(--rg-text3, var(--text-faint))', bg: 'var(--rg-muted-bg, rgba(148,163,184,0.16))', border: 'var(--rg-muted-line, rgba(148,163,184,0.35))' },
+  overrun: { label: 'OVERRUN · STILL OPEN', color: 'var(--rg-warn, #FDE68A)', bg: 'var(--rg-warn-bg, rgba(251,191,36,.12))', border: 'var(--rg-warn-line, rgba(251,191,36,.32))' },
+  ending: { label: 'ENDING', color: 'var(--rg-orange, #FB923C)', bg: 'var(--rg-orange-bg, rgba(249,115,22,0.14))', border: 'var(--rg-orange-line, rgba(249,115,22,0.35))', pulse: true },
+  upcoming: { label: 'UPCOMING', color: 'var(--rg-warn, #FBBF24)', bg: 'var(--rg-warn-bg, rgba(251,191,36,0.14))', border: 'var(--rg-warn-line, rgba(251,191,36,0.32))' },
+  live: { label: 'LIVE SESSION', color: 'var(--rg-ok, #4ADE80)', bg: 'var(--rg-ok-bg, rgba(34,197,94,0.14))', border: 'var(--rg-ok-line, rgba(34,197,94,0.32))', pulse: true },
 }
 function RegisterPhasePill({ phase, registerOpen }) {
   const p = PHASE_PILLS[phase] || PHASE_PILLS.live
@@ -1515,13 +1482,13 @@ function UpcomingSessionBody({ session, minsToStart, registerOpen }) {
 
   // The register is already open underneath: no waiting for the start time.
   return (
-    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', padding: '12px 12px 12px 14px', marginBottom: 14, borderRadius: 14, background: 'rgba(251,191,36,0.08)', border: '1px solid rgba(251,191,36,0.22)' }}>
+    <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '0 2px', marginBottom: 12 }}>
       <div style={{ minWidth: 0, flex: '1 1 180px' }}>
-        <div style={{ fontSize: 15, fontWeight: 900, color: '#fff', display: 'flex', alignItems: 'center', gap: 8 }}>
-          <OrbitIcon name="time" size={22} />
+        <div style={{ fontSize: 14, fontWeight: 900, color: 'var(--rg-text)', display: 'flex', alignItems: 'center', gap: 8 }}>
+          <OrbitIcon name="time" size={20} />
           <span>{countdownLabel ? `Starts in ${countdownLabel}` : `${session?.title} is due to start now`}</span>
         </div>
-        <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.68)', marginTop: 2, fontWeight: 600, lineHeight: 1.4 }}>
+        <div style={{ fontSize: 12, color: 'var(--rg-text2)', marginTop: 2, fontWeight: 600, lineHeight: 1.4 }}>
           {registerOpen ? 'Register is open. Signing the first person in starts the session.' : 'This register is closed.'}
         </div>
       </div>
@@ -1540,7 +1507,7 @@ function RegisterAndStaffContent({
   searchAll, findWalkInMatches, onSearchPick, walkIn, onAddPeople, onOpenProfile, terms, pendingIds, onBulkSignIn, onBulkSignOut, onPaperRegister,
   sessionStaff, staffProfiles, onStaffSignIn, onStaffSignOut,
   sessionNotes, onOpenNotes, canCloseRegister, onOpenClosure,
-  showStatBar = true, processedCount, totalCount, hideHeading,
+  showStatBar = true, hideHeading, orgId, onInvite, inviteSlot, onReflect, closeEmphasis,
 }) {
   const closed = !!activeSession?.closed_at
   const rosterSize = Object.values(regGrouped).reduce((n, rows) => n + rows.length, 0)
@@ -1569,51 +1536,27 @@ function RegisterAndStaffContent({
     : att?.status === 'signed_out' ? `Out ${hubFmtTime(att.signed_out_at)}${att.collected_by_name ? ` · ${att.collected_by_name}` : ''}`
     : att?.status === 'absent' ? (att.absence_reason || 'Absent') : null
 
+  const tabs = [
+    { key: 'expected',   label: 'To arrive',  value: stats.expected,  color: 'var(--rg-info)' },
+    { key: 'signed_in',  label: 'Signed in',  value: stats.signedIn,  color: 'var(--rg-ok)' },
+    { key: 'signed_out', label: 'Signed out', value: stats.signedOut, color: 'var(--rg-violet)' },
+    { key: 'absent',     label: 'Absent',     value: stats.absent,    color: 'var(--rg-danger)' },
+  ]
+  const [teamOpen, setTeamOpen] = useState(false)
+  const headcount = <HeadcountTally orgId={orgId || activeSession?.org_id} session={activeSession} isMobile={isMobile} />
+  const teamIn = sessionStaff.filter(s => s.signed_in_at && !s.signed_out_at).length
+  const quietBtn = { ...btn, border: '1px solid var(--rg-line2)', background: 'var(--rg-fill)', color: 'var(--rg-text)', fontSize: 13, fontWeight: 700 }
+
   return (
     <div>
-      {showStatBar && (
-        <div style={{ marginBottom: 14 }}>
-          {/* The four lists, in the order a session runs. */}
-          <div role="tablist" aria-label="Register lists" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 4, padding: 4, borderRadius: 14, background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.08)' }}>
-            {[
-              { key: 'expected',   label: 'Expected',   value: stats.expected,  color: '#60A5FA' },
-              { key: 'signed_in',  label: 'Signed in',  value: stats.signedIn,  color: '#4ADE80' },
-              { key: 'signed_out', label: 'Signed out', value: stats.signedOut, color: '#C084FC' },
-              { key: 'absent',     label: 'Absent',     value: stats.absent,    color: '#F87171' },
-            ].map(s => {
-              const on = regTab === s.key
-              return (
-                <button key={s.key} type="button" role="tab" aria-selected={on} onClick={() => setRegTab(s.key)}
-                  style={{ minHeight: 52, padding: '6px 2px', borderRadius: 10, border: 'none', background: on ? 'rgba(255,255,255,0.12)' : 'transparent', boxShadow: on ? `inset 0 -2px 0 ${s.color}` : 'none', cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 1, fontFamily: 'inherit' }}>
-                  <span style={{ fontSize: isMobile ? 18 : 20, lineHeight: 1.1, fontWeight: 900, color: on || s.value ? s.color : 'rgba(255,255,255,0.55)', fontFamily: 'var(--font-display, sans-serif)' }}>{s.value}</span>
-                  <span style={{ fontSize: 11, fontWeight: 700, color: on ? '#fff' : 'rgba(255,255,255,0.65)', whiteSpace: 'nowrap' }}>{s.label}</span>
-                </button>
-              )
-            })}
-          </div>
-          {totalCount != null && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 8 }}>
-              <div aria-hidden="true" style={{ flex: 1, height: 4, borderRadius: 99, background: 'rgba(255,255,255,0.08)', overflow: 'hidden' }}>
-                <div style={{ width: `${totalCount ? Math.round((processedCount / totalCount) * 100) : 0}%`, height: '100%', borderRadius: 99, background: 'var(--org-solid, #4ADE80)' }} />
-              </div>
-              <span style={{ fontSize: 11, color: 'rgba(255,255,255,0.6)', fontWeight: 700, whiteSpace: 'nowrap' }}>{processedCount} of {totalCount} processed</span>
-            </div>
-          )}
-        </div>
-      )}
-
       <div>
-        {!hideHeading && !searching && !showStatBar && (
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
-            <span style={{ fontSize: 11, fontWeight: 800, color: 'rgba(255,255,255,0.55)', textTransform: 'uppercase', letterSpacing: 0.5 }}>
-              {{ expected: 'Expected', signed_in: 'Signed in', absent: 'Absent', signed_out: 'Signed out' }[regTab]}
-            </span>
-            <span style={{ fontSize: 11, fontWeight: 800, color: 'rgba(255,255,255,0.4)' }}>{(regGrouped[regTab] || []).length}</span>
-          </div>
-        )}
-        {bubbleGroups.length > 1 && <select aria-label="Filter register by group" value={bubbleFilter} onChange={e => setBubbleFilter(e.target.value)} style={{ minHeight: 44, width: '100%', marginBottom: 10, padding: 10, borderRadius: 9, color: '#fff', background: '#172033', border: '1px solid rgba(255,255,255,.2)' }}>
+        {/* 1. Find someone: the box everyone uses first, with Walk-in beside it. */}
+        {bubbleGroups.length > 1 && <select aria-label="Filter register by group" value={bubbleFilter} onChange={e => setBubbleFilter(e.target.value)} style={{ minHeight: 44, width: '100%', marginBottom: 10, padding: 10, borderRadius: 11, color: 'var(--rg-text)', background: 'var(--rg-menu)', border: '1px solid var(--rg-line2)' }}>
           <option value="all">All groups</option>{bubbleGroups.map(group => <option key={group} value={group}>{group}</option>)}
         </select>}
+        {/* The door tally leads only when nobody is on the list by name (a
+            drop-in counted, not named); otherwise it waits under the list. */}
+        {rosterSize === 0 && headcount}
         <RegisterNameSearch key={activeSession?.id}
           value={regSearch} onChange={setRegSearch} rosterMatches={searching ? list : searchAll('')}
           findWalkInMatches={findWalkInMatches} onPick={onSearchPick}
@@ -1622,7 +1565,7 @@ function RegisterAndStaffContent({
           pendingIds={pendingIds} closed={closed} isMobile={isMobile}
           trailing={canWalkIn && !walkIn.open ? (
             <button type="button" onClick={() => walkIn.setOpen(true)}
-              style={{ ...btn, padding: '0 14px', border: '1px solid rgba(255,255,255,0.22)', background: 'rgba(255,255,255,0.1)', color: '#fff', whiteSpace: 'nowrap' }}>
+              style={{ ...btn, padding: '0 14px', border: 'none', background: 'var(--rg-cta-bg)', color: 'var(--rg-cta-text)', whiteSpace: 'nowrap' }}>
               + Walk-in
             </button>
           ) : null} />
@@ -1632,43 +1575,68 @@ function RegisterAndStaffContent({
             onDone={() => walkIn.setOpen(false)} pendingIds={pendingIds} terms={terms} isMobile={isMobile} />
         )}
 
+        {/* 2. The counts, which are also the four lists. */}
+        {showStatBar && rosterSize > 0 && (
+          <div role="tablist" aria-label="Register lists" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6, margin: '12px 0 10px' }}>
+            {tabs.map(s => {
+              const on = regTab === s.key
+              return (
+                <button key={s.key} type="button" role="tab" aria-selected={on} onClick={() => setRegTab(s.key)}
+                  style={{ minHeight: 56, padding: '6px 2px', borderRadius: 12, border: `1.5px solid ${on ? s.color : 'var(--rg-line)'}`, background: on ? 'var(--rg-fill-on)' : 'var(--rg-fill)', cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 1, fontFamily: 'inherit' }}>
+                  <span style={{ fontSize: isMobile ? 20 : 22, lineHeight: 1.1, fontWeight: 900, color: s.value ? s.color : 'var(--rg-text4)', fontFamily: 'var(--font-display, sans-serif)' }}>{s.value}</span>
+                  <span style={{ fontSize: isMobile ? 10.5 : 11.5, fontWeight: 800, color: on ? 'var(--rg-text)' : 'var(--rg-text3)', whiteSpace: 'nowrap' }}>{s.label}</span>
+                </button>
+              )
+            })}
+          </div>
+        )}
+        {!hideHeading && !searching && !showStatBar && (
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', margin: '12px 0 10px' }}>
+            <span style={{ fontSize: 11, fontWeight: 800, color: 'var(--rg-text3)', textTransform: 'uppercase', letterSpacing: 0.5 }}>
+              {{ expected: 'To arrive', signed_in: 'Signed in', absent: 'Absent', signed_out: 'Signed out' }[regTab]}
+            </span>
+            <span style={{ fontSize: 11, fontWeight: 800, color: 'var(--rg-text4)' }}>{(regGrouped[regTab] || []).length}</span>
+          </div>
+        )}
+
         {bulkKind && selectable.length > 1 && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
             {selecting ? (
               <>
                 <button type="button" onClick={() => runBulk(pickedRows)} disabled={!pickedRows.length}
-                  style={{ ...btn, flex: 1, border: 'none', background: pickedRows.length ? 'var(--org-solid, #16A34A)' : 'rgba(255,255,255,0.1)', color: pickedRows.length ? 'var(--org-on-solid, #fff)' : 'rgba(255,255,255,0.5)', cursor: pickedRows.length ? 'pointer' : 'default' }}>
+                  style={{ ...btn, flex: 1, border: 'none', background: pickedRows.length ? 'var(--rg-cta-bg)' : 'var(--rg-fill2)', color: pickedRows.length ? 'var(--rg-cta-text)' : 'var(--rg-text4)', cursor: pickedRows.length ? 'pointer' : 'default' }}>
                   {bulkKind === 'sign_in' ? 'Sign in' : 'Sign out'} {pickedRows.length || ''} selected
                 </button>
                 <button type="button" onClick={() => setPicked(pickedRows.length === selectable.length ? new Set() : new Set(selectable.map(r => r.child.id)))}
-                  style={{ ...btn, border: '1px solid rgba(255,255,255,0.18)', background: 'transparent', color: '#fff' }}>
+                  style={{ ...btn, border: '1px solid var(--rg-line2)', background: 'transparent', color: 'var(--rg-text)' }}>
                   {pickedRows.length === selectable.length ? 'None' : `All ${selectable.length}`}
                 </button>
-                <button type="button" onClick={() => { setSelecting(false); setPicked(new Set()) }} style={{ ...btn, border: 'none', background: 'transparent', color: 'rgba(255,255,255,0.7)' }}>Cancel</button>
+                <button type="button" onClick={() => { setSelecting(false); setPicked(new Set()) }} style={{ ...btn, border: 'none', background: 'transparent', color: 'var(--rg-text2)' }}>Cancel</button>
               </>
             ) : (
-              <button type="button" onClick={() => setSelecting(true)} style={{ ...btn, width: '100%', border: '1px dashed rgba(255,255,255,0.25)', background: 'transparent', color: 'rgba(255,255,255,0.85)' }}>
+              <button type="button" onClick={() => setSelecting(true)} style={{ ...btn, minHeight: 44, marginLeft: 'auto', padding: '0 4px', border: 'none', background: 'transparent', color: 'var(--rg-text2)', textDecoration: 'underline', fontSize: 12.5 }}>
                 {bulkKind === 'sign_in' ? 'Sign in several at once' : 'Sign out several at once'}
               </button>
             )}
           </div>
         )}
 
-        <div style={{ maxHeight: isMobile ? 'none' : 420, overflowY: isMobile ? 'visible' : 'auto', display: 'flex', flexDirection: 'column', gap: 6 }}>
+        {/* 3. The list: one tap to sign in, sign out or mark absent. */}
+        <div style={{ maxHeight: isMobile ? 'none' : 440, overflowY: isMobile ? 'visible' : 'auto', display: 'flex', flexDirection: 'column', gap: 6, marginTop: showStatBar && rosterSize > 0 ? 0 : 12 }}>
           {rosterSize === 0 && !searching && !closed && !walkIn?.open ? (
-            <div style={{ textAlign: 'center', padding: '22px 14px', borderRadius: 14, border: '1px dashed rgba(255,255,255,0.18)' }}>
-              <div style={{ fontSize: 14, fontWeight: 800, color: '#fff' }}>Nobody on this register yet</div>
-              <div style={{ fontSize: 12.5, color: 'rgba(255,255,255,0.65)', marginTop: 4, lineHeight: 1.5 }}>
-                {canWalkIn ? 'Use + Walk-in for anyone who turns up' : 'Nobody was added before the register opened'}{onAddPeople ? `, or add the ${terms.people} you expect` : ''}.
+            <div style={{ textAlign: 'center', padding: '22px 14px', borderRadius: 16, border: '1.5px dashed var(--rg-line2)', background: 'var(--rg-fill)' }}>
+              <div style={{ fontSize: 15, fontWeight: 900, color: 'var(--rg-text)' }}>Nobody on this register yet</div>
+              <div style={{ fontSize: 12.5, color: 'var(--rg-text3)', marginTop: 4, lineHeight: 1.5 }}>
+                {canWalkIn ? 'Add anyone who turns up as a walk-in' : 'Nobody was added before the register opened'}{onInvite ? ', invite people to sign up with Invite at the top' : ''}{onAddPeople ? `, or add the ${terms.people} you expect` : ''}.
               </div>
-              <div style={{ display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap', marginTop: 12 }}>
+              <div style={{ display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap', marginTop: 14 }}>
                 {onAddPeople && (
-                  <button type="button" onClick={onAddPeople} style={{ ...btn, padding: '0 16px', border: '1px solid rgba(255,255,255,0.22)', background: 'transparent', color: '#fff' }}>+ Add {terms.people}</button>
+                  <button type="button" onClick={onAddPeople} style={{ ...btn, padding: '0 16px', border: '1px solid var(--rg-line2)', background: 'transparent', color: 'var(--rg-text)' }}>+ Add {terms.people}</button>
                 )}
               </div>
             </div>
           ) : list.length === 0 ? (
-            <div style={{ textAlign: 'center', padding: 20, color: 'rgba(255,255,255,0.5)', fontSize: 12.5 }}>
+            <div style={{ textAlign: 'center', padding: 20, color: 'var(--rg-text4)', fontSize: 12.5 }}>
               {searching ? 'Nobody on this register matches.' : `Nobody in this list${bubbleFilter !== 'all' ? ' in this group' : ''}.`}
             </div>
           ) : list.map(({ child, att }) => {
@@ -1679,95 +1647,107 @@ function RegisterAndStaffContent({
             const isPicked = selecting && picked.has(child.id)
             const canPick = selecting && action === bulkKind
             const when = statusText(att)
+            const stripe = att?.status === 'signed_in' ? 'var(--rg-ok)' : att?.status === 'signed_out' ? 'var(--rg-violet)' : att?.status === 'absent' ? 'var(--rg-danger)' : 'transparent'
             return (
               <div key={child.id} onClick={canPick ? () => toggle(child.id) : undefined}
-                style={{ display: 'flex', alignItems: 'center', gap: 10, background: isPicked ? 'rgba(74,222,128,0.12)' : 'rgba(255,255,255,0.05)', border: `1px solid ${isPicked ? 'rgba(74,222,128,0.5)' : 'rgba(255,255,255,0.08)'}`, borderRadius: 12, padding: '8px 8px 8px 10px', cursor: canPick ? 'pointer' : 'default', opacity: busy ? 0.6 : 1 }}>
+                style={{ display: 'flex', alignItems: 'center', gap: 10, background: isPicked ? 'var(--rg-ok-bg)' : 'var(--rg-fill)', border: `1px solid ${isPicked ? 'var(--rg-ok-line)' : 'var(--rg-line)'}`, boxShadow: `inset 3px 0 0 ${stripe}`, borderRadius: 14, padding: '8px 8px 8px 12px', cursor: canPick ? 'pointer' : 'default', opacity: busy ? 0.6 : 1 }}>
                 {canPick && (
-                  <input type="checkbox" checked={isPicked} onChange={() => toggle(child.id)} onClick={e => e.stopPropagation()} aria-label={`Select ${child.first_name} ${child.last_name}`} style={{ width: 22, height: 22, flexShrink: 0, accentColor: '#4ADE80' }} />
+                  <input type="checkbox" checked={isPicked} onChange={() => toggle(child.id)} onClick={e => e.stopPropagation()} aria-label={`Select ${child.first_name} ${child.last_name}`} style={{ width: 22, height: 22, flexShrink: 0, accentColor: 'var(--rg-ok)' }} />
                 )}
-                <div style={{ width: isMobile ? 32 : 38, height: isMobile ? 32 : 38, borderRadius: 10, background: gColor + '30', border: `1.5px solid ${withAlpha(gColor, '60')}`, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 900, color: '#fff', flexShrink: 0, overflow: 'hidden' }}>
+                <div style={{ width: isMobile ? 36 : 40, height: isMobile ? 36 : 40, borderRadius: '50%', background: gColor + '30', border: `1.5px solid ${withAlpha(gColor, '60')}`, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12.5, fontWeight: 900, color: 'var(--rg-text)', flexShrink: 0, overflow: 'hidden' }}>
                   {child.photo_url ? <SignedImg bucket="gallery" src={child.photo_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : initials}
                 </div>
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontSize: 13.5, fontWeight: 800, color: '#fff', lineHeight: 1.25, ...(isMobile ? { overflowWrap: 'anywhere' } : { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }) }}>
+                  <div style={{ fontSize: 14.5, fontWeight: 800, color: 'var(--rg-text)', lineHeight: 1.25, ...(isMobile ? { overflowWrap: 'anywhere' } : { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }) }}>
                     {child.first_name} {child.last_name}
-                    {child.is_walk_in && child.profile_incomplete && <span style={{ marginLeft: 6, fontSize: 8.5, fontWeight: 800, color: '#FCD34D', background: 'rgba(251,191,36,0.15)', borderRadius: 6, padding: '1px 5px' }}>WALK-IN</span>}
+                    {child.is_walk_in && child.profile_incomplete && <span style={{ marginLeft: 6, fontSize: 9, fontWeight: 800, color: 'var(--rg-warn)', background: 'var(--rg-warn-bg)', borderRadius: 6, padding: '1px 5px', verticalAlign: 'middle' }}>WALK-IN</span>}
+                    {(child.allergies || child.medical_notes || child.has_epipen || child.has_asthma) && <span title="Medical information on file" style={{ marginLeft: 6, fontSize: 9, fontWeight: 800, color: 'var(--rg-danger)', background: 'var(--rg-danger-bg)', borderRadius: 6, padding: '1px 5px', verticalAlign: 'middle' }}>⚕ MEDICAL</span>}
                   </div>
-                  <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.55)', marginTop: 1, ...(isMobile ? {} : { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }) }}>
-                    {configuredGroupLabels.get((child.group_name || '').trim().toLowerCase()) || 'Ungrouped'}
-                    {when && <span style={{ color: att?.status === 'signed_in' ? '#86EFAC' : att?.status === 'signed_out' ? '#D8B4FE' : '#FCA5A5', fontWeight: 700 }}> · {when}</span>}
+                  <div style={{ fontSize: 11.5, color: 'var(--rg-text3)', marginTop: 1, ...(isMobile ? {} : { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }) }}>
+                    {when
+                      ? <span style={{ color: att?.status === 'signed_in' ? 'var(--rg-ok)' : att?.status === 'signed_out' ? 'var(--rg-violet)' : 'var(--rg-danger)', fontWeight: 700 }}>{when}</span>
+                      : (configuredGroupLabels.get((child.group_name || '').trim().toLowerCase()) || 'Not signed in yet')}
                   </div>
-                  {(child.allergies || child.medical_notes || child.has_epipen || child.has_asthma) && (
-                    <span style={{ fontSize: 8.5, fontWeight: 800, color: 'var(--danger-text)', background: 'rgba(239,68,68,0.15)', borderRadius: 6, padding: '1px 5px', marginTop: 2, display: 'inline-block' }}>⚕ Medical</span>
-                  )}
                   {/* A walk-in's details are asked for here, after the door. */}
                   {child.is_walk_in && child.profile_incomplete && onOpenProfile && !selecting && (
                     <div>
                       <button type="button" onClick={() => onOpenProfile(child.id)}
-                        style={{ display: 'inline-flex', alignItems: 'center', minHeight: 44, margin: '-12px 0 -12px -4px', padding: '0 4px', border: 'none', background: 'transparent', color: '#FCD34D', fontSize: 11.5, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit', textDecoration: 'underline' }}>
+                        style={{ display: 'inline-flex', alignItems: 'center', minHeight: 44, margin: '-12px 0 -12px -4px', padding: '0 4px', border: 'none', background: 'transparent', color: 'var(--rg-warn)', fontSize: 11.5, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit', textDecoration: 'underline' }}>
                         Add their details
                       </button>
                     </div>
                   )}
                 </div>
                 {selecting ? null : closed ? (
-                  att?.status && <span style={{ fontSize: 10.5, fontWeight: 800, color: 'rgba(255,255,255,0.4)', flexShrink: 0 }}>{{ signed_in: 'Signed in', signed_out: 'Signed out', absent: 'Absent' }[att.status] || ''}</span>
+                  att?.status && <span style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--rg-text4)', flexShrink: 0 }}>{{ signed_in: 'Signed in', signed_out: 'Signed out', absent: 'Absent' }[att.status] || ''}</span>
                 ) : action === 'sign_out' ? (
-                  <button type="button" disabled={busy} onClick={() => onSignOut(child)} style={{ ...btn, border: 'none', background: '#2563EB', color: '#fff' }}>Sign out</button>
+                  <button type="button" disabled={busy} onClick={() => onSignOut(child)} style={{ ...btn, minWidth: 92, border: 'none', background: 'var(--rg-out-bg, #4F46E5)', color: '#fff' }}>Sign out</button>
                 ) : action === 'sign_in' ? (
                   <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
-                    <button type="button" disabled={busy} onClick={() => onSignIn(child)} style={{ ...btn, border: 'none', background: '#16A34A', color: '#fff' }}>Sign in</button>
-                    <button type="button" disabled={busy} onClick={() => onAbsent(child)} aria-label={`Mark ${child.first_name} absent`} style={{ ...btn, padding: isMobile ? '0 8px' : '0 10px', fontSize: isMobile ? 12 : 13, border: '1px solid rgba(255,255,255,0.2)', background: 'transparent', color: 'rgba(255,255,255,0.75)' }}>Absent</button>
+                    <button type="button" disabled={busy} onClick={() => onAbsent(child)} aria-label={`Mark ${child.first_name} absent`} style={{ ...btn, padding: isMobile ? '0 9px' : '0 12px', fontSize: isMobile ? 12 : 13, border: '1px solid var(--rg-line2)', background: 'transparent', color: 'var(--rg-text2)' }}>Absent</button>
+                    <button type="button" disabled={busy} onClick={() => onSignIn(child)} style={{ ...btn, minWidth: isMobile ? 84 : 92, border: 'none', background: 'var(--rg-in-bg, #15803D)', color: '#fff' }}>Sign in</button>
                   </div>
                 ) : searching ? (
-                  <span style={{ fontSize: 10.5, fontWeight: 800, color: 'rgba(255,255,255,0.45)', flexShrink: 0, textTransform: 'uppercase', letterSpacing: 0.4 }}>{{ absent: 'Absent', signed_out: 'Gone home' }[att?.status] || ''}</span>
+                  <span style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--rg-text4)', flexShrink: 0, textTransform: 'uppercase', letterSpacing: 0.4 }}>{{ absent: 'Absent', signed_out: 'Gone home' }[att?.status] || ''}</span>
                 ) : null}
               </div>
             )
           })}
         </div>
 
-        {sessionStaff.length > 0 && (
-          <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid rgba(255,255,255,0.08)' }}>
-            <div style={{ fontSize: 11, fontWeight: 800, color: 'rgba(255,255,255,0.5)', marginBottom: 8, textTransform: 'uppercase', letterSpacing: 0.5 }}>Session team</div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+        {rosterSize > 0 && <div style={{ marginTop: 12 }}>{headcount}</div>}
+        {inviteSlot}
+
+        {/* 4. Everything else, kept quiet: team, notes, paper, reflection, close. */}
+        <div style={{ marginTop: 16, paddingTop: 12, borderTop: '1px solid var(--rg-line)' }}>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {sessionStaff.length > 0 && (
+              <button type="button" onClick={() => setTeamOpen(v => !v)} aria-expanded={teamOpen} style={{ ...quietBtn, flex: isMobile ? '1 1 40%' : '0 0 auto' }}>
+                Team {teamIn}/{sessionStaff.length} in <span aria-hidden="true">{teamOpen ? '▴' : '▾'}</span>
+              </button>
+            )}
+            <button type="button" onClick={onOpenNotes} style={{ ...quietBtn, flex: isMobile ? '1 1 40%' : '0 0 auto' }}><Icon name="📝" /> Notes ({sessionNotes.length})</button>
+            {!activeSession?.closed_at && (
+              canCloseRegister ? (
+                <button type="button" onClick={onOpenClosure} style={{ ...btn, flex: '1 1 160px', border: closeEmphasis ? 'none' : '1px solid var(--rg-line2)', background: closeEmphasis ? 'var(--rg-cta-bg)' : 'transparent', color: closeEmphasis ? 'var(--rg-cta-text)' : 'var(--rg-text)', fontSize: 13.5 }}><Icon name="🔒" /> Close register</button>
+              ) : (
+                <span title="Only a staff member can close this register" style={{ flex: '1 1 160px', display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: 44, padding: '0 10px', borderRadius: 11, border: '1px dashed var(--rg-line2)', color: 'var(--rg-text3)', fontSize: 12, fontWeight: 700, textAlign: 'center' }}>Staff close the register</span>
+              )
+            )}
+          </div>
+
+          {teamOpen && sessionStaff.length > 0 && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 10, padding: '6px 10px', borderRadius: 12, background: 'var(--rg-fill)' }}>
               {sessionStaff.map(s => (
-                <div key={s.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 11.5, gap: 8 }}>
-                  <span style={{ color: 'rgba(255,255,255,0.75)', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{staffProfiles[s.user_id] || 'Team member'} <span style={{ color: 'rgba(255,255,255,0.35)' }}>· {s.role}</span></span>
+                <div key={s.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12.5, gap: 8 }}>
+                  <span style={{ color: 'var(--rg-text)', fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{staffProfiles[s.user_id] || 'Team member'} <span style={{ color: 'var(--rg-text4)', fontWeight: 600 }}>· {s.role}</span></span>
                   {s.signed_in_at && !s.signed_out_at ? (
                     <span style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
-                      <span style={{ color: '#4ADE80', fontWeight: 700, whiteSpace: 'nowrap' }}>In {hubFmtTime(s.signed_in_at)}</span>
-                      <button onClick={() => onStaffSignOut(s)} style={{ minHeight: 44, padding: '0 12px', borderRadius: 9, border: '1px solid rgba(255,255,255,0.18)', background: 'transparent', color: 'rgba(255,255,255,0.7)', fontSize: 10.5, fontWeight: 700, cursor: 'pointer' }}>Sign out</button>
-                    </span>
-                  ) : s.signed_out_at ? (
-                    <span style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
-                      <span style={{ color: '#C4B5FD', fontWeight: 700, whiteSpace: 'nowrap' }}>Out {hubFmtTime(s.signed_out_at)}</span>
-                      <button onClick={() => onStaffSignIn(s)} style={{ minHeight: 44, padding: '0 12px', borderRadius: 9, border: '1px solid rgba(255,255,255,0.18)', background: 'transparent', color: 'rgba(255,255,255,0.7)', fontSize: 10.5, fontWeight: 700, cursor: 'pointer' }}>Sign in</button>
+                      <span style={{ color: 'var(--rg-ok)', fontWeight: 700, whiteSpace: 'nowrap' }}>In {hubFmtTime(s.signed_in_at)}</span>
+                      <button type="button" onClick={() => onStaffSignOut(s)} style={{ minHeight: 44, padding: '0 12px', borderRadius: 9, border: '1px solid var(--rg-line2)', background: 'transparent', color: 'var(--rg-text2)', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>Sign out</button>
                     </span>
                   ) : (
-                    <button onClick={() => onStaffSignIn(s)} style={{ minHeight: 44, padding: '0 12px', borderRadius: 9, border: '1px solid rgba(255,255,255,0.18)', background: 'transparent', color: 'rgba(255,255,255,0.7)', fontSize: 10.5, fontWeight: 700, cursor: 'pointer', flexShrink: 0 }}>Sign in</button>
+                    <span style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+                      {s.signed_out_at && <span style={{ color: 'var(--rg-violet)', fontWeight: 700, whiteSpace: 'nowrap' }}>Out {hubFmtTime(s.signed_out_at)}</span>}
+                      <button type="button" onClick={() => onStaffSignIn(s)} style={{ minHeight: 44, padding: '0 12px', borderRadius: 9, border: '1px solid var(--rg-line2)', background: 'transparent', color: 'var(--rg-text2)', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>Sign in</button>
+                    </span>
                   )}
                 </div>
               ))}
             </div>
-          </div>
-        )}
+          )}
 
-        <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
-          <button onClick={onOpenNotes} style={{ flex: 1, minHeight: 48, padding: '10px', borderRadius: 12, border: '1px solid rgba(255,255,255,0.14)', background: 'rgba(255,255,255,0.05)', color: '#fff', fontSize: 13.5, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}><Icon name="📝" /> Notes ({sessionNotes.length})</button>
-          {!activeSession?.closed_at && (
-            canCloseRegister ? (
-              <button onClick={onOpenClosure} style={{ flex: 1.4, minHeight: 48, padding: '10px', borderRadius: 12, border: 'none', background: 'var(--org-solid, #2563EB)', color: 'var(--org-on-solid, #fff)', fontSize: 14, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit' }}><Icon name="🔒" /> Close register</button>
-            ) : (
-              <span title="Only a staff member can close this register" style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '10px', borderRadius: 12, border: '1px dashed rgba(255,255,255,0.18)', background: 'rgba(255,255,255,0.03)', color: 'rgba(255,255,255,0.7)', fontSize: 12.5, fontWeight: 700, textAlign: 'center' }}><Icon name="🔒" /> Staff close the register</span>
-            )
+          {(onPaperRegister || onReflect) && !selecting && (
+            <div style={{ display: 'flex', justifyContent: 'center', flexWrap: 'wrap', gap: '0 18px', marginTop: 6 }}>
+              {onReflect && (
+                <button type="button" onClick={onReflect} style={{ ...btn, padding: '0 4px', border: 'none', background: 'transparent', color: 'var(--rg-warn)', fontSize: 12.5, fontWeight: 800, textDecoration: 'underline' }}>⭐ Add a reflection</button>
+              )}
+              {onPaperRegister && (
+                <button type="button" onClick={onPaperRegister} style={{ ...btn, padding: '0 4px', border: 'none', background: 'transparent', color: 'var(--rg-text2)', fontSize: 12.5, fontWeight: 700, textDecoration: 'underline' }}>📝 Enter from paper</button>
+              )}
+            </div>
           )}
         </div>
-        {onPaperRegister && !selecting && (
-          <button type="button" onClick={onPaperRegister} style={{ ...btn, display: 'block', margin: '6px auto 0', border: 'none', background: 'transparent', color: 'rgba(255,255,255,0.7)', fontSize: 12.5, fontWeight: 700, textDecoration: 'underline' }}>
-            📝 Enter from paper
-          </button>
-        )}
       </div>
     </div>
   )
@@ -1797,26 +1777,26 @@ function ClosedSessionSummary({ session, stats, sessionStaff, hasReflection, act
   return (
     <div style={{ padding: '18px 22px 20px' }}>
       <div style={{ textAlign: 'center', marginBottom: 16 }}>
-        <div style={{ fontSize: 15, fontWeight: 900, color: '#fff' }}>Session complete</div>
+        <div style={{ fontSize: 15, fontWeight: 900, color: 'var(--rg-text)' }}>Session complete</div>
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 10, marginBottom: 16 }}>
         {[
-          { label: 'Attended', value: attended, color: '#4ADE80' },
-          { label: 'Absent', value: stats.absent, color: '#F87171' },
-          { label: 'Volunteers', value: volunteerCount, color: '#C4B5FD' },
-          ...(durationLabel ? [{ label: 'Duration', value: durationLabel, color: '#60A5FA' }] : []),
+          { label: 'Attended', value: attended, color: 'var(--rg-ok)' },
+          { label: 'Absent', value: stats.absent, color: 'var(--rg-danger)' },
+          { label: 'Volunteers', value: volunteerCount, color: 'var(--rg-violet)' },
+          ...(durationLabel ? [{ label: 'Duration', value: durationLabel, color: 'var(--rg-info)' }] : []),
         ].map(item => (
-          <div key={item.label} style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 12, padding: '12px 14px', textAlign: 'center' }}>
+          <div key={item.label} style={{ background: 'var(--rg-fill)', border: '1px solid var(--rg-line)', borderRadius: 12, padding: '12px 14px', textAlign: 'center' }}>
             <div style={{ fontSize: 19, fontWeight: 900, color: item.color, fontFamily: 'var(--font-display, sans-serif)' }}>{item.value}</div>
-            <div style={{ fontSize: 10, color: 'rgba(255,255,255,0.5)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.4, marginTop: 2 }}>{item.label}</div>
+            <div style={{ fontSize: 10, color: 'var(--rg-text4)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.4, marginTop: 2 }}>{item.label}</div>
           </div>
         ))}
       </div>
 
       <div style={{ display: 'flex', gap: 8, marginBottom: expanded ? 16 : 0 }}>
         <button onClick={onToggleExpanded}
-          style={{ flex: 1, padding: '10px', borderRadius: 10, border: '1px solid rgba(255,255,255,0.14)', background: 'rgba(255,255,255,0.05)', color: '#fff', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>
+          style={{ flex: 1, padding: '10px', borderRadius: 10, border: '1px solid var(--rg-line2)', background: 'var(--rg-fill)', color: 'var(--rg-text)', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>
           {expanded ? '▲ Hide session summary' : '▼ View session summary'}
         </button>
         {!hasReflection ? (
@@ -1826,20 +1806,20 @@ function ClosedSessionSummary({ session, stats, sessionStaff, hasReflection, act
           </button>
         ) : (
           <button onClick={() => onNavigate('planner', { reflectSessionId: session?.id })}
-            style={{ flex: 1, padding: '10px', borderRadius: 10, border: '1px solid rgba(255,255,255,0.14)', background: 'rgba(255,255,255,0.05)', color: '#fff', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>
+            style={{ flex: 1, padding: '10px', borderRadius: 10, border: '1px solid var(--rg-line2)', background: 'var(--rg-fill)', color: 'var(--rg-text)', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>
             📝 View reflection
           </button>
         )}
       </div>
 
       {activeReflection && (
-        <div style={{ marginTop: 12, padding: '12px 14px', borderRadius: 12, border: '1px solid rgba(255,255,255,0.12)', background: 'rgba(255,255,255,0.05)' }}>
+        <div style={{ marginTop: 12, padding: '12px 14px', borderRadius: 12, border: '1px solid var(--rg-line2)', background: 'var(--rg-fill)' }}>
           {activeReflection.overall_rating ? (
-            <span style={{ fontSize: 11, color: '#FCD34D', letterSpacing: 1 }}>{'★'.repeat(activeReflection.overall_rating)}{'☆'.repeat(Math.max(0, 5 - activeReflection.overall_rating))}</span>
+            <span style={{ fontSize: 11, color: 'var(--rg-warn)', letterSpacing: 1 }}>{'★'.repeat(activeReflection.overall_rating)}{'☆'.repeat(Math.max(0, 5 - activeReflection.overall_rating))}</span>
           ) : null}
           {activeReflection.what_went_well && (
-            <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.75)', lineHeight: 1.5, marginTop: 6 }}>
-              <span style={{ color: '#4ADE80', fontWeight: 700 }}>Went well: </span>{activeReflection.what_went_well}
+            <div style={{ fontSize: 12, color: 'var(--rg-text2)', lineHeight: 1.5, marginTop: 6 }}>
+              <span style={{ color: 'var(--rg-ok)', fontWeight: 700 }}>Went well: </span>{activeReflection.what_went_well}
             </div>
           )}
           {activeReflection.safeguarding_flag && (
@@ -2274,6 +2254,12 @@ function HubSignOutSheet({ child, onClose, onConfirm, identityCheckRequired }) {
     <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.55)', zIndex: 10400, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }} onClick={onClose}>
       <div style={{ background: '#0F172A', border: '1px solid rgba(255,255,255,0.12)', borderRadius: '20px 20px 0 0', width: '100%', maxWidth: 480, padding: 20, maxHeight: '80vh', overflowY: 'auto' }} onClick={e => e.stopPropagation()}>
         <div style={{ fontSize: 15, fontWeight: 800, color: '#fff', marginBottom: 14 }}>Who is {child.first_name} leaving with?</div>
+        {child.collection_restricted && (
+          <div role="alert" style={{ marginBottom: 12, padding: '8px 12px', borderRadius: 10, fontSize: 12.5, fontWeight: 700, color: '#FCA5A5', background: 'rgba(239,68,68,0.14)', border: '1px solid rgba(239,68,68,0.4)' }}>
+            ⚠ Collection restricted{child.collection_restriction_note ? `: ${child.collection_restriction_note}` : child.collection_hidden ? ': check with an admin before they leave' : ''}
+          </div>
+        )}
+        {child.travel_consent === true && <div style={{ marginBottom: 12, fontSize: 12.5, fontWeight: 700, color: '#86EFAC' }}>Can travel home alone</div>}
         {contacts.length > 0 && (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}>
             {contacts.map((c, i) => (
@@ -2590,303 +2576,8 @@ function HubNotesPanel({ notes, childList, onClose, onAdd, onRaiseSafeguarding }
 
 const hubInp = { width: '100%', boxSizing: 'border-box', padding: '10px 12px', borderRadius: 9, border: '1.5px solid rgba(255,255,255,0.14)', background: 'rgba(255,255,255,0.05)', color: '#fff', fontSize: 13, outline: 'none', fontFamily: 'inherit' }
 
-function ordinalSuffix(day) {
-  if (day > 3 && day < 21) return 'th'
-  switch (day % 10) {
-    case 1: return 'st'
-    case 2: return 'nd'
-    case 3: return 'rd'
-    default: return 'th'
-  }
-}
 
-function DateTimeInline({ primary }) {
-  const [now, setNow] = React.useState(new Date())
-
-  React.useEffect(() => {
-    const tick = () => setNow(new Date())
-    // Align to the next minute boundary, then tick every 60s
-    const msToNextMinute = 60000 - (Date.now() % 60000)
-    const timeout = setTimeout(() => {
-      tick()
-      const interval = setInterval(tick, 60000)
-      return () => clearInterval(interval)
-    }, msToNextMinute)
-    return () => clearTimeout(timeout)
-  }, [])
-
-  const weekday = now.toLocaleDateString('en-GB', { weekday: 'long' })
-  const month = now.toLocaleDateString('en-GB', { month: 'long' })
-  const day = now.getDate()
-  const year = now.getFullYear()
-  const dateStr = `${weekday} ${day}${ordinalSuffix(day)} ${month} ${year}`
-  const timeStr = now.toLocaleTimeString('en-GB', { hour: 'numeric', minute: '2-digit', hour12: true }).replace(/^0/, '')
-
-  return (
-    <div style={{ textAlign: 'right', lineHeight: 1.3, whiteSpace: 'nowrap' }}>
-      <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text, #111)' }}>{dateStr}</div>
-      <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--org-ink)', letterSpacing: 0.2 }}>{timeStr}</div>
-    </div>
-  )
-}
-
-const NOTIF_ICONS = {
-  safeguarding: '🛡️', sessions: '📅', registers: '📋', volunteers: '🤝', forms: '📝',
-  consents: '✅', medical: '⚕️', resources: '🧰', reflections: '💭', messaging: '💬',
-  security: '🔒', reports: '📊',
-}
-
-// Colour identity per category so the list scans at a glance — safeguarding
-// and security read as urgent/red, everything else gets a calm, distinct hue.
-const NOTIF_COLORS = {
-  safeguarding: '#DC2626', security: '#DC2626', medical: '#DC2626',
-  registers: '#2563EB', sessions: '#7C3AED', volunteers: '#0D9488',
-  forms: '#D97706', consents: '#16A34A', resources: '#0891B2',
-  reflections: '#9333EA', messaging: '#2563EB', reports: '#4B5563',
-}
-function notifColor(n, fallback) {
-  if (n.priority === 'critical') return '#DC2626'
-  return NOTIF_COLORS[n.category] || fallback
-}
-function notifDayLabel(iso) {
-  const d = new Date(iso)
-  const now = new Date()
-  const startOfDay = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate())
-  const diffDays = Math.round((startOfDay(now) - startOfDay(d)) / 86400000)
-  if (diffDays <= 0) return 'Today'
-  if (diffDays === 1) return 'Yesterday'
-  if (diffDays < 7) return d.toLocaleDateString('en-GB', { weekday: 'long' })
-  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
-}
-
-function timeAgo(iso) {
-  const s = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000))
-  if (s < 60) return 'just now'
-  const m = Math.floor(s / 60); if (m < 60) return `${m}m ago`
-  const h = Math.floor(m / 60); if (h < 24) return `${h}h ago`
-  const d = Math.floor(h / 24); if (d < 7) return `${d}d ago`
-  return new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
-}
-
-// Real, unified notification centre backed by the `notifications` table —
-// every category the app writes to (safeguarding, sessions, registers,
-// forms, medical, resources, reflections, messaging, ...) shows up here,
-// rather than two hand-picked counts that only covered safeguarding and
-// reflections.
-function NotificationBell({ userId, orgId, primary, onNavigate }) {
-  const [open, setOpen] = React.useState(false)
-  const [items, setItems] = React.useState([])
-  const [filter, setFilter] = React.useState('all') // 'all' | 'unread'
-  const ref = React.useRef(null)
-  const isMobile = useIsMobile()
-
-  const load = React.useCallback(async () => {
-    if (!userId) return
-    const { data } = await supabase.from('notifications').select('*').eq('user_id', userId)
-      .order('created_at', { ascending: false }).limit(30)
-    setItems(data || [])
-  }, [userId])
-
-  React.useEffect(() => {
-    load()
-    const id = setInterval(load, 60000) // polling, not realtime — safe on iOS WebKit
-    return () => clearInterval(id)
-  }, [load])
-
-  React.useEffect(() => {
-    if (!open) return
-    const handler = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false) }
-    document.addEventListener('mousedown', handler)
-    const onEsc = (e) => { if (e.key === 'Escape') setOpen(false) }
-    document.addEventListener('keydown', onEsc)
-    return () => { document.removeEventListener('mousedown', handler); document.removeEventListener('keydown', onEsc) }
-  }, [open])
-
-  const unread = items.filter(n => !n.read_at)
-  const total = unread.length
-  const visibleItems = filter === 'unread' ? unread : items
-
-  // Identical alerts fire more than once (two "Reflection due" rows for the
-  // same session, for example). Collapse repeats within the same day into a
-  // single row carrying a count, so 25 notifications don't read as 25 things.
-  const groupedItems = React.useMemo(() => {
-    const groups = []
-    let lastLabel = null
-    let seen = new Map()
-    visibleItems.forEach(n => {
-      const label = notifDayLabel(n.created_at)
-      if (label !== lastLabel) { groups.push({ label, items: [] }); lastLabel = label; seen = new Map() }
-      const key = `${n.category}|${n.title}|${n.body}`
-      const hit = seen.get(key)
-      if (hit) { hit.dupes.push(n); return }
-      const stack = { ...n, dupes: [n] }
-      seen.set(key, stack)
-      groups[groups.length - 1].items.push(stack)
-    })
-    return groups
-  }, [visibleItems])
-
-  const openItem = async (n) => {
-    // A row may stand for several identical notifications — read them all.
-    const ids = (n.dupes || [n]).filter(x => !x.read_at).map(x => x.id)
-    if (ids.length) {
-      const now = new Date().toISOString()
-      setItems(prev => prev.map(x => ids.includes(x.id) ? { ...x, read_at: now } : x))
-      supabase.from('notifications').update({ read_at: now }).in('id', ids).then(() => {})
-    }
-    setOpen(false)
-    if (n.target_url) {
-      try {
-        const params = new URLSearchParams(n.target_url.split('?')[1] || '')
-        const tab = params.get('tab')
-        const sub = params.get('sub')
-        if (tab) onNavigate(tab, sub === 'requests' ? { openRegistrationRequests: true } : undefined)
-      } catch {}
-    }
-  }
-
-  const markAllRead = () => {
-    const ids = unread.map(n => n.id)
-    if (ids.length === 0) return
-    const now = new Date().toISOString()
-    setItems(prev => prev.map(x => x.read_at ? x : { ...x, read_at: now }))
-    supabase.from('notifications').update({ read_at: now }).in('id', ids).then(() => {})
-  }
-
-  // The bell sits near the right edge of a header that now lives inside the
-  // scroll container, so anchoring a near-full-width panel to it left the
-  // content clipped off the left of the screen. On mobile, stop anchoring
-  // altogether: a fixed bottom sheet is the native pattern here and cannot be
-  // clipped by an ancestor's positioning or overflow. Desktop keeps the
-  // dropdown, which has room to sit under the bell.
-  const panelStyle = isMobile
-    ? {
-        position: 'fixed', left: 0, right: 0, bottom: 0, top: 'auto', width: 'auto',
-        maxHeight: '85dvh', borderRadius: '24px 24px 0 0',
-        paddingBottom: 'env(safe-area-inset-bottom)',
-      }
-    : { position: 'absolute', top: '120%', right: 0, width: 372, maxHeight: 480, borderRadius: 20 }
-
-  return (
-    <div ref={ref} style={{ position: 'relative' }}>
-      <button
-        onClick={() => setOpen(o => !o)}
-        style={{ position: 'relative', width: 44, height: 44, borderRadius: 12, border: `1.5px solid var(--org-a10)`, background: open ? primary + '10' : 'var(--surface)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 16, transition: 'all 0.2s', boxShadow: open ? `0 1px 0 rgba(255,255,255,0.7) inset, 0 4px 12px -4px var(--org-a20)` : `0 1px 0 rgba(255,255,255,0.7) inset, 0 2px 6px -3px var(--org-a10)` }}
-        onMouseEnter={e => { if (!open) { e.currentTarget.style.borderColor = primary + '50'; e.currentTarget.style.boxShadow = `0 1px 0 rgba(255,255,255,0.7) inset, 0 6px 16px -6px var(--org-a20)` } }}
-        onMouseLeave={e => { if (!open) { e.currentTarget.style.borderColor = primary + '22'; e.currentTarget.style.boxShadow = `0 1px 0 rgba(255,255,255,0.7) inset, 0 2px 6px -3px var(--org-a10)` } }}
-        aria-label="Notifications"
-      >
-        🔔
-        {total > 0 && (
-          <span style={{ position: 'absolute', top: -3, right: -3, minWidth: 16, height: 16, borderRadius: 8, background: '#DC2626', color: '#fff', fontSize: 9, fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0 4px', border: '2px solid #fff' }}>
-            {total > 9 ? '9+' : total}
-          </span>
-        )}
-      </button>
-
-      <AnimatePresence>
-        {open && (
-          <>
-            {isMobile && (
-              <motion.div
-                initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}
-                onClick={() => setOpen(false)}
-                style={{ position: 'fixed', inset: 0, background: 'rgba(15,20,35,0.42)', zIndex: 199 }}
-              />
-            )}
-            <motion.div
-              initial={isMobile ? { y: '100%' } : { opacity: 0, y: -8, scale: 0.98 }}
-              animate={isMobile ? { y: 0 } : { opacity: 1, y: 0, scale: 1 }}
-              exit={isMobile ? { y: '100%' } : { opacity: 0, y: -6, scale: 0.98 }}
-              transition={{ duration: isMobile ? 0.26 : 0.16, ease: [0.4, 0, 0.2, 1] }}
-              style={{ ...panelStyle, display: 'flex', flexDirection: 'column', background: 'var(--surface)', boxShadow: '0 1px 0 rgba(255,255,255,0.6) inset, 0 20px 50px -12px rgba(15,23,42,0.28), 0 0 0 1px rgba(15,23,42,0.06)', zIndex: 200, overflow: 'hidden' }}>
-
-              {isMobile && (
-                <div style={{ padding: '10px 0 2px', flexShrink: 0 }}>
-                  <div style={{ width: 40, height: 4.5, borderRadius: 99, background: 'var(--surface3)', margin: '0 auto' }} />
-                </div>
-              )}
-
-              {/* Header */}
-              <div style={{ padding: isMobile ? '12px 16px 12px' : '16px 18px 12px', borderBottom: '1px solid var(--border-soft)', flexShrink: 0, background: 'linear-gradient(180deg, #FAFBFF 0%, #fff 100%)' }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <span style={{ fontSize: isMobile ? 19 : 15, fontWeight: 900, color: 'var(--text)', letterSpacing: -0.3 }}>Notifications</span>
-                    {total > 0 && (
-                      <span style={{ fontSize: isMobile ? 12 : 10.5, fontWeight: 800, color: 'var(--org-ink)', background: primary + '14', borderRadius: 99, padding: isMobile ? '3px 9px' : '2px 8px' }}>{total} new</span>
-                    )}
-                  </div>
-                  <button onClick={() => setOpen(false)} style={{ width: isMobile ? 34 : 26, height: isMobile ? 34 : 26, borderRadius: isMobile ? 11 : 8, border: 'none', background: 'var(--surface-hover)', color: 'var(--text3)', fontSize: 13, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }} aria-label="Close"><Icon name="✕" /></button>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                  <div style={{ display: 'flex', gap: 4, background: 'var(--surface-hover)', borderRadius: 10, padding: 3 }}>
-                    {[{ key: 'all', label: 'All' }, { key: 'unread', label: `Unread${total ? ` (${total})` : ''}` }].map(f => (
-                      <button key={f.key} onClick={() => setFilter(f.key)}
-                        style={{ padding: isMobile ? '8px 15px' : '5px 11px', borderRadius: isMobile ? 9 : 7, border: 'none', background: filter === f.key ? 'var(--surface)' : 'transparent', color: filter === f.key ? '#0F172A' : 'var(--text3)', fontSize: isMobile ? 13 : 11, fontWeight: 700, cursor: 'pointer', boxShadow: filter === f.key ? '0 1px 3px rgba(15,23,42,0.12)' : 'none', transition: 'all 0.15s' }}>
-                        {f.label}
-                      </button>
-                    ))}
-                  </div>
-                  {total > 0 && <button onClick={markAllRead} style={{ border: 'none', background: 'none', color: 'var(--org-ink)', fontSize: isMobile ? 13.5 : 11.5, fontWeight: 700, cursor: 'pointer', padding: isMobile ? '8px 4px' : '4px 2px', whiteSpace: 'nowrap' }}>Mark all read</button>}
-                </div>
-              </div>
-
-              {/* List */}
-              <div style={{ overflowY: 'auto', flex: 1 }}>
-                {visibleItems.length === 0 ? (
-                  <div style={{ padding: '40px 20px', textAlign: 'center' }}>
-                    <div style={{ width: 52, height: 52, borderRadius: 16, background: primary + '12', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 24, margin: '0 auto 12px' }}>{filter === 'unread' ? '🎉' : '🔔'}</div>
-                    <div style={{ fontSize: isMobile ? 16 : 13, fontWeight: 700, color: 'var(--text2)' }}>{filter === 'unread' ? "You're all caught up" : 'No notifications yet'}</div>
-                    <div style={{ fontSize: isMobile ? 13.5 : 11.5, color: 'var(--text-faint)', marginTop: 4 }}>{filter === 'unread' ? 'New updates will show up here.' : "We'll let you know when something needs attention."}</div>
-                  </div>
-                ) : (
-                  <div style={{ padding: isMobile ? '4px 10px calc(18px + env(safe-area-inset-bottom))' : '4px 8px 10px' }}>
-                    {groupedItems.map(group => (
-                      <div key={group.label}>
-                        <div style={{ fontSize: isMobile ? 11.5 : 10.5, fontWeight: 800, color: 'var(--text-faint)', textTransform: 'uppercase', letterSpacing: 0.6, padding: isMobile ? '14px 8px 7px' : '12px 8px 6px' }}>{group.label}</div>
-                        {group.items.map(n => {
-                          const color = notifColor(n, primary)
-                          const isCritical = n.priority === 'critical'
-                          const repeats = (n.dupes || []).length
-                          return (
-                            <button key={n.id} onClick={() => openItem(n)}
-                              style={{ width: '100%', position: 'relative', display: 'flex', alignItems: 'flex-start', gap: isMobile ? 12 : 11, padding: isMobile ? '14px 12px 14px 16px' : '11px 10px 11px 14px', marginBottom: isMobile ? 6 : 2, border: 'none', background: n.read_at ? 'transparent' : color + '0A', cursor: 'pointer', textAlign: 'left', borderRadius: isMobile ? 16 : 12, transition: 'background 0.12s' }}
-                              onMouseEnter={e => e.currentTarget.style.background = isCritical ? 'var(--danger-bg)' : color + '14'}
-                              onMouseLeave={e => e.currentTarget.style.background = n.read_at ? 'transparent' : color + '0A'}>
-                              {!n.read_at && <span style={{ position: 'absolute', left: 3, top: 12, bottom: 12, width: 3, borderRadius: 2, background: color }} />}
-                              <div style={{ position: 'relative', width: isMobile ? 40 : 34, height: isMobile ? 40 : 34, borderRadius: isMobile ? 13 : 10, background: color + '18', border: `1px solid ${withAlpha(color, '2A')}`, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: isMobile ? 18 : 15, flexShrink: 0 }}>
-                                {NOTIF_ICONS[n.category] || '🔔'}
-                                {repeats > 1 && (
-                                  <span style={{ position: 'absolute', top: -6, right: -6, minWidth: 18, height: 18, padding: '0 4px', borderRadius: 99, background: color, color: '#fff', fontSize: 10.5, fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', border: '2px solid #fff' }}>{repeats}</span>
-                                )}
-                              </div>
-                              <div style={{ flex: 1, minWidth: 0 }}>
-                                <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
-                                  <div style={{ fontSize: isMobile ? 15 : 12.5, fontWeight: n.read_at ? 600 : 800, color: 'var(--text)', lineHeight: 1.3 }}>{n.title}</div>
-                                  <div style={{ fontSize: isMobile ? 11.5 : 10, color: '#A1A9B8', fontWeight: 600, flexShrink: 0 }}>{timeAgo(n.created_at)}</div>
-                                </div>
-                                <div style={{ fontSize: isMobile ? 13.5 : 11.5, color: 'var(--text3)', marginTop: 3, lineHeight: 1.42, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{n.body}</div>
-                                {repeats > 1 && (
-                                  <div style={{ fontSize: isMobile ? 12 : 10.5, color: color, fontWeight: 700, marginTop: 4 }}>{repeats} times</div>
-                                )}
-                              </div>
-                            </button>
-                          )
-                        })}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </motion.div>
-          </>
-        )}
-      </AnimatePresence>
-    </div>
-  )
-}
-
-export default function Hub({ org, session, setTab, onNavigate, userProfile, onAvatarClick }) {
+export default function Hub({ org, session, setTab, onNavigate, userProfile, onAvatarClick, onAttentionCount }) {
   // Home was the one module page still hardcoding "Young People" / "Sessions",
   // so a sports club saw Players everywhere else and Young People here.
   const terms = useTerms()
@@ -2896,9 +2587,6 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
   // to ignore both.
   const hrAttention = useHrAttention(org?.id, userProfile?.role)
   const [hubUserName, setHubUserName] = React.useState(() => session?.user?.email?.split('@')[0] || 'there')
-  const [search, setSearch] = React.useState('')
-  const [searchResults, setSearchResults] = React.useState(null)
-  const [showMobileSearch, setShowMobileSearch] = React.useState(false)
   const [expandedEndedIds, setExpandedEndedIds] = React.useState(() => new Set())
   const toggleEndedExpanded = (id) => setExpandedEndedIds(prev => {
     const next = new Set(prev)
@@ -2918,12 +2606,7 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
   const [addPersonWay, setAddPersonWay] = React.useState(null)
   const [showReflectionsModal, setShowReflectionsModal] = React.useState(false)
 
-  const getGreeting = () => {
-    const h = new Date().getHours()
-    if (h < 12) return 'Good morning'
-    if (h < 17) return 'Good afternoon'
-    return 'Good evening'
-  }
+  const getGreeting = () => greetingFor(new Date().getHours())
 
   React.useEffect(() => {
     if (!session?.user?.id) return
@@ -3021,6 +2704,19 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
   }, [org?.city]);
   const [reflections, setReflections] = useState([]);
   const [checkedOutCount, setCheckedOutCount] = useState(0);
+  // Registers that closed themselves at midnight with someone still signed
+  // in or unmarked, and nobody has checked yet (the last fortnight). Their
+  // own small query: the main sessions read can stop at the API's row cap.
+  const [autoClosed, setAutoClosed] = useState([]);
+  useEffect(() => {
+    if (!orgId) return undefined;
+    let live = true;
+    const since = new Date(Date.now() - 14 * 864e5).toISOString();
+    supabase.from('sessions').select('id, title, session_date, end_time, closed_at, auto_closed_at, auto_close_onsite, auto_close_unmarked, auto_close_reviewed_at')
+      .eq('org_id', orgId).not('auto_closed_at', 'is', null).is('auto_close_reviewed_at', null).gte('auto_closed_at', since)
+      .then(({ data, error }) => { if (live) setAutoClosed(error ? [] : (data || [])) }, () => {});
+    return () => { live = false };
+  }, [orgId]);
   const [pendingRegistrations, setPendingRegistrations] = useState(0);
   // Volunteers asking to help at a session, and their names for the one-liner.
   const [helpRequests, setHelpRequests] = useState([]);
@@ -3151,24 +2847,20 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
       supabase.from("session_volunteer_requests").select("id, session_id, user_id, created_at").eq("org_id", orgId).eq("status", "requested"),
       supabase.from("user_profiles").select("id, full_name, preferred_name").eq("org_id", orgId).eq("role", "volunteer"),
     ]);
-    // Large organisations can hit the API row cap before today's registers.
-    // Complete just the visible rosters so a paper sheet never starts from
-    // an arbitrary slice of older attendance.
+    // Home also shows overnight registers and the week ahead. The org-wide
+    // attendance response can stop partway through any of those registers.
     let homeAttendance = attendanceData || []
-    if (homeAttendance.length >= 1000) {
-      const day = todayInLondon()
-      const ids = (sessionData || []).filter(s => s.session_date === day && !s.cancelled_at).map(s => s.id)
+    {
+      const firstDay = londonDayOffset(-1)
+      const lastDay = londonDayOffset(7)
+      const ids = (sessionData || []).filter(s =>
+        !s.cancelled_at && s.session_date >= firstDay && s.session_date <= lastDay
+      ).map(s => s.id)
       if (ids.length) {
-        const current = []
-        for (let start = 0; ; start += 1000) {
-          const { data, error } = await supabase.from('attendance').select('*').eq('org_id', orgId)
-            .in('session_id', ids).order('id').range(start, start + 999)
-          if (error || !data) break
-          current.push(...data)
-          if (data.length < 1000) {
-            homeAttendance = [...homeAttendance.filter(a => !ids.includes(a.session_id)), ...current]
-            break
-          }
+        const { data, error } = await loadRegisterRows(supabase, orgId, ids, '*')
+        if (!error) {
+          const idSet = new Set(ids)
+          homeAttendance = [...homeAttendance.filter(a => !idSet.has(a.session_id)), ...data]
         }
       }
     }
@@ -3209,21 +2901,6 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
   useRealtimeTable("session_reflections", requestHubReload, live);
   useRealtimeTable("volunteers", requestHubReload, live);
 
-  // ── SEARCH ──────────────────────────────────────────────────
-  React.useEffect(() => {
-    if (!search.trim()) { setSearchResults(null); return }
-    const q = search.toLowerCase()
-    const timer = setTimeout(() => {
-      const matchedChildren = children.filter(c =>
-        `${c.first_name} ${c.last_name}`.toLowerCase().includes(q) || c.group_name?.toLowerCase().includes(q)
-      ).slice(0, 4)
-      const matchedSessions = sessions.filter(s =>
-        s.title?.toLowerCase().includes(q) || s.location?.toLowerCase().includes(q)
-      ).slice(0, 4)
-      setSearchResults({ children: matchedChildren, sessions: matchedSessions })
-    }, 250)
-    return () => clearTimeout(timer)
-  }, [search, children, sessions])
 
   const todaySessions = useMemo(() => {
     const now = new Date()
@@ -3270,7 +2947,7 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
     const now = new Date();
     return sessions.filter(s => {
       const end = new Date(`${s.session_date}T${s.end_time || "23:59"}`);
-      return !s.cancelled_at && s.reflection_required !== false && (s.closed_at || end < now) && !reflections.some(r => r.session_id === s.id);
+      return !s.cancelled_at && s.reflection_required !== false && !reflectionMarkedDone(s) && (s.closed_at || end < now) && !reflections.some(r => r.session_id === s.id);
     }).sort((a, b) => new Date(b.session_date) - new Date(a.session_date));
   }, [sessions, reflections]);
 
@@ -3325,15 +3002,17 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
   const reachedThisMonth = useMemo(
     () => calcReachedThisMonth(sessions, attendance, today), [sessions, attendance, today]);
   const strictlyTodaySessions = useMemo(() => todaySessions.filter(s => s.session_date === today), [todaySessions, today]);
-  const todayHasLiveSession = useMemo(() => {
+  // The session on now: the header's Live now chip opens its register.
+  const liveNowSession = useMemo(() => {
     const now = new Date()
-    return todaySessions.some(s => {
+    return todaySessions.find(s => {
       const startDateTime = s.start_time ? new Date(`${s.session_date}T${s.start_time}`) : null
       const endDateTime = s.end_time ? new Date(`${s.session_date}T${s.end_time}`) : null
       const hasEnded = !!endDateTime && endDateTime < now
       return (!startDateTime || startDateTime <= now) && !hasEnded
-    })
+    }) || null
   }, [todaySessions]);
+  const todayHasLiveSession = !!liveNowSession;
   const liveHeroSession = todaySessions[0];
   // From trial_expires_at, like every other trial countdown. This used to
   // count a 7-day trial from created_at and was gated on status === 'trial',
@@ -3372,8 +3051,9 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
     const n = strictlyTodaySessions.length
     if (n === 0) {
       const next = upcomingSessions.find(s => s.session_date > today)
+      // The intro card's Next fact names the session and its day.
       return next
-        ? `No ${terms.sessions} today. Next up: ${next.title} on ${formatDate(next.session_date)}.`
+        ? `No ${terms.sessions} today.`
         : `No ${terms.sessions} today, and nothing booked yet. A good moment to plan one.`
     }
     const expected = new Set(todayAttendance.map(a => a.child_id).filter(Boolean)).size
@@ -3405,10 +3085,10 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
     // Weather took Risk assessments' place: risk has its own side-bar link,
     // and the forecast is what people check before heading out.
     // Hidden only when no town is set and this person can't set one.
-    if (!weatherError || ['owner', 'admin'].includes(userProfile?.role)) list.push({ key: 'weather', icon: 'weather', orbitIcon: 'weather', hue: '#0284C7', label: 'Weather', onClick: () => setWeatherOpen(true) })
+    if (!weatherError || ['owner', 'admin'].includes(userProfile?.role)) list.push({ key: 'weather', icon: 'weather', hue: '#0284C7', label: 'Weather', onClick: () => setWeatherOpen(true) })
     if (canEdit('messaging')) list.push({ key: 'message', icon: 'messaging', hue: '#0369A1', label: 'Send a message', onClick: () => go('messaging') })
     if (canEdit('forms')) list.push({ key: 'forms', icon: 'forms', hue: '#B45309', label: 'Send a form', onClick: () => go('forms') })
-    if (hasModule('planner') || hasModule('calendar')) list.push({ key: 'calendar', icon: 'calendar', orbitIcon: 'calendar', hue: '#4338CA', label: 'Calendar', onClick: () => go('calendar') })
+    if (hasModule('planner') || hasModule('calendar')) list.push({ key: 'calendar', icon: 'calendar', hue: '#4338CA', label: 'Calendar', onClick: () => go('calendar') })
     if (canRaiseConcern && !heroHasReports) list.push({ key: 'concern', icon: '🚨', label: 'Report a concern', tone: 'alert', onClick: () => raiseConcern(null) })
     // The accident book lives in the Safeguarding Hub, three clicks from Home.
     // Asked for on the spot by an inspector or a parent, it should be one.
@@ -3416,27 +3096,55 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
     return list
   })();
 
+  // What the header's search box finds and runs. Actions are Home's own
+  // shortcuts, all of them: the box is not short of room the way the
+  // shortcut row is, so nothing is held back because the hero shows it.
+  const searchActions = (() => {
+    const list = []
+    list.push({ key: 'snapshot', icon: 'calendar', label: `Today's snapshot`, run: () => setSnapshotDay(today) })
+    if (hasModule('registers')) list.push({ key: 'register', icon: 'registers', label: 'Take a register', run: () => go('registers') })
+    if (canEdit('planner')) list.push({ key: 'session', icon: 'add', label: `New ${terms.session}`, run: () => go('planner', { autoOpenWizard: true }) })
+    for (const a of quickJumpActions) if (!list.some(x => x.key === a.key)) list.push({ key: a.key, icon: a.icon, label: a.label, run: a.onClick })
+    return list
+  })();
+  const searchNavCtx = { hasModule, moduleLevel, isAdmin: ['owner', 'admin'].includes(userProfile?.role), isManager: ['owner', 'admin', 'manager'].includes(userProfile?.role), hiddenItems: org?.hidden_nav_items || [] }
+  // Young people and sessions only for those who may open them: the box
+  // must not show names the side bar would not let them reach.
+  const canViewPeople = moduleLevel('people') !== 'none' && !searchNavCtx.hiddenItems.includes('children')
+  const searchSeesSessions = ['planner', 'calendar', 'registers'].some(k => hasModule(k) && moduleLevel(k) !== 'none' && !searchNavCtx.hiddenItems.includes(k))
+  const searchPages = appPages(searchNavCtx, terms)
+  const searchPagesKey = searchPages.map(p => p.id).join(',')
+  const searchActionsKey = searchActions.map(a => a.key).join(',')
+  const headerSearch = useMemo(() => ({
+    children: canViewPeople ? children : [], sessions: searchSeesSessions ? sessions : [],
+    today, terms, focus: 'home', pages: searchPages, actions: searchActions,
+  }), [children, sessions, today, terms, searchPagesKey, searchActionsKey, canViewPeople, searchSeesSessions]) // eslint-disable-line react-hooks/exhaustive-deps
+  const actionRuns = useRef({})
+  actionRuns.current = Object.fromEntries(searchActions.map(a => [a.key, a.run]))
+  const pickSearchResult = (item) => {
+    if (item.kind === 'child') go('children', { openChildId: item.refId })
+    else if (item.kind === 'session') setSnapshotDay(item.date)
+    else if (item.kind === 'page') go(item.tab)
+    else if (item.kind === 'action') actionRuns.current[item.key]?.()
+  }
+
   const getLiveSessionStats = (item) => {
-    const records = attendance.filter(a => a.session_id === item.id);
-    const si = records.filter(a => a.status === "signed_in").length;
-    const absent = records.filter(a => a.status === "absent").length;
-    const so = records.filter(a => a.status === "signed_out").length;
-    const expected = records.filter(a => isExpectedStatus(a.status)).length;
-    const total = records.length;
-    return { signedIn: si, absent, signedOut: so, expected, percent: total > 0 ? Math.round((si / total) * 100) : 0 };
+    // signedIn here is who is still on site; the cards add signedOut to it
+    // for "signed in", the same attended count the Sessions page shows.
+    const c = countRegister(attendance.filter(a => a.session_id === item.id));
+    return { signedIn: c.onSite, absent: c.absent, signedOut: c.signedOut, expected: c.expected, percent: c.total > 0 ? Math.round((c.onSite / c.total) * 100) : 0 };
   };
 
   // Staff/volunteer names per session, for the compact live-session launcher cards' avatar stack
   const [sessionStaffList, setSessionStaffList] = useState({});
-  const todaySessionIdsKey = useMemo(() => todaySessions.map(s => s.id).sort().join(','), [todaySessions]);
   const loadSessionStaff = useCallback(async (ids) => {
     if (!ids || ids.length === 0) { setSessionStaffList({}); return; }
-    const { data } = await supabase.from('session_staff').select('session_id, user_id, volunteer_id').in('session_id', ids);
+    const { data } = await supabase.from('session_staff').select('session_id, user_id, volunteer_id, role').eq('org_id', orgId).in('session_id', ids);
     const rows = data || [];
     const personIds = Array.from(new Set(rows.map(r => r.user_id || r.volunteer_id).filter(Boolean)));
     let names = {};
     if (personIds.length > 0) {
-      const { data: profiles } = await supabase.from('user_profiles').select('id, full_name').in('id', personIds);
+      const { data: profiles } = await supabase.from('user_profiles').select('id, full_name').eq('org_id', orgId).in('id', personIds);
       (profiles || []).forEach(p => { names[p.id] = p.full_name; });
     }
     const list = {};
@@ -3444,22 +3152,15 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
       const pid = row.user_id || row.volunteer_id;
       if (!pid) return;
       if (!list[row.session_id]) list[row.session_id] = [];
-      list[row.session_id].push({ id: pid, name: names[pid] || 'Staff', type: row.volunteer_id ? 'volunteer' : 'staff' });
+      list[row.session_id].push({ id: pid, name: names[pid] || 'Staff', type: isVolunteerRow(row) ? 'volunteer' : 'staff' });
     });
     setSessionStaffList(list);
-  }, []);
+  }, [orgId]);
   useEffect(() => {
-    loadSessionStaff(todaySessionIdsKey ? todaySessionIdsKey.split(',') : []);
-  }, [todaySessionIdsKey, loadSessionStaff]);
+    loadSessionStaff(todaySessions.map(s => s.id));
+  }, [todaySessions, loadSessionStaff]);
 
-  const [addVolunteersSessionId, setAddVolunteersSessionId] = useState(null);
-  // Volunteers are added on the Volunteers page, with this session's picker
-  // already open. Without that page (module off, or no access to it) the
-  // picker opens here as before, so nobody loses the way to add them.
-  const addVolunteers = (s) => {
-    if (typeof onNavigate === 'function' && canEdit('volunteers')) onNavigate('volunteers', { addToSessionId: s.id })
-    else setAddVolunteersSessionId(s.id)
-  };
+
 
   // Search, the week list, closed cards and "Review register" open the same
   // register as today's session cards, through the dashboard (RegisterSheet).
@@ -3480,8 +3181,42 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
   // Home's widgets, worked out from what is already loaded above. Hooks, so
   // they stay above the early return below.
   const widgetWeek = useMemo(() => weekStrip(sessions, today), [sessions, today]);
+  // Tapping a day in This week opens its snapshot (DaySnapshot).
+  const [snapshotDay, setSnapshotDay] = useState(null);
+  const snapshotPeopleAccess = usePeopleAccess(org, userProfile?.role);
   const widgetBirthdays = useMemo(() => hasModule('people') ? birthdaysSoon(children, today) : [], [children, today]); // eslint-disable-line react-hooks/exhaustive-deps
   const widgetComingUp = useMemo(() => comingUp(today), [today]);
+
+  // ── Intro card: the season, a line for whoever is signed in, and the
+  // facts worth knowing first. Words and rules live in heroIntro.js.
+  const heroSeason = useMemo(() => seasonFor(today), [today]);
+  const heroNowMinutes = (() => { const d = new Date(); return d.getHours() * 60 + d.getMinutes() })();
+  const myTodaySessions = useMemo(() => {
+    const me = session?.user?.id
+    if (!me) return []
+    return strictlyTodaySessions
+      .filter(s => (sessionStaffList[s.id] || []).some(p => p.id === me))
+      .sort((a, b) => String(a.start_time || '').localeCompare(String(b.start_time || '')))
+  }, [strictlyTodaySessions, sessionStaffList, session?.user?.id]);
+  const heroPersonal = personalLine({ mine: myTodaySessions, todayCount: strictlyTodaySessions.length, nowMinutes: heroNowMinutes, season: heroSeason, terms });
+  const heroFactList = useMemo(() => {
+    const d = new Date()
+    const nowLondon = `${today}T${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+    return heroFacts({
+      today,
+      live: liveNowSession && liveNowSession.session_date === today ? liveNowSession : null,
+      next: nextSession(sessions, nowLondon)?.session || null,
+      mineId: myTodaySessions[0]?.id || null,
+      nowMinutes: d.getHours() * 60 + d.getMinutes(),
+      weather, weatherLabel: weather ? weatherLabel(weather.code) : null,
+      birthdays: widgetBirthdays,
+    })
+  }, [today, liveNowSession, sessions, weather, widgetBirthdays, myTodaySessions]); // eslint-disable-line react-hooks/exhaustive-deps
+  const openHeroFact = (f) => {
+    if (f.opens === 'register' && f.session) return hasModule('registers') ? openRegisterForSession(f.session.id) : setInfoModalSession(f.session)
+    if (f.opens === 'weather') return setWeatherOpen(true)
+    if (f.opens === 'people') return go('children')
+  };
   // Post session review: recent finished sessions, and how many questionnaires
   // went out and came back for each. Counts are read for those sessions only.
   const [reviewCounts, setReviewCounts] = useState({ asked: {}, replies: {} });
@@ -3510,29 +3245,93 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
   }, [orgId, sessions]);
   const reviewBase = useMemo(() => postSessionReviewItems(sessions, { reflections, today, limit: 50 }), [sessions, reflections, today]);
   const reviewIds = reviewBase.map(i => i.session.id).join(',');
+  // This person's snoozes, so a snoozed review leaves Waiting for them
+  // alone and returns at the chosen time. Lead names ride along for the
+  // card's context chips.
+  const [reviewSnoozes, setReviewSnoozes] = useState({});
+  const [reviewLeadNames, setReviewLeadNames] = useState({});
+  const myUserId = session?.user?.id;
   useEffect(() => {
-    if (!orgId || !reviewIds || !hasModule('forms')) return undefined;
+    if (!orgId || !myUserId) return undefined;
+    let cancelled = false;
+    supabase.from('session_review_snoozes').select('session_id, snoozed_until')
+      .eq('org_id', orgId).eq('user_id', myUserId)
+      .then(({ data }) => {
+        if (!cancelled) setReviewSnoozes(Object.fromEntries((data || []).map(r => [r.session_id, r.snoozed_until])));
+      }).catch(() => {});
+    return () => { cancelled = true };
+  }, [orgId, myUserId]);
+  useEffect(() => {
+    if (!orgId || !reviewIds) return undefined;
     let cancelled = false;
     const ids = reviewIds.split(',');
+    const leadIds = [...new Set(reviewBase.map(i => i.session.lead_staff_id).filter(Boolean))];
     Promise.all([
-      supabase.from('session_forms').select('session_id').eq('org_id', orgId).in('session_id', ids),
-      supabase.from('form_submissions').select('session_id').eq('org_id', orgId).in('session_id', ids),
-    ]).then(([asked, replies]) => {
-      if (!cancelled) setReviewCounts({ asked: countBySession(asked.data), replies: countBySession(replies.data) });
+      hasModule('forms') ? supabase.from('session_forms').select('session_id').eq('org_id', orgId).in('session_id', ids) : Promise.resolve({ data: [] }),
+      hasModule('forms') ? supabase.from('form_submissions').select('session_id').eq('org_id', orgId).in('session_id', ids) : Promise.resolve({ data: [] }),
+      leadIds.length ? supabase.from('user_profiles').select('id, full_name, preferred_name').eq('org_id', orgId).in('id', leadIds) : Promise.resolve({ data: [] }),
+    ]).then(([asked, replies, leads]) => {
+      if (cancelled) return;
+      setReviewCounts({ asked: countBySession(asked.data), replies: countBySession(replies.data) });
+      const names = Object.fromEntries((leads.data || []).map(p => [p.id, (p.preferred_name || '').trim() || p.full_name]));
+      setReviewLeadNames(Object.fromEntries(reviewBase
+        .filter(i => i.session.lead_staff_id)
+        .map(i => [i.session.id, i.session.lead_staff_id === myUserId ? 'You' : names[i.session.lead_staff_id] || null])
+        .filter(([, n]) => n)));
     }).catch(() => {});
     return () => { cancelled = true };
   }, [orgId, reviewIds]); // eslint-disable-line react-hooks/exhaustive-deps
-  const reviewItems = useMemo(() => postSessionReviewItems(sessions, { reflections, today, ...reviewCounts }), [sessions, reflections, today, reviewCounts]);
+  const reviewAttendance = useMemo(() => {
+    const map = {};
+    for (const item of reviewBase) {
+      const c = countRegister(attendance.filter(a => a.session_id === item.session.id));
+      if (c.total > 0) map[item.session.id] = { attended: c.onSite + c.signedOut, total: c.total, stillIn: c.onSite };
+    }
+    return map;
+  }, [reviewBase, attendance]);
+  const reviewItems = useMemo(() => postSessionReviewItems(sessions, {
+    reflections, today, ...reviewCounts,
+    snoozes: reviewSnoozes, attendance: reviewAttendance, leadNames: reviewLeadNames,
+  }), [sessions, reflections, today, reviewCounts, reviewSnoozes, reviewAttendance, reviewLeadNames]);
+  const reviewLive = useMemo(() => liveReviewSessions(sessions), [sessions, today]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Catch-up queue: saving one reflection opens the next waiting session.
+  const [reflectQueue, setReflectQueue] = useState([]);
+  const [reflectQueueTotal, setReflectQueueTotal] = useState(0);
+  const snoozeReview = useCallback(async (s, until) => {
+    if (!orgId || !myUserId) return false;
+    const { error } = await supabase.from('session_review_snoozes')
+      .upsert({ org_id: orgId, session_id: s.id, user_id: myUserId, snoozed_until: until.toISOString(), updated_at: new Date().toISOString() }, { onConflict: 'session_id,user_id' });
+    if (error) return false;
+    setReviewSnoozes(prev => ({ ...prev, [s.id]: until.toISOString() }));
+    return true;
+  }, [orgId, myUserId]);
+  const unsnoozeReview = useCallback(async (s) => {
+    if (!orgId || !myUserId) return false;
+    const { error } = await supabase.from('session_review_snoozes')
+      .delete().eq('org_id', orgId).eq('session_id', s.id).eq('user_id', myUserId);
+    if (error) return false;
+    setReviewSnoozes(prev => { const next = { ...prev }; delete next[s.id]; return next; });
+    return true;
+  }, [orgId, myUserId]);
+  const closeOutReview = useCallback(async (s, reason) => {
+    const { data, error } = await supabase.rpc('close_session_review', { p_session: s.id, p_reason: reason });
+    if (error || data !== true) return false;
+    requestHubReload();
+    return true;
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const widgetArrivals = useMemo(() => hasModule('registers') ? weeklyArrivals(attendance, sessions, today) : [], [attendance, sessions, today]); // eslint-disable-line react-hooks/exhaustive-deps
   // Quick actions follow the day: registers that ended but were never
   // closed, sessions with nobody on them, the oldest reflection still due.
   // An ended session counts as still open until its register is closed
   // (closed_at set), the same rule the Today's sessions list uses.
-  const openRegisters = useMemo(() => todaySessions.filter(s => {
-    if (s.closed_at || s.cancelled_at) return false
-    const end = sessionEndsAt(s)
-    return !!end && end <= cardNow
+  // Live ones (started, or opened by a first sign-in, and not ended) are
+  // open too: Quick actions said "All registers closed" while one ran.
+  const registersToday = useMemo(() => registerStates(todaySessions, cardNow, {
+    endsAt: sessionEndsAt,
+    startsAt: s => s.opened_at ? new Date(s.opened_at) : londonInstant(s.session_date, s.start_time || '00:00:00'),
   }), [todaySessions, cardNow])
+  const openRegisters = registersToday.overdue
+  const liveRegisters = registersToday.live
   const signedInBySession = useMemo(() => {
     const map = {}
     openRegisters.forEach(s => { map[s.id] = getLiveSessionStats(s).signedIn })
@@ -3547,7 +3346,7 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
   const canCloseRegisters = canEdit('registers') && ['admin', 'owner', 'staff'].includes(userProfile?.role)
   // After assigning staff from the quick actions, reload the staff lists so
   // the Team-on count and the session cards update without a full reload.
-  const reloadSessionStaff = () => loadSessionStaff(todaySessionIdsKey ? todaySessionIdsKey.split(',') : [])
+  const reloadSessionStaff = () => loadSessionStaff(todaySessions.map(s => s.id))
   const railQuickActions = (
     (canCloseRegisters && todaySessions.some(s => !s.closed_at)) ||
     (canEdit('planner') && todaySessions.some(s => !s.closed_at)) ||
@@ -3622,6 +3421,15 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
           action: "See what's out", onAction: () => go('resource_booking'),
         })
       }
+      const autoLook = hasModule('registers') ? autoCloseAttention(autoClosed) : null
+      if (autoLook) {
+        items.push({
+          key: 'auto_closed_registers', icon: '📋', urgency: 'urgent',
+          title: autoLook.title,
+          detail: autoLook.detail,
+          action: 'Check it', onAction: () => go('registers', { sessionId: autoLook.first.id, closed: true }),
+        })
+      }
       if (hrAttention.show) {
         items.push({
           key: 'hr', icon: 'hr', urgency: hrAttention.urgent > 0 ? 'soon' : 'later',
@@ -3635,6 +3443,8 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
     return items
   })()
 
+  // The sum of today's session cards (lib/sessionCounts), so the totals
+  // always add up to the cards and match the Sessions page.
   const dayOverview = todayOverview(sessions, attendance, sessionStaffList, today);
   // Today's numbers for the side rail: the same four counts the hero used
   // to show as frosted pills. Hidden when they would all read 0.
@@ -3658,6 +3468,10 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
   const reducedMotion = usePrefersReducedMotion()
   const showReviewSection = reviewItems.length > 0 && (hasModule('forms') || hasModule('planner'))
   const showRail = railNumbers.length > 0 || railQuickActions
+  // The bottom bar badges Home with this same count, reported up so the
+  // bar and the Attention pill below can never disagree.
+  const attentionCount = attentionItems.length
+  React.useEffect(() => { onAttentionCount && onAttentionCount(attentionCount) }, [attentionCount]) // eslint-disable-line react-hooks/exhaustive-deps
   const homeSections = [
     { id: 'home-attention', label: 'Attention', badge: attentionItems.length },
     todaySessions.length > 0 && { id: 'home-today', label: 'Today' },
@@ -3729,248 +3543,19 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
           which gives the hero the full height on a laptop screen. */}
       <div ref={homeScrollRef} onScroll={isMobile ? handleHomeScroll : undefined} style={{ flex: 1, overflowY: 'auto', overflowX: 'hidden' }}>
 
-      {/* ── HEADER ── */}
-      <header style={{ background: `linear-gradient(120deg, var(--org-a10) 0%, ${withAlpha(secondary, '10')} 55%, var(--surface, #fff) 100%)`, borderBottom: `2px solid var(--org-a10)`, padding: `0 ${pad}px`, flexShrink: 0, position: 'relative', overflow: 'visible', boxShadow: `0 1px 0 rgba(255,255,255,0.7) inset, 0 12px 28px -20px var(--org-a35)` }}>
+      {/* ── HEADER ── the organisation's colours, the time, and one search
+          box for young people, sessions, pages and actions. The same header
+          as every other page (header/AppHeader), in its Home form. */}
+      <AppHeader org={org} brand={brand} orgName={orgName} planText={planLabel(org?.plan)}
+        trialDaysLeft={showTrialDays ? trialDaysLeft : null} live={todayHasLiveSession} liveTitle={liveNowSession?.title}
+        onLive={liveNowSession ? () => (hasModule('registers') ? openRegisterForSession(liveNowSession.id) : setInfoModalSession(liveNowSession)) : undefined}
+        isMobile={isMobile} still={reducedMotion} pad={pad}
+        userId={session?.user?.id} userProfile={userProfile} userName={hubUserName} onAvatarClick={onAvatarClick}
+        avatar={userProfile?.photo_url ? <SignedImg bucket="staff-photos" src={userProfile.photo_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : null}
+        bell={<NotificationBell userId={session?.user?.id} orgId={orgId} primary={primary} onNavigate={go} />}
+        search={headerSearch} onPick={pickSearchResult} />
 
-        {/* Brand stripe: primary, secondary and accent, edge to edge */}
-        <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 4, background: brand.stripe }} />
-
-        {/* Ambient brand glow */}
-        <div style={{ position: 'absolute', top: -40, right: '15%', width: 260, height: 140, borderRadius: '50%', background: `radial-gradient(circle, ${withAlpha(secondary, '14')}, transparent 70%)`, pointerEvents: 'none' }} />
-
-        {/* Top bar */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 14, padding: isMobile ? '12px 0 10px' : '18px 0 14px', borderBottom: `1px solid var(--org-a10)`, position: 'relative' }}>
-
-          {/* Org identity */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? 10 : 14, flexShrink: isMobile ? 1 : 0, minWidth: 0, padding: '4px 0' }}>
-            {/* At the logo's own proportions. The 48px square tile shrank a
-                wordmark to a smudge, which is most organisations' logo. */}
-            <OrgLogo org={org} height={isMobile ? 40 : 54} maxWidth={isMobile ? 96 : 210} />
-            {!isMobile ? (
-              <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: 5 }}>
-                <div style={{ fontSize: 16, fontWeight: 800, color: 'var(--text, #111)', lineHeight: 1.25, fontFamily: 'var(--font-display, sans-serif)', whiteSpace: 'nowrap' }}>{orgName}</div>
-                {org?.slogan && (
-                  <div style={{ fontSize: 11.5, fontWeight: 500, color: 'var(--text3, #6b7280)', fontStyle: 'italic', lineHeight: 1.3, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 230 }}>
-                    "{org.slogan}"
-                  </div>
-                )}
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <span style={{ fontSize: 9, fontWeight: 800, letterSpacing: '0.08em', textTransform: 'uppercase', color: '#fff', background: brand.ink, borderRadius: 5, padding: '3px 9px', boxShadow: `0 2px 8px var(--org-a20)` }}>{planLabel(org?.plan)}</span>
-                  {showTrialDays && (
-                    <span style={{ fontSize: 9, fontWeight: 800, letterSpacing: '0.04em', color: trialDaysLeft <= 3 ? '#DC2626' : 'var(--warn-text)', background: trialDaysLeft <= 3 ? 'var(--danger-bg)' : 'var(--warn-bg)', borderRadius: 5, padding: '3px 8px', border: `1px solid ${trialDaysLeft <= 3 ? 'var(--danger-border)' : 'var(--warn-border)'}` }}>
-                      ⭐ {trialDaysLeft}d left
-                    </span>
-                  )}
-                </div>
-              </div>
-            ) : (
-              <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--text, #111)', lineHeight: 1.25, fontFamily: 'var(--font-display, sans-serif)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 120 }}>{orgName}</div>
-                {/* Only something worth reading: a live session or the trial
-                    countdown. "Online" said nothing and cost the name space. */}
-                {(showTrialDays || todayHasLiveSession) && <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: 2, fontSize: 10.5, fontWeight: 700, color: todayHasLiveSession ? '#DC2626' : '#16A34A' }}>
-                  <span aria-hidden="true" style={{ fontSize: 7 }}>●</span>
-                  {todayHasLiveSession
-                    ? 'Live now'
-                    : <span style={{ color: trialDaysLeft <= 3 ? '#DC2626' : 'var(--text3, #6b7280)' }}>Trial · {trialDaysLeft}d left</span>}
-                </div>}
-              </div>
-            )}
-          </div>
-
-          {/* Search — centred in header */}
-          {!isMobile && (
-            <div style={{ flex: 1, minWidth: 0, display: 'flex', justifyContent: 'center' }}>
-              <div style={{ width: '100%', maxWidth: 440, position: 'relative' }}>
-                <span style={{ position: 'absolute', left: 13, top: '50%', transform: 'translateY(-50%)', color: 'var(--org-ink)', fontSize: 14, opacity: 0.75, pointerEvents: 'none' }}><Icon name="🔍" /></span>
-                <input
-                  value={search}
-                  onChange={e => setSearch(e.target.value)}
-                  onKeyDown={e => e.key === 'Escape' && setSearch('')}
-                  placeholder="Search young people, sessions..."
-                  style={{ width: '100%', boxSizing: 'border-box', padding: '10px 14px 10px 37px', borderRadius: 12, border: `1.5px solid var(--org-a10)`, background: 'var(--surface)', fontSize: 13, color: 'var(--text, #111)', outline: 'none', fontFamily: 'inherit', transition: 'all 0.2s', boxShadow: `0 1px 0 rgba(255,255,255,0.8) inset, 0 2px 8px -4px var(--org-a10)` }}
-                  onFocus={e => { e.target.style.borderColor = primary; e.target.style.boxShadow = `0 0 0 3px var(--org-a10), 0 2px 10px -4px var(--org-a20)` }}
-                  onBlur={e => { e.target.style.borderColor = primary + '22'; e.target.style.boxShadow = `0 1px 0 rgba(255,255,255,0.8) inset, 0 2px 8px -4px var(--org-a10)` }}
-                />
-                {searchResults && (
-                <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, background: 'var(--surface)', border: '1.5px solid var(--border)', borderRadius: 14, boxShadow: '0 16px 40px -8px rgba(0,0,0,0.18)', zIndex: 100, marginTop: 6, overflow: 'hidden' }}>
-                  {searchResults.children.length === 0 && searchResults.sessions.length === 0 ? (
-                    <div style={{ padding: '14px 16px', fontSize: 13, color: 'var(--text3)', textAlign: 'center' }}>No results for "{search}"</div>
-                  ) : (
-                    <>
-                      {searchResults.children.length > 0 && (
-                        <div>
-                          <div style={{ fontSize: 10, fontWeight: 800, color: 'var(--text-faint)', textTransform: 'uppercase', letterSpacing: 0.8, padding: '10px 14px 4px' }}>Young People</div>
-                          {searchResults.children.map(c => (
-                            <button key={c.id} onClick={() => { go('registers'); setSearch('') }} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', border: 'none', background: 'none', cursor: 'pointer', textAlign: 'left' }}
-                              onMouseEnter={e => e.currentTarget.style.background = primary + '08'} onMouseLeave={e => e.currentTarget.style.background = 'none'}>
-                              <div style={{ width: 30, height: 30, borderRadius: 8, background: primary + '20', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, fontWeight: 900, color: 'var(--org-ink)', flexShrink: 0 }}>{c.first_name[0]}</div>
-                              <div>
-                                <div style={{ fontSize: 13, fontWeight: 700, color: '#111' }}>{c.first_name} {c.last_name}</div>
-                                {c.group_name && <div style={{ fontSize: 11, color: 'var(--text3)' }}>{c.group_name}</div>}
-                              </div>
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                      {searchResults.sessions.length > 0 && (
-                        <div>
-                          <div style={{ fontSize: 10, fontWeight: 800, color: 'var(--text-faint)', textTransform: 'uppercase', letterSpacing: 0.8, padding: '10px 14px 4px' }}>Sessions</div>
-                          {searchResults.sessions.map(s => (
-                            <button key={s.id} onClick={() => { openRegisterForSession(s.id); setSearch('') }} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', border: 'none', background: 'none', cursor: 'pointer', textAlign: 'left' }}
-                              onMouseEnter={e => e.currentTarget.style.background = primary + '08'} onMouseLeave={e => e.currentTarget.style.background = 'none'}>
-                              <div style={{ width: 30, height: 30, borderRadius: 8, background: primary + '15', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14, flexShrink: 0 }}><Icon name="📅" /></div>
-                              <div>
-                                <div style={{ fontSize: 13, fontWeight: 700, color: '#111' }}>{s.title}</div>
-                                <div style={{ fontSize: 11, color: 'var(--text3)' }}>{formatDate(s.session_date)} · {s.start_time ? s.start_time.slice(0, 5) : 'No time'}</div>
-                              </div>
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </>
-                  )}
-                  <div style={{ padding: '8px 14px', borderTop: `1px solid var(--org-a10)` }}>
-                    <button onClick={() => setSearch('')} style={{ fontSize: 11, color: 'var(--org-ink)', background: 'none', border: 'none', cursor: 'pointer', fontWeight: 600 }}>Press Esc to close</button>
-                  </div>
-                </div>
-              )}
-              </div>
-            </div>
-          )}
-
-          {/* Right: notifications + avatar + date */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginLeft: 'auto', flexShrink: 0 }}>
-            {isMobile && (
-              <button
-                onClick={() => setShowMobileSearch(v => !v)}
-                aria-label={showMobileSearch ? 'Close search' : 'Search'}
-                style={{ width: 44, height: 44, borderRadius: 12, border: `1.5px solid ${primary}${showMobileSearch ? '55' : '22'}`, background: showMobileSearch ? 'var(--org-a05)' : 'var(--surface)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 15, cursor: 'pointer', flexShrink: 0, color: 'var(--org-ink)', boxShadow: `0 1px 0 rgba(255,255,255,0.7) inset`, position: 'relative', overflow: 'hidden', transition: 'background 0.2s, border-color 0.2s' }}>
-                <AnimatePresence mode="wait" initial={false}>
-                  <motion.span
-                    key={showMobileSearch ? 'close' : 'search'}
-                    initial={{ opacity: 0, rotate: -45, scale: 0.6 }}
-                    animate={{ opacity: 1, rotate: 0, scale: 1 }}
-                    exit={{ opacity: 0, rotate: 45, scale: 0.6 }}
-                    transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-                    style={{ display: 'flex' }}>
-                    {showMobileSearch ? '✕' : '🔍'}
-                  </motion.span>
-                </AnimatePresence>
-              </button>
-            )}
-            <NotificationBell
-              userId={session?.user?.id}
-              orgId={orgId}
-              primary={primary}
-              onNavigate={go}
-            />
-            {!isMobile && <DateTimeInline primary={primary} />}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', padding: '5px 10px 5px 5px', borderRadius: 12, border: `1.5px solid var(--org-a10)`, background: 'var(--surface)', transition: 'all 0.2s', boxShadow: `0 1px 0 rgba(255,255,255,0.7) inset, 0 2px 6px -3px var(--org-a10)` }}
-              onClick={onAvatarClick}
-              // A div, so it needs to say what it is: it is the only way to
-              // the profile and Sign out, and screen readers could not find it.
-              role="button" tabIndex={0} aria-label="Your profile, settings and sign out"
-              onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onAvatarClick && onAvatarClick() } }}
-              onMouseEnter={e => { e.currentTarget.style.borderColor = primary + '50'; e.currentTarget.style.boxShadow = `0 1px 0 rgba(255,255,255,0.7) inset, 0 6px 16px -6px var(--org-a20)` }}
-              onMouseLeave={e => { e.currentTarget.style.borderColor = primary + '22'; e.currentTarget.style.boxShadow = `0 1px 0 rgba(255,255,255,0.7) inset, 0 2px 6px -3px var(--org-a10)` }}>
-              <div style={{ width: 30, height: 30, borderRadius: '50%', background: `linear-gradient(135deg, ${primary}, ${secondary})`, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 800, color: '#fff', overflow: 'hidden', flexShrink: 0, boxShadow: `0 1px 0 rgba(255,255,255,0.35) inset, 0 3px 10px -2px var(--org-a35)` }}>
-                {userProfile?.photo_url ? <SignedImg bucket="staff-photos" src={userProfile.photo_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : hubUserName[0]?.toUpperCase() || '?'}
-              </div>
-              {!isMobile && (
-                <div>
-                  <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text, #111)', fontFamily: 'var(--font-display, sans-serif)', lineHeight: 1.2 }}>{hubUserName.split(' ')[0]}</div>
-                  {userProfile?.role && (
-                    <div style={{ fontSize: 9, fontWeight: 700, color: 'var(--org-ink)', lineHeight: 1.2, textTransform: 'capitalize' }}>{userProfile.role}</div>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* Mobile search — toggled open by the magnifying-glass button */}
-        <AnimatePresence initial={false}>
-          {isMobile && showMobileSearch && (
-            <motion.div
-              key="mobile-search-panel"
-              initial={{ height: 0, opacity: 0 }}
-              animate={{ height: 'auto', opacity: 1 }}
-              exit={{ height: 0, opacity: 0 }}
-              transition={{ height: { duration: 0.32, ease: [0.16, 1, 0.3, 1] }, opacity: { duration: 0.22 } }}
-              style={{ overflow: 'hidden' }}
-            >
-              <div style={{ padding: '10px 0 2px', position: 'relative' }}>
-                <motion.div
-                  initial={{ opacity: 0, y: -6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -6 }}
-                  transition={{ duration: 0.24, delay: 0.04, ease: [0.16, 1, 0.3, 1] }}
-                  style={{ position: 'relative' }}
-                >
-                  <span style={{ position: 'absolute', left: 13, top: '50%', transform: 'translateY(-50%)', color: 'var(--org-ink)', fontSize: 14, opacity: 0.75, pointerEvents: 'none' }}><Icon name="🔍" /></span>
-                  <input
-                    autoFocus
-                    value={search}
-                    onChange={e => setSearch(e.target.value)}
-                    onKeyDown={e => e.key === 'Escape' && (setSearch(''), setShowMobileSearch(false))}
-                    placeholder="Search young people, sessions..."
-                    style={{ width: '100%', boxSizing: 'border-box', padding: '10px 14px 10px 37px', borderRadius: 12, border: `1.5px solid var(--org-a20)`, background: 'var(--surface)', fontSize: 14, color: 'var(--text, #111)', outline: 'none', fontFamily: 'inherit', boxShadow: `0 1px 0 rgba(255,255,255,0.8) inset, 0 2px 8px -4px var(--org-a10)`, transition: 'box-shadow 0.2s, border-color 0.2s' }}
-                    onFocus={e => { e.target.style.borderColor = primary; e.target.style.boxShadow = `0 0 0 3px var(--org-a10), 0 2px 10px -4px var(--org-a20)` }}
-                    onBlur={e => { e.target.style.borderColor = primary + '30'; e.target.style.boxShadow = `0 1px 0 rgba(255,255,255,0.8) inset, 0 2px 8px -4px var(--org-a10)` }}
-                  />
-                </motion.div>
-                <AnimatePresence>
-                  {searchResults && (
-                    <motion.div
-                      key="mobile-search-results"
-                      initial={{ opacity: 0, y: -8, scale: 0.97 }}
-                      animate={{ opacity: 1, y: 0, scale: 1 }}
-                      exit={{ opacity: 0, y: -8, scale: 0.97 }}
-                      transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-                      style={{ position: 'absolute', top: '100%', left: 0, right: 0, background: 'var(--surface)', border: '1.5px solid var(--border)', borderRadius: 14, boxShadow: '0 16px 40px -8px rgba(0,0,0,0.18)', zIndex: 100, marginTop: 6, overflow: 'hidden', transformOrigin: 'top center' }}
-                    >
-                      {searchResults.children.length === 0 && searchResults.sessions.length === 0 ? (
-                        <div style={{ padding: '14px 16px', fontSize: 13, color: 'var(--text3)', textAlign: 'center' }}>No results for "{search}"</div>
-                      ) : (
-                        <>
-                          {searchResults.children.length > 0 && (
-                            <div>
-                              <div style={{ fontSize: 10, fontWeight: 800, color: 'var(--text-faint)', textTransform: 'uppercase', letterSpacing: 0.8, padding: '10px 14px 4px' }}>Young People</div>
-                              {searchResults.children.map(c => (
-                                <button key={c.id} onClick={() => { go('registers'); setSearch(''); setShowMobileSearch(false) }} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', border: 'none', background: 'none', cursor: 'pointer', textAlign: 'left' }}>
-                                  <div style={{ width: 30, height: 30, borderRadius: 8, background: primary + '20', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, fontWeight: 900, color: 'var(--org-ink)', flexShrink: 0 }}>{c.first_name[0]}</div>
-                                  <div>
-                                    <div style={{ fontSize: 13, fontWeight: 700, color: '#111' }}>{c.first_name} {c.last_name}</div>
-                                    {c.group_name && <div style={{ fontSize: 11, color: 'var(--text3)' }}>{c.group_name}</div>}
-                                  </div>
-                                </button>
-                              ))}
-                            </div>
-                          )}
-                          {searchResults.sessions.length > 0 && (
-                            <div>
-                              <div style={{ fontSize: 10, fontWeight: 800, color: 'var(--text-faint)', textTransform: 'uppercase', letterSpacing: 0.8, padding: '10px 14px 4px' }}>Sessions</div>
-                              {searchResults.sessions.map(s => (
-                                <button key={s.id} onClick={() => { openRegisterForSession(s.id); setSearch(''); setShowMobileSearch(false) }} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', border: 'none', background: 'none', cursor: 'pointer', textAlign: 'left' }}>
-                                  <div style={{ width: 30, height: 30, borderRadius: 8, background: primary + '15', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14, flexShrink: 0 }}><Icon name="📅" /></div>
-                                  <div>
-                                    <div style={{ fontSize: 13, fontWeight: 700, color: '#111' }}>{s.title}</div>
-                                    <div style={{ fontSize: 11, color: 'var(--text3)' }}>{formatDate(s.session_date)} · {s.start_time ? s.start_time.slice(0, 5) : 'No time'}</div>
-                                  </div>
-                                </button>
-                              ))}
-                            </div>
-                          )}
-                        </>
-                      )}
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+      <div style={{ padding: `0 ${pad}px`, position: 'relative' }}>
         {/* ── DAY HERO — greeting, primary actions and the day spine in one dark
             block. Replaces the old greeting row plus the "N sessions today" and
             "Next session" tiles, which all pointed at the same session. ── */}
@@ -3988,6 +3573,7 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
           <div aria-hidden="true" style={{ position: 'absolute', top: -70, right: -40, width: 260, height: 260, borderRadius: '50%', background: 'radial-gradient(circle, rgba(255,255,255,0.16), transparent 70%)', pointerEvents: 'none' }} />
           <div aria-hidden="true" style={{ position: 'absolute', width: 300, height: 300, right: isMobile ? -170 : -60, top: -170, borderRadius: '50%', border: `2px solid ${withAlpha(brand.secondary, 'A6')}`, pointerEvents: 'none' }} />
           <div aria-hidden="true" style={{ position: 'absolute', width: 260, height: 260, right: isMobile ? -160 : 300, bottom: -205, borderRadius: '50%', border: `2px solid ${withAlpha(brand.accent, 'B3')}`, pointerEvents: 'none' }} />
+          <HeroSeasonDecor decor={heroSeason.decor} isMobile={isMobile} />
 
           <div style={{
             display: 'flex', alignItems: isMobile ? 'stretch' : 'flex-start',
@@ -4000,9 +3586,11 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
                 <span style={{ fontSize: isMobile ? 10.5 : 11.5, fontWeight: 800, letterSpacing: 1.5, textTransform: 'uppercase', color: 'rgba(255,255,255,0.88)', overflowWrap: 'anywhere' }}>{orgName}</span>
               </div>
               <h1 style={{ margin: 0, fontSize: isMobile ? 21 : 30, fontWeight: 900, lineHeight: 1.12, fontFamily: 'var(--font-display, sans-serif)', letterSpacing: '-0.4px', color: '#fff' }}>
-                {getGreeting()}, {hubUserName.split(' ')[0]} <OrbitIcon name={isChristmasSeason() ? 'christmas' : 'waving'} size={isMobile ? 34 : 46} float style={{ verticalAlign: 'middle', marginLeft: 4 }} fallback={<Orbit mood="happy" size={isMobile ? 30 : 42} bob style={{ verticalAlign: 'middle', marginLeft: 4 }} />} />
+                {getGreeting()}, {hubUserName.split(' ')[0]}
               </h1>
-              <p style={{ margin: '7px 0 0', fontSize: isMobile ? 12 : 13, color: 'rgba(255,255,255,0.9)', lineHeight: 1.6 }}>{heroSummary}</p>
+              {heroPersonal && <p data-testid="hero-personal" style={{ margin: '8px 0 0', fontSize: isMobile ? 13.5 : 15, fontWeight: 700, color: '#fff', lineHeight: 1.45 }}>{heroPersonal}</p>}
+              <p style={{ margin: heroPersonal ? '3px 0 0' : '7px 0 0', fontSize: isMobile ? 12 : 13, color: 'rgba(255,255,255,0.9)', lineHeight: 1.6 }}>{heroSummary}</p>
+              <HeroSeasonTag date={heroDate(today)} season={heroSeason} isMobile={isMobile} />
               {/* The organisation's own welcome message, set in Branding. It
                   was collected there and displayed nowhere, so the field
                   looked like it worked and did not. Sits under the day
@@ -4018,19 +3606,13 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
               )}
             </div>
 
-            {/* On phones this is a 2-column grid with the register CTA spanning
-                the full width underneath, so nothing gets clipped and the most
-                important action is the widest tap target on the screen. */}
+            {/* Keep the primary register action full width on a phone. */}
             <div style={{
               display: isMobile ? 'grid' : 'flex',
               gridTemplateColumns: isMobile ? 'repeat(2, minmax(0, 1fr))' : undefined,
               width: isMobile ? '100%' : 'auto',
               gap: isMobile ? 8 : 9, flexWrap: 'wrap', flexShrink: 0,
             }}>
-              {/* Invite child / Invite volunteer removed. Both are occasional
-                  admin jobs that already live on their own screens, and sitting
-                  them beside the register competed with the one thing this
-                  header exists to get you to. */}
               {todaySessions.length === 0 && canEdit('planner') && <button onClick={() => go('planner', { autoOpenWizard: true })} style={{ ...heroGlassBtn, background: 'var(--surface)', color: 'var(--org-ink)', gridColumn: '1 / -1' }}>Plan a {terms.session} →</button>}
               {todaySessions.length > 0 && hasModule('registers') && (
                 <button onClick={() => go('registers')} style={{
@@ -4040,12 +3622,15 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
                   {todayHasLiveSession ? 'Open live register →' : "Open today's register →"}
                 </button>
               )}
+              {canViewPeople && <SignupQrButton org={org} style={{ ...heroGlassBtn, border: '1px solid rgba(255,255,255,0.32)', gridColumn: '1 / -1' }} />}
             </div>
           </div>
 
           {/* The ribbon earns its place when there are several things to fit
               into the day. With one, the session card below already says
               when, where and who, so the ribbon only repeated it. */}
+          <HeroFacts facts={heroFactList} onOpen={openHeroFact} isMobile={isMobile} />
+
           {strictlyTodaySessions.length > 1 && <div style={{ position: 'relative', zIndex: 2 }}>
             <DaySpine
               sessions={strictlyTodaySessions}
@@ -4058,7 +3643,7 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
             />
           </div>}
         </div>
-      </header>
+      </div>
 
       {/* Mobile only: jump chips for the sections below, sticking to the
           top of the scroll region once reached. Desktop keeps its side
@@ -4069,7 +3654,17 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
           first thing after the day summary, before anything that needs doing. */}
       <Reveal enabled={isMobile}>
       <div {...rise(1)} style={{ ...rise(1).style, padding: `${pad}px ${pad}px 0` }}>
-        <WeekStrip days={widgetWeek} terms={terms} isMobile={isMobile} onPick={date => go('calendar', { date })} />
+        <WeekStrip days={widgetWeek} terms={terms} isMobile={isMobile} onPick={setSnapshotDay} />
+        {snapshotDay && (
+          <DaySnapshot org={org} date={snapshotDay} today={today} sessions={sessions} terms={terms}
+            can={{ registers: hasModule('registers'), report: hasModule('planner'), people: hasModule('planner') || hasModule('registers') }}
+            canPlan={canEdit('planner')} peopleAccess={snapshotPeopleAccess}
+            onOpenRegister={s => openRegisterForSession(s.id)}
+            onReport={s => setReportSession(s)}
+            onPlan={date => go('planner', { autoOpenWizard: true, planDate: date })}
+            onCalendar={date => go('calendar', { date })}
+            onClose={() => setSnapshotDay(null)} />
+        )}
       </div>
       </Reveal>
 
@@ -4219,6 +3814,13 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
             const volunteerList = staffList.filter(p => p.type === 'volunteer')
             const visibleStaff = staffOnly.slice(0, 2)
             const extraStaff = staffOnly.length - visibleStaff.length
+            // Home's session cards say how the session stands and offer two
+            // things: the register and the Quick review. Staff, volunteers,
+            // the risk assessment, kiosk, paper entry and closing are all done
+            // on the session's own card on the Sessions page, one tap away.
+            const canQuickReview = hasModule('forms') && !!userProfile && ['admin', 'owner', 'staff'].includes(userProfile.role)
+            const canManage = moduleLevel('planner') !== 'none'
+            const manageInSessions = () => go('planner', { focusSessionId: s.id })
 
             return (
               <React.Fragment key={s.id}>
@@ -4238,9 +3840,8 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
                 {hasEnded && !isClosed && !expandedEndedIds.has(s.id) ? (
                   <OverrunRow session={s} stats={stats} staffCount={staffList.length} end={endDT}
                     onOpen={() => setOpenLiveSessionId(s.id)}
-                    onPaper={canEdit('registers') ? () => setOpenLiveSessionId(s.id, true) : undefined}
-                    onReview={canEdit('registers') && ['admin', 'owner', 'staff'].includes(userProfile?.role) ? () => setClosingSession(s) : undefined}
-                    onExpand={() => toggleEndedExpanded(s.id)} />
+                    onQuickReview={canQuickReview ? () => setQuickReviewFor(s) : undefined}
+                    onManage={canManage ? manageInSessions : undefined} />
                 ) : <motion.div
                   onClick={() => (isClosed ? openRegisterForSession(s.id) : setOpenLiveSessionId(s.id))}
                   className="ls-livecard"
@@ -4336,21 +3937,6 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
                       )}
                     </div>
 
-                    {!isClosed && (
-                      <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
-                        <button
-                          onClick={(e) => { e.stopPropagation(); setKioskRequestSessionId(s.id); setOpenLiveSessionId(s.id) }}
-                          title="Self sign-in kiosk (PIN to exit)"
-                          className="ls-tap"
-                          style={{
-                            display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 10.5, fontWeight: 800, color: 'rgba(255,255,255,0.7)',
-                            background: 'transparent', border: '1px dashed rgba(255,255,255,0.24)', borderRadius: 99, minHeight: 44, padding: '0 14px',
-                            cursor: 'pointer', whiteSpace: 'nowrap',
-                          }}>
-                          ⛶ Kiosk
-                        </button>
-                      </div>
-                    )}
 
                     <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px 10px', marginTop: 14, paddingTop: 14, borderTop: '1px solid rgba(255,255,255,0.08)' }}>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
@@ -4358,7 +3944,7 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
                         <span style={{ fontSize: 11, fontWeight: 700, color: 'rgba(255,255,255,0.72)', textTransform: 'uppercase', letterSpacing: 0.4 }}>{cardStatus === 'ended' ? 'Attended' : 'Signed in'}</span>
                       </div>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                        <span style={{ fontSize: 14, fontWeight: 900, color: '#fff' }}>{cardStatus === 'upcoming' ? stats.expected : stats.absent}</span>
+                        <span style={{ fontSize: 14, fontWeight: 900, color: '#fff' }}>{cardStatus === 'upcoming' ? attendeeTotal : stats.absent}</span>
                         <span style={{ fontSize: 11, fontWeight: 700, color: 'rgba(255,255,255,0.72)', textTransform: 'uppercase', letterSpacing: 0.4 }}>{cardStatus === 'upcoming' ? 'Expected' : 'Absent'}</span>
                       </div>
                       <div style={{ flex: 1 }} />
@@ -4374,93 +3960,45 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
                           )}
                         </div>
                       )}
-                      {/* The card's to-dos as chips beside Open register, each
-                          going to the page where that job is done: the risk
-                          assessment (or the session's Risk step when none is
-                          attached), the session's People step for staff, and
-                          the Volunteers page with this session's picker open. */}
+                      {/* What is set up for the session, as plain labels: to change
+                          any of it, Manage in Sessions opens the session's card. */}
+                      {!isClosed && <SessionRiskChip session={s} orgId={org?.id} readOnly />}
                       {!isClosed && (
-                        <SessionRiskChip session={s} orgId={org?.id} onNavigate={go} canPlan={canEdit('planner')} />
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 10.5, fontWeight: 800, borderRadius: 99, padding: '5px 10px', whiteSpace: 'nowrap', color: staffOnly.length > 0 ? '#7DD3FC' : 'rgba(255,255,255,0.6)', background: staffOnly.length > 0 ? 'rgba(14,165,233,0.12)' : 'transparent', border: staffOnly.length > 0 ? '1px solid rgba(56,189,248,0.3)' : '1px dashed rgba(255,255,255,0.24)' }}>
+                          {staffOnly.length > 0 ? `👥 ${staffOnly.length} staff` : 'No staff yet'}
+                        </span>
                       )}
-                      {!isClosed && canEdit('planner') && (
-                        <button
-                          className="ls-tap"
-                          onClick={(e) => { e.stopPropagation(); go('planner', { editSessionId: s.id, editStep: 'people' }) }}
-                          title="Choose staff for this session"
-                          style={{
-                            display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 10.5, fontWeight: 800, color: staffOnly.length > 0 ? '#7DD3FC' : 'rgba(255,255,255,0.65)',
-                            background: staffOnly.length > 0 ? 'rgba(14,165,233,0.12)' : 'transparent',
-                            border: staffOnly.length > 0 ? '1px solid rgba(56,189,248,0.3)' : '1px dashed rgba(255,255,255,0.24)', borderRadius: 99, padding: '5px 10px', cursor: 'pointer',
-                          }}>
-                          {staffOnly.length > 0 ? `👥 ${staffOnly.length} staff · Add` : '+ Add staff'}
-                        </button>
-                      )}
-                      {volunteerList.length > 0 ? (
-                        <button
-                          className="ls-tap"
-                          onClick={(e) => { e.stopPropagation(); addVolunteers(s) }}
-                          style={{
-                            display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 10.5, fontWeight: 800, color: '#FDA4AF',
-                            background: 'rgba(244,63,94,0.12)', border: '1px solid rgba(244,63,94,0.28)', borderRadius: 99, padding: '5px 10px', cursor: 'pointer',
-                          }}>
-                          ❤️ {volunteerList.length} volunteer{volunteerList.length > 1 ? 's' : ''}
-                        </button>
-                      ) : (
-                        <button
-                          className="ls-tap"
-                          onClick={(e) => { e.stopPropagation(); addVolunteers(s) }}
-                          style={{
-                            display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 10.5, fontWeight: 800, color: 'rgba(255,255,255,0.65)',
-                            background: 'transparent', border: '1px dashed rgba(255,255,255,0.24)', borderRadius: 99, padding: '5px 10px', cursor: 'pointer',
-                          }}>
-                          + Add volunteers
-                        </button>
+                      {!isClosed && (
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 10.5, fontWeight: 800, borderRadius: 99, padding: '5px 10px', whiteSpace: 'nowrap', color: volunteerList.length > 0 ? '#FDA4AF' : 'rgba(255,255,255,0.6)', background: volunteerList.length > 0 ? 'rgba(244,63,94,0.12)' : 'transparent', border: volunteerList.length > 0 ? '1px solid rgba(244,63,94,0.28)' : '1px dashed rgba(255,255,255,0.24)' }}>
+                          {volunteerList.length > 0 ? `❤️ ${volunteerList.length} volunteer${volunteerList.length > 1 ? 's' : ''}` : 'No volunteers'}
+                        </span>
                       )}
                       {/* A QR code for the end of the session: people answer
                           three taps on their phone and each reply counts on
                           this session's review in Forms -> Reviews. */}
-                      {hasModule('forms') && userProfile && ['admin', 'owner', 'staff'].includes(userProfile.role) && (
+                      {canQuickReview && (
                         <button
                           className="ls-tap"
                           onClick={(e) => { e.stopPropagation(); setQuickReviewFor(s) }}
                           title="Show a QR code for a short survey about this session"
                           style={{
-                            display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 10.5, fontWeight: 800, color: '#FDE68A',
-                            background: 'rgba(250,204,21,0.14)', border: '1px solid rgba(250,204,21,0.38)', borderRadius: 99, padding: '5px 10px', cursor: 'pointer',
+                            display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, fontWeight: 800, color: '#FDE68A', minHeight: 44,
+                            background: 'rgba(250,204,21,0.14)', border: '1px solid rgba(250,204,21,0.38)', borderRadius: 99, padding: '0 14px', cursor: 'pointer', fontFamily: 'inherit',
                           }}>
                           ⭐ Quick review
                         </button>
                       )}
-                      {hasEnded && !isClosed && userProfile && ['admin', 'owner', 'staff'].includes(userProfile.role) && (
+                      {canManage && (
                         <button
-                          onClick={(e) => { e.stopPropagation(); setClosingSession(s) }}
+                          className="ls-tap"
+                          onClick={(e) => { e.stopPropagation(); manageInSessions() }}
+                          aria-label={`Manage ${s.title} in Sessions`}
                           style={{
-                            display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11.5, fontWeight: 900, color: '#fff',
-                            background: 'rgba(248,113,113,0.22)', border: '1px solid rgba(248,113,113,0.5)', borderRadius: 99, padding: '6px 12px', cursor: 'pointer',
+                            display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, fontWeight: 800, color: 'rgba(255,255,255,0.85)', minHeight: 44,
+                            background: 'transparent', border: '1px solid rgba(255,255,255,0.24)', borderRadius: 99, padding: '0 14px', cursor: 'pointer', fontFamily: 'inherit',
                           }}>
-                          🔒 Close register
+                          Manage in Sessions <Icon name="→" />
                         </button>
-                      )}
-                      {/* While the session is running, reporting starts here.
-                          The session goes down with the report, so an injury or
-                          a concern raised from this card is filed against the
-                          session it happened in rather than depending on
-                          somebody remembering to attach it afterwards. The
-                          chips stop their own clicks: the whole card is a
-                          button that opens the register. */}
-                      {isLiveNow && (
-                        <ReportChips
-                          org={org}
-                          userProfile={userProfile}
-                          people={children}
-                          linkedSession={s}
-                          canRaiseConcern={canRaiseConcern}
-                          onRaiseConcern={raiseConcern}
-                          isMobile={isMobile}
-                          onOpenAccidentBook={hasModule('safeguarding') ? openAccidentBook : null}
-                          variant="onDark"
-                          compact
-                        />
                       )}
                       {/* The card's own action, drawn as one: the whole card opens the
                           register, but on a phone this was the smallest chip at the
@@ -4473,51 +4011,12 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
                   </div>
                 </motion.div>}
 
-                {openLiveSessionId === s.id && !isClosed && createPortal(
-                  <div style={{
-                    position: 'fixed', inset: 0, zIndex: 10100, display: 'flex', flexDirection: 'column',
-                    background: isMobile ? '#0B1023' : 'rgba(8,11,23,0.7)',
-                    alignItems: isMobile ? 'stretch' : 'center', justifyContent: isMobile ? 'flex-start' : 'center',
-                    padding: isMobile ? 0 : 24, boxSizing: 'border-box',
-                  }}>
-                    <div style={{
-                      position: 'relative',
-                      width: '100%', maxWidth: isMobile ? 'none' : 720, maxHeight: isMobile ? 'none' : '90vh',
-                      display: 'flex', flexDirection: 'column', overflow: 'hidden',
-                      borderRadius: isMobile ? 0 : 26,
-                      flex: isMobile ? 1 : undefined,
-                    }}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 8, padding: '14px 14px 0', background: '#0B1023' }}>
-                        <button onClick={() => setOpenLiveSessionId(null)} aria-label="Leave the register (it stays open)" style={{
-                          width: 44, height: 44, borderRadius: '50%', border: '1px solid rgba(255,255,255,0.2)',
-                          background: 'rgba(255,255,255,0.1)', color: '#fff', fontSize: 18, fontWeight: 700,
-                          display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer',
-                        }}><Icon name="✕" /></button>
-                      </div>
-                      <div style={{ flex: 1, overflowY: 'auto', padding: isMobile ? '10px 14px 24px' : '10px 20px 24px', background: '#0B1023' }}>
-                        {panel}
-                      </div>
-                      <ModalEdgeFade />
-                    </div>
-                  </div>,
-                  document.body
+                {openLiveSessionId === s.id && !isClosed && (
+                  <RegisterFrame org={org} isMobile={isMobile} onClose={() => setOpenLiveSessionId(null)}>
+                    {panel}
+                  </RegisterFrame>
                 )}
 
-                {addVolunteersSessionId === s.id && (
-                  <AddVolunteersToSessionModal
-                    session={s}
-                    orgId={org?.id}
-                    primary={primary}
-                    secondary={secondary}
-                    alreadyAssignedIds={(sessionStaffList[s.id] || []).filter(p => p.type === 'volunteer').map(p => p.id)}
-                    isMobile={isMobile}
-                    onClose={() => setAddVolunteersSessionId(null)}
-                    onDone={() => {
-                      setAddVolunteersSessionId(null)
-                      loadSessionStaff(todaySessionIdsKey ? todaySessionIdsKey.split(',') : [])
-                    }}
-                  />
-                )}
               </React.Fragment>
             )
           }
@@ -4607,11 +4106,14 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
         </div>
         </Reveal>
         {showReviewSection && <Reveal enabled={isMobile}><div id="home-review" {...rise(1)} style={{ ...rise(1).style, minWidth: 0, ...(isMobile ? { scrollMarginTop: 80 } : null), ...(isDesktop ? { gridColumn: 1, gridRow: 3 } : null) }}>
-          <PostSessionReviewCard items={reviewItems} terms={terms} animateRing={isMobile}
+          <PostSessionReviewCard items={reviewItems} live={reviewLive} terms={terms} animateRing={isMobile}
             audiences={hasModule('forms') ? REVIEW_AUDIENCES : []}
             org={org} userId={session?.user?.id}
             onAsk={(s, audience) => go('forms', { feedbackSessionId: s.id, feedbackAudience: audience })}
-            onReflect={canEdit('planner') ? s => openReflect(s) : null}
+            onReflect={canEdit('planner') ? (s, queueIds) => { setReflectQueue(queueIds || []); setReflectQueueTotal((queueIds || []).length); openReflect(s) } : null}
+            onSnooze={canEdit('planner') ? snoozeReview : null}
+            onUnsnooze={canEdit('planner') ? unsnoozeReview : null}
+            onCloseOut={canEdit('planner') ? closeOutReview : null}
             onReport={hasModule('planner') ? s => setReportSession(s) : null}
             onQuick={hasModule('forms') ? s => setQuickReviewFor(s) : null}
             onAll={hasModule('forms') ? () => go('forms', { section: 'reviews' }) : null}
@@ -4639,6 +4141,7 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
                   org={org} userProfile={userProfile} people={children} terms={terms} today={today} isMobile={isMobile}
                   todaySessions={todaySessions} sessionStaffList={sessionStaffList}
                   openRegisters={openRegisters} signedInBySession={signedInBySession} signedInStill={signedInStill}
+                  liveRegisters={liveRegisters} liveSignedIn={liveRegisters.reduce((n, s) => { const c = getLiveSessionStats(s); return n + c.signedIn + c.signedOut }, 0)}
                   oldestReflection={oldestReflection} reflectionsDue={reflectionsDue} reviewCount={reviewItems.length}
                   canCloseRegisters={canCloseRegisters} canAssignStaff={canEdit('planner')} canReflect={canEdit('planner')}
                   canRaiseConcern={canRaiseConcern} canLogInjury={['owner', 'admin', 'manager', 'staff'].includes(userProfile?.role)}
@@ -4697,6 +4200,13 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
         <Reveal enabled={isMobile} delay={0}><div {...rise(1)} style={{ ...rise(1).style, gridColumn: '1 / -1', minWidth: 0 }}>
           <ActivityShuffle key={JSON.stringify([orgId, session?.user?.id])} orgId={orgId} userId={session?.user?.id}
             today={today} canPlan={canEdit('planner')} />
+        </div></Reveal>
+        {/* Orbit's Play Corner fills the space under the shuffle: jokes,
+            would-you-rather, a 60-second challenge and compliments, dressed
+            for the season. Pure client-side play, so like the shuffle it is
+            always here and asks the database for nothing. */}
+        <Reveal enabled={isMobile} delay={60}><div {...rise(2)} style={{ ...rise(2).style, gridColumn: '1 / -1', minWidth: 0 }}>
+          <OrbitPlayCorner today={today} sessionsToday={strictlyTodaySessions.length} birthdaysThisWeek={widgetBirthdays.length} />
         </div></Reveal>
         {activeProject && <Reveal enabled={isMobile} delay={120}><div {...rise(3)} style={{ ...rise(3).style, gridColumn: '1 / -1', minWidth: 0 }}>
           {activeProject && (
@@ -4777,6 +4287,11 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
           <QuickReviewSheet org={org} session={quickReviewFor} userId={session?.user?.id} onClose={() => setQuickReviewFor(null)}
             onOpenReviews={() => go('forms', { section: 'reviews' })} />
         )}
+        {reflectSession && reflectQueueTotal > 1 && (
+          <div role="status" style={{ position: 'fixed', top: 'max(10px, env(safe-area-inset-top))', left: '50%', transform: 'translateX(-50%)', zIndex: 101, padding: '8px 14px', borderRadius: 99, background: 'var(--org-solid, var(--org-primary))', color: 'var(--org-on-solid, #fff)', fontSize: 12.5, fontWeight: 850, boxShadow: '0 10px 28px rgba(0,0,0,.28)' }}>
+            Catch-up · {reflectQueueTotal - reflectQueue.filter(id => id !== reflectSession.id).length} of {reflectQueueTotal}
+          </div>
+        )}
         {reflectSession && (
           <ReflectionModal session={reflectSession} org={org}
             existing={(reflections || []).find(r => r.session_id === reflectSession.id) || null}
@@ -4784,7 +4299,14 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
             existingActions={reflectActions}
             teamMembers={reflectTeam}
             onClose={() => setReflectSession(null)}
-            onSaved={(next) => { const done = reflectSession; setReflectSession(null); requestHubReload(); if (next?.report) setReportSession(done) }}
+            onSaved={(next) => {
+              const done = reflectSession; setReflectSession(null); requestHubReload();
+              if (next?.report) { setReflectQueue([]); setReportSession(done); return }
+              const rest = reflectQueue.filter(id => id !== done.id);
+              setReflectQueue(rest);
+              const nextSession = rest.map(id => sessions.find(x => x.id === id)).find(Boolean);
+              if (nextSession) openReflect(nextSession);
+            }}
           />
         )}
         {reportSession && <SessionReport org={org} sessionId={reportSession.id} onClose={() => setReportSession(null)}
@@ -4856,6 +4378,12 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
               </div>
               <button onClick={() => setShowReflectionsModal(false)} style={{ background: 'none', border: 'none', fontSize: 20, color: 'var(--text-faint)', cursor: 'pointer', lineHeight: 1, padding: 4 }}>×</button>
             </div>
+            {canMarkReflectionsDone(userProfile?.role) && completedWithoutReflection.length > 0 && (
+              <div style={{ padding: '12px 14px 0' }}>
+                <MarkReflectionsDone orgId={orgId} count={completedWithoutReflection.length} style={{ width: '100%' }}
+                  onDone={({ markedAt }) => setSessions(prev => withReflectionsMarked(prev, completedWithoutReflection.map(s => s.id), markedAt))} />
+              </div>
+            )}
             <div style={{ overflowY: 'auto', padding: 14, flex: 1 }}>
               {completedWithoutReflection.length === 0 ? (
                 <div style={{ textAlign: 'center', padding: '32px 16px', color: 'var(--text-faint)', fontSize: 13 }}>

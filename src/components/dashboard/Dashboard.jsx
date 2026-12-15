@@ -1,6 +1,6 @@
 // AUTH FLOW LOCK: sign out must clear Supabase session, local org slug, and return to landing.
 import Settings from '../settings/Settings'
-import { motion, AnimatePresence, useDragControls, useReducedMotion } from 'framer-motion'
+import { motion, AnimatePresence, useReducedMotion } from 'framer-motion'
 import Volunteers from '../volunteers/Volunteers'
 import ProfilePage from '../profile/ProfilePage'
 import Mentoring from '../mentoring/Mentoring'
@@ -12,7 +12,7 @@ import React, { useState, useEffect, lazy, Suspense } from 'react'
 import { pendingTour, clearTour } from '../tour/tourStorage'
 import { supabase } from '../../lib/supabase'
 import { redirectToSignIn } from '../../lib/authRedirect'
-import { makeModuleLevel, ACCESS_MODULES } from '../../lib/moduleAccess'
+import { makeModuleLevel, ACCESS_MODULES, planLabel } from '../../lib/moduleAccess'
 import { useModuleAccess } from '../../context/ModuleAccessContext'
 import Registers from '../registers/Registers'
 import RegisterSheet from '../registers/RegisterSheet'
@@ -26,9 +26,12 @@ import Templates from '../templates/Templates'
 import Office from '../office/Office'
 import OfficeOverview from '../office/OfficeOverview'
 import SafeguardingHub from '../safeguarding/SafeguardingHub'
+import WebsiteHub from '../website/WebsiteHub'
 import NewsletterStudio from '../messaging/NewsletterStudio'
 import Reports from '../reports/Reports'
 import Messaging from '../messaging/Messaging'
+import BroadcastStation from '../messaging/BroadcastStation'
+import MessagesLog from '../messaging/MessagesLog'
 import Forms from '../forms/Forms'
 import ChildrenDirectory from '../children/ChildrenDirectory'
 import ChildrenGate from '../children/ChildrenGate'
@@ -43,10 +46,15 @@ import TeamCentre from '../team/TeamCentre'
 import Payments from '../payments/Payments'
 import ResourceCentre from '../resources/ResourceCentre'
 import MobileBottomNav from './mobilenav/MobileBottomNav'
-import { ClipboardIcon } from './mobilenav/icons'
-import { focusRows, focusWords, registerTarget } from './mobilenav/launchFocus'
+import MoreSheet from './mobilenav/MoreSheet'
+import { registerTarget } from './mobilenav/launchFocus'
+import { classifySessions, badgeState } from './mobilenav/bottomBarModel'
+import InjuryForm from '../incidents/InjuryForm'
+import BroadcastSheet from '../sessions/broadcast/BroadcastSheet'
+import { canSendBroadcast } from '../../lib/sessionBroadcast'
+import { parseDeepLink, hasEntityParams, resolveDeepLinkTab, decideSessionOpen } from '../../lib/deepLink'
 import {
-  dockDestinations, moreSections, itemLabel, badgeCount, totalBadges,
+  dockDestinations, moreSections, itemLabel, totalBadges,
 } from './mobilenav/mobileNav'
 import QRShareSheet from '../shared/QRShareSheet'
 import CauseForConcernForm from '../safeguarding/CauseForConcernForm'
@@ -59,7 +67,7 @@ import {
 import {
   SidebarItem, SidebarSection, SidebarCollapsibleGroup, SidebarParentItem, CreateMenu, ProfileMenu,
 } from './sidebar/SidebarParts'
-import { makeHasModule, isTrialActive, isPlanEnded, trialDaysRemaining } from '../../lib/moduleAccess'
+import { makeHasModule, isTrialActive, isPlanEnded } from '../../lib/moduleAccess'
 import { useTrialClock } from '../../hooks/useTrialClock'
 import { useMobileBottomNav } from '../../hooks/useMobileBottomNav'
 import { TrialBanner, ReadOnlyBanner, PlanEndedWall } from '../billing/TrialStatus'
@@ -68,11 +76,15 @@ import LegalAcceptancePrompt from '../legal/LegalAcceptancePrompt'
 import useSupportAccess from '../support/useSupportAccess'
 import { pageLabel } from '../../lib/supportAccess'
 import SignedImg from '../shared/SignedImg'
-import Icon from '../../lib/icons'
 import { withAlpha } from '../../lib/withAlpha'
 import { todayInLondon } from '../../lib/today'
 import InstallAppPrompt, { StatusBarStrip } from '../shared/InstallAppPrompt'
 import { orgBrand } from '../shared/OrgPageHero'
+import AppHeader from '../header/AppHeader'
+import NotificationBell from '../header/NotificationBell'
+import { useHeaderSearchData } from '../header/useHeaderSearchData'
+import { appPages, pageInfo, pageFocus, nearbyPages, orderActions } from '../header/headerSearch'
+import { snapshotPhase } from '../hub/daySnapshotRules'
 
 // Shown wherever the org logo would go, whenever the org hasn't set one (or has removed one)
 const FALLBACK_LOGO_URL = 'https://ssahcqeqrxawmwtjpwvh.supabase.co/storage/v1/object/public/org-logos/email-assets/launchsession-fallback-badge.png'
@@ -83,10 +95,6 @@ const FALLBACK_LOGO_URL = 'https://ssahcqeqrxawmwtjpwvh.supabase.co/storage/v1/o
 // once rotated (667×375), so it would keep the bottom dock even though there's
 // now very little vertical room for it and plenty of horizontal room for a rail.
 // So: any short, wide (landscape) viewport gets the side nav regardless of width.
-// Per-row delay for the More sheet's reveal. Small enough that the whole
-// sheet has landed well inside 400ms even when every module is enabled --
-// a stagger you have to wait for is just latency wearing a costume.
-const MORE_STAGGER = 0.022
 
 // Fades and lifts the module area each time the tab changes, so moving around
 // the app on a phone reads as travel rather than a hard cut.
@@ -145,7 +153,6 @@ const ALL_MODULES = [
   { key: 'parent_portal',   label: 'Parents',          icon: '👨‍👧', group: 'delivery' },
   { key: 'mentoring',       label: 'Mentoring',        icon: '🤝', group: 'delivery' },
 ]
-
 
 const MODULE_TO_PACK = {
   registers: 'Delivery', volunteers: 'Delivery', messaging: 'Delivery',
@@ -261,233 +268,6 @@ function ComingSoonModule({ icon, label, desc }) {
 // back. One value, one system removes the conflict outright.
 const NavVisibleContext = React.createContext(true)
 
-function LiveClock() {
-  const [now, setNow] = useState(new Date())
-  useEffect(() => {
-    const t = setInterval(() => setNow(new Date()), 1000)
-    return () => clearInterval(t)
-  }, [])
-  return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '9px 14px', borderRadius: 14, background: 'rgba(255,255,255,0.5)', border: '1px solid rgba(255,255,255,0.6)', whiteSpace: 'nowrap' }}>
-      <span style={{ fontSize: 14 }}><Icon name="📅" /></span>
-      <span style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text2)' }}>{now.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}</span>
-      <span style={{ width: 1, height: 12, background: 'rgba(51,65,85,0.2)' }} />
-      <span style={{ fontSize: 12.5, fontWeight: 700, color: '#6D5DF6', fontVariantNumeric: 'tabular-nums', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' }}>
-        {now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
-      </span>
-    </div>
-  )
-}
-
-function HeaderIconButton({ icon, label, onClick, badge, primary, isMobile }) {
-  return (
-    <motion.button
-      onClick={onClick}
-      title={label}
-      whileHover={{ y: -3, scale: 1.05, boxShadow: `0 8px 20px -6px var(--org-a35)` }}
-      whileTap={{ scale: 0.94 }}
-      style={{ position: 'relative', width: isMobile ? 38 : 44, height: isMobile ? 38 : 44, borderRadius: isMobile ? 12 : 14, border: '1px solid rgba(255,255,255,0.6)', background: 'rgba(255,255,255,0.5)', cursor: 'pointer', fontSize: isMobile ? 15 : 17, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}
-    >
-      <motion.span whileHover={{ rotate: 5 }}>{icon}</motion.span>
-      {badge && (
-        <motion.span
-          animate={{ scale: [1, 1.25, 1] }}
-          transition={{ duration: 1.4, repeat: Infinity, repeatDelay: 3.6 }}
-          style={{ position: 'absolute', top: 6, right: 6, width: 8, height: 8, borderRadius: '50%', background: '#F16063', border: '1.5px solid #fff' }}
-        />
-      )}
-    </motion.button>
-  )
-}
-
-function timeAgo(dateStr) {
-  const diffMs = Date.now() - new Date(dateStr).getTime()
-  const mins = Math.floor(diffMs / 60000)
-  if (mins < 1) return 'just now'
-  if (mins < 60) return `${mins}m ago`
-  const hrs = Math.floor(mins / 60)
-  if (hrs < 24) return `${hrs}h ago`
-  const days = Math.floor(hrs / 24)
-  return `${days}d ago`
-}
-
-function FloatingHeader({ org, orgName, primary, tab, ALL_MODULES, userName, userProfile, onProfileClick, onNavigate, hasModule, unreadSubs = [] }) {
-  const isMobile = useIsMobile()
-  const terms = useTerms()
-  const [search, setSearch] = useState('')
-  const [searchFocused, setSearchFocused] = useState(false)
-  const [scrolled, setScrolled] = useState(false)
-  const [showNotifs, setShowNotifs] = useState(false)
-  const trialNow = useTrialClock(org)
-
-  useEffect(() => {
-    const el = document.getElementById('ls-main-scroll')
-    if (!el) return
-    const onScroll = (e) => setScrolled((e.target.scrollTop || 0) > 4)
-    el.addEventListener('scroll', onScroll, true) // capture phase — catches scroll on descendant pages too
-    return () => el.removeEventListener('scroll', onScroll, true)
-  }, [])
-
-  const moduleLabel = tab === 'children' ? terms.People : tab === 'team' ? 'Team & Staff' : tab === 'settings' ? 'Settings' : tab === 'branding' ? 'Branding' : tab === 'office' ? 'Office' : tab === 'today' ? 'Today' : (tab === 'projects' || tab === 'projects_list') ? 'Projects' : ALL_MODULES.find(m => m.key === tab)?.label
-    // Never the raw key: "projects_list" showed in the header as it was.
-    || (tab ? tab.charAt(0).toUpperCase() + tab.slice(1).replace(/_/g, ' ') : '')
-
-  // Was gated on plan === 'starter', a paid plan, so a trial never saw it.
-  const daysLeft = trialDaysRemaining(org, trialNow)
-  const isTrial = daysLeft !== null && daysLeft > 0
-
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: -18 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ type: 'spring', stiffness: 260, damping: 26 }}
-      style={{
-        margin: isMobile ? '10px 12px 0' : '16px 20px 0', borderRadius: isMobile ? 18 : 24, padding: isMobile ? '10px 14px' : '16px 24px',
-        background: 'linear-gradient(110deg, var(--org-soft), var(--surface, #fff) 60%, var(--org-secondary-soft))', borderTop: '3px solid var(--org-primary)', backdropFilter: 'blur(28px)', WebkitBackdropFilter: 'blur(28px)',
-        border: '1px solid var(--org-border)', borderTopWidth: 3,
-        boxShadow: scrolled ? '0 14px 46px rgba(15,23,42,0.14), inset 0 1px rgba(255,255,255,0.7)' : '0 10px 40px rgba(15,23,42,0.08), inset 0 1px rgba(255,255,255,0.7)',
-        display: 'flex', alignItems: 'center', gap: isMobile ? 10 : 20, justifyContent: 'space-between', flexShrink: 0, transition: 'box-shadow 0.25s ease', position: 'relative', zIndex: 50,
-      }}
-    >
-      {/* LEFT — org card */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flexShrink: 0 }}>
-        <motion.div animate={{ y: [0, -3, 0] }} transition={{ duration: 3.2, repeat: Infinity, ease: 'easeInOut' }} style={{ flexShrink: 0 }}>
-          <img src={org?.logo_url || FALLBACK_LOGO_URL} alt={orgName} style={{ width: isMobile ? 34 : 40, height: isMobile ? 34 : 40, borderRadius: 12, objectFit: 'contain', background: 'var(--logo-backdrop)', padding: 3, border: `1.5px solid var(--org-a20)` }} />
-        </motion.div>
-        <div style={{ minWidth: 0, display: isMobile ? 'none' : 'block' }} className="ls-header-org-text">
-          <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--text)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 180 }}>{orgName}</div>
-          {isTrial ? (
-            <motion.div whileHover={{ scale: 1.05 }} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, marginTop: 2, background: 'var(--org-a10)', borderRadius: 99, padding: '1.5px 8px', border: `1px solid var(--org-a10)` }}>
-              <span style={{ fontSize: 10 }}><Icon name="🚀" /></span>
-              <span style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--org-ink)' }}>Trial · {daysLeft}d left</span>
-            </motion.div>
-          ) : (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: 2 }}>
-              <span style={{ width: 5, height: 5, borderRadius: '50%', background: '#22C55E' }} />
-              <span style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--org-ink)', maxWidth: 170, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{org?.slogan || 'Your organisation workspace'}</span>
-            </div>
-          )}
-        </div>
-        <div style={{ width: 1, height: 26, background: 'rgba(15,23,42,0.08)', flexShrink: 0 }} className="ls-header-divider" />
-        <div style={{ minWidth: 0 }}>
-          <div style={{ fontSize: 13.5, fontWeight: 800, color: 'var(--text)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{moduleLabel}</div>
-        </div>
-      </div>
-
-      {/* CENTRE — search (desktop/tablet only; on mobile there's no room and Home has its own quick actions) */}
-      {!isMobile && (
-      <div style={{ flex: 1, display: 'flex', justifyContent: 'center', minWidth: 0 }} className="ls-header-search">
-        <motion.div
-          animate={{ width: searchFocused ? 500 : 440 }}
-          transition={{ type: 'spring', stiffness: 300, damping: 28 }}
-          style={{ position: 'relative', maxWidth: '100%' }}
-        >
-          <span style={{ position: 'absolute', left: 16, top: '50%', transform: 'translateY(-50%)', fontSize: 14, color: 'var(--text-faint)' }}><Icon name="🔍" /></span>
-          <input
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-            onFocus={() => setSearchFocused(true)}
-            onBlur={() => setSearchFocused(false)}
-            placeholder="Search children, sessions, volunteers..."
-            style={{
-              width: '100%', padding: '10px 40px', borderRadius: 18, border: '1px solid rgba(255,255,255,0.6)',
-              background: 'rgba(255,255,255,0.55)', fontSize: 13.5, color: 'var(--text)', outline: 'none', boxSizing: 'border-box',
-              boxShadow: searchFocused ? `0 0 0 3px var(--org-a10)` : 'none', transition: 'box-shadow 0.2s',
-            }}
-          />
-          <AnimatePresence>
-            {search ? (
-              <motion.button key="clear" initial={{ opacity: 0, scale: 0.7 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.7 }}
-                onClick={() => setSearch('')}
-                style={{ position: 'absolute', right: 14, top: '50%', transform: 'translateY(-50%)', border: 'none', background: 'var(--surface-hover)', borderRadius: '50%', width: 20, height: 20, cursor: 'pointer', fontSize: 11, color: 'var(--text3)' }}>×</motion.button>
-            ) : (
-              <motion.span key="kbd" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-                style={{ position: 'absolute', right: 14, top: '50%', transform: 'translateY(-50%)', fontSize: 10.5, fontWeight: 700, color: 'var(--text-faint)', background: 'rgba(148,163,184,0.14)', borderRadius: 6, padding: '2px 6px' }}>⌘K</motion.span>
-            )}
-          </AnimatePresence>
-        </motion.div>
-      </div>
-      )}
-
-      {/* RIGHT — quick actions + clock + profile */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
-        <div style={{ display: 'flex', gap: 8 }} className="ls-header-actions">
-          <div style={{ position: 'relative' }}>
-            <HeaderIconButton icon="🔔" label="Notifications" primary={primary} badge={unreadSubs.length > 0} onClick={() => setShowNotifs(v => !v)} isMobile={isMobile} />
-            <AnimatePresence>
-              {showNotifs && (
-                <motion.div initial={{ opacity: 0, y: -8, scale: 0.96 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -8, scale: 0.96 }}
-                  style={{ position: 'absolute', top: 52, right: 0, width: 280, maxWidth: 'calc(100vw - 24px)', boxSizing: 'border-box', background: 'var(--surface)', borderRadius: 16, boxShadow: '0 20px 50px rgba(15,23,42,0.18)', border: '1px solid rgba(0,0,0,0.06)', padding: 16, zIndex: 60, maxHeight: 360, overflowY: 'auto' }}>
-                  <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text)', marginBottom: unreadSubs.length ? 10 : 4 }}>Notifications</div>
-                  {unreadSubs.length === 0 ? (
-                    <div style={{ fontSize: 12, color: 'var(--text-faint)' }}>You're all caught up 🎉</div>
-                  ) : (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                      {unreadSubs.map(sub => (
-                        <button key={sub.id} onClick={() => { setShowNotifs(false); onNavigate('forms') }}
-                          style={{ display: 'flex', alignItems: 'flex-start', gap: 8, padding: '8px 10px', borderRadius: 10, border: 'none', background: 'var(--surface2)', textAlign: 'left', cursor: 'pointer' }}
-                          onMouseEnter={e => e.currentTarget.style.background = 'var(--border-soft)'}
-                          onMouseLeave={e => e.currentTarget.style.background = 'var(--surface2)'}>
-                          <span style={{ fontSize: 14, flexShrink: 0 }}><Icon name="📬" /></span>
-                          <div style={{ minWidth: 0 }}>
-                            <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                              New submission — {sub.org_forms?.name || 'Form'}
-                            </div>
-                            <div style={{ fontSize: 10.5, color: 'var(--text-faint)', marginTop: 1 }}>{timeAgo(sub.created_at)}</div>
-                          </div>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
-          <HeaderIconButton icon="💬" label="Messages" primary={primary} onClick={() => onNavigate(hasModule('messaging') ? 'messaging' : 'messaging')} isMobile={isMobile} />
-          {!isMobile && (
-            <>
-              <HeaderIconButton icon="➕" label="Quick Add" primary={primary} onClick={() => onNavigate('planner')} />
-              <HeaderIconButton icon="❓" label="Help" primary={primary} onClick={() => onNavigate('help')} />
-            </>
-          )}
-        </div>
-
-        <div className="ls-header-clock"><LiveClock /></div>
-
-        <motion.button
-          onClick={onProfileClick}
-          aria-label="Your profile, settings and sign out"
-          whileHover={{ y: -2, backgroundColor: 'rgba(255,255,255,0.75)' }}
-          whileTap={{ scale: 0.97 }}
-          style={{ display: 'flex', alignItems: 'center', gap: 8, padding: isMobile ? '4px' : '6px 12px 6px 6px', borderRadius: 16, border: '1px solid rgba(255,255,255,0.6)', background: 'rgba(255,255,255,0.5)', cursor: 'pointer', flexShrink: 0 }}
-        >
-          <div style={{ position: 'relative', flexShrink: 0 }}>
-            <div style={{ width: isMobile ? 30 : 32, height: isMobile ? 30 : 32, borderRadius: '50%', background: `linear-gradient(135deg, var(--org-hero-start), var(--org-hero-end))`, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 800, color: '#fff', overflow: 'hidden' }}>
-              {userProfile?.photo_url ? <SignedImg bucket="staff-photos" src={userProfile.photo_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : (userName[0]?.toUpperCase() || '?')}
-            </div>
-            <motion.div animate={{ opacity: [1, 0.4, 1] }} transition={{ duration: 2, repeat: Infinity }}
-              style={{ position: 'absolute', bottom: -1, right: -1, width: 9, height: 9, borderRadius: '50%', background: '#22C55E', border: '2px solid #fff' }} />
-          </div>
-          <div className="ls-header-profile-text" style={{ textAlign: 'left', minWidth: 0 }}>
-            <div style={{ fontSize: 12.5, fontWeight: 800, color: 'var(--text)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 110 }}>{userName}</div>
-            <div style={{ fontSize: 10, color: 'var(--text-faint)', fontWeight: 600, textTransform: 'capitalize' }}>{userProfile?.role || 'Member'}</div>
-          </div>
-          {!isMobile && <span style={{ fontSize: 11, color: 'var(--text-faint)' }}>▾</span>}
-        </motion.button>
-      </div>
-
-      <style>{`
-        @media (min-width: 1201px) { .ls-header-org-text { display: block !important; } }
-        @media (max-width: 1200px) { .ls-header-org-text { display: none !important; } }
-        @media (max-width: 767px) {
-          .ls-header-org-text, .ls-header-divider, .ls-header-clock, .ls-header-profile-text { display: none !important; }
-          .ls-header-actions { gap: 6px !important; }
-        }
-      `}</style>
-    </motion.div>
-  )
-}
-
 // Create actions reuse the existing flows rather than duplicating any form --
 // each entry is the payload the destination already understands.
 const CREATE_PAYLOADS = {
@@ -514,30 +294,6 @@ const HelpCentre = lazy(() => import('../help/HelpCentre'))
 
 // Launch's "Happening today" rows: green while live, amber once it has ended
 // with the register still open, blue when it is about to start.
-const FOCUS_COLOURS = { live: '#22C55E', finish: '#F59E0B', soon: '#60A5FA' }
-
-// One line under each area in the phone's More sheet, so a tile says what is
-// behind it. Icons and one-word names were all a newcomer had to go on.
-const MORE_HINTS = {
-  today: () => 'What is on and what needs you',
-  calendar: () => 'Everything, by day',
-  planner: t => `Plan and review ${t.sessions}`,
-  projects: () => 'Holiday clubs and runs of days',
-  registers: () => 'Who is here, live',
-  children: () => 'Profiles, contacts and consents',
-  team: () => 'Staff accounts and access',
-  volunteers: () => 'Rota, cover and training',
-  office: () => 'Forms, newsletters, HR, payments',
-  safeguarding: () => 'Concerns and cases',
-  risk_assessments: () => 'Assessments and reviews',
-  medical_alerts: () => 'Allergies and conditions',
-  reports: () => 'Reports for funders and the team',
-  impact_outcomes: () => 'Outcomes you record',
-  messaging: () => 'Messages to families and staff',
-  settings: () => 'Your workspace',
-  branding: () => 'Logo, colours and font',
-  help: () => 'Guides and how to reach us',
-}
 
 export default function Dashboard({ session, org }) {
   const [tab, setTab] = useState(() => {
@@ -621,6 +377,7 @@ export default function Dashboard({ session, org }) {
   // session whose panel to open, or the "copy an earlier plan" picker.
   const [planPreset, setPlanPreset] = useState(null)
   const [viewSessionId, setViewSessionId] = useState(null)
+  const [focusSessionId, setFocusSessionId] = useState(null)
   const [openDuplicate, setOpenDuplicate] = useState(false)
   // A ready-made report to open on arrival, e.g. Impact & Outcomes' link to the impact report.
   const [openReportKey, setOpenReportKey] = useState(null)
@@ -628,6 +385,9 @@ export default function Dashboard({ session, org }) {
   const [helpFrom, setHelpFrom] = useState(null)
   const [helpKey, setHelpKey] = useState(0)
   const [calendarDate, setCalendarDate] = useState(null)
+  // The same, sent while the Calendar is already open (the header's search
+  // picks a session there): a new object each time, so it moves every time.
+  const [calendarJump, setCalendarJump] = useState(null)
   const [openProjectId, setOpenProjectId] = useState(null)
   const [autoOpenAddChild, setAutoOpenAddChild] = useState(false)
   const [openRegRequestsTab, setOpenRegRequestsTab] = useState(false)
@@ -637,6 +397,12 @@ export default function Dashboard({ session, org }) {
   const [showReportIncident, setShowReportIncident] = React.useState(false);
   const [navBadges, setNavBadges] = React.useState({ registers: 0, mentoring: 0, volunteers: 0 })
   const [todaySessions, setTodaySessions] = React.useState(null) // null until first read
+  const [nextBarSession, setNextBarSession] = React.useState(null)
+  // Home's Attention count, reported up by Hub from the same list its
+  // Attention pill badges, so the bar's Home badge cannot disagree with it.
+  const [homeAttention, setHomeAttention] = React.useState(0)
+  const [injurySession, setInjurySession] = React.useState(undefined) // undefined closed; null = general
+  const [broadcastSession, setBroadcastSession] = React.useState(null)
   const isMobileBottomNav = useMobileBottomNav()
   const { isTablet } = useBreakpoint()
   const [tabletNavOpen, setTabletNavOpen] = React.useState(false)
@@ -673,7 +439,9 @@ export default function Dashboard({ session, org }) {
   //
   // 'team' used to alias to 'hr'. It is a screen of its own again -- account
   // approvals, roles and module access -- so the alias is gone.
-  const TAB_ALIASES = { case_management: 'safeguarding' }
+  // 'sessions' was the planner's name in older notification urls; stored
+  // bell rows still carry it, so it aliases rather than landing blank.
+  const TAB_ALIASES = { case_management: 'safeguarding', sessions: 'planner' }
 
   // Which module governs each tab, for the per-member access layer. Tabs
   // absent from this map are ungoverned (Home, Today, Settings, Branding,
@@ -682,7 +450,7 @@ export default function Dashboard({ session, org }) {
   const TAB_ACCESS_MODULE = {
     children: 'people', planner: 'planner', projects: 'planner', projects_list: 'planner',
     calendar: 'calendar', registers: 'registers', volunteers: 'volunteers',
-    messaging: 'messaging', newsletter: 'messaging', safeguarding: 'safeguarding',
+    messaging: 'messaging', broadcast_station: 'messaging', messages_log: 'messaging', newsletter: 'messaging', safeguarding: 'safeguarding',
     forms: 'forms', risk_assessments: 'risk_assessments',
     medical_alerts: 'medical_alerts', reports: 'reports', impact_outcomes: 'impact_outcomes',
     fundraising: 'fundraising', payments: 'payments', resource_booking: 'resource_booking',
@@ -749,9 +517,11 @@ export default function Dashboard({ session, org }) {
     setVolunteerSessionTarget(t === 'volunteers' && payload?.addToSessionId ? { sessionId: payload.addToSessionId, token: Date.now() } : null)
     setPlanPreset(t === 'planner' && (payload?.planDate || payload?.planType) ? { date: payload.planDate || null, type: payload.planType || null } : null)
     setViewSessionId(t === 'planner' && payload?.viewSessionId ? payload.viewSessionId : null)
+    setFocusSessionId(t === 'planner' && payload?.focusSessionId ? payload.focusSessionId : null)
     setOpenDuplicate(t === 'planner' && !!payload?.openDuplicate)
     setOpenReportKey(t === 'reports' && payload?.openReport ? payload.openReport : null)
     setCalendarDate(t === 'calendar' && payload?.date ? payload.date : null)
+    setCalendarJump(t === 'calendar' && payload?.date ? { date: payload.date, token: Date.now() } : null)
     setOpenProjectId(t === 'projects' && payload?.projectId ? payload.projectId : null)
     setAutoOpenAddChild(t === 'registers' && !!payload?.autoOpenAdd)
     setOpenRegRequestsTab(t === 'children' && !!payload?.openRegistrationRequests)
@@ -761,17 +531,116 @@ export default function Dashboard({ session, org }) {
     if (isTablet && !keepNavOpen) setTabletNavOpen(false)
   }
 
+  // ── Deep links ──────────────────────────────────────────────────────────
+  // One applier for every way a notification can be opened: a push tap
+  // (service-worker message below), a cold start on a notification url
+  // (mount effect), and a bell click. Before this, the service worker
+  // posted PUSH_NOTIFICATION_CLICK to nobody and relied on navigate(), and
+  // ?session= was never read — taps landed on the tab, not the record.
+  const writeDeepLinkParams = (link, tabKey) => {
+    try {
+      const params = new URLSearchParams(window.location.search)
+      if (tabKey) params.set('tab', tabKey)
+      // Entity params describe exactly where this link lands; stale ones
+      // from an earlier link would reopen the wrong record on refresh.
+      const setOrDelete = (key, value) => { if (value) params.set(key, value); else params.delete(key) }
+      setOrDelete('session', link.sessionId)
+      setOrDelete('register', link.registerId)
+      setOrDelete('thread', link.threadId)
+      setOrDelete('sub', link.sub)
+      setOrDelete('section', link.section)
+      window.history.replaceState(null, '', `${window.location.pathname}?${params.toString()}`)
+    } catch (e) { /* best-effort, as persistTab */ }
+  }
+
+  // Org-scoped on purpose: a foreign org's session id (or a deleted one)
+  // finds nothing here and the link degrades to the tab — never another
+  // organisation's register.
+  const fetchOrgSession = async (id) => {
+    if (!org?.id || !id) return null
+    try {
+      const { data } = await supabase.from('sessions').select('id, closed_at, status')
+        .eq('id', id).eq('org_id', org.id).maybeSingle()
+      return data || null
+    } catch (e) { return null }
+  }
+
+  const applyDeepLink = async (urlString) => {
+    const link = parseDeepLink(urlString)
+    const resolved = resolveDeepLinkTab(link)
+    const tabKey = resolved ? (TAB_ALIASES[resolved] || resolved) : null
+    if (!tabKey && !hasEntityParams(link)) return
+    writeDeepLinkParams(link, tabKey)
+
+    if (link.registerId) {
+      const row = await fetchOrgSession(link.registerId)
+      handleSetTab('registers')
+      if (row) openPastRegister(link.registerId, backLabelFor('registers'))
+      return
+    }
+    if (link.sessionId) {
+      const row = await fetchOrgSession(link.sessionId)
+      if (!row) { handleSetTab(tabKey || 'registers'); return }
+      if (tabKey === 'planner') { handleSetTab('planner', { viewSessionId: link.sessionId }); return }
+      if (tabKey === 'volunteers') { handleSetTab('volunteers', { addToSessionId: link.sessionId }); return }
+      handleSetTab('registers')
+      if (decideSessionOpen(row) === 'past') openPastRegister(link.sessionId, backLabelFor('registers'))
+      else if (hasModule('registers') && moduleLevel('registers') === 'edit') setRegisterSheetId(link.sessionId)
+      return
+    }
+    if (link.sub === 'requests') { handleSetTab('children', { openRegistrationRequests: true }); return }
+    if (link.threadId) { handleSetTab('messaging', { initialThreadId: link.threadId }); return }
+    if (tabKey === 'safeguarding' && link.sub) { handleSetTab('safeguarding', { subTab: link.sub }); return }
+    if (link.section && tabKey) { handleSetTab(tabKey, { section: link.section }); return }
+    if (tabKey) handleSetTab(tabKey)
+  }
+
+  // The service-worker listener is registered once; the ref keeps it
+  // calling the current render's applier (current tab, org, permissions).
+  const applyDeepLinkRef = React.useRef(null)
+  applyDeepLinkRef.current = applyDeepLink
+
+  React.useEffect(() => {
+    if (!('serviceWorker' in navigator)) return undefined
+    const onMessage = (event) => {
+      if (event.data?.type === 'PUSH_NOTIFICATION_CLICK' && event.data.url) {
+        applyDeepLinkRef.current?.(event.data.url)
+      }
+    }
+    navigator.serviceWorker.addEventListener('message', onMessage)
+    return () => navigator.serviceWorker.removeEventListener('message', onMessage)
+  }, [])
+
+  // Cold start on a notification url (the service worker's openWindow, or a
+  // shared link): the tab and register= params are restored by the state
+  // initialisers above; the record-level params are applied here, once the
+  // org is known so the session fetch can be org-scoped.
+  const deepLinkAppliedRef = React.useRef(false)
+  React.useEffect(() => {
+    if (deepLinkAppliedRef.current || !org?.id) return
+    const link = parseDeepLink(window.location.href)
+    if (hasEntityParams(link)) {
+      deepLinkAppliedRef.current = true
+      applyDeepLinkRef.current?.(window.location.href)
+    }
+  }, [org?.id])
+
   // Radial dial: press-and-slide-to-select gesture. Started from the FAB's onPointerDown;
   // tracked here via window listeners so the finger can move anywhere on screen while held.
   React.useEffect(() => {
     if (!org?.id) return
     const load = async () => {
       const todayStr = todayInLondon()
-      const [{ data: sess }, { count: mentoringCount }, { data: asks }] = await Promise.all([
-        // Enough of each row to tell live from ended (see launchFocus.js).
-        supabase.from('sessions').select('id, title, session_date, end_date, start_time, end_time, status, cancelled_at, closed_at, session_type').eq('org_id', org.id).eq('session_date', todayStr),
+      const [{ data: sess }, { count: mentoringCount }, { data: asks }, { data: ahead }] = await Promise.all([
+        // Enough of each row for the bottom bar to name the moment: live,
+        // just ended or quiet, at which venue, and whether you are on it
+        // (see mobilenav/bottomBarModel.js).
+        supabase.from('sessions').select('id, title, session_date, end_date, start_time, end_time, status, cancelled_at, closed_at, session_type, location, venue_id, lead_staff_id, opened_at, register_opened_at, max_capacity').eq('org_id', org.id).eq('session_date', todayStr),
         supabase.from('mentoring_referrals').select('id', { count: 'exact', head: true }).eq('org_id', org.id).eq('status', 'awaiting_match'),
         supabase.from('session_volunteer_requests').select('session_id').eq('org_id', org.id).eq('status', 'requested'),
+        supabase.from('sessions').select('id, title, session_date, start_time, end_time, location, status, cancelled_at')
+          .eq('org_id', org.id).gte('session_date', todayStr).is('cancelled_at', null)
+          .order('session_date').order('start_time').limit(10),
       ])
       // Volunteers waiting for a yes or no, on sessions still to come: an
       // unanswered ask for a past session would light the badge for ever.
@@ -782,14 +651,57 @@ export default function Dashboard({ session, org }) {
         const live = new Set((ahead || []).map(s => s.id))
         volunteerAsks = asks.filter(a => live.has(a.session_id)).length
       }
-      let registerCount = 0
-      if (sess && sess.length > 0) {
-        const { count } = await supabase.from('attendance').select('id', { count: 'exact', head: true })
-          .in('session_id', sess.map(s => s.id)).eq('status', 'expected')
-        registerCount = count || 0
+      // Enrich today's sessions for the bar: register counts, venue name,
+      // whether you are staffed on it, and the last register you opened
+      // on this device (the picker's marked default).
+      let enriched = sess || []
+      if (enriched.length > 0) {
+        const ids = enriched.map(s => s.id)
+        const venueIds = [...new Set(enriched.map(s => s.venue_id).filter(Boolean))]
+        const [{ data: att }, { data: venueRows }, { data: myStaff }] = await Promise.all([
+          supabase.from('attendance').select('session_id, status').in('session_id', ids),
+          venueIds.length
+            ? supabase.from('venues').select('id, name').eq('org_id', org.id).in('id', venueIds)
+            : Promise.resolve({ data: [] }),
+          session?.user?.id
+            ? supabase.from('session_staff').select('session_id').eq('org_id', org.id).eq('user_id', session.user.id).in('session_id', ids)
+            : Promise.resolve({ data: [] }),
+        ])
+        const counts = {}
+        for (const a of att || []) {
+          const c = counts[a.session_id] || (counts[a.session_id] = { signedIn: 0, attended: 0, expected: 0, marked: 0, total: 0 })
+          c.total += 1
+          if (a.status === 'signed_in') { c.signedIn += 1; c.attended += 1; c.marked += 1 }
+          else if (a.status === 'signed_out') { c.attended += 1; c.marked += 1 }
+          else if (a.status === 'absent') { c.marked += 1 }
+          else c.expected += 1
+        }
+        const venueNames = Object.fromEntries((venueRows || []).map(v => [v.id, v.name]))
+        const mine = new Set((myStaff || []).map(r => r.session_id))
+        let lastOpenedId = null
+        try { lastOpenedId = localStorage.getItem('ls_last_register_session') } catch (e) { /* private mode */ }
+        enriched = enriched.map(s => {
+          const c = counts[s.id] || { signedIn: 0, attended: 0, expected: 0, marked: 0, total: 0 }
+          return {
+            ...s, ...c,
+            venueName: venueNames[s.venue_id] || s.location || null,
+            mine: mine.has(s.id) || s.lead_staff_id === session?.user?.id,
+            lastOpened: s.id === lastOpenedId,
+            registerTaken: !!(s.opened_at || s.register_opened_at || c.marked > 0),
+          }
+        })
       }
-      setNavBadges({ registers: registerCount, mentoring: mentoringCount || 0, volunteers: volunteerAsks })
-      setTodaySessions(sess || [])
+      // The bar's Registers badge is a job count now — registers not taken
+      // plus people still signed in after the end — not "expected today",
+      // which lit up all day and meant nothing by the evening.
+      const classified = classifySessions(enriched)
+      const stillIn = classified.finish.reduce((n, s) => n + (s.signedIn || 0), 0)
+      const registerJobs = classified.live.filter(s => !s.registerTaken).length + stillIn
+      setNavBadges({ registers: registerJobs, mentoring: mentoringCount || 0, volunteers: volunteerAsks })
+      setTodaySessions(enriched)
+      const now = new Date()
+      setNextBarSession((ahead || []).find(s => s.status !== 'draft'
+        && new Date(`${s.session_date}T${(s.start_time || '00:00:00')}`) > now) || null)
     }
     load()
     // A hidden tab has nobody looking at it; catch up when it is shown again.
@@ -797,14 +709,26 @@ export default function Dashboard({ session, org }) {
     const interval = setInterval(tick, 30000)
     document.addEventListener('visibilitychange', tick)
     return () => { clearInterval(interval); document.removeEventListener('visibilitychange', tick) }
-  }, [org?.id])
+  }, [org?.id, session?.user?.id])
 
   const plan    = org?.plan || 'trial'
   const terms   = useTerms()
   const refreshOrgCtx = useOrg()?.refreshOrg
   // Module access is resolved centrally (see lib/moduleAccess) so the sidebar,
   // Hub and Calendar can't disagree, and so an active trial grants everything.
-  const hasModule = makeHasModule(org)
+  // The Website add-on is switched on per organisation by LaunchSession, not
+  // bought as a module, so it is read from my_website_state() and answered
+  // here alongside the modules.
+  const [websiteState, setWebsiteState] = useState(null)
+  useEffect(() => {
+    if (!org?.id) return
+    let live = true
+    supabase.rpc('my_website_state').then(({ data }) => { if (live) setWebsiteState(data || {}) })
+    return () => { live = false }
+  }, [org?.id])
+  const websiteOn = !!websiteState?.enabled
+  const baseHasModule = makeHasModule(org)
+  const hasModule = key => (key === 'website' ? websiteOn : baseHasModule(key))
   // Sidebar entries the organisation has switched off in Settings > Display.
   const hiddenItems = React.useMemo(() => org?.hidden_nav_items || [], [org?.hidden_nav_items])
   const { levels: accessLevels } = useModuleAccess()
@@ -871,7 +795,7 @@ export default function Dashboard({ session, org }) {
     if (!session?.user?.id) return
     supabase
       .from('user_profiles')
-      .select('full_name, role, photo_url')
+      .select('id, full_name, role, photo_url, more_pins')
       .eq('id', session.user.id)
       .single()
       .then(({ data }) => { if (data) setUserProfile(data) })
@@ -879,7 +803,7 @@ export default function Dashboard({ session, org }) {
 
   const refreshUserProfile = () => {
     if (!session?.user?.id) return
-    supabase.from('user_profiles').select('full_name, role, photo_url').eq('id', session.user.id).single()
+    supabase.from('user_profiles').select('id, full_name, role, photo_url, more_pins').eq('id', session.user.id).single()
       .then(({ data }) => { if (data) setUserProfile(data) })
   }
 
@@ -899,7 +823,7 @@ export default function Dashboard({ session, org }) {
   const visibleOfficeTabs = React.useMemo(
     () => visibleItems(OFFICE_TABS, { hasModule, isAdmin, isManager, moduleLevel, hiddenItems }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [org?.id, org?.modules, isAdmin, accessLevels, hiddenItems]
+    [org?.id, org?.modules, websiteOn, isAdmin, accessLevels, hiddenItems]
   )
   const officeTabKeys = React.useMemo(() => OFFICE_TABS.map(t => t.tab), [])
 
@@ -910,7 +834,7 @@ export default function Dashboard({ session, org }) {
     () => dockDestinations({ hasModule, isAdmin, isManager, moduleLevel, hiddenItems })
       .map(d => ({ ...d, label: itemLabel(d, terms) })),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [org?.id, org?.modules, isAdmin, terms, accessLevels, hiddenItems]
+    [org?.id, org?.modules, websiteOn, isAdmin, terms, accessLevels, hiddenItems]
   )
 
   const mobileMoreSections = React.useMemo(
@@ -919,14 +843,9 @@ export default function Dashboard({ session, org }) {
       { exclude: mobileDock.map(d => d.tab), officeTabCount: visibleOfficeTabs.length },
     ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [org?.id, org?.modules, isAdmin, accessLevels, hiddenItems, mobileDock, visibleOfficeTabs]
+    [org?.id, org?.modules, websiteOn, isAdmin, accessLevels, hiddenItems, mobileDock, visibleOfficeTabs]
   )
 
-  // The More sheet now lists every area rather than a fixed eight, so it can be
-  // taller than the screen and has to scroll. Drag-to-dismiss is therefore
-  // started from the grab handle only (dragListener={false}); left on the whole
-  // sheet it would swallow every vertical swipe and the list could not scroll.
-  const moreDragControls = useDragControls()
   const prefersReducedMotion = useReducedMotion()
 
   const createHiddenTabs = React.useMemo(() => {
@@ -945,13 +864,13 @@ export default function Dashboard({ session, org }) {
     () => visibleItems(CREATE_ACTIONS, { hasModule, isAdmin, isManager, moduleLevel, hiddenItems: createHiddenTabs })
       .map(a => ({ ...a, label: a.label || `${a.labelPrefix || ''}${terms[a.termKey] || ''}`.trim() })),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [org?.id, org?.modules, isAdmin, terms, accessLevels, createHiddenTabs]
+    [org?.id, org?.modules, websiteOn, isAdmin, terms, accessLevels, createHiddenTabs]
   )
 
   const helpAccess = React.useMemo(
     () => ({ hasModule, isAdmin, isManager, moduleLevel, hiddenItems }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [org, isAdmin, isManager, accessLevels, hiddenItems]
+    [org, websiteOn, isAdmin, isManager, accessLevels, hiddenItems]
   )
 
   const [unreadSubs, setUnreadSubs] = useState([])
@@ -997,19 +916,30 @@ export default function Dashboard({ session, org }) {
   // With several on at once, each row is named for its session; past three,
   // a last row opens Registers, where any of today's can be picked.
   const canOpenRegisters = hasModule('registers') && moduleLevel('registers') !== 'none' && !hiddenItems.includes('registers')
-  const focus = canOpenRegisters ? focusRows(todaySessions || []) : { items: [], many: false, hidden: 0, total: 0 }
-  const launchFocusActions = [
-    ...focus.items.map(f => ({
-      key: `focus:${f.session.id}`, emphasis: 'focus', kind: f.kind, ...focusWords(f, terms, { many: focus.many }),
-      icon: ClipboardIcon, color: FOCUS_COLOURS[f.kind],
-      onSelect: () => handleSetTab('registers', { sessionId: f.session.id }),
-    })),
-    ...(focus.hidden > 0 ? [{
-      key: 'focus:all', emphasis: 'focus', kind: 'more', count: focus.hidden, label: `All ${focus.total} on today`,
-      hint: `${focus.hidden} more · pick one on Registers`, icon: ClipboardIcon, color: '#94A3B8',
-      onSelect: () => handleSetTab('registers'),
-    }] : []),
-  ]
+  // The bottom bar's moment and badges, from the same enriched sessions
+  // the poll above maintains. Red is a job needing you; green is live.
+  const barClassified = React.useMemo(
+    () => classifySessions(todaySessions || []),
+    [todaySessions],
+  )
+  const barStillSignedIn = barClassified.finish.reduce((n, s) => n + (s.signedIn || 0), 0)
+  const barEndedSession = barClassified.finish[0] || barClassified.recentlyEnded || null
+  const dockBadges = badgeState({
+    attention: homeAttention,
+    live: canOpenRegisters ? barClassified.live : [],
+    stillSignedIn: canOpenRegisters ? barStillSignedIn : 0,
+  })
+  const openBarRegister = (s) => {
+    if (!s) return handleSetTab('registers')
+    try { localStorage.setItem('ls_last_register_session', s.id) } catch (e) { /* private mode */ }
+    handleSetTab('registers', { sessionId: s.id })
+  }
+  const canLogInjury = ['owner', 'admin', 'manager', 'staff'].includes(userProfile?.role)
+  const canMessageFamilies = canSendBroadcast({
+    role: userProfile?.role,
+    hasMessagingModule: hasModule('messaging') && !planEnded,
+    messagingLevel: moduleLevel('messaging'),
+  })
 
   // Create → Take a register: straight into the register on now; Registers
   // when there are several, or today's is later; a session for today when
@@ -1021,6 +951,55 @@ export default function Dashboard({ session, org }) {
     return handleSetTab('registers')
   }
 
+  // ── The header on every page but Home (which draws its own, from what it
+  // has already loaded) and a register. Its search leans towards what the
+  // page is about: young people first on theirs, sessions on the session
+  // pages, each page's own actions ahead of the rest, and the pages beside
+  // it in the side bar. Young people and sessions are read the first time
+  // the box opens, and only for those who may open them.
+  const headerIsMobile = useIsMobile()
+  const headerToday = todayInLondon()
+  const canOpen = k => hasModule(k) && moduleLevel(k) !== 'none' && !hiddenItems.includes(k)
+  const searchSeesPeople = moduleLevel('people') !== 'none' && !hiddenItems.includes('children')
+  const searchSeesSessions = ['planner', 'calendar', 'registers'].some(canOpen)
+  const headerData = useHeaderSearchData({ orgId: org?.id, userId: session?.user?.id, people: searchSeesPeople, sessions: searchSeesSessions, today: headerToday })
+  const headerBrand = React.useMemo(() => orgBrand(org), [org])
+  const headerPage = React.useMemo(() => pageInfo(tab, terms), [tab, terms])
+  const headerPages = React.useMemo(
+    () => appPages({ hasModule, isAdmin, isManager, moduleLevel, hiddenItems }, terms),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [org?.id, org?.modules, websiteOn, isAdmin, isManager, terms, accessLevels, hiddenItems]
+  )
+  const headerActions = React.useMemo(
+    () => orderActions(createActions.map(a => ({ key: a.id, label: a.label, icon: a.icon })), effectiveTab),
+    [createActions, effectiveTab]
+  )
+  const headerSearch = React.useMemo(() => ({
+    children: headerData.children, sessions: headerData.sessions, loading: headerData.loading, onOpen: headerData.load,
+    today: headerToday, terms, focus: pageFocus(effectiveTab), pages: headerPages, actions: headerActions,
+    nearby: nearbyPages(headerPage, headerPages), nearbyLabel: headerPage.section ? `Also in ${headerPage.section.label}` : 'Nearby',
+  }), [headerData.children, headerData.sessions, headerData.loading, headerData.load, headerToday, terms, effectiveTab, headerPages, headerActions, headerPage])
+  const pickHeaderResult = item => {
+    if (item.kind === 'child') {
+      // On the Safeguarding Hub a young person opens on their safeguarding
+      // record; everywhere else, on their profile.
+      handleSetTab(effectiveTab === 'safeguarding' ? 'safeguarding' : 'children', { openChildId: item.refId })
+    } else if (item.kind === 'session') {
+      // The Calendar moves to the session's day; elsewhere the session
+      // opens in Sessions.
+      if (effectiveTab !== 'calendar' && canOpen('planner')) handleSetTab('planner', { viewSessionId: item.refId })
+      else if (canOpen('calendar')) handleSetTab('calendar', { date: item.date })
+      else handleSetTab('registers')
+    } else if (item.kind === 'page') {
+      handleSetTab(item.tab)
+    } else if (item.kind === 'action') {
+      const a = createActions.find(x => x.id === item.key)
+      if (a) (a.id === 'register' ? takeRegister() : handleSetTab(a.tab, CREATE_PAYLOADS[a.id] || undefined))
+    }
+  }
+  // A session on now: the header says so, and opens its register.
+  const liveNow = (todaySessions || []).find(s => snapshotPhase(s, new Date()) === 'live') || null
+
   const mobileBadges = React.useMemo(
     () => ({ ...navBadges, forms: unreadSubs.length }),
     [navBadges, unreadSubs.length]
@@ -1030,9 +1009,130 @@ export default function Dashboard({ session, org }) {
     [mobileMoreSections, mobileBadges]
   )
 
-  // Counts rows as the More sheet renders so each one can be delayed a little
-  // further down the list. Re-declared every render, so it always starts at 0.
-  let moreRevealIndex = 0
+  // ── The More sheet's pins and live state ──────────────────────────────
+  // Pins live on the person's profile (user_profiles.more_pins), so they
+  // follow them between phones. localStorage mirrors the last saved set
+  // so the sheet opens with the right pins before the profile read lands,
+  // and a failed save still keeps the choice on this device. Null means
+  // never chosen -- the sheet applies its defaults.
+  const pinsStorageKey = session?.user?.id && org?.id
+    ? `ls_more_pins:${org.id}:${session.user.id}` : null
+  const [morePins, setMorePins] = React.useState(null)
+  React.useEffect(() => {
+    if (Array.isArray(userProfile?.more_pins)) { setMorePins(userProfile.more_pins); return }
+    if (userProfile && pinsStorageKey) {
+      try {
+        const local = JSON.parse(localStorage.getItem(pinsStorageKey) || 'null')
+        if (Array.isArray(local)) setMorePins(local)
+      } catch (e) { /* private mode: defaults apply */ }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userProfile?.more_pins, pinsStorageKey])
+  const saveMorePins = (pins) => {
+    setMorePins(pins)
+    if (pinsStorageKey) {
+      try { localStorage.setItem(pinsStorageKey, JSON.stringify(pins)) } catch (e) { /* mirror is best-effort */ }
+    }
+    if (session?.user?.id) {
+      // Own row only; the update policy already holds it to that. A
+      // failure leaves the local mirror standing rather than undoing
+      // the tap in front of the person.
+      supabase.from('user_profiles').update({ more_pins: pins }).eq('id', session.user.id)
+        .then(({ error }) => { if (error) console.warn('More pins not saved to profile', error.message) })
+    }
+  }
+
+  const moreRoleLabel = userProfile?.role
+    ? `${userProfile.role.charAt(0).toUpperCase()}${userProfile.role.slice(1)} view`
+    : null
+
+  const selectMoreItem = (item) => {
+    setShowMobileMore(false)
+    if (item.action === 'qr') { setShowQRSheet(true); return }
+    handleSetTab(item.tab, item.subTab ? { subTab: item.subTab } : undefined)
+  }
+
+  // Live state lines for the sheet's rows, from counts already loaded for
+  // the bar plus three cheap reads taken when the sheet opens. Honest
+  // numbers only: where a count is unavailable the row keeps its plain
+  // hint rather than inventing one.
+  const [moreCounts, setMoreCounts] = React.useState({})
+  React.useEffect(() => {
+    if (!showMobileMore || !org?.id) return undefined
+    let cancelled = false
+    const ids = new Set(mobileMoreSections.flatMap(sec => sec.items.map(i => i.id)))
+    const reads = []
+    if (ids.has('children')) {
+      reads.push(supabase.from('children').select('id', { count: 'exact', head: true })
+        .eq('org_id', org.id).eq('active', true)
+        .then(({ count, error }) => (error || count == null ? null : ['children', count])))
+    }
+    if (ids.has('team')) {
+      reads.push(supabase.from('user_profiles').select('id', { count: 'exact', head: true })
+        .eq('org_id', org.id).eq('approval_status', 'pending')
+        .then(({ count, error }) => (error || count == null ? null : ['teamPending', count])))
+    }
+    if (ids.has('fundraising')) {
+      // Gift Aid ready comes through the aggregates RPC, which is the
+      // permission-safe path: managers see totals, staff recording cash
+      // never see donor-derived figures, exactly as in Fundraising.
+      reads.push(supabase.rpc('fundraising_capabilities')
+        .then(async ({ data: caps, error }) => {
+          if (error || !caps?.aggregates) return null
+          const { data, error: aggError } = await supabase.rpc('fundraising_aggregates')
+          const ready = data?.gift_aid_ready
+          if (aggError || !ready || !(ready.count > 0)) return null
+          return ['giftAidReady', ready]
+        })
+        .catch(() => null))
+    }
+    Promise.all(reads).then(results => {
+      if (cancelled) return
+      const next = {}
+      results.forEach(r => { if (r) next[r[0]] = r[1] })
+      setMoreCounts(next)
+    })
+    return () => { cancelled = true }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showMobileMore, org?.id])
+
+  const moreStateLines = React.useMemo(() => {
+    const lines = {}
+    const today = (todaySessions || []).filter(s => s.status !== 'draft' && !s.cancelled_at)
+    const live = barClassified.live.length
+    const sessionsLine = live > 0
+      ? `${live} live now · ${today.length} on today`
+      : today.length > 0
+        ? `${today.length} on today`
+        : `Nothing on today`
+    if (todaySessions) { lines.calendar = sessionsLine; lines.planner = sessionsLine }
+    if (live > 0) lines.registers = `${live} live now`
+    if (homeAttention > 0) {
+      lines.today = homeAttention === 1 ? '1 thing needs attention' : `${homeAttention} things need attention`
+    }
+    if (mobileBadges.volunteers > 0) {
+      lines.volunteers = mobileBadges.volunteers === 1
+        ? '1 waiting for a yes' : `${mobileBadges.volunteers} waiting for a yes`
+    }
+    if (mobileBadges.forms > 0) {
+      lines.office = mobileBadges.forms === 1
+        ? '1 unread form submission' : `${mobileBadges.forms} unread form submissions`
+    }
+    if (moreCounts.children != null) {
+      lines.children = `${moreCounts.children} active ${(terms.people || 'young people')}`
+    }
+    if (moreCounts.teamPending > 0) {
+      lines.team = moreCounts.teamPending === 1
+        ? '1 person waiting for approval' : `${moreCounts.teamPending} people waiting for approval`
+    }
+    if (moreCounts.giftAidReady) {
+      const amount = Number(moreCounts.giftAidReady.reclaim || 0)
+      lines.fundraising = amount > 0
+        ? `£${amount.toFixed(2)} Gift Aid ready to reclaim`
+        : 'Gift Aid ready to reclaim'
+    }
+    return lines
+  }, [todaySessions, barClassified, homeAttention, mobileBadges, moreCounts, terms])
 
   return (
     <div style={{ display: 'flex', height: '100dvh', background: 'var(--bg)', overflow: 'hidden' }}>
@@ -1074,7 +1174,7 @@ export default function Dashboard({ session, org }) {
         transform: isTablet ? (tabletNavOpen ? 'translateX(0)' : 'translateX(-100%)') : 'none',
         boxShadow: isTablet && tabletNavOpen ? '0 0 60px rgba(0,0,0,0.45)' : 'none',
       }}>
-        <style>{`@keyframes pulse-dot{0%,100%{opacity:1;transform:scale(1)}50%{opacity:0.5;transform:scale(1.4)}}.sb-nav::-webkit-scrollbar{width:3px}.sb-nav::-webkit-scrollbar-thumb{background:rgba(255,255,255,0.08);border-radius:99px}`}</style>
+        <style>{`@keyframes pulse-dot{0%,100%{opacity:1;transform:scale(1)}50%{opacity:0.5;transform:scale(1.4)}}.sb-nav::-webkit-scrollbar{width:3px}.sb-nav::-webkit-scrollbar-thumb{background:rgba(255,255,255,0.08);border-radius:99px}@keyframes sb-label-in{from{opacity:0;margin-left:-6px}to{opacity:1;margin-left:0}}.sb-rail-label{animation:sb-label-in 140ms ease-out}@media (prefers-reduced-motion: reduce){.sb-icon{transform:none!important;transition:none!important}.sb-rail-label{animation:none}}`}</style>
         <div style={{ position:'absolute',top:-60,left:-60,width:200,height:200,borderRadius:'50%',background:`radial-gradient(circle, var(--org-a10), transparent 70%)`,pointerEvents:'none',zIndex:0 }} />
         <div style={{ position:'absolute',bottom:80,right:-40,width:160,height:160,borderRadius:'50%',background:'radial-gradient(circle, var(--org-secondary), transparent 70%)',opacity:0.15,pointerEvents:'none',zIndex:0 }} />
 
@@ -1100,7 +1200,8 @@ export default function Dashboard({ session, org }) {
               <div style={{ fontSize: 13, fontWeight: 800, color: '#fff', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontFamily: 'var(--font-display, sans-serif)' }}>{orgName}</div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: 2 }}>
                 <div style={{ width: 5, height: 5, borderRadius: '50%', background: '#22C55E', flexShrink: 0, boxShadow: '0 0 4px #22C55E' }} />
-                <span style={{ background: primary + '25', color: 'var(--org-ink)', borderRadius: 6, padding: '1px 7px', fontSize: 9.5, fontWeight: 800, textTransform: 'uppercase', letterSpacing: 0.8, border: `1px solid var(--org-a20)` }}>{plan}</span>
+                {/* The plan's name, not its key: this showed PLATFORM_OFFICE_BRANDI… */}
+                <span title={planLabel(plan)} style={{ background: primary + '25', color: 'var(--org-ink)', borderRadius: 6, padding: '1px 7px', fontSize: 9.5, fontWeight: 800, textTransform: 'uppercase', letterSpacing: 0.8, border: `1px solid var(--org-a20)`, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{planLabel(plan)}</span>
               </div>
             </div>}
           </div>
@@ -1297,16 +1398,19 @@ export default function Dashboard({ session, org }) {
       )}
 
       {/* MAIN CONTENT */}
-      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', minWidth: 0, paddingTop: isMobileBottomNav ? 'env(safe-area-inset-top, 0px)' : 0, paddingBottom: isMobileBottomNav ? 'calc(76px + env(safe-area-inset-bottom, 0px))' : 0 }}>
+      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', minWidth: 0, paddingTop: isMobileBottomNav ? 'env(safe-area-inset-top, 0px)' : 0, paddingBottom: isMobileBottomNav ? 'calc(58px + env(safe-area-inset-bottom, 0px))' : 0 }}>
         <div id="ls-main-scroll" style={{ flex: 1, overflowY: 'auto', overflowX: 'hidden', display: 'flex', flexDirection: 'column', WebkitOverflowScrolling: 'touch' }}>
           {tab !== 'registers' && tab !== 'home' && (
-            <FloatingHeader
-              org={org} orgName={orgName} primary={primary} tab={tab} ALL_MODULES={ALL_MODULES}
-              userName={userName} userProfile={userProfile}
-              onProfileClick={() => setShowProfile(true)}
-              onNavigate={handleSetTab}
-              hasModule={hasModule}
-              unreadSubs={unreadSubs}
+            <AppHeader
+              org={org} brand={headerBrand} orgName={orgName} page={headerPage}
+              live={!!liveNow} liveTitle={liveNow?.title}
+              onLive={liveNow && canOpenRegisters ? () => handleSetTab('registers', { sessionId: liveNow.id }) : undefined}
+              isMobile={headerIsMobile} still={!!prefersReducedMotion} pad={headerIsMobile ? 16 : 22}
+              userId={session?.user?.id} userProfile={userProfile} userName={userName}
+              avatar={userProfile?.photo_url ? <SignedImg bucket="staff-photos" src={userProfile.photo_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : null}
+              onAvatarClick={() => setShowProfile(true)}
+              bell={<NotificationBell userId={session?.user?.id} orgId={org?.id} primary={primary} onNavigate={handleSetTab} onDeepLink={applyDeepLink} />}
+              search={headerSearch} onPick={pickHeaderResult}
             />
           )}
           <SupportBanner
@@ -1344,17 +1448,19 @@ export default function Dashboard({ session, org }) {
                   calendar: moduleLevel('calendar') !== 'none' && !hiddenItems.includes('calendar'),
                   registers: hasModule('registers') && moduleLevel('registers') !== 'none' && !hiddenItems.includes('registers'),
                   registerEdit: hasModule('registers') && moduleLevel('registers') === 'edit' && !hiddenItems.includes('registers'),
+                  broadcasts: hasModule('messaging') && moduleLevel('messaging') !== 'none' && !hiddenItems.includes('messaging'),
+                  broadcastsSend: canMessageFamilies && !hiddenItems.includes('messaging'),
                   hr: canUsePeopleHR && !hiddenItems.includes('hr'),
                   forms: visibleOfficeTabs.some(t => t.tab === 'forms'),
                   office: visibleOfficeTabs.length > 0,
                   risk: hasModule('risk_assessments') && moduleLevel('risk_assessments') !== 'none' && !hiddenItems.includes('risk_assessments'),
                 }} />
             : <RestrictedModule label="Today" icon="⚡" onNavigate={handleSetTab} />)}
-          {effectiveTab === 'home'       && <Hub key={sessionVersion} org={org} session={session} onNavigate={handleSetTab} userProfile={userProfile} onAvatarClick={() => setShowProfile(true)} />}
-          {effectiveTab === 'planner'    && <SessionPlanner org={org} session={session} onSessionSaved={bumpSessions} initialReflectSessionId={reflectSessionId} autoOpenWizard={autoOpenWizard} initialEditSessionId={editSessionId} initialEditStep={editStep} initialPlanDate={planPreset?.date} initialPlanType={planPreset?.type} initialViewSessionId={viewSessionId} autoOpenDuplicate={openDuplicate} onNavigate={handleSetTab} userRole={userProfile?.role} />}
+          {effectiveTab === 'home'       && <Hub key={sessionVersion} org={org} session={session} onNavigate={handleSetTab} userProfile={userProfile} onAvatarClick={() => setShowProfile(true)} onAttentionCount={setHomeAttention} />}
+          {effectiveTab === 'planner'    && <SessionPlanner org={org} session={session} onSessionSaved={bumpSessions} initialReflectSessionId={reflectSessionId} autoOpenWizard={autoOpenWizard} initialEditSessionId={editSessionId} initialEditStep={editStep} initialPlanDate={planPreset?.date} initialPlanType={planPreset?.type} initialViewSessionId={viewSessionId} initialFocusSessionId={focusSessionId} autoOpenDuplicate={openDuplicate} onNavigate={handleSetTab} userRole={userProfile?.role} />}
           {effectiveTab === 'projects'   && <ProjectOverview org={org} session={session} projectId={openProjectId} onNavigate={handleSetTab} onBack={() => handleSetTab('projects_list')} />}
           {effectiveTab === 'projects_list' && <ProjectsList org={org} session={session} onNavigate={handleSetTab} />}
-          {effectiveTab === 'calendar'   && <Calendar key={sessionVersion} org={org} session={session} onNavigate={handleSetTab} initialDate={calendarDate}
+          {effectiveTab === 'calendar'   && <Calendar key={sessionVersion} org={org} session={session} onNavigate={handleSetTab} initialDate={calendarDate} jump={calendarJump}
                 access={{
                   plan: moduleLevel('planner') === 'edit' && moduleLevel('calendar') === 'edit' && !hiddenItems.includes('planner') && !planEnded,
                   planner: moduleLevel('planner') !== 'none' && !hiddenItems.includes('planner'),
@@ -1383,6 +1489,10 @@ export default function Dashboard({ session, org }) {
           {effectiveTab === 'registers'  && (hasModule('registers')  ? <Registers key={registersKey} org={org} session={session} onNavigate={handleSetTab} autoOpenAdd={autoOpenAddChild} canOpenRegister={tabLevel === 'edit'} /> : <LockedModule moduleKey="registers"  label="Registers"  icon="📋" onNavigate={handleSetTab} onTrial={onTrial} />)}
           {effectiveTab === 'volunteers' && (hasModule('volunteers') ? <Volunteers org={org} session={session} autoOpenInvite={autoOpenInviteVolunteer} addToSession={volunteerSessionTarget} />                   : <LockedModule moduleKey="volunteers" label="Volunteers" icon="❤️" onNavigate={handleSetTab} onTrial={onTrial} />)}
           {effectiveTab === 'messaging'  && (hasModule('messaging')  ? <Messaging org={org} session={session} initialThreadId={initialThreadId} readOnly={tabLevel === 'view'} />                   : <LockedModule moduleKey="messaging"  label="Messaging"  icon="💬" onNavigate={handleSetTab} onTrial={onTrial} />)}
+          {effectiveTab === 'broadcast_station' && (hasModule('messaging')
+            ? <BroadcastStation key={`${org.id}:${session.user.id}`} org={org} canSend={canMessageFamilies && tabLevel === 'edit'} canSeeSessions={searchSeesSessions} onLog={hiddenItems.includes('messages_log') ? null : () => handleSetTab('messages_log')} />
+            : <LockedModule moduleKey="messaging" label="Broadcast Station" icon="📣" onNavigate={handleSetTab} onTrial={onTrial} />)}
+          {effectiveTab === 'messages_log' && (hasModule('messaging') ? <MessagesLog org={org} session={session} userProfile={userProfile} /> : <LockedModule moduleKey="messaging" label="Messages log" icon="💬" onNavigate={handleSetTab} onTrial={onTrial} />)}
           {/* Newsletter is rendered inside Office below. */}
 
           {/* ── SAFEGUARDING PACK ── */}
@@ -1446,9 +1556,12 @@ export default function Dashboard({ session, org }) {
             )
           )}
 
+          {/* The Website page stands on its own: inside the Office block above
+              it never rendered, because that block draws only Office tabs. */}
+          {effectiveTab === 'website' && <WebsiteHub org={org} userRole={userProfile?.role} userId={session?.user?.id} onStateChange={setWebsiteState} />}
 
           {/* ── CATCH-ALL ── */}
-          {!['home','help','planner','calendar','events_trips','children','medical_alerts','team','templates','settings','branding','registers','volunteers','messaging','newsletter','safeguarding','forms','risk_assessments','reports','impact_outcomes','fundraising','hr','payments','resource_booking','mentoring','parent_portal','projects','projects_list','today','office','policies','__no_access'].includes(effectiveTab)
+          {!['home','help','planner','calendar','events_trips','children','medical_alerts','team','templates','settings','branding','registers','volunteers','messaging','broadcast_station','messages_log','newsletter','safeguarding','forms','risk_assessments','reports','impact_outcomes','fundraising','hr','payments','resource_booking','mentoring','parent_portal','projects','projects_list','today','office','policies','website','__no_access'].includes(effectiveTab)
             // Every Office tab renders inside Office above; missing one here put
             // "This module is being built" under Policies (3 Dec 2026).
             && !officeTabKeys.includes(effectiveTab) && (
@@ -1457,129 +1570,28 @@ export default function Dashboard({ session, org }) {
           </TabTransition>
         </div>
 
-
-        {/* Mobile More Menu */}
+        {/* Mobile More sheet: the organisation's own space -- search,
+            Needs you, pins, then every area as a compact row. See
+            mobilenav/MoreSheet.jsx; destinations and gates come from
+            mobileNav.js, the same derivation the dock uses. */}
         <AnimatePresence>
         {isMobileBottomNav && showMobileMore && (
-          <motion.div
-            key="more-overlay"
-            onClick={() => setShowMobileMore(false)}
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.2 }}
-            style={{
-              position: 'fixed',
-              inset: 0,
-              background: 'rgba(15,23,42,0.55)',
-              zIndex: 10050,
-              display: 'flex',
-              alignItems: 'flex-end'
-            }}
-          >
-            <motion.div
-              onClick={e => e.stopPropagation()}
-              drag="y"
-              dragListener={false}
-              dragControls={moreDragControls}
-              dragConstraints={{ top: 0, bottom: 400 }}
-              dragElastic={{ top: 0.05, bottom: 0.6 }}
-              onDragEnd={(e, info) => {
-                if (info.offset.y > 90 || info.velocity.y > 500) setShowMobileMore(false)
-              }}
-              initial={{ y: '100%' }}
-              animate={{ y: 0 }}
-              exit={{ y: '100%' }}
-              transition={{ type: 'spring', damping: 32, stiffness: 320 }}
-              style={{
-                width: '100%',
-                background: 'var(--surface)',
-                borderRadius: '24px 24px 0 0',
-                padding: '18px 0 0',
-                boxShadow: '0 -20px 60px rgba(15,23,42,0.25)',
-                maxHeight: '86dvh',
-                display: 'flex',
-                flexDirection: 'column',
-                minHeight: 0,
-              }}
-            >
-              <div
-                onPointerDown={e => moreDragControls.start(e)}
-                style={{ padding: '0 16px 4px', flexShrink: 0, touchAction: 'none', cursor: 'grab' }}
-              >
-                <div style={{ width: 42, height: 5, borderRadius: 99, background: 'var(--border)', margin: '0 auto 16px' }} />
-                <div style={{ fontSize: 20, fontWeight: 900, marginBottom: 4 }}>More</div>
-                <div style={{ fontSize: 13, color: 'var(--text3)', marginBottom: 16 }}>Open another LaunchSession area</div>
-              </div>
-
-              <div style={{
-                flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch',
-                touchAction: 'pan-y',
-                padding: '0 16px calc(96px + env(safe-area-inset-bottom, 0px))',
-              }}>
-
-              {/* Grouped exactly as the sidebar groups them, and filtered by the
-                  same access rules -- this was a fixed list of eight that had
-                  drifted from the nav, leaving Sessions, People, Messaging,
-                  Office, Risk and Medical unreachable on a phone. */}
-              {/* moreRevealIndex runs across the whole sheet, so the reveal
-                  travels down the list as one movement instead of each group
-                  starting its own stagger from zero. */}
-              {mobileMoreSections.map(section => (
-                <div key={section.id} style={{ marginBottom: 18 }}>
-                  <motion.div
-                    initial={prefersReducedMotion ? false : { opacity: 0, x: -6 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    transition={{ delay: 0.02 + (moreRevealIndex++) * MORE_STAGGER, duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
-                    style={{ fontSize: 11, fontWeight: 800, letterSpacing: 0.7, textTransform: 'uppercase', color: 'var(--text3)', marginBottom: 8 }}
-                  >
-                    {section.label}
-                  </motion.div>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) minmax(0,1fr)', gap: 10 }}>
-                    {section.items.map(item => {
-                      const badge = badgeCount(item, mobileBadges)
-                      const revealDelay = 0.02 + (moreRevealIndex++) * MORE_STAGGER
-                      return (
-                        <motion.button
-                          key={item.id}
-                          onClick={() => { handleSetTab(item.tab); setShowMobileMore(false) }}
-                          initial={prefersReducedMotion ? false : { opacity: 0, y: 12, scale: 0.97 }}
-                          animate={{ opacity: 1, y: 0, scale: 1 }}
-                          transition={{ delay: revealDelay, duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
-                          whileTap={{ scale: 0.96 }}
-                          style={{
-                            position: 'relative',
-                            border: '1px solid var(--border)',
-                            background: 'var(--surface2)',
-                            borderRadius: 18,
-                            padding: 16,
-                            textAlign: 'left',
-                            cursor: 'pointer',
-                            minHeight: 44,
-                          }}
-                        >
-                          <div style={{ fontSize: 24, marginBottom: 8, color: 'var(--text)' }}><Icon name={item.icon} size={24} /></div>
-                          <div style={{ fontSize: 14, fontWeight: 900, color: 'var(--text)' }}>{itemLabel(item, terms)}</div>
-                          {MORE_HINTS[item.id] && <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text3)', marginTop: 3, lineHeight: 1.35 }}>{MORE_HINTS[item.id](terms)}</div>}
-                          {badge > 0 && (
-                            <motion.span
-                              initial={prefersReducedMotion ? false : { scale: 0.2 }}
-                              animate={{ scale: 1 }}
-                              transition={{ type: 'spring', stiffness: 620, damping: 18, delay: revealDelay + 0.1 }}
-                              style={{ position: 'absolute', top: 10, right: 10, background: '#EF4444', color: '#fff', fontSize: 10, fontWeight: 900, borderRadius: 99, minWidth: 17, height: 17, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0 4px' }}
-                            >
-                              {badge > 9 ? '9+' : badge}
-                            </motion.span>
-                          )}
-                        </motion.button>
-                      )
-                    })}
-                  </div>
-                </div>
-              ))}
-              </div>
-            </motion.div>
-          </motion.div>
+          <MoreSheet
+            org={org}
+            terms={terms}
+            sections={mobileMoreSections}
+            badges={mobileBadges}
+            attention={homeAttention}
+            registerJobs={canOpenRegisters ? (dockBadges.registersNotTaken + barStillSignedIn) : 0}
+            liveCount={canOpenRegisters ? barClassified.live.length : 0}
+            stateLines={moreStateLines}
+            savedPins={morePins}
+            onPinsChange={saveMorePins}
+            currentTab={tab}
+            roleLabel={moreRoleLabel}
+            onSelect={selectMoreItem}
+            onClose={() => setShowMobileMore(false)}
+          />
         )}
         </AnimatePresence>
 
@@ -1589,8 +1601,15 @@ export default function Dashboard({ session, org }) {
             onNavigate={handleSetTab}
             destinations={mobileDock}
             badges={mobileBadges}
+            dockBadges={dockBadges}
             moreBadge={mobileMoreBadge}
-            isAdmin={isAdmin}
+            org={org}
+            terms={terms}
+            moment={barClassified.moment}
+            liveSessions={canOpenRegisters ? barClassified.live : []}
+            endedSession={barEndedSession}
+            nextSession={barClassified.soon[0] || nextBarSession}
+            stillSignedIn={barStillSignedIn}
             onOpenMore={() => setShowMobileMore(true)}
             onNewSession={() => handleSetTab('planner', { autoOpenWizard: true })}
             onPayments={() => handleSetTab('payments')}
@@ -1598,10 +1617,41 @@ export default function Dashboard({ session, org }) {
             onReportIncident={() => { setShowProfile(false); setShowReportIncident(true) }}
             onAddVolunteer={() => handleSetTab('volunteers')}
             onScanQR={() => { setShowProfile(false); setShowQRSheet(true) }}
-            focusActions={launchFocusActions}
+            onOpenRegister={canOpenRegisters ? openBarRegister : null}
+            onLogInjury={(s) => { setShowProfile(false); setInjurySession(s || null) }}
+            onMessageFamilies={(s) => { if (s) setBroadcastSession(s) }}
+            onReviewSession={(s) => { if (s) handleSetTab('planner', { reflectSessionId: s.id }) }}
+            onViewAccidentBook={hasModule('safeguarding') ? () => handleSetTab('safeguarding', { subTab: 'injuries' }) : null}
+            canLogInjury={canLogInjury}
+            canMessage={canMessageFamilies}
           />
         )}
         {showQRSheet && <QRShareSheet org={org} onClose={() => setShowQRSheet(false)} />}
+        {injurySession !== undefined && (
+          <InjuryForm
+            org={org}
+            userProfile={userProfile}
+            session={injurySession ? {
+              id: injurySession.id,
+              title: injurySession.title,
+              location: injurySession.venueName || injurySession.location || null,
+            } : null}
+            onClose={() => setInjurySession(undefined)}
+            onSaved={() => {}}
+            onOpenBook={hasModule('safeguarding') ? () => {
+              setInjurySession(undefined)
+              handleSetTab('safeguarding', { subTab: 'injuries' })
+            } : undefined}
+          />
+        )}
+        {broadcastSession && canMessageFamilies && (
+          <BroadcastSheet
+            key={broadcastSession.id}
+            org={org}
+            session={broadcastSession}
+            onClose={() => setBroadcastSession(null)}
+          />
+        )}
         {showReportIncident && (
           <>
             <div onClick={() => setShowReportIncident(false)} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 999, backdropFilter: 'blur(4px)' }} />
@@ -1620,7 +1670,7 @@ export default function Dashboard({ session, org }) {
         <RegisterSheet key={registerSheetId} sessionId={registerSheetId} org={org}
           authUserId={session?.user?.id} userRole={userProfile?.role} onNavigate={handleSetTab}
           onClosedRegister={id => openPastRegister(id, backLabelFor(tab))}
-          onClose={() => { setRegisterSheetId(null); bumpSessions(); setRegistersKey(k => k + 1) }} />
+          onClose={() => { setRegisterSheetId(null); try { const params = new URLSearchParams(window.location.search); params.delete('session'); window.history.replaceState(null, '', `${window.location.pathname}?${params.toString()}`) } catch (e) {} bumpSessions(); setRegistersKey(k => k + 1) }} />
       )}
       {pastRegister && hasModule('registers') && moduleLevel('registers') === 'edit' && (
         <PastRegisterPage key={pastRegister.id} sessionId={pastRegister.id} org={org}
@@ -1639,7 +1689,7 @@ export default function Dashboard({ session, org }) {
           onProfileUpdate={refreshUserProfile}
           onStartTour={isAdmin ? () => { setShowProfile(false); setTourRole('owner') } : undefined}
           onOpenHelp={() => handleSetTab('help')}
-          dockClearance={isMobileBottomNav ? 'calc(76px + env(safe-area-inset-bottom, 0px))' : null}
+          dockClearance={isMobileBottomNav ? 'calc(58px + env(safe-area-inset-bottom, 0px))' : null}
         />
       )}
       </AnimatePresence>

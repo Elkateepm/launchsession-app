@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
+import { userScopedClient, isActiveProfile, moduleCanView, moduleCanEdit, myModuleLevels, canSeePersonalDetails, safeError } from '../src/server/apiGuards.js'
 
 const DAY_MS = 1000 * 60 * 60 * 24
 const RISK_THRESHOLD = 4.5
@@ -90,10 +91,24 @@ function pseudonymise(signals) {
     decliningNames: signals.decliningNames.map(token),
     risingNames: signals.risingNames.map(token),
   }
-  const restore = text => (typeof text === 'string'
-    ? text.replace(/\[P(\d+)\]/g, (m, n) => names[Number(n) - 1] || 'a young person')
+  return { safe, names }
+}
+
+/**
+ * Put names back into generated content -- or don't. The cache stores the
+ * placeholder form plus the names list, so what a caller sees depends on
+ * whether THEY may see personal details, not on who generated the cache.
+ * A caller without that permission gets "a young person" instead of a
+ * real first name.
+ */
+export function applyNames(content, names, maySeeNames) {
+  const fill = text => (typeof text === 'string'
+    ? text.replace(/\[P(\d+)\]/g, (m, n) => (maySeeNames ? (names[Number(n) - 1] || 'a young person') : 'a young person'))
     : text)
-  return { safe, restore }
+  return {
+    headline: fill(content?.headline),
+    bullets: (content?.bullets || []).map(b => ({ ...b, text: fill(b.text) })),
+  }
 }
 
 async function callClaude(signals) {
@@ -138,15 +153,45 @@ export default async function handler(req, res) {
     const { force } = req.body || {}
     const adminClient = createClient(REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_SERVICE_KEY)
 
-    const { data: profile, error: profileErr } = await adminClient.from('user_profiles').select('org_id').eq('id', user.id).maybeSingle()
+    const { data: profile, error: profileErr } = await adminClient.from('user_profiles').select('org_id, role, status').eq('id', user.id).maybeSingle()
     if (profileErr || !profile?.org_id) return res.status(403).json({ error: 'No organisation found for this account' })
+    if (!isActiveProfile(profile)) return res.status(403).json({ error: 'Your account is not active yet' })
     const orgId = profile.org_id
+
+    // Insights name individual young people whose outcomes are moving, so
+    // reading them needs the Impact module, regenerating them needs edit
+    // level (it spends AI budget), and seeing the names needs the
+    // personal-details permission. All three are the database's own
+    // predicates, asked with the caller's JWT.
+    const userClient = userScopedClient(REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_ANON_KEY, authHeader)
+    if (!await moduleCanView(userClient, 'impact_outcomes')) {
+      return res.status(403).json({ error: 'You do not have access to impact insights' })
+    }
+    if (force && !await moduleCanEdit(userClient, 'impact_outcomes')) {
+      return res.status(403).json({ error: 'You do not have permission to refresh impact insights' })
+    }
+    const levels = await myModuleLevels(userClient)
+    const maySeeNames = canSeePersonalDetails(profile, levels)
 
     const { data: cached } = await adminClient.from('ai_insights_cache').select('content, generated_at').eq('org_id', orgId).eq('module', 'impact_outcomes').maybeSingle()
 
     const cacheAgeMs = cached ? Date.now() - new Date(cached.generated_at).getTime() : Infinity
-    if (cached && !force && cacheAgeMs < CACHE_TTL_MS) {
-      return res.status(200).json({ ...cached.content, cached: true, generated_at: cached.generated_at })
+    // The placeholder->name mapping lives in ai_insights_names, a
+    // service-role-only table: ai_insights_cache itself is readable by
+    // org members with the reports module, which is a wider audience
+    // than personal-details permission allows. Cache rows written before
+    // the split hold restored text with no mapping; they may only be
+    // served to callers allowed to see names.
+    const { data: nameRow } = cached
+      ? await adminClient.from('ai_insights_names').select('names').eq('org_id', orgId).eq('module', 'impact_outcomes').maybeSingle()
+      : { data: null }
+    const cachedNames = Array.isArray(nameRow?.names) ? nameRow.names : null
+    const cachedUsable = cached && (cachedNames !== null || maySeeNames)
+    if (cachedUsable && !force && cacheAgeMs < CACHE_TTL_MS) {
+      const content = cachedNames !== null
+        ? applyNames(cached.content, cachedNames, maySeeNames)
+        : { headline: cached.content?.headline, bullets: cached.content?.bullets || [] }
+      return res.status(200).json({ ...content, cached: true, generated_at: cached.generated_at })
     }
     if (cached && force && cacheAgeMs < MIN_REFRESH_GAP_MS) {
       return res.status(429).json({ error: 'Insights were just refreshed — try again in a few minutes.' })
@@ -159,23 +204,30 @@ export default async function handler(req, res) {
     ])
 
     const signals = computeSignals(children || [], scores || [], goals || [])
-    const { safe, restore } = pseudonymise(signals)
+    const { safe, names } = pseudonymise(signals)
 
-    let content
+    let generated
     try {
-      const raw = await callClaude(safe)
-      content = { headline: restore(raw.headline), bullets: raw.bullets.map(b => ({ ...b, text: restore(b.text) })) }
+      generated = await callClaude(safe)
     } catch (aiErr) {
-      console.error('impact-insights: Claude call failed', aiErr)
-      return res.status(502).json({ error: 'AI insight generation failed', detail: aiErr?.message || String(aiErr) })
+      return safeError(res, 502, 'AI insight generation failed', aiErr, 'impact-insights')
     }
 
+    // The cache keeps the placeholder form; the names mapping is stored
+    // separately (service-role only) and applied per caller on the way
+    // out (see applyNames).
     const generatedAt = new Date().toISOString()
-    await adminClient.from('ai_insights_cache').upsert({ org_id: orgId, module: 'impact_outcomes', content, generated_at: generatedAt }, { onConflict: 'org_id,module' })
+    await adminClient.from('ai_insights_cache').upsert({
+      org_id: orgId, module: 'impact_outcomes',
+      content: { headline: generated.headline, bullets: generated.bullets },
+      generated_at: generatedAt,
+    }, { onConflict: 'org_id,module' })
+    await adminClient.from('ai_insights_names').upsert({
+      org_id: orgId, module: 'impact_outcomes', names, generated_at: generatedAt,
+    }, { onConflict: 'org_id,module' })
 
-    return res.status(200).json({ ...content, cached: false, generated_at: generatedAt })
+    return res.status(200).json({ ...applyNames(generated, names, maySeeNames), cached: false, generated_at: generatedAt })
   } catch (err) {
-    console.error('impact-insights: unhandled exception', err)
-    return res.status(500).json({ error: 'Internal server error', detail: err?.message || String(err) })
+    return safeError(res, 500, 'Internal server error', err, 'impact-insights')
   }
 }

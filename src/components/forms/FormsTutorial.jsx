@@ -173,7 +173,7 @@ export function tutorialSteps({ isAdmin, terms }) {
       key: 'feedback', color: '#BE185D', icon: '⭐', title: `Ask how a ${s} went`,
       lead: `Feedback shows every ${s} that has run, with a mood score from the replies and the lead's reflection.`,
       points: [
-        `At the end of a ${s}, put up its **QR code**: anyone there answers in three taps.`,
+        `At the end of a ${s}, put up its **QR code** so anyone there can give feedback.`,
         `Afterwards, press **Ask how it went** and choose the team, ${terms.people}, parents and carers or volunteers. Send by **Email** or **WhatsApp**, or **Copy link**.`,
         `Replies land on that ${s}'s review. The same short form is used every time, so these forms stay out of your list.`,
         isAdmin && `Change what each group is asked under **What people are asked**, at the bottom of Feedback.`,

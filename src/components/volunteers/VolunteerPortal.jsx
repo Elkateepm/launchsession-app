@@ -4,6 +4,8 @@ import { useSafeguardingPolicy } from '../policies/useSafeguardingPolicy'
 import { openPolicy } from '../../lib/policies'
 import { motion, AnimatePresence } from 'framer-motion'
 import { supabase } from '../../lib/supabase'
+import { useTurnstile, verificationMessage } from '../auth/useTurnstile'
+import { withPrivate, saveProfileAndPrivate } from '../../lib/memberPrivate'
 import { requestPasswordReset } from '../../lib/passwordReset'
 import { useRealtimeTable } from '../../lib/useRealtimeTable'
 import { useCoalescedReload } from '../../lib/coalescedReload'
@@ -134,7 +136,8 @@ function OnboardingWizard({ user, org, onComplete }) {
   async function finish() {
     setSaving(true)
     const full_name = `${f.first_name} ${f.last_name}`.trim()
-    await supabase.from('user_profiles').update({
+    // Private details go to member_private_details (see lib/memberPrivate).
+    await saveProfileAndPrivate(user.id, {
       first_name: f.first_name, last_name: f.last_name, full_name,
       preferred_name: f.preferred_name, phone: f.phone, date_of_birth: f.date_of_birth||null,
       photo_url: photoPath || null,
@@ -151,7 +154,7 @@ function OnboardingWizard({ user, org, onComplete }) {
       preferred_contact: f.preferred_contact, notification_prefs: f.notification_prefs,
       agreements: f.agreements, signature: f.signature, signed_at: new Date().toISOString(),
       profile_setup_complete: true, onboarding_step: 12,
-    }).eq('id', user.id)
+    })
     setSaving(false)
     onComplete()
   }
@@ -400,6 +403,7 @@ export default function VolunteerPortal() {
   const [profile, setProfile] = useState(null)
   const [view, setView] = useState('loading')
   const [authLoading, setAuthLoading] = useState(false)
+  const { verify, widget } = useTurnstile('volunteer_login')
   const [error, setError] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -409,7 +413,7 @@ export default function VolunteerPortal() {
   const primary = brand.ink
 
   useEffect(() => {
-    supabase.from('organisations').select('*').eq('slug', SLUG).single().then(({data}) => {
+    supabase.from('organisations_safe').select('*').eq('slug', SLUG).maybeSingle().then(({data}) => {
       setOrg(data)
       // The portal sits outside the dashboard, so it applies the
       // organisation's palette and font itself.
@@ -429,7 +433,8 @@ export default function VolunteerPortal() {
       setAuthUser(null); setView('login'); setError(SUSPENDED_MESSAGE)
       return
     }
-    const {data:p} = await supabase.from('user_profiles').select('*').eq('id',authUser.id).eq('org_id',org.id).single()
+    const {data:own} = await supabase.from('user_profiles').select('*').eq('id',authUser.id).eq('org_id',org.id).single()
+    const p = own ? await withPrivate(own) : own
     if(!p) {
       const {data:any} = await supabase.from('user_profiles').select('role').eq('id',authUser.id).eq('org_id',org.id).single()
       if(any && any.role !== 'volunteer') { window.location.replace('/'); return }
@@ -461,10 +466,18 @@ export default function VolunteerPortal() {
   }
 
   async function handleAuth(e) {
-    e.preventDefault(); setAuthLoading(true); setError('')
-    const {error:err} = await supabase.auth.signInWithPassword({email,password})
-    if(err){setError(isSuspendedSignInError(err) ? SUSPENDED_MESSAGE : err.message);setAuthLoading(false);return}
-    setAuthLoading(false)
+    e.preventDefault()
+    if (authLoading) return
+    setAuthLoading(true); setError('')
+    try {
+      const proof = await verify()
+      const { error: err } = await supabase.auth.signInWithPassword({ email, password, ...proof })
+      if (err) setError(verificationMessage(err) || (isSuspendedSignInError(err) ? SUSPENDED_MESSAGE : err.message))
+    } catch (err) {
+      setError(verificationMessage(err) || 'We could not connect. Check your connection and try again.')
+    } finally {
+      setAuthLoading(false)
+    }
   }
 
   if(view==='loading') return (
@@ -525,6 +538,7 @@ export default function VolunteerPortal() {
             <input id="vp-email" style={{ ...s.inp, minHeight:48, fontSize:16 }} type="email" autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@email.com" required autoFocus />
             <label htmlFor="vp-password" style={s.label}>Password</label>
             <input id="vp-password" style={{ ...s.inp, minHeight:48, fontSize:16 }} type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} placeholder="••••••••" required />
+            {widget}
             <motion.button whileTap={{ scale:0.97 }} type="submit" disabled={authLoading} style={{ ...s.btn(primary), minHeight:50 }}>{authLoading?'Signing in...':'Sign in →'}</motion.button>
           </form>
           <div style={{ textAlign:'center', marginTop:16, fontSize:13, color: 'var(--text3)', lineHeight:1.5 }}>

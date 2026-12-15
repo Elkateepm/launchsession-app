@@ -1,6 +1,9 @@
 import React, { useState, useEffect, useCallback } from 'react'
+import { withAlpha } from '../../lib/withAlpha'
 import { supabase } from '../../lib/supabase'
 import Icon from '../../lib/icons'
+import { FIXED_COLOURS } from '../../lib/newsletterRender'
+import { AUDIENCE_ROLES, countBySource } from './newsletterShared'
 
 // Audience builder.
 //
@@ -13,12 +16,7 @@ import Icon from '../../lib/icons'
 // literally what will be mailed, rather than two pieces of code that agree
 // until one of them changes.
 
-const ROLES = [
-  { key: 'parent', label: 'Parents' },
-  { key: 'volunteer', label: 'Volunteers' },
-  { key: 'staff', label: 'Staff' },
-  { key: 'admin', label: 'Admins' },
-]
+const ALL_ROLES = AUDIENCE_ROLES.map(r => r.key)
 
 const miniLabel = {
   fontSize: 10.5, fontWeight: 800, color: 'var(--text3)', textTransform: 'uppercase',
@@ -34,7 +32,7 @@ function Chip({ active, onClick, children, primary, title }) {
   return (
     <button type="button" onClick={onClick} title={title} aria-pressed={active} style={{
       display: 'flex', alignItems: 'center', gap: 6,
-      padding: '7px 13px', borderRadius: 99, cursor: 'pointer', fontSize: 12.5,
+      minHeight: 42, padding: '8px 14px', borderRadius: 99, cursor: 'pointer', fontSize: 12.5,
       fontWeight: 800, fontFamily: 'inherit', transition: 'all 0.15s',
       border: `1.5px solid ${active ? primary : 'var(--border)'}`,
       background: active ? primary : 'transparent',
@@ -46,8 +44,37 @@ function Chip({ active, onClick, children, primary, title }) {
   )
 }
 
+// One big tappable card per kind of person, with how many there are, so the
+// choice is "who" rather than a row of small toggles.
+function RoleCard({ role, active, count, onClick, label }) {
+  const c = FIXED_COLOURS[role.colour]?.hex || '#3B82F6'
+  return (
+    <button type="button" onClick={onClick} aria-pressed={active} style={{
+      minHeight: 76, display: 'flex', alignItems: 'center', gap: 11, padding: '12px 13px', textAlign: 'left',
+      borderRadius: 16, cursor: 'pointer', fontFamily: 'inherit', transition: 'all 0.15s',
+      border: `2px solid ${active ? c : 'var(--border)'}`,
+      background: active ? `${withAlpha(c, '18')}` : 'var(--surface)',
+    }}>
+      <span aria-hidden="true" style={{
+        width: 42, height: 42, borderRadius: 13, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center',
+        fontSize: 21, background: active ? c : 'var(--surface2)',
+      }}>{role.emoji}</span>
+      <span style={{ flex: 1, minWidth: 0 }}>
+        <span style={{ display: 'block', fontSize: 14, fontWeight: 800, color: 'var(--text)' }}>{label}</span>
+        <span style={{ display: 'block', fontSize: 12.5, color: 'var(--text3)', marginTop: 2 }}>
+          {count === null ? 'Counting…' : `${count} ${count === 1 ? 'person' : 'people'}`}
+        </span>
+      </span>
+      <span aria-hidden="true" style={{
+        width: 24, height: 24, borderRadius: '50%', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center',
+        fontSize: 13, fontWeight: 900, color: '#fff', background: active ? c : 'transparent', border: active ? 'none' : '2px solid var(--border)',
+      }}>{active ? '✓' : ''}</span>
+    </button>
+  )
+}
+
 export default function AudienceBuilder({
-  org, primary,
+  org, primary, terms = {},
   roles, setRoles,
   groupNames, setGroupNames,
   projectIds, setProjectIds,
@@ -62,6 +89,17 @@ export default function AudienceBuilder({
   const [newEmail, setNewEmail] = useState('')
   const [lists, setLists] = useState([])
   const [savingList, setSavingList] = useState(false)
+
+  const [counts, setCounts] = useState(null)
+
+  // Everyone, once, for the numbers on the cards. The resolver gives each
+  // address one source, so the cards add up rather than double counting.
+  useEffect(() => {
+    if (!org?.id) return
+    supabase.rpc('resolve_newsletter_audience', {
+      p_org_id: org.id, p_roles: ALL_ROLES, p_group_names: [], p_project_ids: [], p_manual_emails: [], p_excluded_emails: [],
+    }).then(({ data }) => setCounts(countBySource(data || [])))
+  }, [org?.id])
 
   const loadLists = useCallback(async () => {
     const { data } = await supabase.from('newsletter_lists').select('*')
@@ -174,20 +212,21 @@ export default function AudienceBuilder({
       )}
 
       <label style={miniLabel}>Who gets it</label>
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
-        {ROLES.map(r => (
-          <Chip key={r.key} active={roles.includes(r.key)} primary={primary}
-            onClick={() => toggle(roles, setRoles, r.key)}>{r.label}</Chip>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 8, marginBottom: 16 }}>
+        {AUDIENCE_ROLES.map(r => (
+          <RoleCard key={r.key} role={r} active={roles.includes(r.key)} count={counts ? counts[r.key] : null}
+            label={r.key === 'parent' ? `Parents of your ${terms.people || 'young people'}` : r.label}
+            onClick={() => toggle(roles, setRoles, r.key)} />
         ))}
       </div>
 
       {(options.group.length > 0 || options.project.length > 0) && (
         <>
-          <label style={miniLabel}>Narrow it down <span style={{ fontWeight: 600, textTransform: 'none', letterSpacing: 0 }}>· optional</span></label>
+          <label style={miniLabel}>Only some {terms.Groups ? terms.Groups.toLowerCase() : 'groups'} or projects <span style={{ fontWeight: 600, textTransform: 'none', letterSpacing: 0 }}>· optional</span></label>
           <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap', marginBottom: 8 }}>
             {options.group.map(g => (
               <Chip key={`g-${g.id}`} active={groupNames.includes(g.id)} primary={primary}
-                title={`${g.n} young ${g.n === 1 ? 'person' : 'people'}`}
+                title={`${g.n} ${g.n === 1 ? (terms.person || 'young person') : (terms.people || 'young people')}`}
                 onClick={() => toggle(groupNames, setGroupNames, g.id)}>{g.label}</Chip>
             ))}
             {options.project.map(pr => (
@@ -198,7 +237,7 @@ export default function AudienceBuilder({
           </div>
           {filteredOutRoles && (
             <div style={{ fontSize: 12, color: 'var(--warn-text)', marginBottom: 12, lineHeight: 1.5 }}>
-              Groups and projects only describe young people, so while a filter is on this goes to parents only.
+              {terms.Groups || 'Groups'} and projects only describe {terms.people || 'young people'}, so while one is chosen this goes to parents only.
             </div>
           )}
         </>

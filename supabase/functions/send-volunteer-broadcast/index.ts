@@ -1,4 +1,5 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
+import { sendInBatches, isServiceRoleCaller } from './sendLogic.js'
 
 const RESEND_API_KEY = Deno.env.get('RESEND_API_KEY')
 
@@ -40,6 +41,20 @@ serve(async (req) => {
     return new Response('ok', { headers: corsHeaders })
   }
 
+  // Service-role callers only. The platform's verify_jwt accepts the public
+  // anon key (it ships in the JS bundle), and this handler sends to
+  // caller-supplied recipients from the verified hello@launchsession.co.uk
+  // identity -- so without this check anyone holding the anon key has an
+  // open mail relay that bypasses every API-route control (sender role,
+  // org scoping, caps, suppression). Every legitimate caller is a server
+  // route using the service key; no browser ever invokes this function.
+  if (!isServiceRoleCaller(req.headers.get('Authorization'))) {
+    return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+      status: 401,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    })
+  }
+
   try {
     const {
       recipients,
@@ -60,6 +75,17 @@ serve(async (req) => {
 
     if (!Array.isArray(recipients) || recipients.length === 0) {
       return new Response(JSON.stringify({ error: 'No recipients provided' }), { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
+    }
+
+    // Defence in depth behind the service-role gate: a compromised or buggy
+    // server caller still cannot turn this into an unbounded relay. The API
+    // routes cap broadcasts at 500 and chunk at 100, so 500 is generous.
+    if (recipients.length > 500) {
+      return new Response(JSON.stringify({ error: 'Too many recipients' }), { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
+    }
+    const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+    if (recipients.some((r: { email?: unknown }) => typeof r?.email !== 'string' || !EMAIL_RE.test(r.email))) {
+      return new Response(JSON.stringify({ error: 'Invalid recipient' }), { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
     }
 
     const isBranded = branded === true
@@ -114,11 +140,17 @@ serve(async (req) => {
       return `<!DOCTYPE html>\n<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>${esc(subject)}</title></head>\n<body style="margin:0;padding:0;background:#f4f6f9;font-family:Arial,Helvetica,sans-serif;">\n${preheaderBlock}\n<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f6f9;padding:40px 0;">\n<tr><td align="center">\n<table role="presentation" width="560" cellpadding="0" cellspacing="0" style="max-width:560px;width:100%;background:#ffffff;border-radius:12px;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,0.08);">\n<tr><td style="background:${headerBg};padding:28px 32px;text-align:center;border-top:4px solid ${primary};">${logoBlock}${poweredBy}</td></tr>\n<tr><td style="height:4px;background:linear-gradient(90deg,${primary},${primary}88);"></td></tr>\n<tr><td style="padding:36px 32px;">\n${heading}\n<div style="font-size:15px;color:#334155;line-height:1.7;">${personalised}</div>\n</td></tr>\n<tr><td style="padding:0 32px;"><div style="border-top:1px solid #E2E8F0;"></div></td></tr>\n<tr><td style="padding:20px 32px 32px;text-align:center;">\n${footerIdentity}\n${unsubBlock}\n</td></tr>\n</table>\n</td></tr>\n</table>\n</body></html>`
     }
 
-    const results = await Promise.all(recipients.map(async (r: { id?: string, email: string, first_name?: string }) => {
+    // One email, one attempt. The batching and retry policy lives in
+    // sendLogic.js: firing every send at once (the old Promise.all) put
+    // 62 requests into the same second and Resend's 10-per-second limit
+    // rejected 52 of them.
+    async function sendOne(r: { id?: string, unsub_token?: string, email: string, first_name?: string }) {
       // Only newsletters carry a recipient id, so only they get an unsubscribe
       // link. Transactional mail (invites, password resets) must not have one:
       // you cannot opt out of the email that lets you reset your password.
-      const unsubUrl = r.id ? `${base}/unsubscribe/${r.id}` : ''
+      // New sends carry an opaque unsub_token (only its hash is stored);
+      // r.id remains as the legacy fallback for older callers.
+      const unsubUrl = r.unsub_token ? `${base}/unsubscribe/${r.unsub_token}` : (r.id ? `${base}/unsubscribe/${r.id}` : '')
       try {
         const res = await fetch('https://api.resend.com/emails', {
           method: 'POST',
@@ -140,13 +172,21 @@ serve(async (req) => {
         })
         if (!res.ok) {
           const detail = await res.text()
-          return { email: r.email, ok: false, error: `${res.status}: ${detail.slice(0, 200)}` }
+          const retryAfter = Number(res.headers.get('retry-after'))
+          return {
+            ok: false,
+            status: res.status,
+            ...(Number.isFinite(retryAfter) && retryAfter > 0 ? { retryAfterMs: retryAfter * 1000 } : {}),
+            error: `${res.status}: ${detail.slice(0, 200)}`,
+          }
         }
-        return { email: r.email, ok: true }
+        return { ok: true }
       } catch (e) {
-        return { email: r.email, ok: false, error: String((e as Error)?.message || e) }
+        return { ok: false, networkError: true, error: String((e as Error)?.message || e) }
       }
-    }))
+    }
+
+    const results = await sendInBatches(recipients, sendOne)
 
     const sent = results.filter(r => r.ok).length
     const failed = results.length - sent

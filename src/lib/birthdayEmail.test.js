@@ -1,4 +1,4 @@
-import { nextBirthday, canWishNow, ordinal, cleanNote, hasParentEmail, birthdayEmail, londonToday, NOTE_MAX } from './birthdayEmail'
+import { nextBirthday, canWishNow, ordinal, cleanNote, hasParentEmail, hasParentPhone, hasYoungPersonEmail, hasYoungPersonPhone, normaliseWhatsAppNumber, whatsAppUrl, birthdayWhatsApp, birthdayEmail, birthdayRecipientOptions, birthdayRecipientContacts, canMessageYoungPersonDirectly, validateYoungPersonContacts, birthdaySendKey, indexBirthdaySends, birthdaySendStates, londonToday, NOTE_MAX } from './birthdayEmail'
 
 describe('nextBirthday', () => {
   test('today', () => {
@@ -123,4 +123,159 @@ test('londonToday uses London, not UTC', () => {
   // 23:30 UTC on 30 June is 00:30 on 1 July in London (BST).
   expect(londonToday(new Date('2026-06-30T23:30:00Z'))).toBe('2026-07-01')
   expect(londonToday(new Date('2026-12-01T23:30:00Z'))).toBe('2026-12-01')
+})
+
+describe('normaliseWhatsAppNumber', () => {
+  test('UK mobiles in their usual written forms', () => {
+    expect(normaliseWhatsAppNumber('07700 900123')).toBe('447700900123')
+    expect(normaliseWhatsAppNumber('07700900123')).toBe('447700900123')
+    expect(normaliseWhatsAppNumber('(07700) 900-123')).toBe('447700900123')
+    expect(normaliseWhatsAppNumber('+44 7700 900123')).toBe('447700900123')
+    expect(normaliseWhatsAppNumber('00447700900123')).toBe('447700900123')
+    expect(normaliseWhatsAppNumber('+447700900123')).toBe('447700900123')
+  })
+
+  test('numbers already carrying another country code keep it', () => {
+    expect(normaliseWhatsAppNumber('+1 (415) 555-0132')).toBe('14155550132')
+    expect(normaliseWhatsAppNumber('+353 87 123 4567')).toBe('353871234567')
+  })
+
+  test('landlines, short codes and free text get no button', () => {
+    expect(normaliseWhatsAppNumber('020 7946 0958')).toBeNull()
+    expect(normaliseWhatsAppNumber('+44 20 7946 0958')).toBeNull()
+    expect(normaliseWhatsAppNumber('07700 90012')).toBeNull() // a digit short
+    expect(normaliseWhatsAppNumber('12345')).toBeNull()
+    expect(normaliseWhatsAppNumber('ask at the desk')).toBeNull()
+    expect(normaliseWhatsAppNumber('')).toBeNull()
+    expect(normaliseWhatsAppNumber(null)).toBeNull()
+    expect(normaliseWhatsAppNumber(undefined)).toBeNull()
+  })
+})
+
+test('hasParentPhone follows the same rule', () => {
+  expect(hasParentPhone({ parent_phone: '07700 900123' })).toBe(true)
+  expect(hasParentPhone({ parent_phone: '020 7946 0958' })).toBe(false)
+  expect(hasParentPhone({})).toBe(false)
+  expect(hasParentPhone(null)).toBe(false)
+})
+
+describe('birthdayWhatsApp', () => {
+  const child = { first_name: 'Emmanuel', date_of_birth: '2013-12-12', parent_name: 'Grace Owusu' }
+
+  test('ahead of the day: parent greeted, age and weekday named, org signed', () => {
+    // 12 Dec 2026 is a Saturday; wishing on Thursday 10 Dec.
+    const text = birthdayWhatsApp({ child, orgName: 'Riverside Youth Club', today: '2026-12-10' })
+    expect(text).toBe("Hi Grace, it's Riverside Youth Club 🎂 Emmanuel turns 13 on Saturday — sending a very happy birthday ahead of the big day from all of us! Please pass on our best wishes. We hope Emmanuel has a brilliant day.")
+  })
+
+  test('on the day, and tomorrow', () => {
+    expect(birthdayWhatsApp({ child, orgName: 'Riverside', today: '2026-12-12' })).toContain('Emmanuel turns 13 today — wishing Emmanuel a very happy birthday')
+    expect(birthdayWhatsApp({ child, orgName: 'Riverside', today: '2026-12-11' })).toContain('Emmanuel turns 13 tomorrow')
+  })
+
+  test('no parent name on file still reads warmly', () => {
+    const text = birthdayWhatsApp({ child: { ...child, parent_name: '' }, orgName: 'Riverside', today: '2026-12-10' })
+    expect(text.startsWith("Hello! It's Riverside 🎂")).toBe(true)
+  })
+})
+
+describe('whatsAppUrl', () => {
+  test('number normalised, message fully encoded', () => {
+    const url = whatsAppUrl('07700 900123', "Hi Grace, it's Riverside 🎂 Emmanuel turns 13 on Saturday!")
+    expect(url).toBe(`https://wa.me/447700900123?text=${encodeURIComponent("Hi Grace, it's Riverside 🎂 Emmanuel turns 13 on Saturday!")}`)
+    expect(url).not.toContain(' ')
+    expect(url).toContain('%F0%9F%8E%82') // the cake, encoded
+  })
+
+  test('apostrophes and ampersands cannot break the link', () => {
+    const url = whatsAppUrl('+447700900123', "Mary-Jane O'Brien & friends")
+    // The ampersand is encoded so it cannot split the query; an apostrophe
+    // is legal unescaped in a query value and wa.me reads it as-is.
+    expect(url).toContain("%20%26%20friends")
+    expect(decodeURIComponent(url.split('?text=')[1])).toBe("Mary-Jane O'Brien & friends")
+  })
+
+  test('no usable number, no link', () => {
+    expect(whatsAppUrl('020 7946 0958', 'hi')).toBeNull()
+    expect(whatsAppUrl('', 'hi')).toBeNull()
+  })
+})
+
+describe('direct-to-young-person recipients', () => {
+  const turning13 = { first_name: 'Emmanuel', date_of_birth: '2013-12-12', parent_name: 'Grace Owusu', parent_email: 'grace@example.org', parent_phone: '07700 900123', young_person_email: 'emmanuel@example.org', young_person_phone: '07700 900456' }
+  const turning12 = { ...turning13, date_of_birth: '2014-12-12' }
+
+  test('age gate: turning 13 may be wished directly, turning 12 may not', () => {
+    expect(canMessageYoungPersonDirectly(turning13, '2026-12-10')).toBe(true)
+    expect(canMessageYoungPersonDirectly(turning12, '2026-12-10')).toBe(false)
+    expect(canMessageYoungPersonDirectly({ ...turning13, date_of_birth: null }, '2026-12-10')).toBe(false)
+  })
+
+  test('recipient options: parent first, direct only at 13+ with own contacts', () => {
+    const both = birthdayRecipientOptions(turning13, '2026-12-10')
+    expect(both.map(o => o.recipient)).toEqual(['parent', 'young_person'])
+    expect(both[0]).toMatchObject({ label: 'Parent/carer', email: true, whatsapp: true, available: true })
+    expect(both[1]).toMatchObject({ label: 'Emmanuel directly', email: true, whatsapp: true, available: true })
+
+    expect(birthdayRecipientOptions(turning12, '2026-12-10').map(o => o.recipient)).toEqual(['parent'])
+    expect(birthdayRecipientOptions({ ...turning13, young_person_email: '', young_person_phone: '020 7946 0958' }, '2026-12-10').map(o => o.recipient)).toEqual(['parent'])
+    expect(birthdayRecipientOptions({ ...turning13, young_person_email: '', young_person_phone: '07700 900456' }, '2026-12-10')[1])
+      .toMatchObject({ recipient: 'young_person', email: false, whatsapp: true })
+  })
+
+  test('recipient contacts resolve from the record, trimmed', () => {
+    expect(birthdayRecipientContacts({ parent_email: ' mum@example.org ', parent_phone: ' 07700 900123 ' }, 'parent'))
+      .toEqual({ recipient: 'parent', email: true, whatsapp: true, emailAddress: 'mum@example.org', phone: '07700 900123' })
+    expect(birthdayRecipientContacts(turning13, 'young_person'))
+      .toEqual({ recipient: 'young_person', email: true, whatsapp: true, emailAddress: 'emmanuel@example.org', phone: '07700 900456' })
+    expect(hasYoungPersonEmail({ young_person_email: 'nope' })).toBe(false)
+    expect(hasYoungPersonPhone({ young_person_phone: '020 7946 0958' })).toBe(false)
+  })
+
+  test('direct WhatsApp wording addresses the young person', () => {
+    expect(birthdayWhatsApp({ child: turning13, orgName: 'Riverside Youth Club', today: '2026-12-12', recipient: 'young_person' }))
+      .toBe('Hi Emmanuel! 🎂 Happy 13th birthday from all of us at Riverside Youth Club — we hope you have a brilliant day!')
+    expect(birthdayWhatsApp({ child: turning13, orgName: 'Riverside Youth Club', today: '2026-12-10', recipient: 'young_person' }))
+      .toBe('Hi Emmanuel! 🎂 Happy 13th birthday for Saturday from all of us at Riverside Youth Club — we hope you have a brilliant day!')
+    expect(birthdayWhatsApp({ child: turning13, orgName: 'Riverside Youth Club', today: '2026-12-11', recipient: 'young_person' }))
+      .toContain('Happy 13th birthday for tomorrow')
+    expect(birthdayWhatsApp({ child: turning13, orgName: 'Riverside Youth Club', today: '2026-12-12', recipient: 'young_person' }))
+      .not.toContain('pass on')
+  })
+
+  test('direct email wording addresses the young person, parent wording unchanged', () => {
+    const direct = birthdayEmail({ child: turning13, orgName: 'Riverside Youth Club', today: '2026-12-12', recipient: 'young_person' })
+    expect(direct.html).toContain('Hi Emmanuel,')
+    expect(direct.html).toContain('Happy 13th birthday from all of us at Riverside Youth Club — we hope you have a brilliant day!')
+    expect(direct.html).not.toContain('pass on our best wishes')
+    const ahead = birthdayEmail({ child: turning13, orgName: 'Riverside Youth Club', today: '2026-12-10', recipient: 'young_person' })
+    expect(ahead.html).toContain('Happy 13th birthday for Saturday 12 December')
+    const parent = birthdayEmail({ child: turning13, orgName: 'Riverside Youth Club', today: '2026-12-12' })
+    expect(parent.html).toContain('Hi Grace,')
+    expect(parent.html).toContain('Please pass on our best wishes.')
+  })
+
+  test('send states are independent per recipient and channel', () => {
+    const rows = [
+      { child_id: 'c9', birthday_year: 2026, channel: 'email', recipient: 'parent', status: 'sent' },
+      { child_id: 'c9', birthday_year: 2026, channel: 'whatsapp', recipient: 'young_person', status: 'shared' },
+    ]
+    const sends = indexBirthdaySends(rows)
+    expect(birthdaySendKey('c9', 2026, 'email', 'parent')).toBe('c9:2026:email:parent')
+    const states = birthdaySendStates(sends, 'c9', 2026)
+    expect(states.parent.email).toMatchObject({ status: 'sent' })
+    expect(states.parent.whatsapp).toBeNull()
+    expect(states.young_person.email).toBeNull()
+    expect(states.young_person.whatsapp).toMatchObject({ status: 'shared' })
+    // Legacy rows without a recipient read as parent wishes.
+    expect(indexBirthdaySends([{ child_id: 'c1', birthday_year: 2026, channel: 'email', status: 'sent' }])['c1:2026:email:parent']).toBeTruthy()
+  })
+
+  test('record-field validation: optional, but present values must be usable', () => {
+    expect(validateYoungPersonContacts({})).toEqual({})
+    expect(validateYoungPersonContacts({ young_person_phone: '07700 900123', young_person_email: 'emmanuel@example.org' })).toEqual({})
+    expect(validateYoungPersonContacts({ young_person_phone: '020 7946 0958' }).young_person_phone).toMatch(/mobile number WhatsApp can reach/)
+    expect(validateYoungPersonContacts({ young_person_email: 'not-an-address' }).young_person_email).toMatch(/email address/)
+    expect(validateYoungPersonContacts({ young_person_phone: '  ', young_person_email: '' })).toEqual({})
+  })
 })

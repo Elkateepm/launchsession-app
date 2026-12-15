@@ -24,8 +24,9 @@ const people = [
 
 beforeAll(() => { global.IntersectionObserver = class { observe() {} unobserve() {} disconnect() {} } })
 beforeEach(() => {
+  window.confirm = jest.fn(() => true)
   updates.length = 0
-  global.fetch = jest.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ success: true, user_id: 'u1' }) }))
+  global.fetch = jest.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ success: true, email_sent: true, user_id: 'u1' }) }))
 })
 
 test('shows nothing when everyone is on LaunchSession', () => {
@@ -46,7 +47,7 @@ test('invite sends a volunteer invite tied to their record, then refreshes', asy
   const onChanged = jest.fn()
   render(<VolunteersToInvite org={org} people={people} onChanged={onChanged} />)
   fireEvent.click(screen.getAllByRole('button', { name: 'Invite' })[0])
-  expect(await screen.findByText('Invite sent to maria@example.com.')).toBeInTheDocument()
+  expect(await screen.findByText('maria@example.com · Sent · Awaiting response')).toBeInTheDocument()
   expect(onChanged).toHaveBeenCalled()
   expect(JSON.parse(global.fetch.mock.calls[0][1].body)).toEqual({
     email: 'maria@example.com', name: 'Maria Correia', org_id: 'o1', org_slug: 'livity', role: 'volunteer', application_id: 'a1',
@@ -59,13 +60,13 @@ test('invite all asks first, sends one invite per person with an email, and repo
     const body = JSON.parse(opts.body)
     return Promise.resolve(body.email === 'will@example.com'
       ? { ok: false, json: () => Promise.resolve({ error: 'This email is already on your team as admin, so it was not changed to volunteer.' }) }
-      : { ok: true, json: () => Promise.resolve({ success: true }) })
+      : { ok: true, json: () => Promise.resolve({ success: true, email_sent: true }) })
   })
   const onChanged = jest.fn()
   render(<VolunteersToInvite org={org} people={people} onChanged={onChanged} />)
   fireEvent.click(screen.getByRole('button', { name: 'Invite all (2)' }))
   expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('2 volunteers'))
-  expect(await screen.findByText(/Sent 1 of 2\. Not sent: Will Golding/)).toBeInTheDocument()
+  expect(await screen.findByText(/1 awaiting response\. Check Will Golding/)).toBeInTheDocument()
   expect(global.fetch).toHaveBeenCalledTimes(2)
   expect(onChanged).toHaveBeenCalled()
 })
@@ -94,4 +95,44 @@ test('a server error is shown with the person it was for', async () => {
   render(<VolunteersToInvite org={org} people={people} />)
   fireEvent.click(screen.getAllByRole('button', { name: 'Invite' })[1])
   expect(await screen.findByText(/Will Golding: This email already has a LaunchSession account/)).toBeInTheDocument()
+})
+
+test.each(['Invite', 'Invite to LaunchSession'])('cancelling %s leaves the record untouched', action => {
+  window.confirm.mockReturnValue(false)
+  render(<VolunteersToInvite org={org} people={[people[0]]} />)
+  if (action !== 'Invite') fireEvent.click(screen.getByRole('button', { name: 'Details' }))
+  fireEvent.click(screen.getByRole('button', { name: action }))
+  expect(window.confirm).toHaveBeenCalledWith(expect.stringMatching(/Maria Correia.*maria@example.com.*livity/))
+  expect(global.fetch).not.toHaveBeenCalled()
+  expect(updates).toHaveLength(0)
+})
+
+test('after reload, a pending profile replaces Invite, stays out of bulk sends and leaves on acceptance', async () => {
+  const pending = { id: 'p', full_name: 'Maria Correia', email: 'MARIA@example.com', invite_email_status: 'sent', invite_sent_at: '2026-07-01T23:15:00Z' }
+  const more = [...people, { id: 'a4', email: 'another@example.com' }, { id: 'a5', email: ' WILL@example.com ' }]
+  const { rerender } = render(<VolunteersToInvite org={org} people={more} invited={[pending]} />)
+  expect(screen.getByText('Sent · Awaiting response · 2 Jul')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Resend' })).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Invite all (2)' }))
+  await screen.findByText('2 awaiting response.')
+  expect(window.confirm).toHaveBeenCalledTimes(1)
+  expect(global.fetch.mock.calls.map(([, opts]) => JSON.parse(opts.body).email.trim().toLowerCase()).sort()).toEqual(['another@example.com','will@example.com'])
+  rerender(<VolunteersToInvite org={org} people={[]} invited={[]} />)
+  expect(screen.queryByText(/Sent · Awaiting response/)).toBeNull()
+})
+
+test('a saved account with email_sent false does not get a success message', async () => {
+  global.fetch.mockResolvedValue({ ok: true, json: async () => ({ success: true, email_sent: false }) })
+  render(<VolunteersToInvite org={org} people={[people[0]]} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Invite' }))
+  expect(await screen.findByText(/Email unconfirmed/)).toBeInTheDocument()
+  expect(screen.queryByText(/Sent · Awaiting response/)).toBeNull()
+})
+
+test('existing accounts are active even if the notification fails', async () => {
+  global.fetch.mockResolvedValue({ ok: true, json: async () => ({ success: true, existing_user: true, email_sent: false }) })
+  render(<VolunteersToInvite org={org} people={[people[0]]} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Invite' }))
+  expect(await screen.findByText(/Account active · Notification email failed/)).toBeInTheDocument()
+  expect(screen.queryByText(/Awaiting response/)).toBeNull()
 })

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
+import { withPrivate } from '../../lib/memberPrivate'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import VPToday from './VPToday'
 import Icon from '../../lib/icons'
@@ -38,8 +39,9 @@ export default function VolunteerPortalPreview({ org, primary }) {
         .order('created_at', { ascending: false }).limit(5),
       // A real volunteer if the organisation has one, so the greeting and the
       // DBS prompt reflect a genuine record rather than a placeholder.
-      supabase.from('user_profiles').select('id, full_name, first_name, dbs_number')
-        .eq('org_id', org.id).eq('role', 'volunteer').limit(1).maybeSingle(),
+      supabase.from('user_profiles').select('id, full_name, first_name')
+        .eq('org_id', org.id).eq('role', 'volunteer').limit(1).maybeSingle()
+        .then(async res => ({ ...res, data: res.data ? await withPrivate(res.data) : res.data })),
     ]).then(([s, a, v]) => {
       if (cancelled) return
       setSessions(s.data || [])

@@ -3,6 +3,8 @@ import { supabase } from '../../lib/supabase'
 import Icon from '../../lib/icons'
 import { withAlpha } from '../../lib/withAlpha'
 import { orgBrand } from '../shared/OrgPageHero'
+import { QUICK_TEMPLATE } from '../../lib/quickReview'
+import MoodFace from './MoodFace'
 
 // Public form experience.
 //
@@ -79,6 +81,39 @@ function chunkFields(fields, multiStep) {
   return out
 }
 
+function QuickChoices({ field, value, onChange, invalid, accent, id }) {
+  const options = field.options || []
+  const faces = field.quickReview === 'mood' && options.length === 4
+  const columns = faces ? 4 : options.length === 3 ? 3 : 2
+  return (
+    <div id={id} role="group" aria-labelledby={`${id}-label`} aria-describedby={invalid ? `${id}-error` : undefined}
+      style={{ display: 'grid', gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`, gap: 7 }}>
+      {options.map((option, i) => {
+        const selected = value === option
+        return (
+          <button key={option} type="button" aria-pressed={selected}
+            onClick={() => onChange(selected && !field.required ? '' : option)}
+            style={{
+              display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
+              position: 'relative', minWidth: 0, minHeight: 46, gap: 7, padding: faces ? '12px 3px' : '9px 6px',
+              border: `1px solid ${selected ? accent : invalid ? '#DC2626' : 'var(--border2)'}`,
+              borderRadius: 12, background: selected ? accent : 'var(--surface)',
+              color: selected ? '#fff' : 'var(--text)', fontFamily: 'inherit', fontSize: 14,
+              fontWeight: 700, lineHeight: 1.3, overflowWrap: 'anywhere', cursor: 'pointer',
+            }}>
+            {faces && <span aria-hidden="true"><MoodFace score={1 - i / 3} size={34} ring /></span>}
+            <span style={faces ? { minHeight: '2.6em', display: 'grid', alignItems: 'center' } : undefined}>{option}</span>
+            {selected && <span aria-hidden="true" style={{
+              position: 'absolute', top: -5, right: -3, width: 19, height: 19, borderRadius: '50%',
+              background: accent, color: '#fff', border: '2px solid var(--surface)', fontSize: 11, lineHeight: '15px',
+            }}>✓</span>}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
 function FieldInput({ field, value, onChange, invalid, accent, id }) {
   const base = {
     width: '100%', boxSizing: 'border-box', padding: '14px 15px', borderRadius: 12,
@@ -93,8 +128,8 @@ function FieldInput({ field, value, onChange, invalid, accent, id }) {
 
   switch (field.type) {
     case 'textarea':
-      return <textarea {...common} value={value || ''} onChange={e => onChange(e.target.value)} rows={4}
-        style={{ ...base, resize: 'vertical', minHeight: 104 }} />
+      return <textarea {...common} value={value || ''} onChange={e => onChange(e.target.value)} rows={field.quickReview ? 2 : 4}
+        style={{ ...base, resize: 'vertical', minHeight: field.quickReview ? 68 : 104 }} />
 
     case 'checkbox':
       return (
@@ -116,6 +151,7 @@ function FieldInput({ field, value, onChange, invalid, accent, id }) {
       )
 
     case 'select':
+      if (field.quickReview) return <QuickChoices {...{ field, value, onChange, invalid, accent, id }} />
       // Short option lists render as tappable cards. On a phone these are
       // faster and far clearer than a native picker wheel.
       if ((field.options || []).length <= 5) {
@@ -158,7 +194,8 @@ function FieldInput({ field, value, onChange, invalid, accent, id }) {
     case 'number': return <input {...common} type="number" inputMode="decimal" value={value || ''} onChange={e => onChange(e.target.value)} style={base} />
     case 'email':  return <input {...common} type="email" inputMode="email" autoComplete="email" value={value || ''} onChange={e => onChange(e.target.value)} placeholder="name@example.com" style={base} />
     case 'phone':  return <input {...common} type="tel" inputMode="tel" autoComplete="tel" value={value || ''} onChange={e => onChange(e.target.value)} placeholder="07123 456789" style={base} />
-    default:       return <input {...common} type="text" value={value || ''} onChange={e => onChange(e.target.value)} style={base} />
+    default:       return <input {...common} type="text"
+      {...(field.quickReview === 'name' ? { autoComplete: 'off', maxLength: 80 } : {})} value={value || ''} onChange={e => onChange(e.target.value)} style={base} />
   }
 }
 
@@ -284,7 +321,9 @@ export default function PublicForm() {
         secondary_color: row.org_secondary_color,
       })
       setForm(row)
-      setStatus('intro')
+      // Open standard QR reviews straight away. Keep any introduction the organisation wrote.
+      const direct = row.fields?.some(f => f.quickReview) && !row.intro_text && !row.multi_step && row.description === QUICK_TEMPLATE.desc
+      setStatus(direct ? 'ready' : 'intro')
       if (!sessionId) return
       // Only a label: the form opens the same without it.
       const { data: ran } = await supabase.rpc('get_public_form_session', { p_form_id: FORM_ID, p_session_id: sessionId })
@@ -305,6 +344,7 @@ export default function PublicForm() {
   const fields = useMemo(() => form?.fields || [], [form])
   const sections = useMemo(() => chunkFields(fields, form?.multi_step), [fields, form])
   const isLast = step >= sections.length - 1
+  const quick = fields.some(f => f.quickReview)
 
   const setField = (label, value) => {
     setData(d => ({ ...d, [label]: value }))
@@ -353,7 +393,7 @@ export default function PublicForm() {
       // Scroll to the first thing they missed rather than leaving them to hunt
       // for a red border on a long screen.
       const firstIdx = fields.findIndex(fl => fl.label === missing[0])
-      document.getElementById(`fld-${firstIdx}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      document.getElementById(`fld-${firstIdx}`)?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
       return false
     }
     setError('')
@@ -367,7 +407,10 @@ export default function PublicForm() {
     if (!validateSection()) return
     if (isPreviewLink()) { setStatus('done'); return }
     setStatus('submitting')
-    const reply = { p_form_id: form.id, p_data: data, p_name: nameFrom(data), p_recipient_id: RECIPIENT_ID }
+    const answers = quick
+      ? Object.fromEntries(Object.entries(data).map(([k, v]) => [k, typeof v === 'string' ? v.trim() : v]).filter(([, v]) => v !== ''))
+      : data
+    const reply = { p_form_id: form.id, p_data: answers, p_name: nameFrom(answers), p_recipient_id: RECIPIENT_ID }
     let { error: e } = await supabase.rpc('submit_public_form', sessionId ? { ...reply, p_session_id: sessionId } : reply)
     // PGRST202: this database does not know about sessions on replies yet. The
     // reply still has to arrive.
@@ -496,6 +539,13 @@ export default function PublicForm() {
           <h1 style={{ fontSize: 21, fontWeight: 900, color: 'var(--text)', margin: '0 0 18px' }}>{form.name}</h1>
         )}
 
+        {quick && step === 0 && (
+          <p style={{ fontSize: 14, color: 'var(--text3)', margin: '-6px 0 20px', lineHeight: 1.5 }}>
+            {fields.filter(f => f.required).length === 1 && fields.some(f => f.required && f.quickReview === 'mood')
+              ? 'Only the rating is required. Tell us a little more if you like.'
+              : 'Questions marked with a star are required.'}
+          </p>
+        )}
         <div style={{ display: 'grid', gap: 20 }}>
           {current.map(field => {
             const idx = fields.indexOf(field)
@@ -523,10 +573,10 @@ export default function PublicForm() {
                   value={data[field.label]}
                   onChange={v => setField(field.label, v)}
                   invalid={bad}
-                  accent={primary}
+                  accent={field.quickReview ? buttonColour : primary}
                 />
                 {bad && (
-                  <div role="alert" style={{ fontSize: 13, color: 'var(--danger-text)', marginTop: 7 }}>
+                  <div id={`${id}-error`} role="alert" style={{ fontSize: 13, color: 'var(--danger-text)', marginTop: 7 }}>
                     This one is needed before you can continue.
                   </div>
                 )}
@@ -562,7 +612,7 @@ export default function PublicForm() {
               boxShadow: status === 'submitting' ? 'none' : `0 10px 26px -12px ${primary}`,
             }}
           >
-            {status === 'submitting' ? 'Sending…' : isLast ? 'Submit' : 'Continue'}
+            {status === 'submitting' ? 'Sending…' : isLast ? (quick ? 'Send feedback' : 'Submit') : 'Continue'}
           </button>
         </div>
       </Card>
