@@ -68,7 +68,7 @@ python3 scripts/build-legal-pages.py
 ### UK GDPR and the Data Protection Act 2018
 
 - **Done here:** controller/processor roles; Art. 28 terms; acceptance evidence; sub-processor list; transfer safeguards described; Art. 30 ROPA; Art. 35 DPIA; retention schedule; breach plan with 48h processor / 72h controller clocks; data subject request routing.
-- **Owed by LaunchNexus Ltd:** ICO registration (data protection fee) number on the Privacy Policy; decide whether a DPO is required (large-scale special category/children's data as a core activity may make it mandatory under Art. 37: get advice) and name a data protection lead either way; sign DPAs/IDTAs with Supabase, Vercel, Cloudflare, Resend and Anthropic and file copies; transfer risk assessments for the US suppliers; confirm Supabase plan and backup retention (the Terms and DPA say "[to confirm]").
+- **Owed by LaunchNexus Ltd:** ICO registration (data protection fee) number on the Privacy Policy; decide whether a DPO is required (large-scale special category/children's data as a core activity may make it mandatory under Art. 37: get advice) and name a data protection lead either way; sign DPAs/IDTAs with Supabase, Vercel, Cloudflare, Resend and Anthropic and file copies; transfer risk assessments for the US suppliers; Supabase plan and backup retention confirmed 16 December 2026: Pro, daily backups kept 7 days, point-in-time recovery not enabled; Terms 10.3 and DPA 11.2 now state 7 days.
 - **Product gaps to schedule:**
   - No automated retention: organisations cannot set retention periods and nothing deletes old records (register auto-delete is off; archiving after 3 months is on). Needed for storage limitation; see `retention-schedule.md`.
   - Deleting an organisation leaves its users' logins (known issue): accounts must be removed too.
@@ -116,9 +116,8 @@ LaunchSession is a B2B tool, but public forms (registration, feedback, Quick rev
 3. DPO decision and the name of the data protection lead.
 4. Named Designated Safeguarding Lead and deputy for LaunchSession; a monitored safeguarding inbox.
 5. Liability cap (Terms 11.3), insurance (PI, cyber, and whether it covers data breach costs for customers).
-6. VAT status; refund policy; whether the read-only deletion (Terms 5.3) and 60-day window (10.3) are right.
-7. Backup retention period from the Supabase plan.
-8. Signed supplier DPAs and transfer agreements; confirm Resend's data region and Anthropic's zero-retention status.
-9. Background checks for LaunchSession staff (basic vs enhanced DBS / PVG eligibility).
-10. Which email receives mail: replace `hello@` / `support@launchsession.co.uk` everywhere or add MX records.
-11. Whether Northern Ireland customers are expected (not covered beyond the privacy summary).
+6. VAT status; refund policy; whether the read-only deletion (Terms 5.3) and 30-day window (10.3) are right.
+7. Signed supplier DPAs and transfer agreements; confirm Resend's data region and Anthropic's zero-retention status.
+8. Background checks for LaunchSession staff (basic vs enhanced DBS / PVG eligibility).
+9. Which email receives mail: replace `hello@` / `support@launchsession.co.uk` everywhere or add MX records.
+10. Whether Northern Ireland customers are expected (not covered beyond the privacy summary).
