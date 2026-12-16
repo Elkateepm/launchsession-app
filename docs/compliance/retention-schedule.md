@@ -15,7 +15,7 @@
 | Support access log | Life of the org's agreement + 6 years | Evidence of who accessed what | Kept |
 | Server and request logs | Up to 90 days | Security | Provider defaults [confirm Vercel/Supabase plan limits] |
 | Internal safeguarding log | 6 years after last entry, longer if a matter is open [confirm] | Safeguarding accountability | Manual |
-| Backups | [Supabase plan backup window: confirm] | Disaster recovery | Provider |
+| Backups | Supabase Pro daily backups, kept 7 days (verified 16 Dec 2026; point-in-time recovery not enabled) | Disaster recovery | Provider |
 
 ## B. Customer Data (organisations decide; these are LaunchSession's defaults and guidance)
 
@@ -37,8 +37,8 @@ The organisation is the controller and sets retention in its own policy. LaunchS
 ## C. When an organisation leaves
 
 1. Agreement ends (cancellation at period end, or trial not converted).
-2. Read-only for 60 days (Terms 10.3) so the org can export. A read-only trial is kept for 12 months, with 30 days' warning before deletion (Terms 5.3).
+2. Read-only for 30 days (Terms 10.3) so the org can export, owners/admins warned at least 7 days before deletion. A read-only workspace is archived after 5 days and deleted 30 days after it became read-only (Terms 5.3, from 15 Jan 2027).
 3. Delete all Customer Data and storage objects, remove user accounts, keep only Part A records.
-4. Backups expire on the provider's cycle.
+4. Backups expire within a further 7 days (Supabase Pro daily backups).
 
 **Not built yet:** steps 2–4 are manual. Build an `org_retention_sweep` job (pg_cron) with warnings by email, and a per-module retention setting for organisations.

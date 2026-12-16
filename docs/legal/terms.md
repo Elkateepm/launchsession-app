@@ -108,7 +108,7 @@ These Terms of Service ("**Terms**") are an agreement between **LaunchNexus Ltd*
 
 10.2 Either of us may end the agreement by written notice if the other materially breaches it and does not put the breach right within 30 days of being asked to. We may end it immediately if you seriously or repeatedly break the Acceptable Use Policy in a way that puts people at risk.
 
-10.3 **After it ends.** Your workspace stays available read-only for **30 days** so that you can export your data, and is archived and deleted as clause 5.3 describes. After that we delete Customer Data from the live Service, and from our backups as they expire (within a further [backup retention period: to confirm] days), unless the law requires us to keep it. We keep our own records of the account, billing and the acceptance of these Terms as our [Privacy Policy](/privacy.html) describes. If you need records to be transferred to another organisation (for example where a club closes and its safeguarding records must be kept), tell us before the 30 days end and we will help you export them.
+10.3 **After it ends.** Your workspace stays available read-only for **30 days** so that you can export your data, and is archived and deleted as clause 5.3 describes. After that we delete Customer Data from the live Service, and from our backups as they expire (within a further 7 days), unless the law requires us to keep it. We keep our own records of the account, billing and the acceptance of these Terms as our [Privacy Policy](/privacy.html) describes. If you need records to be transferred to another organisation (for example where a club closes and its safeguarding records must be kept), tell us before the 30 days end and we will help you export them.
 
 ## 11. Liability
 
