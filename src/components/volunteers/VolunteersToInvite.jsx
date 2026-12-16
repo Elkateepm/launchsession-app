@@ -11,7 +11,7 @@ import VolunteerProfileWindow from './VolunteerProfileWindow'
 // They are volunteer_applications rows with status 'approved'. Inviting one
 // sends the usual branded invite; the server then links the new account to
 // the row (status 'accepted', resulting_volunteer_id) and copies their phone,
-// date of birth and emergency contact onto the profile.
+// date of birth, emergency contact and private background details.
 
 const address = a => (a.email || '').trim().toLowerCase()
 const fullName = a => a.full_name || `${a.first_name || ''} ${a.last_name || ''}`.trim()
@@ -148,7 +148,7 @@ export default function VolunteersToInvite({ org, people, invited = [], onChange
       </div>
       {selected && (
         <VolunteerProfileWindow org={org} kind={invited.includes(selected) ? 'profile' : 'application'} record={selected} personalLocked={personalLocked}
-          onClose={() => setOpen(null)} onInvite={inviteOne} onRemove={remove} />
+          onClose={() => setOpen(null)} onSaved={onChanged} onInvite={inviteOne} onRemove={remove} />
       )}
     </Card>
   )

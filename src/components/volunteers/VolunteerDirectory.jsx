@@ -124,7 +124,7 @@ export default function VolunteerDirectory({ org, volunteers, sessionStaff, sess
         <VolunteerProfileWindow
           org={org}
           kind="profile"
-          record={selected}
+          record={volunteers.find(v => v.id === selected.id) || selected}
           personalLocked={personalLocked}
           training={training.filter(t => t.volunteer_id === selected.id)}
           recognition={recognition.filter(r => r.volunteer_id === selected.id)}

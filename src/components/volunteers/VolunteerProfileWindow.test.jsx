@@ -41,8 +41,10 @@ test('a volunteer with an account shows hours, last volunteered and next booked 
 
 test('someone not on LaunchSession yet: details and Invite, no hours', () => {
   render(<VolunteerProfileWindow org={org} kind="application" onClose={() => {}} onInvite={() => {}}
-    record={{ id: 'a1', status: 'approved', first_name: 'Finnan', last_name: 'Grant', email: 'f@example.com', notes: 'PVG: registered', availability: ['Weekends'] }} />)
+    record={{ id: 'a1', status: 'approved', occupation: 'Teacher', referral_source: 'Social media', referral_detail: 'Instagram', first_name: 'Finnan', last_name: 'Grant', email: 'f@example.com', notes: 'PVG: registered', availability: ['Weekends'] }} />)
   expect(screen.getByText('Not invited yet')).toBeInTheDocument()
+  expect(screen.getByText('Teacher')).toBeInTheDocument()
+  expect(screen.getByText('Social media · Instagram')).toBeInTheDocument()
   expect(screen.getByText('PVG: registered')).toBeInTheDocument()
   expect(screen.getByText('Weekends')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Invite to LaunchSession' })).toBeInTheDocument()
@@ -51,8 +53,9 @@ test('someone not on LaunchSession yet: details and Invite, no hours', () => {
 
 test('without Personal details access the sensitive cards say ask an admin, never "none"', () => {
   render(<VolunteerProfileWindow org={org} kind="profile" personalLocked onClose={() => {}}
-    record={{ id: 'v2', full_name: 'Ariane Willems', status: 'active' }} />)
+    record={{ id: 'v2', full_name: 'Ariane Willems', status: 'active', occupation: 'Private occupation' }} />)
   expect(screen.getByText('Some of this record is hidden from you')).toBeInTheDocument()
+  expect(screen.queryByText('Private occupation')).toBeNull()
   expect(screen.queryByText('None recorded')).toBeNull()
   expect(screen.queryByRole('textbox', { name: 'Notes about this volunteer' })).toBeNull()
 })

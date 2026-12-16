@@ -115,7 +115,7 @@ export default function VolunteerAcceptInvite() {
     </div>
   )
 
-  if (error) return (
+  if (error && (!user || !org)) return (
     <div style={{ minHeight: '100dvh', background: '#0D1B2A', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
       <div style={{ background: 'var(--surface)', borderRadius: 24, width: '100%', maxWidth: 440, padding: '36px 28px', textAlign: 'center', boxShadow: '0 32px 80px rgba(0,0,0,0.3)' }}>
         <div style={{ fontSize: 40, marginBottom: 12 }}><Icon name="⚠️" /></div>
@@ -166,6 +166,9 @@ export default function VolunteerAcceptInvite() {
                 </div>
               )}
 
+              <p style={{ margin: '0 0 20px', fontSize: 14, lineHeight: 1.55, color: 'var(--text2)' }}>
+                Choose a password to open your volunteer portal. During setup you can check your details, add your address and occupation, and tell us how you heard about us. These questions are optional.
+              </p>
               <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: 0.6, display: 'block', marginBottom: 6 }}>Your email</label>
               <input
                 type="email"

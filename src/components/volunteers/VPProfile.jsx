@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react'
+import { VolunteerDetailsCard } from './VolunteerDetails'
 import VolunteerPolicies from '../policies/VolunteerPolicies'
 import { supabase } from '../../lib/supabase'
 import { glassCard, DAYS, SLOTS } from './vp_shared'
@@ -58,7 +59,7 @@ export default function VPProfile({ org, user, profile, teamRows = [], sessionsB
       </div>
 
       <div style={{ padding: '16px' }}>
-        {seg === 'overview' && <Overview profile={profile} hours={hours} onSignOut={onSignOut} onNavigate={onNavigate} />}
+        {seg === 'overview' && <Overview org={org} onProfileUpdated={onProfileUpdated} profile={profile} hours={hours} onSignOut={onSignOut} onNavigate={onNavigate} />}
         {seg === 'availability' && <Availability profile={profile} org={org} user={user} primary={primary} onProfileUpdated={onProfileUpdated} />}
         {seg === 'training' && <Training org={org} user={user} primary={primary} />}
         {seg === 'policies' && <VolunteerPolicies org={org} user={user} />}
@@ -68,7 +69,7 @@ export default function VPProfile({ org, user, profile, teamRows = [], sessionsB
   )
 }
 
-function Overview({ profile, hours, onSignOut, onNavigate }) {
+function Overview({ org, onProfileUpdated, profile, hours, onSignOut, onNavigate }) {
   const vet = useVetting()
   return (
     <div>
@@ -85,6 +86,10 @@ function Overview({ profile, hours, onSignOut, onNavigate }) {
         <h2 style={{ margin: '0 0 10px', fontSize: 12.5, fontWeight: 900, color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: 0.6 }}>Contact</h2>
         <div style={{ fontSize: 14, color: 'var(--text2)', marginBottom: 4, overflowWrap: 'anywhere' }}>{profile?.email}</div>
         <div style={{ fontSize: 14, color: 'var(--text2)' }}>{profile?.phone || 'No phone number on file'}</div>
+      </div>
+      <div style={{ marginBottom: 12 }}>
+        <VolunteerDetailsCard key={profile.id} org={org} record={profile} self editable
+          onSaved={changes => onProfileUpdated?.({ ...profile, ...changes })} />
       </div>
       <button onClick={onSignOut} style={{ width: '100%', minHeight: 48, borderRadius: 14, border: '1.5px solid var(--danger-border)', background: 'var(--surface)', color: 'var(--danger-text)', fontWeight: 800, fontSize: 14.5, cursor: 'pointer', fontFamily: 'inherit' }}>Sign out</button>
     </div>

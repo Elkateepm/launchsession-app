@@ -1,3 +1,4 @@
+import { inviteDetailBody } from '../../lib/volunteerDetails'
 import { callInviteApi } from '../../lib/invitations'
 import { supabase } from '../../lib/supabase'
 import { inviteAccessBody } from '../../lib/accessModel'
@@ -32,6 +33,6 @@ export async function cancelTeamInvite(inviteId) {
   if (!data || !data.length) throw new Error('Only an owner or admin can cancel an invite.')
 }
 
-export function sendTeamInvite({ org, email, name, role, accessChoice }) {
-  return callInviteApi({ email, name, org_id: org.id, org_slug: org.slug, role, ...inviteAccessBody(accessChoice) })
+export function sendTeamInvite({ org, email, name, role, accessChoice, volunteerDetails }) {
+  return callInviteApi({ email, name, org_id: org.id, org_slug: org.slug, role, ...inviteAccessBody(accessChoice), ...(role === 'volunteer' ? inviteDetailBody(volunteerDetails) : {}) })
 }

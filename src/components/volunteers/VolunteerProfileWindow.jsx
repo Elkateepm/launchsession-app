@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../../lib/supabase'
+import { VolunteerDetailsCard } from './VolunteerDetails'
+import { useModuleAccess } from '../../context/ModuleAccessContext'
 import { savePrivateDetails } from '../../lib/memberPrivate'
 import { PeopleProfileDrawer } from '../children/PeopleWorkspace'
 import AskAdminLock from '../shared/AskAdminLock'
@@ -77,6 +79,7 @@ export default function VolunteerProfileWindow({
   personalLocked = false, onClose, onMessage, onInvite, onRemove, onSaved,
 }) {
   const isMobile = useIsMobile()
+  const { levels } = useModuleAccess()
   const vet = useVetting()
   const person = useMemo(() => volunteerPerson(record, kind), [record, kind])
   const status = accountStatus(person)
@@ -242,7 +245,6 @@ export default function VolunteerProfileWindow({
             <Row label="Phone" value={person.phone} href={person.phone ? `tel:${person.phone}` : null} />
             <Row label="Prefers" value={raw.preferred_contact || raw.communication_preference} />
             {personalLocked ? <div style={{ marginTop: 6 }}>{personalLock}</div> : (<>
-              <Row label="Address" value={[person.address, person.postcode].filter(Boolean).join(', ')} />
               <Row label="Date of birth" value={shortDate(person.date_of_birth)} />
             </>)}
             {!person.email && !person.phone && <div style={{ fontSize: 12, color: 'var(--warn-text)', marginTop: 4 }}>No email or phone on file.</div>}
@@ -257,6 +259,12 @@ export default function VolunteerProfileWindow({
               <Row label="Phone" value={person.emergency_contact_phone} href={person.emergency_contact_phone ? `tel:${person.emergency_contact_phone}` : null} />
             </>) : <div style={{ fontSize: 12, color: 'var(--text3)' }}>None recorded</div>}
           </div>
+
+          {!personalLocked && (
+            <VolunteerDetailsCard key={person.id} org={org} record={raw} application={!isProfile}
+              editable={levels?.personal_details === 'edit' && (isProfile || levels?.volunteers === 'edit')}
+              onSaved={() => onSaved?.()} />
+          )}
 
           {/* Skills & availability */}
           <div style={card}>

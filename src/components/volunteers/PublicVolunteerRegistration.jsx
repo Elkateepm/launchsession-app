@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import { supabase } from '../../lib/supabase'
 import { jurisdictionFor, localiseVetting } from '../../lib/jurisdiction'
+import { detailValues } from '../../lib/volunteerDetails'
 import Icon from '../../lib/icons'
 import { audiencePalette } from '../shared/signupQr'
 import { privacyUrl } from '../../lib/privacyLink'
@@ -36,7 +37,7 @@ export default function PublicVolunteerRegistration() {
   const [error, setError] = useState('')
   const [form, setForm] = useState({
     first_name: '', last_name: '', date_of_birth: '', email: '', phone: '',
-    address: '', postcode: '',
+    ...detailValues(),
     emergency_contact_name: '', emergency_contact_phone: '',
     skills: [], availability: [],
     dbs_number: '', dbs_expiry: '', notes: '',
@@ -88,6 +89,8 @@ export default function PublicVolunteerRegistration() {
       p_ethnicity: form.ethnicity || null,
       p_notes: form.notes || null,
       p_address: form.address.trim() || null, p_postcode: form.postcode.trim() || null,
+      p_home_town: form.home_town.trim() || null, p_occupation: form.occupation.trim() || null,
+      p_volunteer_motivation: form.volunteer_motivation.trim() || null,
     })
     if (err) {
       setSubmitting(false)
@@ -189,6 +192,7 @@ export default function PublicVolunteerRegistration() {
             <Field><label style={label}>Email</label><input type="email" style={inp} value={form.email} onChange={e => set('email', e.target.value)} /></Field>
             <div style={{ fontSize: 11.5, color: 'var(--text-faint)', marginBottom: 14 }}>Please provide at least a phone number or email so we can reach you.</div>
             <Field><label style={label} htmlFor="vol-address">Home address *</label><textarea id="vol-address" autoComplete="street-address" rows={2} style={{ ...inp, resize: 'vertical' }} value={form.address} onChange={e => set('address', e.target.value)} placeholder="House number, street, town" /></Field>
+            <Field><label style={label} htmlFor="vol-town">Town or city (optional)</label><input id="vol-town" autoComplete="address-level2" maxLength={120} style={inp} value={form.home_town} onChange={e => set('home_town', e.target.value)} /></Field>
             <Field><label style={label} htmlFor="vol-postcode">Postcode *</label><input id="vol-postcode" autoComplete="postal-code" style={{ ...inp, maxWidth: 200, textTransform: 'uppercase' }} value={form.postcode} onChange={e => set('postcode', e.target.value)} /></Field>
             <Field>
               <label style={label}>How did you find us? *</label>
@@ -207,6 +211,8 @@ export default function PublicVolunteerRegistration() {
             {form.referral_source === 'Other' && (
               <Field><label style={label}>Please tell us how *</label><input style={inp} value={form.referral_detail} onChange={e => set('referral_detail', e.target.value)} placeholder="e.g. Through my church, a leaflet at the library" /></Field>
             )}
+            <Field><label style={label} htmlFor="vol-occupation">Occupation (optional)</label><input id="vol-occupation" autoComplete="organization-title" maxLength={160} style={inp} value={form.occupation} onChange={e => set('occupation', e.target.value)} placeholder="Job, student, retired or other" /></Field>
+            <Field><label style={label} htmlFor="vol-motivation">What made you want to volunteer? (optional)</label><textarea id="vol-motivation" rows={3} maxLength={1000} style={{ ...inp, resize: 'vertical' }} value={form.volunteer_motivation} onChange={e => set('volunteer_motivation', e.target.value)} /></Field>
             <Field>
               <label style={label}>Ethnicity (optional)</label>
               <select aria-label="Ethnicity" style={{ ...inp, minHeight: 44 }} value={form.ethnicity} onChange={e => set('ethnicity', e.target.value)}>
@@ -284,7 +290,9 @@ export default function PublicVolunteerRegistration() {
               ['Name', `${form.first_name} ${form.last_name}`.trim()],
               ['Date of birth', form.date_of_birth],
               ['Contact', [form.phone, form.email].filter(Boolean).join(' · ')],
-              ['Address', [form.address.trim(), form.postcode.trim().toUpperCase()].filter(Boolean).join(', ')],
+              ['Address', [form.address.trim(), form.home_town.trim(), form.postcode.trim().toUpperCase()].filter(Boolean).join(', ')],
+              ['Occupation', form.occupation.trim()],
+              ['Reason for volunteering', form.volunteer_motivation.trim()],
               ['Emergency contact', [form.emergency_contact_name, form.emergency_contact_phone].filter(Boolean).join(' · ')],
               ...(junior ? [['Age', 'Under 18 — junior volunteer']] : []),
               ['Skills', form.skills.join(', ') || 'None selected'],
@@ -294,7 +302,7 @@ export default function PublicVolunteerRegistration() {
               ['News and events', form.marketing_consent ? 'Yes, keep me updated' : ''],
             ].map(([k, v]) => v ? (
               <div key={k} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '7px 0', borderBottom: '1px solid var(--border-soft)', fontSize: 13 }}>
-                <span style={{ color: 'var(--text3)' }}>{k}</span><span style={{ fontWeight: 700, color: 'var(--text)', textAlign: 'right' }}>{v}</span>
+                <span style={{ color: 'var(--text3)' }}>{k}</span><span style={{ fontWeight: 700, color: 'var(--text)', textAlign: 'right', overflowWrap: 'anywhere', whiteSpace: 'pre-line' }}>{v}</span>
               </div>
             ) : null)}
             {error && <div style={{ marginTop: 14, color: 'var(--danger-text)', fontSize: 12.5, fontWeight: 600 }}>{error}</div>}
