@@ -2577,7 +2577,7 @@ function HubNotesPanel({ notes, childList, onClose, onAdd, onRaiseSafeguarding }
 const hubInp = { width: '100%', boxSizing: 'border-box', padding: '10px 12px', borderRadius: 9, border: '1.5px solid rgba(255,255,255,0.14)', background: 'rgba(255,255,255,0.05)', color: '#fff', fontSize: 13, outline: 'none', fontFamily: 'inherit' }
 
 
-export default function Hub({ org, session, setTab, onNavigate, userProfile, onAvatarClick, onAttentionCount }) {
+export default function Hub({ org, session, setTab, onNavigate, onDeepLink, userProfile, onAvatarClick, onAttentionCount }) {
   // Home was the one module page still hardcoding "Young People" / "Sessions",
   // so a sports club saw Players everywhere else and Young People here.
   const terms = useTerms()
@@ -3552,7 +3552,7 @@ export default function Hub({ org, session, setTab, onNavigate, userProfile, onA
         isMobile={isMobile} still={reducedMotion} pad={pad}
         userId={session?.user?.id} userProfile={userProfile} userName={hubUserName} onAvatarClick={onAvatarClick}
         avatar={userProfile?.photo_url ? <SignedImg bucket="staff-photos" src={userProfile.photo_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : null}
-        bell={<NotificationBell userId={session?.user?.id} orgId={orgId} primary={primary} onNavigate={go} />}
+        bell={<NotificationBell userId={session?.user?.id} orgId={orgId} primary={primary} onNavigate={go} onDeepLink={onDeepLink} />}
         search={headerSearch} onPick={pickSearchResult} />
 
       <div style={{ padding: `0 ${pad}px`, position: 'relative' }}>

@@ -11,6 +11,7 @@ import { sendDetailsChecks } from '../src/server/detailsCheckSend.js'
 import { BULK_MAX } from '../src/lib/detailsCheck.js'
 import { donationReceiptEmail, thankYouEmail, declarationRequestEmail } from '../src/lib/fundraisingEmail.js'
 import { buildNotificationUrl, isUuid } from '../src/server/notificationUrl.js'
+import { DEDUPE_WINDOW_HOURS, planBellWrites } from '../src/server/notificationDedupe.js'
 
 
 // Server-generated notification copy — the frontend only ever sends an
@@ -32,7 +33,7 @@ const EVENT_TEMPLATES = {
   MEDICAL_INFO_UPDATED:         { title: 'Medical information updated', body: "A young person's medical information has been updated.", category: 'medical', priority: 'normal', url: '/?tab=children' },
   RISK_ASSESSMENT_DUE:          { title: 'Risk assessment due', body: 'A risk assessment needs review.', category: 'resources', priority: 'normal', url: '/?tab=risk_assessments' },
   RESOURCE_BOOKING_UPDATE:      { title: 'Resource booking update', body: 'A resource booking has been approved or changed.', category: 'resources', priority: 'low', url: '/?tab=resources' },
-  REFLECTION_DUE:                { title: 'Reflection due', body: 'A session is ready for its reflection to be written up.', category: 'reflections', priority: 'low', url: '/?tab=registers' },
+  REFLECTION_DUE:                { title: 'Reflection due', body: 'A session is ready for its reflection to be written up.', category: 'reflections', priority: 'low', url: '/?tab=planner&sub=reflect' },
   INVITATION_ACCEPTED:          { title: 'Invitation accepted', body: 'Someone has accepted your invitation.', category: 'volunteers', priority: 'low', url: '/?tab=volunteers' },
   STAFF_ADDED_TO_SESSION:       { title: 'Added to a session', body: "You've been added to a session.", category: 'sessions', priority: 'normal', url: '/?tab=registers' },
   SESSION_CREATED:              { title: 'New session created', body: 'A new session has been created.', category: 'sessions', priority: 'normal', url: '/?tab=registers' },
@@ -128,10 +129,20 @@ async function deliverSweepPush(adminClient, { org_id, event_type, category, tit
 
   // DB triggers that already wrote the bell rows (so they land even without
   // push configured) say so, and the rows are not written twice.
+  // Rows the recipients already hold for this same alert are reused (and
+  // given the session link if they lacked it) instead of written twice.
   if (!bellAlreadyWritten) {
-    await adminClient.from('notifications').insert(ids.map(id => ({
-      org_id, user_id: id, category, event_type, title, body, target_url: url, priority,
-    })))
+    const since = new Date(Date.now() - DEDUPE_WINDOW_HOURS * 3600 * 1000).toISOString()
+    const { data: existing, error: existingErr } = await adminClient.from('notifications')
+      .select('id, user_id, target_url, read_at, created_at')
+      .in('user_id', ids).eq('event_type', event_type).eq('body', body).gte('created_at', since)
+    const { insertIds, upgradeRowIds } = existingErr ? { insertIds: ids, upgradeRowIds: [] } : planBellWrites(ids, existing, url)
+    if (upgradeRowIds.length) await adminClient.from('notifications').update({ target_url: url }).in('id', upgradeRowIds)
+    if (insertIds.length) {
+      await adminClient.from('notifications').insert(insertIds.map(id => ({
+        org_id, user_id: id, category, event_type, title, body, target_url: url, priority,
+      })))
+    }
   }
 
   if (eligibleIds.length === 0) return 0

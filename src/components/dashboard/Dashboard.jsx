@@ -581,6 +581,8 @@ export default function Dashboard({ session, org }) {
     if (link.sessionId) {
       const row = await fetchOrgSession(link.sessionId)
       if (!row) { handleSetTab(tabKey || 'registers'); return }
+      // A reflection reminder opens the reflection itself, not the register.
+      if (tabKey === 'planner' && link.sub === 'reflect') { handleSetTab('planner', { reflectSessionId: link.sessionId }); return }
       if (tabKey === 'planner') { handleSetTab('planner', { viewSessionId: link.sessionId }); return }
       if (tabKey === 'volunteers') { handleSetTab('volunteers', { addToSessionId: link.sessionId }); return }
       handleSetTab('registers')
@@ -1456,7 +1458,7 @@ export default function Dashboard({ session, org }) {
                   risk: hasModule('risk_assessments') && moduleLevel('risk_assessments') !== 'none' && !hiddenItems.includes('risk_assessments'),
                 }} />
             : <RestrictedModule label="Today" icon="⚡" onNavigate={handleSetTab} />)}
-          {effectiveTab === 'home'       && <Hub key={sessionVersion} org={org} session={session} onNavigate={handleSetTab} userProfile={userProfile} onAvatarClick={() => setShowProfile(true)} onAttentionCount={setHomeAttention} />}
+          {effectiveTab === 'home'       && <Hub key={sessionVersion} org={org} session={session} onNavigate={handleSetTab} onDeepLink={applyDeepLink} userProfile={userProfile} onAvatarClick={() => setShowProfile(true)} onAttentionCount={setHomeAttention} />}
           {effectiveTab === 'planner'    && <SessionPlanner org={org} session={session} onSessionSaved={bumpSessions} initialReflectSessionId={reflectSessionId} autoOpenWizard={autoOpenWizard} initialEditSessionId={editSessionId} initialEditStep={editStep} initialPlanDate={planPreset?.date} initialPlanType={planPreset?.type} initialViewSessionId={viewSessionId} initialFocusSessionId={focusSessionId} autoOpenDuplicate={openDuplicate} onNavigate={handleSetTab} userRole={userProfile?.role} />}
           {effectiveTab === 'projects'   && <ProjectOverview org={org} session={session} projectId={openProjectId} onNavigate={handleSetTab} onBack={() => handleSetTab('projects_list')} />}
           {effectiveTab === 'projects_list' && <ProjectsList org={org} session={session} onNavigate={handleSetTab} />}

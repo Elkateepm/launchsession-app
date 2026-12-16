@@ -4,6 +4,7 @@ import { supabase } from '../../lib/supabase'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import Icon from '../../lib/icons'
 import { withAlpha } from '../../lib/withAlpha'
+import { actionUrl, buildNotificationView, sessionIdsToCheck } from '../../lib/notificationCentre'
 
 // The header's bell, on every page (it lived on Home alone until the header
 // went app-wide).
@@ -26,16 +27,6 @@ function notifColor(n, fallback) {
   if (n.priority === 'critical') return '#DC2626'
   return NOTIF_COLORS[n.category] || fallback
 }
-function notifDayLabel(iso) {
-  const d = new Date(iso)
-  const now = new Date()
-  const startOfDay = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate())
-  const diffDays = Math.round((startOfDay(now) - startOfDay(d)) / 86400000)
-  if (diffDays <= 0) return 'Today'
-  if (diffDays === 1) return 'Yesterday'
-  if (diffDays < 7) return d.toLocaleDateString('en-GB', { weekday: 'long' })
-  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
-}
 
 
 // Real, unified notification centre backed by the `notifications` table —
@@ -50,11 +41,27 @@ export default function NotificationBell({ userId, orgId, primary, onNavigate, o
   const ref = React.useRef(null)
   const isMobile = useIsMobile()
 
+  // What the rows are about, read live: a stored "starting soon" or
+  // "register still open" is only true until the session moves on.
+  const [live, setLive] = React.useState(null)
+
   const load = React.useCallback(async () => {
     if (!userId) return
     const { data } = await supabase.from('notifications').select('*').eq('user_id', userId)
-      .order('created_at', { ascending: false }).limit(30)
-    setItems(data || [])
+      .order('created_at', { ascending: false }).limit(60)
+    const rows = data || []
+    setItems(rows)
+    const ids = sessionIdsToCheck(rows)
+    if (ids.length === 0) { setLive({ sessions: new Map(), reflected: new Set() }); return }
+    try {
+      const [{ data: sessions, error }, { data: refl }] = await Promise.all([
+        supabase.from('sessions').select('id, session_date, start_time, end_time, closed_at, cancelled_at, reflection_required, reflection_marked_done_at').in('id', ids),
+        supabase.from('session_reflections').select('session_id').in('session_id', ids),
+      ])
+      // On a failed read, judge nothing stale rather than hide live alerts.
+      if (error) { setLive(null); return }
+      setLive({ sessions: new Map((sessions || []).map(x => [x.id, x])), reflected: new Set((refl || []).map(r => r.session_id)) })
+    } catch { setLive(null) }
   }, [userId])
 
   React.useEffect(() => {
@@ -72,56 +79,50 @@ export default function NotificationBell({ userId, orgId, primary, onNavigate, o
     return () => { document.removeEventListener('mousedown', handler); document.removeEventListener('keydown', onEsc) }
   }, [open])
 
-  const unread = items.filter(n => !n.read_at)
-  const total = unread.length
-  const visibleItems = filter === 'unread' ? unread : items
+  const view = React.useMemo(() => buildNotificationView(items, live, { filter }), [items, live, filter])
+  const total = view.badge
 
-  // Identical alerts fire more than once (two "Reflection due" rows for the
-  // same session, for example). Collapse repeats within the same day into a
-  // single row carrying a count, so 25 notifications don't read as 25 things.
-  const groupedItems = React.useMemo(() => {
-    const groups = []
-    let lastLabel = null
-    let seen = new Map()
-    visibleItems.forEach(n => {
-      const label = notifDayLabel(n.created_at)
-      if (label !== lastLabel) { groups.push({ label, items: [] }); lastLabel = label; seen = new Map() }
-      const key = `${n.category}|${n.title}|${n.body}`
-      const hit = seen.get(key)
-      if (hit) { hit.dupes.push(n); return }
-      const stack = { ...n, dupes: [n] }
-      seen.set(key, stack)
-      groups[groups.length - 1].items.push(stack)
-    })
-    return groups
-  }, [visibleItems])
+  // Alerts whose moment has passed (session started, register closed,
+  // reflection written) are dismissed for good, so they don't come back
+  // on the next poll or on another device.
+  const staleKey = view.staleRowIds.join(',')
+  React.useEffect(() => {
+    if (!staleKey) return
+    const ids = staleKey.split(',')
+    const now = new Date().toISOString()
+    setItems(prev => prev.map(x => ids.includes(x.id) && !x.read_at ? { ...x, read_at: now } : x))
+    supabase.from('notifications').update({ read_at: now }).in('id', ids).then(() => {})
+  }, [staleKey])
 
   const openItem = async (n) => {
     // A row may stand for several identical notifications — read them all.
-    const ids = (n.dupes || [n]).filter(x => !x.read_at).map(x => x.id)
+    const ids = (n.rows || [n]).filter(x => !x.read_at).map(x => x.id)
     if (ids.length) {
       const now = new Date().toISOString()
       setItems(prev => prev.map(x => ids.includes(x.id) ? { ...x, read_at: now } : x))
       supabase.from('notifications').update({ read_at: now }).in('id', ids).then(() => {})
     }
     setOpen(false)
-    if (n.target_url) {
+    const url = actionUrl(n)
+    if (url) {
       // The full stored url goes through Dashboard's deep-link applier, so
       // a bell click opens the same record a push tap would (session
       // register, thread, requests) instead of just the tab. The parse
       // below is only a fallback for a caller without the applier.
-      if (onDeepLink) { onDeepLink(n.target_url); return }
+      if (onDeepLink) { onDeepLink(url); return }
       try {
-        const params = new URLSearchParams(n.target_url.split('?')[1] || '')
+        const params = new URLSearchParams(url.split('?')[1] || '')
         const tab = params.get('tab')
         const sub = params.get('sub')
-        if (tab) onNavigate(tab, sub === 'requests' ? { openRegistrationRequests: true } : undefined)
+        const session = params.get('session')
+        if (tab === 'planner' && sub === 'reflect' && session) onNavigate('planner', { reflectSessionId: session })
+        else if (tab) onNavigate(tab, sub === 'requests' ? { openRegistrationRequests: true } : undefined)
       } catch {}
     }
   }
 
   const markAllRead = () => {
-    const ids = unread.map(n => n.id)
+    const ids = items.filter(n => !n.read_at).map(n => n.id)
     if (ids.length === 0) return
     const now = new Date().toISOString()
     setItems(prev => prev.map(x => x.read_at ? x : { ...x, read_at: now }))
@@ -188,27 +189,27 @@ export default function NotificationBell({ userId, orgId, primary, onNavigate, o
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                     <span style={{ fontSize: isMobile ? 19 : 15, fontWeight: 900, color: 'var(--text)', letterSpacing: -0.3 }}>Notifications</span>
                     {total > 0 && (
-                      <span style={{ fontSize: isMobile ? 12 : 10.5, fontWeight: 800, color: 'var(--org-ink)', background: primary + '14', borderRadius: 99, padding: isMobile ? '3px 9px' : '2px 8px' }}>{total} new</span>
+                      <span style={{ fontSize: isMobile ? 12 : 10.5, fontWeight: 800, color: 'var(--org-ink)', background: primary + '14', borderRadius: 99, padding: isMobile ? '3px 9px' : '2px 8px' }}>{total} to act on</span>
                     )}
                   </div>
                   <button onClick={() => setOpen(false)} style={{ width: isMobile ? 34 : 26, height: isMobile ? 34 : 26, borderRadius: isMobile ? 11 : 8, border: 'none', background: 'var(--surface-hover)', color: 'var(--text3)', fontSize: 13, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }} aria-label="Close"><Icon name="✕" /></button>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                   <div style={{ display: 'flex', gap: 4, background: 'var(--surface-hover)', borderRadius: 10, padding: 3 }}>
-                    {[{ key: 'all', label: 'All' }, { key: 'unread', label: `Unread${total ? ` (${total})` : ''}` }].map(f => (
+                    {[{ key: 'all', label: 'All' }, { key: 'unread', label: `Unread${view.unreadSubjects ? ` (${view.unreadSubjects})` : ''}` }].map(f => (
                       <button key={f.key} onClick={() => setFilter(f.key)}
                         style={{ padding: isMobile ? '8px 15px' : '5px 11px', borderRadius: isMobile ? 9 : 7, border: 'none', background: filter === f.key ? 'var(--surface)' : 'transparent', color: filter === f.key ? 'var(--text)' : 'var(--text3)', fontSize: isMobile ? 13 : 11, fontWeight: 700, cursor: 'pointer', boxShadow: filter === f.key ? '0 1px 3px rgba(15,23,42,0.12)' : 'none', transition: 'all 0.15s' }}>
                         {f.label}
                       </button>
                     ))}
                   </div>
-                  {total > 0 && <button onClick={markAllRead} style={{ border: 'none', background: 'none', color: 'var(--org-ink)', fontSize: isMobile ? 13.5 : 11.5, fontWeight: 700, cursor: 'pointer', padding: isMobile ? '8px 4px' : '4px 2px', whiteSpace: 'nowrap' }}>Mark all read</button>}
+                  {view.unreadSubjects > 0 && <button onClick={markAllRead} style={{ border: 'none', background: 'none', color: 'var(--org-ink)', fontSize: isMobile ? 13.5 : 11.5, fontWeight: 700, cursor: 'pointer', padding: isMobile ? '8px 4px' : '4px 2px', whiteSpace: 'nowrap' }}>Mark all read</button>}
                 </div>
               </div>
 
               {/* List */}
               <div style={{ overflowY: 'auto', flex: 1 }}>
-                {visibleItems.length === 0 ? (
+                {view.needsYou.length === 0 && view.days.length === 0 ? (
                   <div style={{ padding: '40px 20px', textAlign: 'center' }}>
                     <div style={{ width: 52, height: 52, borderRadius: 16, background: primary + '12', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 24, margin: '0 auto 12px' }}>{filter === 'unread' ? '🎉' : '🔔'}</div>
                     <div style={{ fontSize: isMobile ? 16 : 13, fontWeight: 700, color: 'var(--text2)' }}>{filter === 'unread' ? "You're all caught up" : 'No notifications yet'}</div>
@@ -216,19 +217,19 @@ export default function NotificationBell({ userId, orgId, primary, onNavigate, o
                   </div>
                 ) : (
                   <div style={{ padding: isMobile ? '4px 10px calc(18px + env(safe-area-inset-bottom))' : '4px 8px 10px' }}>
-                    {groupedItems.map(group => (
+                    {[...(view.needsYou.length ? [{ label: 'Needs you', items: view.needsYou }] : []), ...view.days].map(group => (
                       <div key={group.label}>
                         <div style={{ fontSize: isMobile ? 11.5 : 10.5, fontWeight: 800, color: 'var(--text-faint)', textTransform: 'uppercase', letterSpacing: 0.6, padding: isMobile ? '14px 8px 7px' : '12px 8px 6px' }}>{group.label}</div>
                         {group.items.map(n => {
                           const color = notifColor(n, primary)
                           const isCritical = n.priority === 'critical'
-                          const repeats = (n.dupes || []).length
+                          const repeats = n.repeats || 1
                           return (
-                            <button key={n.id} onClick={() => openItem(n)}
-                              style={{ width: '100%', position: 'relative', display: 'flex', alignItems: 'flex-start', gap: isMobile ? 12 : 11, padding: isMobile ? '14px 12px 14px 16px' : '11px 10px 11px 14px', marginBottom: isMobile ? 6 : 2, border: 'none', background: n.read_at ? 'transparent' : color + '0A', cursor: 'pointer', textAlign: 'left', borderRadius: isMobile ? 16 : 12, transition: 'background 0.12s' }}
+                            <button key={n.key} onClick={() => openItem(n)}
+                              style={{ width: '100%', position: 'relative', display: 'flex', alignItems: 'flex-start', gap: isMobile ? 12 : 11, padding: isMobile ? '14px 12px 14px 16px' : '11px 10px 11px 14px', marginBottom: isMobile ? 6 : 2, border: 'none', background: !n.unread ? 'transparent' : color + '0A', cursor: 'pointer', textAlign: 'left', borderRadius: isMobile ? 16 : 12, transition: 'background 0.12s' }}
                               onMouseEnter={e => e.currentTarget.style.background = isCritical ? 'var(--danger-bg)' : color + '14'}
-                              onMouseLeave={e => e.currentTarget.style.background = n.read_at ? 'transparent' : color + '0A'}>
-                              {!n.read_at && <span style={{ position: 'absolute', left: 3, top: 12, bottom: 12, width: 3, borderRadius: 2, background: color }} />}
+                              onMouseLeave={e => e.currentTarget.style.background = !n.unread ? 'transparent' : color + '0A'}>
+                              {n.unread && <span style={{ position: 'absolute', left: 3, top: 12, bottom: 12, width: 3, borderRadius: 2, background: color }} />}
                               <div style={{ position: 'relative', width: isMobile ? 40 : 34, height: isMobile ? 40 : 34, borderRadius: isMobile ? 13 : 10, background: color + '18', border: `1px solid ${withAlpha(color, '2A')}`, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: isMobile ? 18 : 15, flexShrink: 0 }}>
                                 {NOTIF_ICONS[n.category] || '🔔'}
                                 {repeats > 1 && (
@@ -237,7 +238,7 @@ export default function NotificationBell({ userId, orgId, primary, onNavigate, o
                               </div>
                               <div style={{ flex: 1, minWidth: 0 }}>
                                 <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
-                                  <div style={{ fontSize: isMobile ? 15 : 12.5, fontWeight: n.read_at ? 600 : 800, color: 'var(--text)', lineHeight: 1.3 }}>{n.title}</div>
+                                  <div style={{ fontSize: isMobile ? 15 : 12.5, fontWeight: !n.unread ? 600 : 800, color: 'var(--text)', lineHeight: 1.3 }}>{n.title}</div>
                                   <div style={{ fontSize: isMobile ? 11.5 : 10, color: '#A1A9B8', fontWeight: 600, flexShrink: 0 }}>{timeAgo(n.created_at)}</div>
                                 </div>
                                 <div style={{ fontSize: isMobile ? 13.5 : 11.5, color: 'var(--text3)', marginTop: 3, lineHeight: 1.42, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{n.body}</div>
@@ -250,6 +251,11 @@ export default function NotificationBell({ userId, orgId, primary, onNavigate, o
                         })}
                       </div>
                     ))}
+                    {view.tidied > 0 && (
+                      <div style={{ fontSize: isMobile ? 12 : 10.5, color: 'var(--text-faint)', textAlign: 'center', padding: '12px 8px 4px' }}>
+                        {view.tidied === 1 ? '1 out-of-date alert' : `${view.tidied} out-of-date alerts`} tidied away
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
