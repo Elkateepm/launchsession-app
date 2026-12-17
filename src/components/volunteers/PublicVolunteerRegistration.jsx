@@ -6,13 +6,50 @@ import { audiencePalette } from '../shared/signupQr'
 import { privacyUrl } from '../../lib/privacyLink'
 import { ageOn } from '../children/PublicChildRegistration'
 import { ETHNICITY_GROUPS } from '../../lib/youngPersonFields'
+import { applyBrandPalette } from '../../lib/brandColors'
+import { applyBrandTheme } from '../../lib/brandTheme'
 
 const ORG_SLUG = window.location.pathname.split('/register-volunteer/')[1]?.split('/').filter(Boolean)[0]
 
-const inp = { width: '100%', boxSizing: 'border-box', padding: '12px 14px', borderRadius: 10, border: '1.5px solid var(--border)', fontSize: 14, fontFamily: 'inherit', outline: 'none', background: 'var(--surface)' }
+// The form wears the organisation's brand. Its colours arrive as the --org-*
+// variables, set when the organisation loads (as the Volunteer Portal does):
+// --org-solid with --org-on-solid is the fill and text pair that stays
+// readable, and --org-ink is brand-coloured text that passes on white.
+const inp = { width: '100%', boxSizing: 'border-box', padding: '12px 14px', borderRadius: 12, border: '1.5px solid var(--border)', fontSize: 14, fontFamily: 'inherit', outline: 'none', background: 'var(--surface)', color: 'var(--text)', transition: 'border-color .15s ease, box-shadow .15s ease' }
 const label = { fontSize: 12.5, fontWeight: 700, color: 'var(--text2)', display: 'block', marginBottom: 5 }
-const section = { background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 16, padding: '20px 22px', marginBottom: 16 }
-const sectionTitle = { fontSize: 15, fontWeight: 800, color: 'var(--text)', marginBottom: 14 }
+const pill = (active) => ({ minHeight: 44, padding: '8px 14px', borderRadius: 99, border: `1.5px solid ${active ? 'var(--org-solid)' : 'var(--border)'}`, background: active ? 'var(--org-solid)' : 'var(--surface)', color: active ? 'var(--org-on-solid)' : 'var(--text2)', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' })
+const pageBg = 'linear-gradient(180deg, var(--org-a10) 0%, transparent 420px), var(--surface2)'
+const cardFrame = { background: 'var(--surface)', border: '1px solid var(--org-a20)', borderRadius: 20, overflow: 'hidden', boxShadow: '0 24px 48px -32px var(--org-a60)' }
+
+// Focus and hover in the brand colour: inline styles can't say :focus.
+const BRAND_CSS = `
+.pvr-field:focus { border-color: var(--org-solid) !important; box-shadow: 0 0 0 3px var(--org-a20); }
+.pvr-pill:hover { border-color: var(--org-solid) !important; }
+.pvr-pill:focus-visible, .pvr-btn:focus-visible { outline: 3px solid var(--org-a35); outline-offset: 2px; }
+.pvr-btn { transition: transform .15s ease, filter .15s ease; }
+.pvr-btn:not(:disabled):hover { filter: brightness(1.06); transform: translateY(-1px); }
+@media (prefers-reduced-motion: reduce) { .pvr-field, .pvr-btn { transition: none; } .pvr-btn:not(:disabled):hover { transform: none; } }
+`
+
+const STEPS_TOTAL = 5
+
+// One step of the form as a card in the organisation's colours: a stripe of
+// its two brand colours, its logo, and which step this is.
+function BrandCard({ org, stripe, step, title, children }) {
+  return (
+    <section aria-labelledby="pvr-card-title" style={{ ...cardFrame, marginBottom: 16 }}>
+      <div aria-hidden="true" style={{ height: 6, background: stripe }} />
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '18px 22px 0' }}>
+        {org.logo_url && <img src={org.logo_url} alt="" style={{ width: 40, height: 40, borderRadius: 12, objectFit: 'contain', background: 'var(--logo-backdrop)', padding: 4, boxSizing: 'border-box', border: '1px solid var(--org-a20)', flexShrink: 0 }} />}
+        <div style={{ minWidth: 0 }}>
+          <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--org-ink)' }}>Step {step} of {STEPS_TOTAL}</div>
+          <h2 id="pvr-card-title" style={{ margin: '2px 0 0', fontFamily: 'var(--font-display)', fontSize: 19, fontWeight: 800, color: 'var(--text)', letterSpacing: '-0.01em', lineHeight: 1.25 }}>{title}</h2>
+        </div>
+      </div>
+      <div style={{ padding: '16px 22px 20px' }}>{children}</div>
+    </section>
+  )
+}
 
 const SKILL_OPTIONS = ['Coaching', 'First Aid', 'Driving', 'Mentoring', 'Admin & Office', 'Cooking / Catering', 'Music / Arts', 'Safeguarding Lead']
 const REFERRAL_OPTIONS = ['Friend or family', 'Social media', 'Website or search', 'Poster or flyer', 'School or college', 'Volunteer centre', 'Event', 'Other']
@@ -52,11 +89,17 @@ export default function PublicVolunteerRegistration() {
     // and nation/city (for DBS vs PVG wording) arrive with 20261207190000
     // without this page failing on a database that has not caught up.
     supabase.from('organisations_public').select('*')
-      .eq('slug', ORG_SLUG).maybeSingle().then(({ data }) => setOrg(data || null))
+      .eq('slug', ORG_SLUG).maybeSingle().then(({ data }) => {
+        // Before the first render with the organisation, so the card never
+        // shows in LaunchSession's colours first.
+        if (data) { applyBrandPalette(data.primary_color || '#1B9AAA'); applyBrandTheme(data) }
+        setOrg(data || null)
+      })
   }, [])
 
   const primary = org?.primary_color || '#1B9AAA'
   const secondary = org?.secondary_color || '#123B30'
+  const stripe = `linear-gradient(90deg, ${primary} 0%, ${secondary} 100%)`
 
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date())
   const age = ageOn(form.date_of_birth, today)
@@ -126,39 +169,39 @@ export default function PublicVolunteerRegistration() {
   )
 
   if (done) return (
-    <div style={{ minHeight: '100dvh', background: 'var(--surface2)', fontFamily: 'system-ui, sans-serif', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
-      <div style={{ background: 'var(--surface)', borderRadius: 20, padding: 40, maxWidth: 460, textAlign: 'center', boxShadow: '0 20px 60px rgba(15,23,42,0.08)' }}>
-        <div style={{ fontSize: 46, marginBottom: 14 }}><Icon name="✅" /></div>
-        <div style={{ fontSize: 19, fontWeight: 900, color: 'var(--text)', marginBottom: 8 }}>Application received</div>
-        <div style={{ fontSize: 14, color: 'var(--text3)', lineHeight: 1.5 }}>
-          {needsVerification
-            ? <>Thanks {form.first_name} — one last step. We've emailed <strong style={{ color: 'var(--text)' }}>{form.email.trim()}</strong> with a link to confirm it's yours. Your application reaches {org.name} once you've clicked it.</>
-            : <>Thanks {form.first_name} — your volunteer application has been sent to {org.name} for review. They'll be in touch soon.</>}
+    <div style={{ minHeight: '100dvh', background: pageBg, fontFamily: 'var(--font)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+      <div style={{ ...cardFrame, maxWidth: 460, width: '100%', textAlign: 'center' }}>
+        <div aria-hidden="true" style={{ height: 6, background: stripe }} />
+        <div style={{ padding: '34px 28px 30px' }}>
+          <div aria-hidden="true" style={{ width: 64, height: 64, borderRadius: '50%', background: 'var(--org-solid)', color: 'var(--org-on-solid)', display: 'grid', placeItems: 'center', margin: '0 auto 16px', fontSize: 30, boxShadow: '0 0 0 7px var(--org-a10)' }}><Icon name="✓" strokeWidth={2.5} /></div>
+          <div style={{ fontFamily: 'var(--font-display)', fontSize: 21, fontWeight: 800, color: 'var(--text)', marginBottom: 8 }}>Application received</div>
+          <div style={{ fontSize: 14, color: 'var(--text3)', lineHeight: 1.55 }}>
+            {needsVerification
+              ? <>Thanks {form.first_name} — one last step. We've emailed <strong style={{ color: 'var(--text)' }}>{form.email.trim()}</strong> with a link to confirm it's yours. Your application reaches {org.name} once you've clicked it.</>
+              : <>Thanks {form.first_name} — your volunteer application has been sent to {org.name} for review. They'll be in touch soon.</>}
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, marginTop: 22, paddingTop: 18, borderTop: '1px dashed var(--org-a35)', fontSize: 12.5, fontWeight: 700, color: 'var(--org-ink)' }}>
+            {org.logo_url && <img src={org.logo_url} alt="" style={{ width: 28, height: 28, borderRadius: 8, objectFit: 'contain', background: 'var(--logo-backdrop)', padding: 3, boxSizing: 'border-box' }} />}
+            Volunteering with {org.name}
+          </div>
         </div>
       </div>
     </div>
   )
 
   return (
-    <div style={{ minHeight: '100dvh', background: 'var(--surface2)', fontFamily: 'system-ui, sans-serif' }}>
+    <div style={{ minHeight: '100dvh', background: pageBg, fontFamily: 'var(--font)' }}>
+      <style>{BRAND_CSS}</style>
       <div style={{ background: `linear-gradient(135deg, ${primary} 0%, ${secondary} 100%)`, padding: '28px 20px', color: '#fff', textAlign: 'center', borderBottom: `6px solid ${audiencePalette('volunteer').base}` }}>
         {org.logo_url && <img src={org.logo_url} alt="" style={{ width: 52, height: 52, borderRadius: 14, objectFit: 'contain', background: 'var(--logo-backdrop)', padding: 6, boxSizing: 'border-box', marginBottom: 10 }} />}
-        <div style={{ fontSize: 20, fontWeight: 900 }}>{org.name}</div>
+        <div style={{ fontFamily: 'var(--font-display)', fontSize: 20, fontWeight: 900 }}>{org.name}</div>
         <div style={{ fontSize: 13.5, opacity: 0.85, marginTop: 2 }}>Become a volunteer</div>
-        {/* Say plainly who this form is for — someone who scanned the wrong
-            QR code at a busy session should know within a second, and have
-            the other form one tap away. */}
+        {/* Say plainly who this form is for. It offers no switch to the other
+            sign-up forms: a volunteer link (an organisation's "Volunteer here"
+            button, the volunteer QR code) should lead to the volunteer form
+            and nothing else. */}
         <div style={{ display: 'inline-block', marginTop: 12, padding: '8px 14px', borderRadius: 99, background: audiencePalette('volunteer').base, color: audiencePalette('volunteer').onBase, border: `1px solid ${audiencePalette('volunteer').dark}`, fontSize: 13, fontWeight: 800 }}>
           You're signing up as a volunteer
-        </div>
-        <div style={{ marginTop: 8 }}>
-          <a href={`/register-child/${org.slug}`} style={{ color: '#fff', fontSize: 13, fontWeight: 700, textDecoration: 'underline', textUnderlineOffset: 3, display: 'inline-block', padding: '4px 6px' }}>
-            Registering a young person instead? Switch to that form →
-          </a>
-          <br />
-          <a href={`/register-child/${org.slug}?self=1`} style={{ color: '#fff', fontSize: 13, fontWeight: 700, textDecoration: 'underline', textUnderlineOffset: 3, display: 'inline-block', padding: '4px 6px' }}>
-            Signing up yourself as a participant (18 or over)? Switch to the adult participant form →
-          </a>
         </div>
       </div>
 
@@ -167,29 +210,28 @@ export default function PublicVolunteerRegistration() {
         <div style={{ display: 'flex', gap: 6, marginBottom: 18 }}>
           {['About You', 'Contact', 'Skills', vet.scheme, 'Review'].map((s, i) => (
             <div key={s} style={{ flex: 1, textAlign: 'center' }}>
-              <div style={{ height: 4, borderRadius: 99, background: step > i ? primary : 'var(--border)', marginBottom: 5 }} />
+              <div style={{ height: 4, borderRadius: 99, background: step > i ? 'var(--org-primary)' : 'var(--border)', marginBottom: 5 }} />
               <div style={{ fontSize: 10, fontWeight: 700, color: step === i + 1 ? 'var(--org-ink)' : 'var(--text-faint)' }}>{s}</div>
             </div>
           ))}
         </div>
 
         {step === 1 && (
-          <div style={section}>
-            <div style={sectionTitle}>About you</div>
-            <Field><label style={label}>First name *</label><input style={inp} value={form.first_name} onChange={e => set('first_name', e.target.value)} /></Field>
-            <Field><label style={label}>Last name</label><input style={inp} value={form.last_name} onChange={e => set('last_name', e.target.value)} /></Field>
+          <BrandCard org={org} stripe={stripe} step={1} title="About you">
+            <Field><label style={label}>First name *</label><input className="pvr-field" style={inp} value={form.first_name} onChange={e => set('first_name', e.target.value)} /></Field>
+            <Field><label style={label}>Last name</label><input className="pvr-field" style={inp} value={form.last_name} onChange={e => set('last_name', e.target.value)} /></Field>
             <Field>
               <label style={label}>Date of birth *</label>
-              <input type="date" max={today} style={inp} value={form.date_of_birth} onChange={e => set('date_of_birth', e.target.value)} />
+              <input type="date" max={today} className="pvr-field" style={inp} value={form.date_of_birth} onChange={e => set('date_of_birth', e.target.value)} />
               <div style={{ fontSize: 11.5, color: 'var(--text-faint)', marginTop: 4 }}>Volunteers need to be 16 or over. We ask because it decides which checks and supervision apply.</div>
               {age !== null && age < 16 && <div role="alert" style={{ fontSize: 12, color: 'var(--danger-text)', marginTop: 5, fontWeight: 600 }}>You need to be 16 or over to volunteer.</div>}
               {junior && <div style={{ fontSize: 12, color: 'var(--text2)', marginTop: 5, fontWeight: 600 }}>Under 18 — you'll be flagged to the team as a junior volunteer, so the right supervision is in place.</div>}
             </Field>
-            <Field><label style={label}>Phone</label><input type="tel" style={inp} value={form.phone} onChange={e => set('phone', e.target.value)} /></Field>
-            <Field><label style={label}>Email</label><input type="email" style={inp} value={form.email} onChange={e => set('email', e.target.value)} /></Field>
+            <Field><label style={label}>Phone</label><input type="tel" className="pvr-field" style={inp} value={form.phone} onChange={e => set('phone', e.target.value)} /></Field>
+            <Field><label style={label}>Email</label><input type="email" className="pvr-field" style={inp} value={form.email} onChange={e => set('email', e.target.value)} /></Field>
             <div style={{ fontSize: 11.5, color: 'var(--text-faint)', marginBottom: 14 }}>Please provide at least a phone number or email so we can reach you.</div>
-            <Field><label style={label} htmlFor="vol-address">Home address *</label><textarea id="vol-address" autoComplete="street-address" rows={2} style={{ ...inp, resize: 'vertical' }} value={form.address} onChange={e => set('address', e.target.value)} placeholder="House number, street, town" /></Field>
-            <Field><label style={label} htmlFor="vol-postcode">Postcode *</label><input id="vol-postcode" autoComplete="postal-code" style={{ ...inp, maxWidth: 200, textTransform: 'uppercase' }} value={form.postcode} onChange={e => set('postcode', e.target.value)} /></Field>
+            <Field><label style={label} htmlFor="vol-address">Home address *</label><textarea id="vol-address" className="pvr-field" autoComplete="street-address" rows={2} style={{ ...inp, resize: 'vertical' }} value={form.address} onChange={e => set('address', e.target.value)} placeholder="House number, street, town" /></Field>
+            <Field><label style={label} htmlFor="vol-postcode">Postcode *</label><input id="vol-postcode" className="pvr-field" autoComplete="postal-code" style={{ ...inp, maxWidth: 200, textTransform: 'uppercase' }} value={form.postcode} onChange={e => set('postcode', e.target.value)} /></Field>
             <Field>
               <label style={label}>How did you find us? *</label>
               <div role="radiogroup" aria-label="How did you find us?" style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
@@ -197,7 +239,7 @@ export default function PublicVolunteerRegistration() {
                   const active = form.referral_source === o
                   return (
                     <button key={o} type="button" role="radio" aria-checked={active} onClick={() => set('referral_source', o)}
-                      style={{ minHeight: 44, padding: '8px 14px', borderRadius: 99, border: `1.5px solid ${active ? primary : 'var(--border)'}`, background: active ? primary : 'var(--surface)', color: active ? '#fff' : 'var(--text2)', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>
+                      className="pvr-pill" style={pill(active)}>
                       {o}
                     </button>
                   )
@@ -205,11 +247,11 @@ export default function PublicVolunteerRegistration() {
               </div>
             </Field>
             {form.referral_source === 'Other' && (
-              <Field><label style={label}>Please tell us how *</label><input style={inp} value={form.referral_detail} onChange={e => set('referral_detail', e.target.value)} placeholder="e.g. Through my church, a leaflet at the library" /></Field>
+              <Field><label style={label}>Please tell us how *</label><input className="pvr-field" style={inp} value={form.referral_detail} onChange={e => set('referral_detail', e.target.value)} placeholder="e.g. Through my church, a leaflet at the library" /></Field>
             )}
             <Field>
               <label style={label}>Ethnicity (optional)</label>
-              <select aria-label="Ethnicity" style={{ ...inp, minHeight: 44 }} value={form.ethnicity} onChange={e => set('ethnicity', e.target.value)}>
+              <select aria-label="Ethnicity" className="pvr-field" style={{ ...inp, minHeight: 44 }} value={form.ethnicity} onChange={e => set('ethnicity', e.target.value)}>
                 <option value="">Choose…</option>
                 {ETHNICITY_GROUPS.map(([group, list]) => (
                   <optgroup key={group} label={group}>{list.map(e => <option key={e} value={e}>{e}</option>)}</optgroup>
@@ -220,30 +262,28 @@ export default function PublicVolunteerRegistration() {
                 Optional. Funders ask us for this, and it only ever appears as totals in reports.
               </div>
             </Field>
-          </div>
+          </BrandCard>
         )}
 
         {step === 2 && (
-          <div style={section}>
-            <div style={sectionTitle}>Emergency contact</div>
+          <BrandCard org={org} stripe={stripe} step={2} title="Emergency contact">
             <div style={{ fontSize: 12.5, color: 'var(--text3)', marginBottom: 16, lineHeight: 1.5 }}>
               Someone we can reach in an emergency — who we'll call if you're hurt or taken ill while volunteering with us. We only use it in an emergency.
             </div>
-            <Field><label style={label}>Emergency contact name *</label><input style={inp} value={form.emergency_contact_name} onChange={e => set('emergency_contact_name', e.target.value)} /></Field>
-            <Field><label style={label}>Emergency contact phone *</label><input type="tel" style={inp} value={form.emergency_contact_phone} onChange={e => set('emergency_contact_phone', e.target.value)} /></Field>
-          </div>
+            <Field><label style={label}>Emergency contact name *</label><input className="pvr-field" style={inp} value={form.emergency_contact_name} onChange={e => set('emergency_contact_name', e.target.value)} /></Field>
+            <Field><label style={label}>Emergency contact phone *</label><input type="tel" className="pvr-field" style={inp} value={form.emergency_contact_phone} onChange={e => set('emergency_contact_phone', e.target.value)} /></Field>
+          </BrandCard>
         )}
 
         {step === 3 && (
-          <div style={section}>
-            <div style={sectionTitle}>Skills & availability</div>
+          <BrandCard org={org} stripe={stripe} step={3} title="Skills & availability">
             <label style={label}>What can you help with?</label>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 16 }}>
               {SKILL_OPTIONS.map(s => {
                 const active = form.skills.includes(s)
                 return (
-                  <button key={s} type="button" onClick={() => set('skills', toggleInArray(form.skills, s))}
-                    style={{ padding: '7px 13px', borderRadius: 99, border: `1.5px solid ${active ? primary : 'var(--border)'}`, background: active ? primary : 'var(--surface)', color: active ? '#fff' : 'var(--text2)', fontSize: 12.5, fontWeight: 700, cursor: 'pointer' }}>
+                  <button key={s} type="button" aria-pressed={active} onClick={() => set('skills', toggleInArray(form.skills, s))}
+                    className="pvr-pill" style={pill(active)}>
                     {s}
                   </button>
                 )
@@ -254,32 +294,30 @@ export default function PublicVolunteerRegistration() {
               {AVAILABILITY_OPTIONS.map(a => {
                 const active = form.availability.includes(a)
                 return (
-                  <button key={a} type="button" onClick={() => set('availability', toggleInArray(form.availability, a))}
-                    style={{ padding: '7px 13px', borderRadius: 99, border: `1.5px solid ${active ? primary : 'var(--border)'}`, background: active ? primary : 'var(--surface)', color: active ? '#fff' : 'var(--text2)', fontSize: 12.5, fontWeight: 700, cursor: 'pointer' }}>
+                  <button key={a} type="button" aria-pressed={active} onClick={() => set('availability', toggleInArray(form.availability, a))}
+                    className="pvr-pill" style={pill(active)}>
                     {a}
                   </button>
                 )
               })}
             </div>
-          </div>
+          </BrandCard>
         )}
 
         {step === 4 && (
-          <div style={section}>
-            <div style={sectionTitle}>{vet.check} (if you have one)</div>
-            <Field><label style={label}>{vet.number}</label><input style={inp} value={form.dbs_number} onChange={e => set('dbs_number', e.target.value)} placeholder="Leave blank if you don't have one yet" /></Field>
-            <Field><label style={label}>{localiseVetting('DBS expiry date', vet)}</label><input type="date" style={inp} value={form.dbs_expiry} onChange={e => set('dbs_expiry', e.target.value)} /></Field>
-            <Field><label style={label}>Anything else we should know?</label><textarea style={{ ...inp, minHeight: 70, resize: 'vertical' }} value={form.notes} onChange={e => set('notes', e.target.value)} /></Field>
+          <BrandCard org={org} stripe={stripe} step={4} title={`${vet.check} (if you have one)`}>
+            <Field><label style={label}>{vet.number}</label><input className="pvr-field" style={inp} value={form.dbs_number} onChange={e => set('dbs_number', e.target.value)} placeholder="Leave blank if you don't have one yet" /></Field>
+            <Field><label style={label}>{localiseVetting('DBS expiry date', vet)}</label><input type="date" className="pvr-field" style={inp} value={form.dbs_expiry} onChange={e => set('dbs_expiry', e.target.value)} /></Field>
+            <Field><label style={label}>Anything else we should know?</label><textarea className="pvr-field" style={{ ...inp, minHeight: 70, resize: 'vertical' }} value={form.notes} onChange={e => set('notes', e.target.value)} /></Field>
             <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, fontSize: 13.5, color: 'var(--text2)', marginTop: 6, cursor: 'pointer', lineHeight: 1.4, minHeight: 44 }}>
               <input type="checkbox" checked={form.marketing_consent} onChange={e => set('marketing_consent', e.target.checked)} style={{ marginTop: 2 }} />
               <span>Keep me updated with news and events from {org.name} (optional — this is separate from messages about volunteering)</span>
             </label>
-          </div>
+          </BrandCard>
         )}
 
         {step === 5 && (
-          <div style={section}>
-            <div style={sectionTitle}>Review before submitting</div>
+          <BrandCard org={org} stripe={stripe} step={5} title="Review before submitting">
             {[
               ['Name', `${form.first_name} ${form.last_name}`.trim()],
               ['Date of birth', form.date_of_birth],
@@ -298,19 +336,19 @@ export default function PublicVolunteerRegistration() {
               </div>
             ) : null)}
             {error && <div style={{ marginTop: 14, color: 'var(--danger-text)', fontSize: 12.5, fontWeight: 600 }}>{error}</div>}
-          </div>
+          </BrandCard>
         )}
 
         <div style={{ display: 'flex', gap: 10 }}>
-          {step > 1 && <button onClick={() => setStep(s => s - 1)} style={{ flex: 1, padding: '13px', borderRadius: 10, border: '1.5px solid var(--border)', background: 'var(--surface)', color: 'var(--text2)', fontWeight: 700, fontSize: 14, cursor: 'pointer' }}><Icon name="←" /> Back</button>}
+          {step > 1 && <button className="pvr-btn" onClick={() => setStep(s => s - 1)} style={{ flex: 1, padding: '13px', borderRadius: 12, border: '1.5px solid var(--org-a35)', background: 'var(--surface)', color: 'var(--org-ink)', fontWeight: 700, fontSize: 14, cursor: 'pointer', fontFamily: 'inherit' }}><Icon name="←" /> Back</button>}
           {step < 5 ? (
-            <button onClick={() => canContinue() && setStep(s => s + 1)} disabled={!canContinue()}
-              style={{ flex: 2, padding: '13px', borderRadius: 10, border: 'none', background: canContinue() ? primary : 'var(--text-faint)', color: '#fff', fontWeight: 800, fontSize: 14, cursor: canContinue() ? 'pointer' : 'default' }}>
+            <button className="pvr-btn" onClick={() => canContinue() && setStep(s => s + 1)} disabled={!canContinue()}
+              style={{ flex: 2, padding: '13px', borderRadius: 12, border: 'none', background: canContinue() ? 'var(--org-solid)' : 'var(--text-faint)', color: canContinue() ? 'var(--org-on-solid)' : '#fff', fontWeight: 800, fontSize: 14, cursor: canContinue() ? 'pointer' : 'default', fontFamily: 'inherit' }}>
               Continue →
             </button>
           ) : (
-            <button onClick={submit} disabled={submitting}
-              style={{ flex: 2, padding: '13px', borderRadius: 10, border: 'none', background: primary, color: '#fff', fontWeight: 800, fontSize: 14, cursor: submitting ? 'default' : 'pointer', opacity: submitting ? 0.7 : 1 }}>
+            <button className="pvr-btn" onClick={submit} disabled={submitting}
+              style={{ flex: 2, padding: '13px', borderRadius: 12, border: 'none', background: 'var(--org-solid)', color: 'var(--org-on-solid)', fontWeight: 800, fontSize: 14, cursor: submitting ? 'default' : 'pointer', opacity: submitting ? 0.7 : 1, fontFamily: 'inherit' }}>
               {submitting ? 'Submitting…' : 'Submit application'}
             </button>
           )}
