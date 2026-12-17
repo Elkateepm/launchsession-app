@@ -4,7 +4,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 const mockRpc = jest.fn()
 jest.mock('../../lib/supabase', () => ({
   supabase: {
-    from: () => ({ select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data: { id: 'o1', slug: 'riverside', name: 'Riverside' } }) }) }) }),
+    from: () => ({ select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data: { id: 'o1', slug: 'riverside', name: 'Riverside', primary_color: '#EC5428', secondary_color: '#16110E' } }) }) }) }),
     rpc: (...args) => mockRpc(...args),
     functions: { invoke: jest.fn().mockResolvedValue({}) },
   },
@@ -65,12 +65,26 @@ test('home address, postcode and how they found us are required', async () => {
   expect(next).toBeEnabled()
 })
 
-test('the volunteer form links to the young-person and adult participant forms', async () => {
+test('the volunteer form offers no switch to the other sign-up forms', async () => {
   const Form = load()
   render(<Form />)
   expect(await screen.findByText("You're signing up as a volunteer")).toBeInTheDocument()
-  expect(screen.getByRole('link', { name: /Registering a young person instead/ })).toHaveAttribute('href', '/register-child/riverside')
-  expect(screen.getByRole('link', { name: /adult participant form/ })).toHaveAttribute('href', '/register-child/riverside?self=1')
+  expect(screen.queryByRole('link', { name: /young person/i })).not.toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: /adult participant/i })).not.toBeInTheDocument()
+  expect(document.querySelector('a[href^="/register-child/"]')).toBeNull()
+})
+
+test('the form card wears the organisation\'s brand', async () => {
+  const Form = load()
+  render(<Form />)
+  // Each step is a card titled for that step, with where you are in the form.
+  expect(await screen.findByRole('heading', { level: 2, name: 'About you' })).toBeInTheDocument()
+  expect(screen.getByText('Step 1 of 5')).toBeInTheDocument()
+  // The brand colours become the --org-* variables the card and buttons read.
+  const root = document.documentElement.style
+  expect(root.getPropertyValue('--org-primary')).toBe('#EC5428')
+  expect(root.getPropertyValue('--org-secondary')).toBe('#16110E')
+  expect(root.getPropertyValue('--org-solid')).not.toBe('')
 })
 
 test('under-16s cannot continue and 16-17 year olds are flagged as junior volunteers', async () => {
