@@ -21,6 +21,9 @@ export default function NewsletterSubscribers({ org, terms = {}, onBack }) {
   const [email, setEmail] = useState('')
   const [query, setQuery] = useState('')
   const [msg, setMsg] = useState(null)
+  const [waiting, setWaiting] = useState(0)
+  const [copied, setCopied] = useState(false)
+  const signUpUrl = org?.slug ? `${window.location.origin}/subscribe/${org.slug}` : ''
 
   const load = useCallback(async () => {
     const [{ data: everyone }, { data: u }] = await Promise.all([
@@ -31,6 +34,15 @@ export default function NewsletterSubscribers({ org, terms = {}, onBack }) {
     ])
     setCounts(countBySource(everyone || []))
     setRows(u || [])
+    // Sign-ups still waiting for the person to click the emailed link. Apart
+    // from the list above, which never waits on it or fails with it.
+    try {
+      const { count } = await supabase.from('newsletter_subscribers').select('id', { count: 'exact', head: true })
+        .eq('org_id', org?.id).is('confirmed_at', null)
+      setWaiting(count || 0)
+    } catch {
+      setWaiting(0)
+    }
   }, [org?.id])
 
   useEffect(() => { if (org?.id) load() }, [load, org?.id])
@@ -49,6 +61,16 @@ export default function NewsletterSubscribers({ org, terms = {}, onBack }) {
     const { error } = await supabase.from('newsletter_unsubscribes').delete().eq('id', r.id)
     if (error) { setMsg({ ok: false, text: error.message }); return }
     setMsg({ ok: true, text: `${r.email} will get newsletters again.` }); load()
+  }
+
+  const copyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(signUpUrl)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2000)
+    } catch {
+      setMsg({ ok: false, text: 'Could not copy. Select the link and copy it instead.' })
+    }
   }
 
   const shown = (rows || []).filter(r => !query.trim() || r.email?.toLowerCase().includes(query.trim().toLowerCase()))
@@ -77,8 +99,27 @@ export default function NewsletterSubscribers({ org, terms = {}, onBack }) {
         })}
       </div>
       <div style={{ fontSize: 12.5, color: 'var(--text3)', marginBottom: 16, lineHeight: 1.5 }}>
-        Parents come from the contact email on each {terms.person || 'young person'}'s record; archived records drop off. Volunteers and staff come from your team. Each address is counted once.
+        Parents come from the contact email on each {terms.person || 'young person'}'s record; archived records drop off. Volunteers and staff come from your team. Sign-ups come from your sign-up page, once they confirm by email. Each address is counted once.
       </div>
+
+      {signUpUrl && (
+        <div style={card}>
+          <span style={miniLabel}>Your sign-up page</span>
+          <div style={{ fontSize: 13.5, color: 'var(--text2)', lineHeight: 1.5, marginBottom: 10 }}>
+            Share this link on your website, posters or social media so anyone can ask for your newsletter. They join once they click the link we email them.
+          </div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <input readOnly value={signUpUrl} aria-label="Your mailing list sign-up link" onFocus={e => e.target.select()} style={{ ...inp, flex: '1 1 240px', width: 'auto', minWidth: 0 }} />
+            <button type="button" onClick={copyLink} style={{ minHeight: 46, padding: '10px 16px', borderRadius: 12, border: 'none', background: '#8B5CF6', color: '#fff', fontWeight: 800, fontSize: 14, cursor: 'pointer', fontFamily: 'inherit' }}>{copied ? 'Copied' : 'Copy link'}</button>
+            <a href={signUpUrl} target="_blank" rel="noopener noreferrer" style={{ minHeight: 46, boxSizing: 'border-box', display: 'inline-flex', alignItems: 'center', padding: '10px 16px', borderRadius: 12, border: '1.5px solid var(--border)', color: 'var(--text2)', fontWeight: 700, fontSize: 14, textDecoration: 'none' }}>Open</a>
+          </div>
+          {waiting > 0 && (
+            <div style={{ fontSize: 12.5, color: 'var(--text3)', marginTop: 10, lineHeight: 1.5 }}>
+              {waiting} {waiting === 1 ? 'person has' : 'people have'} signed up but not clicked their email link yet. Sign-ups nobody confirms are removed after 30 days.
+            </div>
+          )}
+        </div>
+      )}
 
       <div style={card}>
         <span style={miniLabel}>Someone asked to stop?</span>

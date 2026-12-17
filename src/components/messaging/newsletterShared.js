@@ -57,13 +57,13 @@ export function templates(terms = {}) {
   const block = (type, extra) => ({ ...blankBlock(type), ...extra })
   return [
     {
-      key: 'blank', roles: ['parent'], name: 'Blank page', emoji: '✏️', colour: '#64748B',
+      key: 'blank', roles: ['parent', 'subscriber'], name: 'Blank page', emoji: '✏️', colour: '#64748B',
       blurb: 'Start from nothing and add your own blocks.',
       subject: '', preheader: '', theme: 'brand',
       blocks: () => [],
     },
     {
-      key: 'monthly', roles: ['parent'], name: 'Monthly update', emoji: '📰', colour: 'primary',
+      key: 'monthly', roles: ['parent', 'subscriber'], name: 'Monthly update', emoji: '📰', colour: 'primary',
       blurb: 'News, a highlight and what is coming up.',
       subject: 'Our news this month', preheader: 'What we have been up to, and what is next', theme: 'brand',
       blocks: () => [
@@ -75,7 +75,7 @@ export function templates(terms = {}) {
       ],
     },
     {
-      key: 'whatson', roles: ['parent'], name: `What's on`, emoji: '📅', colour: 'sky',
+      key: 'whatson', roles: ['parent', 'subscriber'], name: `What's on`, emoji: '📅', colour: 'sky',
       blurb: `Your next ${t.sessions}, pulled straight from the calendar.`,
       subject: `What's on over the next few weeks`, preheader: `Dates for your diary`, theme: 'ocean',
       blocks: () => [
@@ -85,7 +85,7 @@ export function templates(terms = {}) {
       ],
     },
     {
-      key: 'holiday', roles: ['parent'], name: 'Holiday programme', emoji: '☀️', colour: 'sun',
+      key: 'holiday', roles: ['parent', 'subscriber'], name: 'Holiday programme', emoji: '☀️', colour: 'sun',
       blurb: 'Launch a holiday club with dates and a booking button.',
       subject: 'Our holiday programme is here!', preheader: 'Activities, trips and how to book', theme: 'sunny',
       blocks: () => [
@@ -108,7 +108,7 @@ export function templates(terms = {}) {
       ],
     },
     {
-      key: 'appeal', roles: ['parent', 'volunteer'], name: 'Fundraising appeal', emoji: '🎯', colour: 'grass',
+      key: 'appeal', roles: ['parent', 'volunteer', 'subscriber'], name: 'Fundraising appeal', emoji: '🎯', colour: 'grass',
       blurb: 'Ask for support with a clear goal and a donate button.',
       subject: 'Can you help us reach our goal?', preheader: 'Every pound goes straight to our work', theme: 'forest',
       blocks: () => [
@@ -119,7 +119,7 @@ export function templates(terms = {}) {
       ],
     },
     {
-      key: 'event', roles: ['parent', 'volunteer', 'staff'], name: 'Event invite', emoji: '🎉', colour: 'grape',
+      key: 'event', roles: ['parent', 'volunteer', 'staff', 'subscriber'], name: 'Event invite', emoji: '🎉', colour: 'grape',
       blurb: 'Invite people to a show, open day or celebration.',
       subject: `You're invited!`, preheader: 'Join us for a special day', theme: 'berry',
       blocks: () => [
@@ -241,13 +241,17 @@ export const AUDIENCE_ROLES = [
   { key: 'volunteer', label: 'Volunteers', emoji: '🙌', colour: 'grass' },
   { key: 'staff', label: 'Staff', emoji: '🧑‍🏫', colour: 'sky' },
   { key: 'admin', label: 'Admins & owners', emoji: '🔑', colour: 'grape' },
+  // People who joined from the public sign-up page (/subscribe/<slug>) and
+  // confirmed by email. The news templates include them by default: news is
+  // what they asked for.
+  { key: 'subscriber', label: 'Mailing list sign-ups', emoji: '📬', colour: 'sun' },
 ]
 
 // Counts per role, from one resolver call with every role on. The resolver
 // gives each address one source (someone who is a parent and a volunteer
 // counts once), so these add up to the true total rather than overlapping.
 export function countBySource(rows = []) {
-  const out = { parent: 0, volunteer: 0, staff: 0, admin: 0, manual: 0, unsubscribed: 0, total: 0 }
+  const out = { parent: 0, volunteer: 0, staff: 0, admin: 0, subscriber: 0, manual: 0, unsubscribed: 0, total: 0 }
   for (const r of rows || []) {
     if (r.suppressed) { out.unsubscribed++; continue }
     out.total++
