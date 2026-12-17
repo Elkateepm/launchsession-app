@@ -2,6 +2,7 @@ import {
   filterEnquiries, noticeState, currentNotice, validateNotice, addDays, shortTime, replyLink, ukToday,
   blankEntry, validateTimetableEntry, entryPayload, entryToDraft, isoWeekday, nextEntryDate, entryState,
   entriesOnSoon, groupEntries, entryWhen, agesLabel, timetableSource, publicTypeLabel,
+  isVolunteerEnquiry, applicationLink, volunteerApplicationUrl,
 } from './website'
 import { isItemVisible, NAV_SECTIONS } from '../components/dashboard/sidebar/navConfig'
 
@@ -141,4 +142,16 @@ test('custom timetable: next dates, states and grouping', () => {
   expect(timetableSource({ public_timetable_source: 'nonsense' })).toBe('sessions')
   expect(timetableSource(null)).toBe('sessions')
   expect(publicTypeLabel('community')).toBe('Community event')
+})
+
+test('volunteer enquiry: send the full application', () => {
+  expect(isVolunteerEnquiry({ topic: 'Volunteering' })).toBe(true)
+  expect(isVolunteerEnquiry({ topic: 'Donating' })).toBe(false)
+  expect(volunteerApplicationUrl('livity-youth-edinburgh', 'https://x.test')).toBe('https://x.test/register-volunteer/livity-youth-edinburgh')
+  const link = applicationLink({ email: 'sam@example.com', name: 'Sam Lee', topic: 'Volunteering' }, { name: 'Livity', slug: 'livity-youth-edinburgh' }, 'https://x.test')
+  expect(link.startsWith('mailto:sam@example.com?subject=')).toBe(true)
+  const text = decodeURIComponent(link)
+  expect(text).toContain('Your volunteer application for Livity')
+  expect(text).toContain('Hi Sam,')
+  expect(text).toContain('https://x.test/register-volunteer/livity-youth-edinburgh')
 })
