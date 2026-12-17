@@ -24,6 +24,14 @@ export default function NewsletterSubscribers({ org, terms = {}, onBack }) {
   const [waiting, setWaiting] = useState(0)
   const [copied, setCopied] = useState(false)
   const signUpUrl = org?.slug ? `${window.location.origin}/subscribe/${org.slug}` : ''
+  // The pop-up for the organisation's own website. No saved row means off,
+  // so these defaults only show until the first save.
+  const [popup, setPopup] = useState(null)
+  const [popupCopied, setPopupCopied] = useState(false)
+  const [popupSaving, setPopupSaving] = useState(false)
+  const popupSnippet = org?.slug
+    ? `<script src="https://app.launchsession.co.uk/embed/mailing-list.js" data-org="${org.slug}" async></script>`
+    : ''
 
   const load = useCallback(async () => {
     const [{ data: everyone }, { data: u }] = await Promise.all([
@@ -42,6 +50,14 @@ export default function NewsletterSubscribers({ org, terms = {}, onBack }) {
       setWaiting(count || 0)
     } catch {
       setWaiting(0)
+    }
+    try {
+      const { data: settings } = await supabase.from('mailing_list_popup_settings')
+        .select('enabled, delay_seconds, scroll_percent, quiet_days, website_origin')
+        .eq('org_id', org?.id).maybeSingle()
+      setPopup(settings || { enabled: false, delay_seconds: 12, scroll_percent: 50, quiet_days: 30, website_origin: '' })
+    } catch {
+      setPopup({ enabled: false, delay_seconds: 12, scroll_percent: 50, quiet_days: 30, website_origin: '' })
     }
   }, [org?.id])
 
@@ -70,6 +86,47 @@ export default function NewsletterSubscribers({ org, terms = {}, onBack }) {
       setTimeout(() => setCopied(false), 2000)
     } catch {
       setMsg({ ok: false, text: 'Could not copy. Select the link and copy it instead.' })
+    }
+  }
+
+  const setPopupField = (k, v) => setPopup(prev => ({ ...(prev || {}), [k]: v }))
+
+  const savePopup = async () => {
+    if (!popup) return
+    const website = (popup.website_origin || '').trim().replace(/\/$/, '').toLowerCase()
+    if (website && !/^https:\/\/[a-z0-9.-]+(:[0-9]{1,5})?$/.test(website)) {
+      setMsg({ ok: false, text: 'Your website should look like https://www.example.org — the address only, no page after it.' })
+      return
+    }
+    const clamp = (v, lo, hi, fallback) => {
+      const n = Math.round(Number(v))
+      return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : fallback
+    }
+    const row = {
+      org_id: org?.id,
+      enabled: !!popup.enabled,
+      delay_seconds: clamp(popup.delay_seconds, 0, 120, 12),
+      scroll_percent: clamp(popup.scroll_percent, 0, 100, 50),
+      quiet_days: clamp(popup.quiet_days, 1, 365, 30),
+      website_origin: website || null,
+    }
+    setPopupSaving(true)
+    const { error } = await supabase.from('mailing_list_popup_settings').upsert([row], { onConflict: 'org_id' })
+    setPopupSaving(false)
+    if (error) { setMsg({ ok: false, text: error.message }); return }
+    setPopup({ ...row, website_origin: row.website_origin || '' })
+    setMsg({ ok: true, text: row.enabled
+      ? 'Pop-up saved and switched on. Paste the snippet into your website and it will start appearing.'
+      : 'Pop-up saved and switched off. It will not appear on your website.' })
+  }
+
+  const copySnippet = async () => {
+    try {
+      await navigator.clipboard.writeText(popupSnippet)
+      setPopupCopied(true)
+      setTimeout(() => setPopupCopied(false), 2000)
+    } catch {
+      setMsg({ ok: false, text: 'Could not copy. Select the snippet and copy it instead.' })
     }
   }
 
@@ -118,6 +175,65 @@ export default function NewsletterSubscribers({ org, terms = {}, onBack }) {
               {waiting} {waiting === 1 ? 'person has' : 'people have'} signed up but not clicked their email link yet. Sign-ups nobody confirms are removed after 30 days.
             </div>
           )}
+        </div>
+      )}
+
+      {popup && popupSnippet && (
+        <div style={card}>
+          <span style={miniLabel}>Pop-up on your website</span>
+          <div style={{ fontSize: 13.5, color: 'var(--text2)', lineHeight: 1.5, marginBottom: 10 }}>
+            Paste this one line into your website (just before the closing <code>&lt;/body&gt;</code> tag) and visitors
+            will be invited to join your mailing list. They only join once they tick the consent box and click the
+            link we email them — the same as your sign-up page. On phones it slides up as a bottom sheet.
+          </div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
+            <input readOnly value={popupSnippet} aria-label="Your mailing list pop-up snippet" onFocus={e => e.target.select()} style={{ ...inp, flex: '1 1 280px', width: 'auto', minWidth: 0, fontSize: 12.5 }} />
+            <button type="button" onClick={copySnippet} style={{ minHeight: 46, padding: '10px 16px', borderRadius: 12, border: 'none', background: '#8B5CF6', color: '#fff', fontWeight: 800, fontSize: 14, cursor: 'pointer', fontFamily: 'inherit' }}>{popupCopied ? 'Copied' : 'Copy snippet'}</button>
+          </div>
+
+          <label style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 14px', borderRadius: 12, background: popup.enabled ? 'var(--ok-bg)' : 'var(--surface2)', border: '1.5px solid var(--border)', cursor: 'pointer', marginBottom: 14 }}>
+            <input type="checkbox" checked={!!popup.enabled} onChange={e => setPopupField('enabled', e.target.checked)}
+              aria-label="Show the pop-up on your website" style={{ width: 22, height: 22, flexShrink: 0, accentColor: '#8B5CF6', cursor: 'pointer' }} />
+            <span style={{ fontSize: 13.5, color: 'var(--text2)', lineHeight: 1.5 }}>
+              <strong style={{ color: 'var(--text)' }}>{popup.enabled ? 'Pop-up is on' : 'Pop-up is off'}</strong>
+              {' — '}{popup.enabled ? 'visitors to your website will see it.' : 'nothing appears, even with the snippet pasted in.'}
+            </span>
+          </label>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, marginBottom: 12 }}>
+            <label style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text2)' }}>
+              Show after (seconds)
+              <input type="number" min="0" max="120" value={popup.delay_seconds} aria-label="Show the pop-up after this many seconds"
+                onChange={e => setPopupField('delay_seconds', e.target.value)} style={{ ...inp, marginTop: 6 }} />
+            </label>
+            <label style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text2)' }}>
+              …or after scrolling (%)
+              <input type="number" min="0" max="100" value={popup.scroll_percent} aria-label="Or show the pop-up after scrolling this percent of the page"
+                onChange={e => setPopupField('scroll_percent', e.target.value)} style={{ ...inp, marginTop: 6 }} />
+            </label>
+            <label style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text2)' }}>
+              Quiet after closing (days)
+              <input type="number" min="1" max="365" value={popup.quiet_days} aria-label="Days to stay quiet after someone closes the pop-up"
+                onChange={e => setPopupField('quiet_days', e.target.value)} style={{ ...inp, marginTop: 6 }} />
+            </label>
+          </div>
+          <div style={{ fontSize: 12.5, color: 'var(--text3)', lineHeight: 1.5, marginBottom: 12 }}>
+            Whichever comes first. Anyone who joins, or taps “Don't show this again”, never sees it again in that browser.
+          </div>
+
+          <label style={{ display: 'block', fontSize: 12.5, fontWeight: 700, color: 'var(--text2)', marginBottom: 12 }}>
+            Your website (optional)
+            <input value={popup.website_origin || ''} placeholder="https://www.example.org" inputMode="url" aria-label="Your website address"
+              onChange={e => setPopupField('website_origin', e.target.value)} style={{ ...inp, marginTop: 6 }} />
+            <span style={{ display: 'block', fontWeight: 400, fontSize: 12.5, color: 'var(--text3)', marginTop: 6, lineHeight: 1.5 }}>
+              Add it and the pop-up only ever appears on that website, even if the snippet is copied elsewhere.
+            </span>
+          </label>
+
+          <button type="button" onClick={savePopup} disabled={popupSaving}
+            style={{ minHeight: 46, padding: '10px 18px', borderRadius: 12, border: 'none', background: '#8B5CF6', color: '#fff', fontWeight: 800, fontSize: 14, cursor: popupSaving ? 'default' : 'pointer', fontFamily: 'inherit', opacity: popupSaving ? 0.7 : 1 }}>
+            {popupSaving ? 'Saving…' : 'Save pop-up settings'}
+          </button>
         </div>
       )}
 

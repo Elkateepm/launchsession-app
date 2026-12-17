@@ -38,13 +38,16 @@ const solidBtn = { width: '100%', minHeight: 50, padding: '13px 18px', borderRad
 const BRAND_CSS = `
 .pml-card { animation: pml-rise .45s cubic-bezier(.2,.7,.2,1) both; }
 .pml-badge { animation: pml-pop .5s cubic-bezier(.2,.9,.3,1.3) .1s both; }
+.pml-get { animation: pml-rise .45s cubic-bezier(.2,.7,.2,1) both; }
+.pml-orb { position: absolute; border-radius: 50%; filter: blur(2px); opacity: .35; animation: pml-drift 9s ease-in-out infinite alternate; pointer-events: none; }
+@keyframes pml-drift { from { transform: translate3d(0, 0, 0) scale(1); } to { transform: translate3d(14px, -10px, 0) scale(1.12); } }
 .pml-field:focus { border-color: var(--org-solid) !important; box-shadow: 0 0 0 3px var(--org-a20); }
 .pml-btn { transition: transform .15s ease, filter .15s ease; }
 .pml-btn:not(:disabled):hover { filter: brightness(1.06); transform: translateY(-1px); }
 .pml-btn:focus-visible, .pml-check:focus-visible { outline: 3px solid var(--org-a35); outline-offset: 2px; }
 @keyframes pml-rise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
 @keyframes pml-pop { from { opacity: 0; transform: scale(.6); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) { .pml-card, .pml-badge { animation: none; } .pml-btn { transition: none; } .pml-btn:not(:disabled):hover { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .pml-card, .pml-badge, .pml-get, .pml-orb { animation: none; } .pml-btn { transition: none; } .pml-btn:not(:disabled):hover { transform: none; } }
 `
 
 function Badge({ icon }) {
@@ -197,6 +200,28 @@ export default function PublicMailingList() {
           <p style={{ margin: 0, fontSize: 14.5, color: 'var(--text3)', lineHeight: 1.6 }}>News, events and updates from {org.name}, straight to your inbox.</p>
         </div>
 
+        <div style={{ marginBottom: 18 }}>
+          <h3 style={{ margin: '0 0 10px', fontSize: 12.5, fontWeight: 800, color: 'var(--text2)', textTransform: 'uppercase', letterSpacing: 0.7 }}>What you'll get</h3>
+          <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 8 }}>
+            {[
+              ['📅', 'Session and event news', 'What is on, and when, before places fill up.'],
+              ['🎉', 'Stories and celebrations', 'The good stuff happening at ' + org.name + '.'],
+              ['💬', 'Ways to get involved', 'Volunteering, fundraising and community news.'],
+            ].map(([icon, title, text], i) => (
+              <li key={title} className="pml-get" style={{ display: 'flex', gap: 12, alignItems: 'center', padding: '10px 12px', borderRadius: 12, background: 'var(--org-a05)', border: '1px solid var(--org-a20)', animationDelay: `${0.08 * i}s` }}>
+                <span aria-hidden="true" style={{ width: 38, height: 38, borderRadius: 11, background: 'var(--org-solid)', color: 'var(--org-on-solid)', display: 'grid', placeItems: 'center', fontSize: 18, flexShrink: 0 }}><Icon name={icon} /></span>
+                <span style={{ minWidth: 0 }}>
+                  <span style={{ display: 'block', fontSize: 13.5, fontWeight: 800, color: 'var(--text)' }}>{title}</span>
+                  <span style={{ display: 'block', fontSize: 12.5, color: 'var(--text3)', lineHeight: 1.45 }}>{text}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+          <p style={{ margin: '10px 0 0', fontSize: 12.5, color: 'var(--text3)', lineHeight: 1.55 }}>
+            Only when there's something worth sharing — no spam, and every email has an unsubscribe link.
+          </p>
+        </div>
+
         <div style={{ marginBottom: 14 }}>
           <label htmlFor="pml-first" style={label}>First name</label>
           <input id="pml-first" className="pml-field" style={inp} value={form.first_name} onChange={set('first_name')} autoComplete="given-name" maxLength={80} required />
@@ -234,10 +259,14 @@ export default function PublicMailingList() {
   return (
     <div style={{ minHeight: '100dvh', background: pageBg, fontFamily: 'var(--font)' }}>
       <style>{BRAND_CSS}</style>
-      <div style={{ background: `linear-gradient(135deg, ${primary} 0%, ${secondary} 100%)`, padding: '28px 20px 34px', color: '#fff', textAlign: 'center' }}>
-        {org.logo_url && <img src={org.logo_url} alt="" style={{ width: 56, height: 56, borderRadius: 14, objectFit: 'contain', background: 'var(--logo-backdrop)', padding: 6, boxSizing: 'border-box', marginBottom: 10 }} />}
-        <h1 style={{ margin: 0, fontFamily: 'var(--font-display)', fontSize: 21, fontWeight: 900 }}>{org.name}</h1>
-        <div style={{ fontSize: 13.5, opacity: 0.88, marginTop: 3 }}>News and updates by email</div>
+      <div style={{ background: `linear-gradient(135deg, ${primary} 0%, ${secondary} 100%)`, padding: '28px 20px 34px', color: '#fff', textAlign: 'center', position: 'relative', overflow: 'hidden' }}>
+        <span aria-hidden="true" className="pml-orb" style={{ width: 150, height: 150, left: -50, top: -70, background: 'rgba(255,255,255,0.5)' }} />
+        <span aria-hidden="true" className="pml-orb" style={{ width: 110, height: 110, right: -34, bottom: -56, background: 'rgba(255,255,255,0.4)', animationDelay: '-4s' }} />
+        <div style={{ position: 'relative' }}>
+          {org.logo_url && <img src={org.logo_url} alt="" style={{ width: 56, height: 56, borderRadius: 14, objectFit: 'contain', background: 'var(--logo-backdrop)', padding: 6, boxSizing: 'border-box', marginBottom: 10 }} />}
+          <h1 style={{ margin: 0, fontFamily: 'var(--font-display)', fontSize: 21, fontWeight: 900 }}>{org.name}</h1>
+          <div style={{ fontSize: 13.5, opacity: 0.88, marginTop: 3 }}>News and updates by email</div>
+        </div>
       </div>
 
       <main style={{ maxWidth: 460, margin: '-18px auto 0', padding: '0 16px 56px', position: 'relative' }}>

@@ -133,3 +133,13 @@ test('privacy link and no way round to other forms', async () => {
   expect(document.querySelector('a[href^="/register-"]')).toBeNull()
   await waitFor(() => expect(screen.getAllByRole('link')).toHaveLength(1))
 })
+
+
+test('the page says what joining gets you, in the organisation\'s words', async () => {
+  at('/subscribe/riverside')
+  render(<PublicMailingList />)
+  expect(await screen.findByRole('heading', { name: "What you'll get" })).toBeInTheDocument()
+  expect(screen.getByText('Session and event news')).toBeInTheDocument()
+  expect(screen.getByText('Stories and celebrations')).toBeInTheDocument()
+  expect(screen.getByText(/no spam, and every email has an unsubscribe link/)).toBeInTheDocument()
+})

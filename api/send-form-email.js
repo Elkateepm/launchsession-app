@@ -7,7 +7,7 @@ import { birthdayAlreadyError, claimBirthdayChannel, parseBirthdayRecipient, res
 import { handleWhatsapp } from '../src/lib/whatsappCloud.js'
 import { DEFAULT_SUPPORT_INBOX, cleanSupportMessage, supportEmail } from '../src/lib/supportMessage.js'
 import { sendPublicEnquiry } from '../src/server/publicEnquiry.js'
-import { joinMailingList } from '../src/server/mailingListJoin.js'
+import { joinMailingList, mailingListPopupConfig, mailingListPopupPreflight } from '../src/server/mailingListJoin.js'
 import { sendDetailsChecks } from '../src/server/detailsCheckSend.js'
 import { BULK_MAX } from '../src/lib/detailsCheck.js'
 import { donationReceiptEmail, thankYouEmail, declarationRequestEmail } from '../src/lib/fundraisingEmail.js'
@@ -172,6 +172,17 @@ async function deliverSweepPush(adminClient, { org_id, event_type, category, tit
 
 export default async function handler(req, res) {
   try {
+    // The mailing-list pop-up an organisation embeds on its own website
+    // (public/embed/mailing-list.js). It is cross-origin, so it needs a
+    // config read and a CORS preflight as well as the join itself; all
+    // three live in src/server/mailingListJoin.js with the sign-up page.
+    if (req.query?.type === 'mailing_list_popup_config' && req.method === 'GET') {
+      const { REACT_APP_SUPABASE_URL: url, REACT_APP_SUPABASE_SERVICE_KEY: key } = process.env
+      if (!url || !key) return res.status(503).json({ enabled: false })
+      return await mailingListPopupConfig(req, res, createClient(url, key))
+    }
+    if (req.method === 'OPTIONS') return mailingListPopupPreflight(req, res)
+
     if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
 
     // The marketing form can only contact our inbox. Keep all member actions
@@ -184,10 +195,10 @@ export default async function handler(req, res) {
 
     // An organisation's public mailing-list page. It can only send the person
     // a confirmation of their own sign-up; see src/server/mailingListJoin.js.
-    if (req.body?.type === 'mailing_list_join') {
+    if (req.body?.type === 'mailing_list_join' || req.body?.type === 'mailing_list_popup_join') {
       const { REACT_APP_SUPABASE_URL: url, REACT_APP_SUPABASE_SERVICE_KEY: key } = process.env
       if (!url || !key) return res.status(503).json({ error: 'Sign-up is unavailable just now.' })
-      return await joinMailingList(req, res, createClient(url, key), process.env.PUBLIC_APP_URL || 'https://app.launchsession.co.uk')
+      return await joinMailingList(req, res, createClient(url, key), process.env.PUBLIC_APP_URL || 'https://app.launchsession.co.uk', req.body.type === 'mailing_list_popup_join')
     }
 
     // ── Signup invite — called by create_trial_signup via pg_net once the
