@@ -843,7 +843,7 @@ function Notices({ org, mobile, flash }) {
             <label><span style={labelText}>Link text</span>
               <input value={draft.link_label} onChange={set('link_label')} placeholder="See dates" style={field} maxLength={40} /></label>
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: twoCols, gap: 10 }}>
             <label><span style={labelText}>From</span><input type="date" value={draft.starts_on} min={today} onChange={set('starts_on')} style={field} /></label>
             <label><span style={labelText}>Until <span style={{ fontWeight: 600, color: 'var(--text3)' }}>(optional)</span></span><input type="date" value={draft.ends_on} min={draft.starts_on || today} onChange={set('ends_on')} style={field} /></label>
           </div>
