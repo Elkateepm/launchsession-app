@@ -352,9 +352,12 @@ describe('mobile Home shortcuts', () => {
   })
 
   test('the Review chip badges the reflections still waiting', async () => {
+    // Yesterday, not a fixed day of the month: Home reviews only the last
+    // REVIEW_WINDOW_DAYS (14) days, so a session on the 1st fell out of the
+    // window from the 15th onwards and this test failed for half of every month.
     const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date())
-    const earlier = `${today.slice(0, 7)}-01` < today ? `${today.slice(0, 7)}-01` : today
-    const delivered = { id: 'd1', org_id: org.id, title: 'Football', session_date: earlier, start_time: '10:00:00', end_time: '11:00:00', closed_at: `${earlier}T11:00:00Z`, status: 'completed' }
+    const yesterday = new Date(Date.parse(`${today}T12:00:00Z`) - 86400000).toISOString().slice(0, 10)
+    const delivered = { id: 'd1', org_id: org.id, title: 'Football', session_date: yesterday, start_time: '10:00:00', end_time: '11:00:00', closed_at: `${yesterday}T11:00:00Z`, status: 'completed' }
     supabase.from.mockImplementation(table => {
       const query = { then: resolve => Promise.resolve({ data: table === 'sessions' ? [delivered] : [], error: null }).then(resolve) }
       for (const method of ['select', 'eq', 'order', 'range', 'is', 'in', 'not', 'limit', 'gte', 'lte', 'single']) query[method] = () => query
@@ -364,8 +367,8 @@ describe('mobile Home shortcuts', () => {
     const bar = await screen.findByRole('navigation', { name: 'Jump to a section' })
     const reviewChip = await within(bar).findByRole('button', { name: /Review/ })
     expect(within(reviewChip).getByText('1')).toBeInTheDocument()
-    // The same waiting reflection is an attention item, so that chip
-    // badges too — both counts come from the one list.
+    // The same reflection is also owed in Attention ("1 reflection to
+    // write"), so that chip badges too.
     expect(within(bar).getByRole('button', { name: /Attention/ })).toHaveTextContent('1')
   })
 })
