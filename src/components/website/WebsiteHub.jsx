@@ -59,6 +59,19 @@ export default function WebsiteHub({ org, userRole, userId, onStateChange }) {
   }, [onStateChange])
   useEffect(() => { loadState() }, [loadState, org?.id])
 
+  // On a phone the tabs scroll sideways: keep the chosen one in view, for
+  // instance after "Open the custom timetable". Only the strip moves.
+  const tabsRef = useRef(null)
+  useEffect(() => {
+    const strip = tabsRef.current
+    const tab = strip && strip.querySelector('[aria-selected="true"]')
+    if (!tab || strip.scrollWidth <= strip.clientWidth) return
+    const s = strip.getBoundingClientRect()
+    const t = tab.getBoundingClientRect()
+    if (t.left < s.left) strip.scrollLeft -= s.left - t.left + 12
+    else if (t.right > s.right) strip.scrollLeft += t.right - s.right + 12
+  }, [view, state?.enabled, state?.can_manage])
+
   const flash = msg => { setNotice(msg); setTimeout(() => setNotice(''), 3200) }
   const isAdmin = userRole === 'owner' || userRole === 'admin'
 
@@ -101,7 +114,7 @@ export default function WebsiteHub({ org, userRole, userId, onStateChange }) {
       )}
 
       {state?.enabled && state.can_manage && <>
-        <div role="tablist" aria-label="Website" style={{ display: 'flex', gap: 6, marginBottom: 16, overflowX: 'auto' }}>
+        <div ref={tabsRef} role="tablist" aria-label="Website" style={{ display: 'flex', gap: 6, marginBottom: 16, overflowX: 'auto' }}>
           {VIEWS.map(v => {
             const on = view === v.key
             return (
@@ -629,7 +642,7 @@ function CustomTimetable({ org, mobile, isAdmin, state, siteUrl, flash, onChange
             {draft.repeat === 'once' ? (
               <label><span style={labelText}>Date</span>
                 <input type="date" value={draft.on_date} min={editing ? undefined : today} onChange={set('on_date')} style={field} />
-                {draft.on_date >= addDays(today, PUBLIC_TIMETABLE_DAYS) && (
+                {on && source !== 'sessions' && draft.on_date >= addDays(today, PUBLIC_TIMETABLE_DAYS) && (
                   <span style={{ display: 'block', fontSize: 12.5, color: 'var(--text3)', marginTop: 5, lineHeight: 1.45 }}>
                     Your website lists the next 7 days, so this shows from {ukDate(addDays(draft.on_date, 1 - PUBLIC_TIMETABLE_DAYS), { weekday: 'short', day: 'numeric', month: 'short' })}.
                   </span>

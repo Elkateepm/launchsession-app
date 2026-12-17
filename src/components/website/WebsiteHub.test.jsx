@@ -183,3 +183,10 @@ test('custom timetable: a one-off further ahead says when it reaches the website
   fireEvent.change(within(tab).getByLabelText(/^Date/), { target: { value: '2099-06-20' } })
   expect(within(tab).getByText(/Your website lists the next 7 days, so this shows from Sun,? 14 Jun/)).toBeInTheDocument()
 })
+
+test('custom timetable: no such hint while the website lists planned sessions', async () => {
+  const tab = await openCustom('manager', { public_timetable: true, public_timetable_source: 'sessions' })
+  fireEvent.click(within(tab).getByRole('radio', { name: 'One date' }))
+  fireEvent.change(within(tab).getByLabelText(/^Date/), { target: { value: '2099-06-20' } })
+  expect(within(tab).queryByText(/so this shows from/)).toBeNull()
+})
