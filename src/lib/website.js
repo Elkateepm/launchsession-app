@@ -6,13 +6,17 @@
 export const WEBSITE_ADDON_MONTHLY = 20 // pounds a month, on top of the plan
 
 export const WEBSITE_ADDON_FEATURES = [
-  { icon: 'calendar', title: 'Live timetable', text: 'Sessions you plan here appear on your website. Hide any you\'d rather not publish.' },
+  { icon: 'calendar', title: 'Live timetable', text: 'Sessions you plan here appear on your website, or write the timetable yourself. Hide anything you\'d rather not publish.' },
   { icon: 'megaphone', title: 'Site notice', text: 'Put a banner across your website for closures, holidays or news, with start and end dates.' },
   { icon: 'mail', title: 'Website enquiries', text: 'Messages from your contact and partner forms arrive here, with who\'s dealing with each one.' },
 ]
 
 // Session types the public timetable lists (public_timetable() in the database).
 export const PUBLIC_SESSION_TYPES = ['activity', 'sports', 'workshop', 'celebration', 'community']
+
+// How far ahead the website's timetable looks: today and the six days after
+// it. public_timetable() never returns more than this.
+export const PUBLIC_TIMETABLE_DAYS = 7
 
 export const ENQUIRY_STATUSES = [
   { key: 'new', label: 'New' },
@@ -92,4 +96,167 @@ export function replyLink(enquiry, orgName) {
   const first = (enquiry.name || '').trim().split(/\s+/)[0]
   const body = `Hi ${first || 'there'},\n\nThanks for getting in touch.\n\n`
   return `mailto:${encodeURIComponent(enquiry.email).replace('%40', '@')}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`
+}
+
+// ── Custom timetable ───────────────────────────────────────────────────────
+// What the website's timetable lists (organisations.public_timetable_source,
+// see supabase/migrations/20261217150000_website_custom_timetable.sql).
+export const TIMETABLE_SOURCES = [
+  { key: 'sessions', label: 'Planned sessions', text: 'The sessions you plan in LaunchSession, less any you hide in the Timetable tab.' },
+  { key: 'custom', label: 'This timetable', text: 'Only what you write here.' },
+  { key: 'both', label: 'Both', text: 'Your planned sessions and what you write here. Anything here with the same day, time and name as a planned session is listed once.' },
+]
+
+export function timetableSource(state) {
+  const key = state?.public_timetable_source
+  return TIMETABLE_SOURCES.some(s => s.key === key) ? key : 'sessions'
+}
+
+// ISO order, as the database stores them: 1 = Monday ... 7 = Sunday.
+export const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+
+export const PUBLIC_TYPE_OPTIONS = [
+  { key: 'activity', label: 'Regular session' },
+  { key: 'sports', label: 'Sports' },
+  { key: 'workshop', label: 'Workshop' },
+  { key: 'celebration', label: 'Celebration' },
+  { key: 'community', label: 'Community event' },
+]
+
+export function publicTypeLabel(key) {
+  return (PUBLIC_TYPE_OPTIONS.find(o => o.key === key) || PUBLIC_TYPE_OPTIONS[0]).label
+}
+
+// 1 (Monday) to 7 (Sunday) for a YYYY-MM-DD date.
+export function isoWeekday(isoDate) {
+  const d = new Date(`${isoDate}T12:00:00Z`).getUTCDay()
+  return d === 0 ? 7 : d
+}
+
+export function blankEntry() {
+  return {
+    id: null, title: '', repeat: 'weekly', weekday: '', on_date: '', starts_on: '', ends_on: '',
+    start_time: '', end_time: '', location: '', age_range: '', session_type: 'activity', note: '',
+  }
+}
+
+// A saved entry, as the form edits it.
+export function entryToDraft(e) {
+  return {
+    id: e.id,
+    title: e.title || '',
+    repeat: e.on_date ? 'once' : 'weekly',
+    weekday: e.weekday ? String(e.weekday) : '',
+    on_date: e.on_date || '',
+    starts_on: e.starts_on || '',
+    ends_on: e.ends_on || '',
+    start_time: shortTime(e.start_time),
+    end_time: shortTime(e.end_time),
+    location: e.location || '',
+    age_range: e.age_range || '',
+    session_type: PUBLIC_SESSION_TYPES.includes(e.session_type) ? e.session_type : 'activity',
+    note: e.note || '',
+  }
+}
+
+const HHMM = /^\d{2}:\d{2}$/
+
+// Returns an error message, or '' when the entry can be saved. The same rules
+// as the table's checks, said the way a person would.
+export function validateTimetableEntry(d, today) {
+  const title = (d.title || '').trim()
+  if (!title) return 'Say what\'s on, like "Youth Club".'
+  if (title.length > 120) return 'Keep the name to 120 characters.'
+  if (d.repeat === 'once') {
+    if (!d.on_date) return 'Choose the date.'
+    if (!d.id && today && d.on_date < today) return 'That date has passed.'
+  } else {
+    const day = Number(d.weekday)
+    if (!(day >= 1 && day <= 7)) return 'Choose the day it\'s on.'
+    if (d.starts_on && d.ends_on && d.ends_on < d.starts_on) return 'The last date is before the first date.'
+  }
+  if (!HHMM.test(d.start_time || '')) return 'Add the time it starts.'
+  if (d.end_time && !HHMM.test(d.end_time)) return 'Check the time it ends.'
+  if (d.end_time && d.end_time <= d.start_time) return 'It has to end after it starts.'
+  if ((d.location || '').trim().length > 160) return 'Keep the place to 160 characters.'
+  if ((d.age_range || '').trim().length > 40) return 'Keep the ages to 40 characters.'
+  if ((d.note || '').trim().length > 200) return 'Keep the note to 200 characters.'
+  if (!PUBLIC_SESSION_TYPES.includes(d.session_type)) return 'Choose what kind of session it is.'
+  return ''
+}
+
+// The row to save: blanks become nulls, and a weekly entry and a one-off each
+// keep only their own dates.
+export function entryPayload(d) {
+  const once = d.repeat === 'once'
+  const text = v => (v || '').trim() || null
+  return {
+    title: d.title.trim(),
+    weekday: once ? null : Number(d.weekday),
+    on_date: once ? d.on_date : null,
+    starts_on: once ? null : (d.starts_on || null),
+    ends_on: once ? null : (d.ends_on || null),
+    start_time: d.start_time,
+    end_time: d.end_time || null,
+    location: text(d.location),
+    age_range: text(d.age_range),
+    session_type: d.session_type,
+    note: text(d.note),
+  }
+}
+
+// The next day it's on, from today, or null once it's over.
+export function nextEntryDate(e, today) {
+  if (e.on_date) return e.on_date >= today ? e.on_date : null
+  const day = Number(e.weekday)
+  if (!(day >= 1 && day <= 7)) return null
+  const from = e.starts_on && e.starts_on > today ? e.starts_on : today
+  const next = addDays(from, (day - isoWeekday(from) + 7) % 7)
+  return e.ends_on && next > e.ends_on ? null : next
+}
+
+// 'paused', 'over' (its last or only date has passed) or 'on'.
+export function entryState(e, today) {
+  if (e.hidden) return 'paused'
+  return nextEntryDate(e, today) ? 'on' : 'over'
+}
+
+// How many entries the website would list in its window (the upcoming 7
+// days), so the page can say when the timetable is empty.
+export function entriesOnSoon(entries, today, days = PUBLIC_TIMETABLE_DAYS) {
+  const end = addDays(today, days)
+  return (entries || []).filter(e => {
+    if (e.hidden) return false
+    const next = nextEntryDate(e, today)
+    return !!next && next < end
+  }).length
+}
+
+// Weekly entries by weekday, Monday first; then one-off dates still to come,
+// soonest first; then the ones that have passed, latest first. Within a day,
+// by start time and then name.
+export function groupEntries(entries, today) {
+  const rows = entries || []
+  const byTime = (a, b) => (a.start_time || '').localeCompare(b.start_time || '') || (a.title || '').localeCompare(b.title || '')
+  const weekly = WEEKDAYS
+    .map((name, i) => ({ weekday: i + 1, name, entries: rows.filter(e => !e.on_date && Number(e.weekday) === i + 1).sort(byTime) }))
+    .filter(g => g.entries.length > 0)
+  const dated = rows.filter(e => e.on_date)
+  const coming = dated.filter(e => e.on_date >= today).sort((a, b) => a.on_date.localeCompare(b.on_date) || byTime(a, b))
+  const past = dated.filter(e => e.on_date < today).sort((a, b) => b.on_date.localeCompare(a.on_date) || byTime(a, b))
+  return { weekly, coming, past }
+}
+
+// "Mondays" or "Sat 20 Dec", for the page's messages.
+export function entryWhen(e) {
+  if (e.on_date) return ukDate(e.on_date, { weekday: 'short', day: 'numeric', month: 'short' })
+  const name = WEEKDAYS[Number(e.weekday) - 1]
+  return name ? `${name}s` : ''
+}
+
+// "Ages 11–18", unless they wrote "Ages" themselves.
+export function agesLabel(ages) {
+  const a = (ages || '').trim()
+  if (!a) return ''
+  return /^ages?\b/i.test(a) ? a : `Ages ${a}`
 }

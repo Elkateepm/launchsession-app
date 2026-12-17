@@ -1,19 +1,23 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import OrgPageHero, { orgBrand, heroButtons } from '../shared/OrgPageHero'
 import Icon from '../../lib/icons'
+import { isDbError, readableDbError } from '../../lib/dbErrors'
 import {
-  WEBSITE_ADDON_MONTHLY, WEBSITE_ADDON_FEATURES, PUBLIC_SESSION_TYPES, ENQUIRY_STATUSES,
+  WEBSITE_ADDON_MONTHLY, WEBSITE_ADDON_FEATURES, PUBLIC_SESSION_TYPES, PUBLIC_TIMETABLE_DAYS, ENQUIRY_STATUSES,
   enquiryStatusLabel, filterEnquiries, ukToday, addDays, noticeState, currentNotice,
   validateNotice, ukDate, shortTime, replyLink,
+  TIMETABLE_SOURCES, timetableSource, WEEKDAYS, PUBLIC_TYPE_OPTIONS, publicTypeLabel, blankEntry,
+  entryToDraft, validateTimetableEntry, entryPayload, nextEntryDate, entryState, entriesOnSoon,
+  groupEntries, entryWhen, agesLabel,
 } from '../../lib/website'
 
 // Website: the organisation's own website, run from here. Off until
 // LaunchSession switches it on (an add-on, on request). Owners and admins
 // without it see what it does and can ask for it; with it, owners, admins and
-// managers handle website enquiries, choose which sessions the site lists and
-// put a notice across the site.
+// managers handle website enquiries, choose which sessions the site lists or
+// write its timetable themselves, and put a notice across the site.
 
 const card = { background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 18 }
 const quietBtn = {
@@ -32,6 +36,7 @@ const eyebrow = { fontSize: 12, fontWeight: 850, letterSpacing: 0.6, textTransfo
 const VIEWS = [
   { key: 'enquiries', label: 'Enquiries', icon: 'mail' },
   { key: 'timetable', label: 'Timetable', icon: 'calendar' },
+  { key: 'custom', label: 'Custom timetable', icon: '📝' },
   { key: 'notice', label: 'Site notice', icon: 'megaphone' },
 ]
 
@@ -54,6 +59,19 @@ export default function WebsiteHub({ org, userRole, userId, onStateChange }) {
   }, [onStateChange])
   useEffect(() => { loadState() }, [loadState, org?.id])
 
+  // On a phone the tabs scroll sideways: keep the chosen one in view, for
+  // instance after "Open the custom timetable". Only the strip moves.
+  const tabsRef = useRef(null)
+  useEffect(() => {
+    const strip = tabsRef.current
+    const tab = strip && strip.querySelector('[aria-selected="true"]')
+    if (!tab || strip.scrollWidth <= strip.clientWidth) return
+    const s = strip.getBoundingClientRect()
+    const t = tab.getBoundingClientRect()
+    if (t.left < s.left) strip.scrollLeft -= s.left - t.left + 12
+    else if (t.right > s.right) strip.scrollLeft += t.right - s.right + 12
+  }, [view, state?.enabled, state?.can_manage])
+
   const flash = msg => { setNotice(msg); setTimeout(() => setNotice(''), 3200) }
   const isAdmin = userRole === 'owner' || userRole === 'admin'
 
@@ -68,7 +86,7 @@ export default function WebsiteHub({ org, userRole, userId, onStateChange }) {
         mobile={mobile}
         title="Website"
         subtitle={state?.enabled
-          ? 'Run your website from here: answer enquiries, choose which sessions it lists, and put a notice across it.'
+          ? 'Run your website from here: answer enquiries, choose what its timetable shows, and put a notice across it.'
           : 'Connect your website to LaunchSession and run it from here.'}
         label="Website"
         detail={!state ? 'Loading…' : state.enabled ? 'Connected' : state.request?.status === 'pending' ? 'Requested' : 'Add-on'}
@@ -96,7 +114,7 @@ export default function WebsiteHub({ org, userRole, userId, onStateChange }) {
       )}
 
       {state?.enabled && state.can_manage && <>
-        <div role="tablist" aria-label="Website" style={{ display: 'flex', gap: 6, marginBottom: 16, overflowX: 'auto' }}>
+        <div ref={tabsRef} role="tablist" aria-label="Website" style={{ display: 'flex', gap: 6, marginBottom: 16, overflowX: 'auto' }}>
           {VIEWS.map(v => {
             const on = view === v.key
             return (
@@ -108,7 +126,8 @@ export default function WebsiteHub({ org, userRole, userId, onStateChange }) {
           })}
         </div>
         {view === 'enquiries' && <Enquiries org={org} mobile={mobile} userId={userId} flash={flash} />}
-        {view === 'timetable' && <Timetable org={org} mobile={mobile} isAdmin={isAdmin} state={state} siteUrl={siteUrl} flash={flash} onChanged={loadState} />}
+        {view === 'timetable' && <Timetable org={org} mobile={mobile} isAdmin={isAdmin} state={state} siteUrl={siteUrl} flash={flash} onChanged={loadState} onOpenCustom={() => setView('custom')} />}
+        {view === 'custom' && <CustomTimetable org={org} mobile={mobile} isAdmin={isAdmin} state={state} siteUrl={siteUrl} flash={flash} onChanged={loadState} />}
         {view === 'notice' && <Notices org={org} mobile={mobile} flash={flash} />}
       </>}
     </div>
@@ -347,7 +366,7 @@ function EnquiryRow({ e, first, open, mobile, members, org, userId, onToggle, on
 }
 
 // ── Timetable ──────────────────────────────────────────────────────────────
-function Timetable({ org, mobile, isAdmin, state, siteUrl, flash, onChanged }) {
+function Timetable({ org, mobile, isAdmin, state, siteUrl, flash, onChanged, onOpenCustom }) {
   const [rows, setRows] = useState(null)
   const [busy, setBusy] = useState(null)
   const today = ukToday()
@@ -356,7 +375,7 @@ function Timetable({ org, mobile, isAdmin, state, siteUrl, flash, onChanged }) {
     const { data, error } = await supabase.from('sessions')
       .select('id, title, session_date, start_time, end_time, session_type, location, hide_from_website, cancelled_at, status')
       .eq('org_id', org.id).is('archived_at', null)
-      .gte('session_date', today).lt('session_date', addDays(today, 42))
+      .gte('session_date', today).lt('session_date', addDays(today, PUBLIC_TIMETABLE_DAYS))
       .in('session_type', PUBLIC_SESSION_TYPES)
       .order('session_date').order('start_time')
     setRows(error ? [] : (data || []))
@@ -385,30 +404,44 @@ function Timetable({ org, mobile, isAdmin, state, siteUrl, flash, onChanged }) {
     return [...m.entries()]
   }, [rows])
   const listed = (rows || []).filter(s => !s.hide_from_website).length
+  const source = timetableSource(state)
+  const sessionsNote = rows && source !== 'custom' ? ` ${listed} session${listed === 1 ? '' : 's'} listed.` : ''
 
   return (
     <section aria-label="Website timetable">
       <div style={{ ...card, padding: mobile ? 16 : 20, marginBottom: 16, display: 'flex', flexDirection: mobile ? 'column' : 'row', gap: 14, alignItems: mobile ? 'stretch' : 'center' }}>
         <div style={{ flex: 1 }}>
-          <div style={{ fontSize: 16, fontWeight: 850, color: 'var(--text)' }}>{state.public_timetable ? 'Your website shows your timetable' : 'Your timetable is off the website'}</div>
+          <div style={{ fontSize: 16, fontWeight: 850, color: 'var(--text)' }}>
+            {!state.public_timetable ? 'Your timetable is off the website' : source === 'custom' ? 'Your website shows your custom timetable' : 'Your website shows your timetable'}
+          </div>
           <div style={{ fontSize: 13.5, color: 'var(--text3)', marginTop: 3, lineHeight: 1.5 }}>
-            {state.public_timetable
-              ? `The next six weeks of activities, sports, workshops and events, updated within two minutes of a change here.${rows ? ` ${listed} session${listed === 1 ? '' : 's'} listed.` : ''}`
-              : 'Turn it on and your website lists the sessions you plan here.'}
+            {!state.public_timetable
+              ? (source === 'custom' ? 'Turn it on and your website shows your custom timetable.' : 'Turn it on and your website lists the sessions you plan here.')
+              : source === 'custom'
+                ? 'The next 7 days of what you write in the Custom timetable tab, updated within two minutes of a change. The sessions you plan here aren\'t listed.'
+                : `The next 7 days of activities, sports, workshops and events, updated within two minutes of a change here.${sessionsNote}${source === 'both' ? ' Your custom timetable is listed too.' : ''}`}
             {!isAdmin && ' Owners and admins can turn this on or off.'}
           </div>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           {siteUrl && state.public_timetable && <a href={siteUrl} target="_blank" rel="noopener noreferrer" style={quietBtn}>View on site <Icon name="↗" /></a>}
+          {source !== 'sessions' && <button type="button" onClick={onOpenCustom} style={quietBtn}><Icon name="📝" /> Custom timetable</button>}
           {isAdmin && <button type="button" role="switch" aria-checked={!!state.public_timetable} disabled={busy === 'switch'} onClick={toggleSite} style={state.public_timetable ? quietBtn : solidBtn}>
             {state.public_timetable ? 'Turn off' : 'Show on website'}
           </button>}
         </div>
       </div>
 
-      <h2 style={{ ...eyebrow, margin: '0 0 8px' }}>Next six weeks</h2>
+      {source === 'custom' ? (
+        <div style={{ ...card, padding: mobile ? 16 : 20, fontSize: 14, color: 'var(--text2)', lineHeight: 1.5 }}>
+          Your website is showing your custom timetable, so the sessions you plan here aren't on it.{' '}
+          {isAdmin ? 'To list them, choose Planned sessions or Both in the Custom timetable tab.' : 'Owners and admins choose what your website lists, in the Custom timetable tab.'}
+          <div style={{ marginTop: 12 }}><button type="button" onClick={onOpenCustom} style={solidBtn}>Open the custom timetable</button></div>
+        </div>
+      ) : <>
+      <h2 style={{ ...eyebrow, margin: '0 0 8px' }}>Next 7 days</h2>
       {!rows && <div style={{ ...card, height: 120, opacity: 0.5 }} aria-hidden="true" />}
-      {rows && rows.length === 0 && <div style={{ ...card, padding: 20, fontSize: 14, color: 'var(--text3)' }}>No sessions planned in the next six weeks. Sessions you add in Sessions appear here.</div>}
+      {rows && rows.length === 0 && <div style={{ ...card, padding: 20, fontSize: 14, color: 'var(--text3)' }}>No sessions planned in the next 7 days. Sessions you add in Sessions appear here.</div>}
       {byDay.map(([day, list]) => (
         <div key={day} style={{ marginBottom: 12 }}>
           <div style={{ fontSize: 13, fontWeight: 850, color: 'var(--text2)', margin: '0 0 6px' }}>{ukDate(day, { weekday: 'long', day: 'numeric', month: 'long' })}</div>
@@ -433,10 +466,320 @@ function Timetable({ org, mobile, isAdmin, state, siteUrl, flash, onChanged }) {
           </div>
         </div>
       ))}
+      </>}
     </section>
   )
 }
 
+// ── Custom timetable ───────────────────────────────────────────────────────
+// The timetable as the organisation wants the public to read it, written here
+// instead of (or as well as) the sessions planned in LaunchSession. Owners,
+// admins and managers write it; owners and admins choose what the website
+// lists.
+const saveProblem = error => (isDbError(error, 'ORG_BILLING_LOCKED') ? readableDbError(error) : 'That didn\'t save. Try again.')
+const optional = <span style={{ fontWeight: 600, color: 'var(--text3)' }}>(optional)</span>
+const pill = picked => ({
+  ...quietBtn, minHeight: 38, borderRadius: 999, fontSize: 13,
+  background: picked ? 'var(--org-solid, var(--org-primary))' : 'var(--surface)',
+  color: picked ? 'var(--org-on-solid, #fff)' : 'var(--text)',
+  borderColor: picked ? 'transparent' : 'var(--border)',
+})
+const smallBtn = { ...quietBtn, minHeight: 34, padding: '0 10px', fontSize: 12.5 }
+// Columns that may shrink below their content (date and time boxes don't on
+// their own), so the form fits a phone.
+const twoCols = 'minmax(0, 1fr) minmax(0, 1fr)'
+
+function CustomTimetable({ org, mobile, isAdmin, state, siteUrl, flash, onChanged }) {
+  const today = ukToday()
+  const [rows, setRows] = useState(null)
+  const [draft, setDraft] = useState(blankEntry)
+  const [err, setErr] = useState('')
+  const [busy, setBusy] = useState(null)
+  const [confirming, setConfirming] = useState(null)
+  const [venues, setVenues] = useState([])
+  const formRef = useRef(null)
+
+  const load = useCallback(async () => {
+    const { data, error } = await supabase.from('website_timetable_entries').select('*').eq('org_id', org.id).order('created_at')
+    setRows(error ? [] : (data || []))
+  }, [org.id])
+  useEffect(() => { load() }, [load])
+  useEffect(() => {
+    let live = true
+    supabase.from('venues').select('name').eq('org_id', org.id).order('name').limit(200)
+      .then(({ data }) => { if (live) setVenues((data || []).map(v => v.name)) })
+    return () => { live = false }
+  }, [org.id])
+
+  const source = timetableSource(state)
+  const on = !!state.public_timetable
+  const groups = useMemo(() => groupEntries(rows, today), [rows, today])
+  const soon = entriesOnSoon(rows, today)
+  const places = useMemo(() => [...new Set([...venues, ...(rows || []).map(r => r.location)]
+    .map(p => (p || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [venues, rows])
+
+  const set = k => e => { setErr(''); setDraft(d => ({ ...d, [k]: e.target.value })) }
+  const editing = !!draft.id
+
+  const save = async () => {
+    const problem = validateTimetableEntry(draft, today)
+    if (problem) { setErr(problem); return }
+    setBusy('save'); setErr('')
+    const row = entryPayload(draft)
+    const { error } = editing
+      ? await supabase.from('website_timetable_entries').update(row).eq('id', draft.id)
+      : await supabase.from('website_timetable_entries').insert({ ...row, org_id: org.id })
+    setBusy(null)
+    if (error) { setErr(saveProblem(error)); return }
+    flash(editing ? `${row.title} saved.` : `${row.title} added: ${entryWhen(row)} at ${row.start_time}.`)
+    setDraft(blankEntry())
+    load()
+  }
+  const startEdit = e => {
+    setErr(''); setConfirming(null); setDraft(entryToDraft(e))
+    formRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
+  }
+  const cancelEdit = () => { setErr(''); setDraft(blankEntry()) }
+  const togglePause = async e => {
+    setBusy(e.id)
+    const { error } = await supabase.from('website_timetable_entries').update({ hidden: !e.hidden }).eq('id', e.id)
+    setBusy(null)
+    if (error) { flash(saveProblem(error)); return }
+    setRows(rs => rs.map(r => (r.id === e.id ? { ...r, hidden: !e.hidden } : r)))
+    flash(e.hidden ? `${e.title} is back on your timetable.` : `${e.title} is paused. It stays here, off your website.`)
+  }
+  const remove = async e => {
+    setBusy(e.id)
+    const { error } = await supabase.from('website_timetable_entries').delete().eq('id', e.id)
+    setBusy(null); setConfirming(null)
+    if (error) { flash(saveProblem(error)); return }
+    setRows(rs => rs.filter(r => r.id !== e.id))
+    if (draft.id === e.id) setDraft(blankEntry())
+    flash(`${e.title} deleted.`)
+  }
+  // Choosing while the timetable is off also turns it on: the button says so.
+  const choose = async next => {
+    if (busy === 'source' || (on && next === source)) return
+    setBusy('source')
+    let { error } = next === source ? { error: null } : await supabase.rpc('set_public_timetable_source', { p_source: next })
+    if (!error && !on) ({ error } = await supabase.rpc('set_public_timetable', { p_on: true }))
+    setBusy(null)
+    // Reload either way: the choice may have saved even if turning on didn't.
+    if (error) { flash(saveProblem(error)); onChanged(); return }
+    flash(next === 'custom' ? 'Your website now shows this timetable.'
+      : next === 'both' ? 'Your website now shows this timetable and your planned sessions.'
+        : 'Your website lists your planned sessions again.')
+    onChanged()
+  }
+
+  const empty = rows && soon === 0 && on && source !== 'sessions'
+  const title = !on ? 'Your website isn\'t showing a timetable'
+    : source === 'custom' ? 'Your website shows this timetable'
+      : source === 'both' ? 'Your website shows this timetable and your planned sessions'
+        : 'Not on your website yet'
+  const detail = !on
+    ? (isAdmin ? 'Put what you write here on your website.' : 'An owner or admin can put it on your website.')
+    : source === 'sessions'
+      ? `Your website lists the sessions you plan in LaunchSession. ${isAdmin ? 'Choose This timetable or Both to show what you write here.' : 'An owner or admin can switch it to this timetable.'}`
+      : empty
+        ? (source === 'custom'
+          ? 'Nothing here is on in the next 7 days, so your website\'s timetable is empty. Add something below.'
+          : 'Nothing here is on in the next 7 days, so only your planned sessions are listed.')
+        : 'Your website shows the next 7 days of it. Changes here reach it within two minutes.'
+  const rowProps = {
+    today, mobile, busy, confirming, editingId: draft.id,
+    onEdit: startEdit, onPause: togglePause, onDelete: remove,
+    onAskDelete: e => setConfirming(e.id), onCancelDelete: () => setConfirming(null),
+  }
+
+  return (
+    <section aria-label="Custom timetable">
+      <div style={{ ...card, padding: mobile ? 16 : 20, marginBottom: 16 }}>
+        <div style={{ display: 'flex', flexDirection: mobile ? 'column' : 'row', gap: 12, alignItems: mobile ? 'stretch' : 'flex-start' }}>
+          <div style={{ flex: 1 }}>
+            <div style={{ fontSize: 16, fontWeight: 850, color: 'var(--text)' }}>{title}</div>
+            <div style={{ fontSize: 13.5, color: empty ? 'var(--warn-text)' : 'var(--text3)', fontWeight: empty ? 700 : 400, marginTop: 3, lineHeight: 1.5 }}>{detail}</div>
+          </div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {siteUrl && on && source !== 'sessions' && <a href={siteUrl} target="_blank" rel="noopener noreferrer" style={quietBtn}>View on site <Icon name="↗" /></a>}
+            {isAdmin && !on && (
+              <button type="button" style={solidBtn} disabled={busy === 'source'} onClick={() => choose(source === 'sessions' ? 'custom' : source)}>
+                Show on your website
+              </button>
+            )}
+          </div>
+        </div>
+        {isAdmin && on && (
+          <div style={{ marginTop: 14 }}>
+            <div id="website-lists" style={labelText}>What your website lists</div>
+            <div role="radiogroup" aria-labelledby="website-lists" style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              {TIMETABLE_SOURCES.map(o => (
+                <button key={o.key} type="button" role="radio" aria-checked={source === o.key} disabled={busy === 'source'}
+                  onClick={() => choose(o.key)} style={pill(source === o.key)}>{o.label}</button>
+              ))}
+            </div>
+            <div style={{ fontSize: 12.5, color: 'var(--text3)', marginTop: 6, lineHeight: 1.45 }}>{TIMETABLE_SOURCES.find(o => o.key === source).text}</div>
+          </div>
+        )}
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: mobile ? 'minmax(0, 1fr)' : 'minmax(0, 1fr) minmax(0, 1.2fr)', gap: 16, alignItems: 'start' }}>
+        <div ref={formRef} style={{ ...card, padding: mobile ? 16 : 20, scrollMarginTop: 16 }}>
+          <h2 style={{ margin: '0 0 4px', fontSize: 17, fontWeight: 850, color: 'var(--text)', overflowWrap: 'anywhere' }}>{editing ? 'Edit entry' : 'Add to your timetable'}</h2>
+          <p style={{ margin: '0 0 14px', fontSize: 13.5, color: 'var(--text3)', lineHeight: 1.5 }}>Write it the way you'd tell a young person or a parent. Your website shows it as you write it.</p>
+          <div style={{ display: 'grid', gap: 12 }}>
+            <label><span style={labelText}>What's on</span>
+              <input value={draft.title} onChange={set('title')} maxLength={120} placeholder="Youth Club" style={field} /></label>
+            <div>
+              <span id="entry-repeat" style={labelText}>How often</span>
+              <div role="radiogroup" aria-labelledby="entry-repeat" style={{ display: 'flex', gap: 6 }}>
+                {[['weekly', 'Every week'], ['once', 'One date']].map(([k, l]) => (
+                  <button key={k} type="button" role="radio" aria-checked={draft.repeat === k}
+                    onClick={() => { setErr(''); setDraft(d => ({ ...d, repeat: k })) }} style={pill(draft.repeat === k)}>{l}</button>
+                ))}
+              </div>
+            </div>
+            {draft.repeat === 'once' ? (
+              <label><span style={labelText}>Date</span>
+                <input type="date" value={draft.on_date} min={editing ? undefined : today} onChange={set('on_date')} style={field} />
+                {on && source !== 'sessions' && draft.on_date >= addDays(today, PUBLIC_TIMETABLE_DAYS) && (
+                  <span style={{ display: 'block', fontSize: 12.5, color: 'var(--text3)', marginTop: 5, lineHeight: 1.45 }}>
+                    Your website lists the next 7 days, so this shows from {ukDate(addDays(draft.on_date, 1 - PUBLIC_TIMETABLE_DAYS), { weekday: 'short', day: 'numeric', month: 'short' })}.
+                  </span>
+                )}</label>
+            ) : <>
+              <label><span style={labelText}>Day</span>
+                <select value={draft.weekday} onChange={set('weekday')} style={field}>
+                  <option value="">Choose a day</option>
+                  {WEEKDAYS.map((d, i) => <option key={d} value={String(i + 1)}>{d}s</option>)}
+                </select></label>
+              <div>
+                <div style={{ display: 'grid', gridTemplateColumns: twoCols, gap: 10 }}>
+                  <label><span style={labelText}>From {optional}</span>
+                    <input type="date" value={draft.starts_on} onChange={set('starts_on')} style={field} /></label>
+                  <label><span style={labelText}>Until {optional}</span>
+                    <input type="date" value={draft.ends_on} min={draft.starts_on || undefined} onChange={set('ends_on')} style={field} /></label>
+                </div>
+                <div style={{ fontSize: 12.5, color: 'var(--text3)', marginTop: 5, lineHeight: 1.45 }}>Leave these empty if it runs all year. Set them for a term or a holiday programme.</div>
+              </div>
+            </>}
+            <div style={{ display: 'grid', gridTemplateColumns: twoCols, gap: 10 }}>
+              <label><span style={labelText}>Starts</span>
+                <input type="time" value={draft.start_time} onChange={set('start_time')} style={field} /></label>
+              <label><span style={labelText}>Ends {optional}</span>
+                <input type="time" value={draft.end_time} onChange={set('end_time')} style={field} /></label>
+            </div>
+            <label><span style={labelText}>Where {optional}</span>
+              <input value={draft.location} onChange={set('location')} list="website-timetable-places" maxLength={160} placeholder="Community centre, Main Street" style={field} /></label>
+            <datalist id="website-timetable-places">{places.map(p => <option key={p} value={p} />)}</datalist>
+            <div style={{ display: 'grid', gridTemplateColumns: mobile ? 'minmax(0, 1fr)' : twoCols, gap: 10 }}>
+              <label><span style={labelText}>Ages {optional}</span>
+                <input value={draft.age_range} onChange={set('age_range')} maxLength={40} placeholder="11–18" style={field} /></label>
+              <label><span style={labelText}>Kind of session</span>
+                <select value={draft.session_type} onChange={set('session_type')} style={field}>
+                  {PUBLIC_TYPE_OPTIONS.map(o => <option key={o.key} value={o.key}>{o.label}</option>)}
+                </select></label>
+            </div>
+            <label><span style={labelText}>Note for visitors {optional}</span>
+              <input value={draft.note} onChange={set('note')} maxLength={200} placeholder="Free, just turn up" style={field} /></label>
+            {err && <div role="alert" style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--danger-text)' }}>{err}</div>}
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button type="button" style={solidBtn} disabled={busy === 'save'} onClick={save}>
+                {busy === 'save' ? 'Saving…' : editing ? 'Save changes' : 'Add to timetable'}
+              </button>
+              {editing && <button type="button" style={quietBtn} onClick={cancelEdit}>Cancel</button>}
+            </div>
+          </div>
+        </div>
+
+        <div>
+          {!rows && <div style={{ ...card, height: 160, opacity: 0.5 }} aria-hidden="true" />}
+          {rows && rows.length === 0 && (
+            <div style={{ ...card, padding: 20, fontSize: 14, color: 'var(--text3)', lineHeight: 1.5 }}>
+              Nothing here yet. Add your regular sessions, like Youth Club on Mondays from 5 to 7pm, and one-off dates such as a summer fair.
+            </div>
+          )}
+          {groups.weekly.length > 0 && <h2 style={{ ...eyebrow, margin: '0 0 8px' }}>Every week</h2>}
+          {groups.weekly.map(g => (
+            <div key={g.weekday} style={{ marginBottom: 12 }}>
+              <div style={{ fontSize: 13, fontWeight: 850, color: 'var(--text2)', margin: '0 0 6px' }}>{g.name}s</div>
+              <div style={{ ...card, overflow: 'hidden' }}>
+                {g.entries.map((e, i) => <EntryRow key={e.id} e={e} first={i === 0} {...rowProps} />)}
+              </div>
+            </div>
+          ))}
+          {groups.coming.length > 0 && <>
+            <h2 style={{ ...eyebrow, margin: '16px 0 8px' }}>One-off dates</h2>
+            <div style={{ ...card, overflow: 'hidden', marginBottom: 12 }}>
+              {groups.coming.map((e, i) => <EntryRow key={e.id} e={e} first={i === 0} {...rowProps} />)}
+            </div>
+          </>}
+          {groups.past.length > 0 && <>
+            <h2 style={{ ...eyebrow, margin: '16px 0 8px' }}>Past dates</h2>
+            <div style={{ ...card, overflow: 'hidden' }}>
+              {groups.past.slice(0, 10).map((e, i) => <EntryRow key={e.id} e={e} first={i === 0} {...rowProps} />)}
+            </div>
+          </>}
+        </div>
+      </div>
+    </section>
+  )
+}
+
+function EntryRow({ e, first, today, mobile, busy, confirming, editingId, onEdit, onPause, onDelete, onAskDelete, onCancelDelete }) {
+  const next = nextEntryDate(e, today)
+  const state = entryState(e, today)
+  const short = { day: 'numeric', month: 'short' }
+  const chips = []
+  if (state === 'paused') chips.push('Paused')
+  else if (state === 'over') chips.push(e.on_date ? 'Past' : `Ended ${ukDate(e.ends_on, short)}`)
+  else if (!e.on_date) {
+    chips.push(`${e.starts_on && e.starts_on > today ? 'Starts' : 'Next'} ${ukDate(next, { weekday: 'short', ...short })}`)
+    if (e.ends_on) chips.push(`Until ${ukDate(e.ends_on, short)}`)
+  }
+  const meta = [
+    e.on_date ? ukDate(e.on_date, { weekday: 'long', day: 'numeric', month: 'long' }) : null,
+    e.location,
+    agesLabel(e.age_range),
+    e.session_type && e.session_type !== 'activity' ? publicTypeLabel(e.session_type) : null,
+  ].filter(Boolean).join(' · ')
+  return (
+    <div style={{
+      display: 'flex', flexDirection: mobile ? 'column' : 'row', gap: mobile ? 8 : 12, alignItems: mobile ? 'stretch' : 'center',
+      padding: mobile ? '12px 14px' : '12px 18px', borderTop: first ? 'none' : '1px solid var(--border)',
+      background: editingId === e.id ? 'var(--org-a10)' : 'transparent',
+    }}>
+      <div style={{ display: 'flex', gap: 12, flex: 1, minWidth: 0, opacity: state === 'on' ? 1 : 0.6 }}>
+        <div style={{ width: 92, flexShrink: 0, fontSize: 13.5, fontWeight: 800, color: 'var(--text2)' }}>{shortTime(e.start_time)}{e.end_time ? `–${shortTime(e.end_time)}` : ''}</div>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontSize: 14.5, fontWeight: 800, color: 'var(--text)', overflowWrap: 'anywhere' }}>{e.title}</div>
+          {meta && <div style={{ fontSize: 12.5, color: 'var(--text3)', overflowWrap: 'anywhere' }}>{meta}</div>}
+          {e.note && <div style={{ fontSize: 12.5, color: 'var(--text2)', fontStyle: 'italic', marginTop: 2, overflowWrap: 'anywhere' }}>{e.note}</div>}
+          {chips.length > 0 && (
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
+              {chips.map(c => (
+                <span key={c} style={{ display: 'inline-flex', alignItems: 'center', minHeight: 22, padding: '0 8px', borderRadius: 999, fontSize: 11.5, fontWeight: 800,
+                  background: state === 'on' ? 'var(--org-a10)' : 'var(--surface2, var(--surface))', color: state === 'on' ? 'var(--org-ink)' : 'var(--text2)', border: '1px solid var(--border)' }}>{c}</span>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+      <div style={{ display: 'flex', gap: 6, flexShrink: 0, justifyContent: mobile ? 'flex-end' : 'flex-start', alignItems: 'center' }}>
+        {confirming === e.id ? <>
+          <span style={{ fontSize: 12.5, fontWeight: 750, color: 'var(--text2)' }}>Delete it?</span>
+          <button type="button" disabled={busy === e.id} onClick={() => onDelete(e)}
+            style={{ ...smallBtn, background: 'var(--danger-bg)', color: 'var(--danger-text)', borderColor: 'transparent' }}>Delete</button>
+          <button type="button" onClick={onCancelDelete} style={smallBtn}>Keep</button>
+        </> : <>
+          <button type="button" onClick={() => onEdit(e)} aria-label={`Edit ${e.title}`} style={smallBtn}><Icon name="edit" /> Edit</button>
+          {next && <button type="button" disabled={busy === e.id} onClick={() => onPause(e)} aria-label={`${e.hidden ? 'Resume' : 'Pause'} ${e.title}`} style={smallBtn}>{e.hidden ? 'Resume' : 'Pause'}</button>}
+          <button type="button" onClick={() => onAskDelete(e)} aria-label={`Delete ${e.title}`} style={smallBtn}><Icon name="delete" /></button>
+        </>}
+      </div>
+    </div>
+  )
+}
 // ── Site notice ────────────────────────────────────────────────────────────
 function Notices({ org, mobile, flash }) {
   const today = ukToday()
@@ -500,7 +843,7 @@ function Notices({ org, mobile, flash }) {
             <label><span style={labelText}>Link text</span>
               <input value={draft.link_label} onChange={set('link_label')} placeholder="See dates" style={field} maxLength={40} /></label>
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: twoCols, gap: 10 }}>
             <label><span style={labelText}>From</span><input type="date" value={draft.starts_on} min={today} onChange={set('starts_on')} style={field} /></label>
             <label><span style={labelText}>Until <span style={{ fontWeight: 600, color: 'var(--text3)' }}>(optional)</span></span><input type="date" value={draft.ends_on} min={draft.starts_on || today} onChange={set('ends_on')} style={field} /></label>
           </div>
