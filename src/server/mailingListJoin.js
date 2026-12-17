@@ -1,54 +1,176 @@
 import { createHash } from 'crypto'
 import { mailingListEmail } from '../lib/mailingListEmail.js'
+import { privacyUrl } from '../lib/privacyLink.js'
 
-// The public mailing-list form (/subscribe/<slug>) posts here.
+// The public mailing-list form (/subscribe/<slug>) posts here, and so does
+// the pop-up an organisation embeds on its own website
+// (public/embed/mailing-list.js).
 //
 // Nothing from the browser decides who is emailed or what it says: the
 // address only ever receives a confirmation, the link's token is made and read
 // in the database (join_mailing_list is service_role only), and the copy is
-// built here. Every accepted request gets the same answer, so the form cannot
-// be used to find out who is already on a list.
+// built here. Every accepted request gets the same answer, so neither form
+// can be used to find out who is already on a list.
+//
+// The pop-up is cross-origin by design -- it runs on the organisation's own
+// website -- so its two types answer CORS preflights and reflect the calling
+// origin, never with credentials. When the organisation has named its
+// website in "Your mailing list", only that origin (and its www/non-www
+// twin) is answered; otherwise any https origin may embed the pop-up, which
+// is safe because joining still needs the emailed link clicked and the
+// consent tick names the organisation. The sign-up page keeps its original
+// same-origin rule.
 
 const EMAIL_RE = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i
 const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,79}$/i
 const invalid = 'Please check your first name and email address.'
+const invalidPopup = 'Please check your email address.'
 const unavailable = 'We could not send the confirmation email just now. Please try again in a few minutes.'
 
-export async function joinMailingList(req, res, client, appUrl = 'https://app.launchsession.co.uk') {
+// An origin we will talk to at all: https anywhere, or http on localhost so
+// an organisation (or we) can test the pop-up before it goes live.
+export function popupOriginAllowed(origin) {
+  if (typeof origin !== 'string') return false
+  if (/^https:\/\/[a-z0-9.-]+(?::[0-9]{1,5})?$/i.test(origin)) return true
+  return /^http:\/\/(localhost|127\.0\.0\.1)(?::[0-9]{1,5})?$/i.test(origin)
+}
+
+const bareHost = (origin) => String(origin || '').replace(/^https?:\/\//i, '').replace(/^www\./i, '').toLowerCase()
+
+// Does this calling origin match the website the organisation named?
+// www.example.org and example.org are the same website to everyone except
+// a string comparison.
+export function originMatchesWebsite(origin, websiteOrigin) {
+  if (!websiteOrigin) return true
+  return bareHost(origin) === bareHost(websiteOrigin)
+}
+
+function cors(res, origin) {
+  res.setHeader('Access-Control-Allow-Origin', origin)
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type')
+  res.setHeader('Access-Control-Max-Age', '86400')
+  res.setHeader('Vary', 'Origin')
+}
+
+// The organisation and its pop-up settings, or null when there is no such
+// mailing list. Settings come back null when the organisation has never
+// saved any, which means the pop-up is off.
+async function popupOrg(client, slug) {
+  const { data: org, error } = await client.from('organisations')
+    .select('id, name, slug, status, primary_color, secondary_color, logo_url, privacy_url')
+    .eq('slug', slug).maybeSingle()
+  if (error) throw error
+  if (!org || !['active', 'trial'].includes(org.status)) return null
+  const { data: settings, error: settingsErr } = await client.from('mailing_list_popup_settings')
+    .select('enabled, delay_seconds, scroll_percent, quiet_days, website_origin')
+    .eq('org_id', org.id).maybeSingle()
+  if (settingsErr) throw settingsErr
+  return { org, settings: settings || null }
+}
+
+// What the embedded script needs to draw itself, and nothing more: the
+// organisation's public name, colours and logo (the same fields
+// organisations_public already shows on the sign-up page), its privacy
+// link, and the trigger settings. A pop-up that is off, or called from a
+// website the organisation did not name, is told so plainly and the script
+// quietly does nothing.
+export async function mailingListPopupConfig(req, res, client) {
+  const origin = req.headers.origin
+  if (!popupOriginAllowed(origin)) return res.status(403).json({ error: 'Please use the sign-up form.' })
+  const slug = typeof req.query?.slug === 'string' ? req.query.slug : ''
+  if (!SLUG_RE.test(slug)) { cors(res, origin); return res.status(200).json({ enabled: false }) }
+  try {
+    const found = await popupOrg(client, slug)
+    if (!found || !found.settings?.enabled || !originMatchesWebsite(origin, found.settings.website_origin)) {
+      cors(res, origin)
+      return res.status(200).json({ enabled: false })
+    }
+    const { org, settings } = found
+    cors(res, origin)
+    res.setHeader('Cache-Control', 'public, max-age=60')
+    return res.status(200).json({
+      enabled: true,
+      slug: org.slug,
+      org_name: org.name,
+      primary_color: org.primary_color || '#1B9AAA',
+      secondary_color: org.secondary_color || '#123B30',
+      logo_url: org.logo_url || null,
+      privacy_url: privacyUrl(org),
+      delay_seconds: settings.delay_seconds,
+      scroll_percent: settings.scroll_percent,
+      quiet_days: settings.quiet_days,
+    })
+  } catch {
+    cors(res, origin)
+    return res.status(503).json({ enabled: false })
+  }
+}
+
+// The CORS preflight for the pop-up join. It cannot know which organisation
+// is being embedded (the slug is in the POST body), so it answers any
+// https origin; the POST itself checks the organisation's named website
+// before anything is recorded or emailed.
+export function mailingListPopupPreflight(req, res) {
+  const origin = req.headers.origin
+  if (!popupOriginAllowed(origin)) return res.status(403).json({ error: 'Please use the sign-up form.' })
+  cors(res, origin)
+  return res.status(204).end()
+}
+
+export async function joinMailingList(req, res, client, appUrl = 'https://app.launchsession.co.uk', popup = false) {
   const { origin, host, 'content-type': contentType } = req.headers
-  if (!host || origin !== 'https://' + host || !/^application\/json(?:;|$)/i.test(contentType || '')) {
+  if (popup) {
+    if (!popupOriginAllowed(origin) || !/^application\/json(?:;|$)/i.test(contentType || '')) {
+      return res.status(403).json({ error: 'Please use the sign-up form.' })
+    }
+    cors(res, origin)
+  } else if (!host || origin !== 'https://' + host || !/^application\/json(?:;|$)/i.test(contentType || '')) {
     return res.status(403).json({ error: 'Please use the sign-up form.' })
   }
   const { slug, email, first_name: firstName, consent, website } = req.body || {}
   const name = typeof firstName === 'string' ? firstName.trim() : ''
   const address = typeof email === 'string' ? email.trim() : ''
-  // website is the hidden field only a bot fills in.
+  // website is the hidden field only a bot fills in. The pop-up asks for an
+  // email address only, so a first name is required on the sign-up page and
+  // optional (and ignored when malformed) from the pop-up.
   if (website || consent !== true || typeof slug !== 'string' || !SLUG_RE.test(slug) ||
-      !name || name.length > 80 || /[\r\n<>]/.test(name) ||
+      (!popup && !name) || name.length > 80 || /[\r\n<>]/.test(name) ||
       address.length > 254 || /[\r\n]/.test(address) || !EMAIL_RE.test(address)) {
-    return res.status(400).json({ error: invalid })
+    return res.status(400).json({ error: popup ? invalidPopup : invalid })
   }
 
   try {
+    if (popup) {
+      // The pop-up only joins people while it is switched on, and only from
+      // the website the organisation named when they named one. The answer
+      // is the same either way, so this cannot be used to probe settings.
+      const found = await popupOrg(client, slug)
+      if (!found || !found.settings?.enabled || !originMatchesWebsite(origin, found.settings.website_origin)) {
+        return res.status(404).json({ error: 'This mailing list is not available.' })
+      }
+    }
     // Shared across server instances, without keeping anyone's IP address.
     const ip = (req.headers['x-vercel-forwarded-for'] || req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown').split(',')[0].trim()
     const hash = createHash('sha256').update(ip).digest('hex')
+    const bucketPrefix = popup ? 'mailing-list-popup:' : 'mailing-list-web:'
     for (const [bucket, max] of [['ip:' + hash, 10], ['all', 300]]) {
       const { data, error } = await client.rpc('check_rate_limit', {
-        p_bucket: 'mailing-list-web:' + bucket, p_max: max, p_window_secs: 900,
+        p_bucket: bucketPrefix + bucket, p_max: max, p_window_secs: 900,
       })
       if (error || typeof data !== 'boolean') throw new Error('Limit unavailable')
       if (!data) return res.status(429).json({ error: 'Too many sign-ups just now. Please try again in 15 minutes.' })
     }
 
     const { data, error } = await client.rpc('join_mailing_list', {
-      p_org_slug: slug, p_email: address, p_first_name: name,
+      p_org_slug: slug, p_email: address, p_first_name: name || null,
+      p_source: popup ? 'website_popup' : 'sign_up_page',
     })
     if (error) {
       const said = String(error.message || '')
       if (/not available/i.test(said)) return res.status(404).json({ error: 'This mailing list is not available.' })
       if (/a lot of people/i.test(said)) return res.status(429).json({ error: said })
-      if (/does not look valid|longer than/i.test(said)) return res.status(400).json({ error: invalid })
+      if (/does not look valid|longer than/i.test(said)) return res.status(400).json({ error: popup ? invalidPopup : invalid })
       throw error
     }
     const row = Array.isArray(data) ? data[0] : data
