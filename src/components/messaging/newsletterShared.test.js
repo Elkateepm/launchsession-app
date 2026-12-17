@@ -24,7 +24,10 @@ describe('templates', () => {
   test('each template suggests who it is for', () => {
     const byKey = Object.fromEntries(templates().map(t => [t.key, t.roles]))
     expect(byKey.thanks).toEqual(['volunteer', 'staff'])
-    expect(byKey.whatson).toEqual(['parent'])
+    expect(byKey.whatson).toEqual(['parent', 'subscriber'])
+    // News goes to people who signed up for it; a thank-you to the team does not.
+    expect(byKey.monthly).toContain('subscriber')
+    expect(byKey.thanks).not.toContain('subscriber')
     templates().forEach(t => expect(t.roles.length).toBeGreaterThan(0))
   })
   test('wording follows the organisation\'s terms', () => {
@@ -110,8 +113,9 @@ test('audience counts add up and skip the unsubscribed', () => {
   const c = countBySource([
     { email: 'a', source: 'parent' }, { email: 'b', source: 'parent' }, { email: 'c', source: 'volunteer' },
     { email: 'd', source: 'staff' }, { email: 'e', source: 'admin' }, { email: 'f', source: 'parent', suppressed: true },
+    { email: 'g', source: 'subscriber' }, { email: 'h', source: 'subscriber', suppressed: true },
   ])
-  expect(c).toMatchObject({ parent: 2, volunteer: 1, staff: 1, admin: 1, unsubscribed: 1, total: 5 })
+  expect(c).toMatchObject({ parent: 2, volunteer: 1, staff: 1, admin: 1, subscriber: 1, unsubscribed: 2, total: 6 })
 })
 
 describe('delivery numbers', () => {
