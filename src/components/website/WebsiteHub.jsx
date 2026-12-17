@@ -7,7 +7,7 @@ import { isDbError, readableDbError } from '../../lib/dbErrors'
 import {
   WEBSITE_ADDON_MONTHLY, WEBSITE_ADDON_FEATURES, PUBLIC_SESSION_TYPES, PUBLIC_TIMETABLE_DAYS, ENQUIRY_STATUSES,
   enquiryStatusLabel, filterEnquiries, ukToday, addDays, noticeState, currentNotice,
-  validateNotice, ukDate, shortTime, replyLink,
+  validateNotice, ukDate, shortTime, replyLink, isVolunteerEnquiry, applicationLink,
   TIMETABLE_SOURCES, timetableSource, WEEKDAYS, PUBLIC_TYPE_OPTIONS, publicTypeLabel, blankEntry,
   entryToDraft, validateTimetableEntry, entryPayload, nextEntryDate, entryState, entriesOnSoon,
   groupEntries, entryWhen, agesLabel,
@@ -331,6 +331,13 @@ function EnquiryRow({ e, first, open, mobile, members, org, userId, onToggle, on
             <a href={replyLink(e, org?.name)} style={solidBtn} onClick={() => { if (e.status === 'new') onUpdate({ status: 'in_progress', assigned_to: e.assigned_to || userId }) }}>
               <Icon name="mail" /> Reply by email
             </a>
+            {isVolunteerEnquiry(e) && (
+              <a href={applicationLink(e, org, window.location.origin)} style={quietBtn}
+                title="Opens an email to them with the link to your full volunteer application"
+                onClick={() => onUpdate({ status: e.status === 'new' ? 'in_progress' : e.status, assigned_to: e.assigned_to || userId, note: [e.note, `Full application sent ${ukDate(new Date().toISOString())}.`].filter(Boolean).join('\n') }, 'Noted on the enquiry: full application sent.')}>
+                <Icon name="addChild" /> Send full application
+              </a>
+            )}
             {ENQUIRY_STATUSES.filter(s => s.key !== e.status).map(s => (
               <button key={s.key} type="button" style={quietBtn} onClick={() => onUpdate({ status: s.key }, s.key === 'done' ? 'Marked as done.' : null)}>
                 {s.key === 'done' ? <><Icon name="check" /> Mark done</> : `Move to ${s.label.toLowerCase()}`}

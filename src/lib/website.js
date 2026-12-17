@@ -98,6 +98,26 @@ export function replyLink(enquiry, orgName) {
   return `mailto:${encodeURIComponent(enquiry.email).replace('%40', '@')}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`
 }
 
+// A volunteering enquiry from the website's short "Volunteer here" form is
+// only a first hello. When the team like the sound of someone, this opens an
+// email to them with the organisation's full volunteer application (the
+// LaunchSession sign-up that makes their volunteer account).
+export const isVolunteerEnquiry = (enquiry) => enquiry?.topic === 'Volunteering'
+
+export function volunteerApplicationUrl(slug, origin = 'https://app.launchsession.co.uk') {
+  return `${origin}/register-volunteer/${encodeURIComponent(slug || '')}`
+}
+
+export function applicationLink(enquiry, org, origin) {
+  const name = org?.name || 'us'
+  const first = (enquiry.name || '').trim().split(/\s+/)[0]
+  const subject = `Your volunteer application for ${name}`
+  const body = `Hi ${first || 'there'},\n\nThanks so much for wanting to volunteer with ${name}. We'd love to take things further.\n\n` +
+    `The next step is our full volunteer application. It takes about ten minutes:\n${volunteerApplicationUrl(org?.slug, origin)}\n\n` +
+    `Once it's in, we'll be in touch about the checks and your first session.\n\n`
+  return `mailto:${encodeURIComponent(enquiry.email).replace('%40', '@')}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`
+}
+
 // ── Custom timetable ───────────────────────────────────────────────────────
 // What the website's timetable lists (organisations.public_timetable_source,
 // see supabase/migrations/20261217150000_website_custom_timetable.sql).
