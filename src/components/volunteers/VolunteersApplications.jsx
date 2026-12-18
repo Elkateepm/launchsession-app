@@ -14,6 +14,29 @@ const STAGES = [
   { key: 'withdrawn', label: 'Withdrawn', color: 'var(--text-faint)' },
 ]
 
+// What the team know about a sign-up's DBS (or PVG / AccessNI): 'none' when
+// the applicant said they don't have one, or gave no number and no photo.
+export function dbsInfo(a) {
+  if (a?.dbs_certificate_path || a?.dbs_number) return 'on_file'
+  if (a?.dbs_status === 'in_progress') return 'in_progress'
+  if (a?.dbs_status === 'yes') return 'said_yes'
+  return 'none'
+}
+
+// The certificate photo, opened through a short-lived signed link: the
+// volunteer-dbs bucket is private to the organisation's team.
+async function openDbsPhoto(path) {
+  const win = window.open('', '_blank')
+  const { data, error } = await supabase.storage.from('volunteer-dbs').createSignedUrl(path, 120)
+  if (error || !data?.signedUrl) {
+    if (win) win.close()
+    window.alert('That photo could not be opened. You may need permission to see personal details.')
+    return
+  }
+  if (win) win.location.href = data.signedUrl
+  else window.location.href = data.signedUrl
+}
+
 export default function VolunteersApplications({ org, applicants, onDataChange, publicApplications = [], onApprovePublic, onRejectPublic }) {
   const vet = useVetting()
   const primary = org?.primary_color || PURPLE
@@ -41,6 +64,9 @@ export default function VolunteersApplications({ org, applicants, onDataChange, 
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: 13.5, fontWeight: 800, color: 'var(--text)' }}>
                       {a.first_name} {a.last_name}
+                      {dbsInfo(a) === 'none' && (
+                        <span style={{ marginLeft: 8, fontSize: 10, fontWeight: 800, color: 'var(--danger-text)', background: 'var(--danger-bg, rgba(239,68,68,0.1))', borderRadius: 99, padding: '2px 9px', verticalAlign: 'middle' }}>No {vet.scheme} info</span>
+                      )}
                       {a.junior_volunteer && (
                         <span style={{ marginLeft: 8, fontSize: 10, fontWeight: 800, color: 'var(--warn-text)', background: 'var(--warn-bg)', borderRadius: 99, padding: '2px 9px', verticalAlign: 'middle' }}>Under 18 — junior volunteer</span>
                       )}
@@ -60,6 +86,12 @@ export default function VolunteersApplications({ org, applicants, onDataChange, 
                     {a.dbs_number
                       ? <div style={{ fontSize: 10.5, color: 'var(--text-faint)', marginTop: 2 }}>{vet.scheme}: {a.dbs_number}{a.dbs_expiry ? ` (expires ${new Date(a.dbs_expiry).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })})` : ''}</div>
                       : a.dbs_status && <div style={{ fontSize: 10.5, color: 'var(--text-faint)', marginTop: 2 }}>{vet.scheme} check: {{ yes: `Yes${a.dbs_expiry_year ? ` (expires ${a.dbs_expiry_year})` : ''}`, no: 'No', in_progress: 'In progress' }[a.dbs_status] || a.dbs_status}</div>}
+                    {a.dbs_certificate_path && (
+                      <button type="button" onClick={() => openDbsPhoto(a.dbs_certificate_path)}
+                        style={{ marginTop: 6, display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 32, padding: '0 10px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--surface)', fontSize: 11.5, fontWeight: 800, color: 'var(--org-ink)', cursor: 'pointer', fontFamily: 'inherit' }}>
+                        <Icon name="📷" /> View {vet.scheme} photo
+                      </button>
+                    )}
                     {(a.referral_source || a.referral_detail) && <div style={{ fontSize: 10.5, color: 'var(--text-faint)', marginTop: 2 }}>Found us: {a.referral_source === 'Other' ? a.referral_detail : a.referral_source}</div>}
                     {a.marketing_consent && <div style={{ fontSize: 10.5, color: 'var(--text-faint)', marginTop: 2 }}>Happy to receive news and events</div>}
                     {a.notes && <div style={{ fontSize: 11.5, color: 'var(--text2)', marginTop: 6, fontStyle: 'italic' }}>"{a.notes}"</div>}

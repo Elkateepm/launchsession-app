@@ -59,6 +59,22 @@ function Field({ children }) {
   return <div style={{ marginBottom: 14 }}>{children}</div>
 }
 
+// A photo of the DBS certificate: images (phone camera included) or a PDF,
+// up to 10 MB, as the volunteer-dbs bucket accepts.
+export const DBS_FILE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif', 'application/pdf']
+export const DBS_FILE_MAX = 10 * 1024 * 1024
+export function dbsFileProblem(file) {
+  if (!file) return ''
+  if (!DBS_FILE_TYPES.includes(file.type)) return 'Please choose a photo (JPG, PNG, HEIC) or a PDF.'
+  if (file.size > DBS_FILE_MAX) return 'That file is over 10 MB. Please choose a smaller photo.'
+  return ''
+}
+function dbsFileName(applicationId, file) {
+  const ext = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/heic': 'heic', 'image/heif': 'heif', 'application/pdf': 'pdf' }[file.type]
+  const rand = Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, '0')).join('')
+  return `${applicationId}/dbs-${rand}.${ext}`
+}
+
 function toggleInArray(arr, val) {
   return arr.includes(val) ? arr.filter(v => v !== val) : [...arr, val]
 }
@@ -71,12 +87,13 @@ export default function PublicVolunteerRegistration() {
   const [done, setDone] = useState(false)
   const [needsVerification, setNeedsVerification] = useState(false)
   const [error, setError] = useState('')
+  const [photoWarning, setPhotoWarning] = useState('')
   const [form, setForm] = useState({
     first_name: '', last_name: '', date_of_birth: '', email: '', phone: '',
     address: '', postcode: '',
     emergency_contact_name: '', emergency_contact_phone: '',
     skills: [], availability: [],
-    dbs_number: '', dbs_expiry: '', notes: '',
+    has_dbs: '', dbs_number: '', dbs_expiry: '', dbs_file: null, notes: '',
     referral_source: '', referral_detail: '', ethnicity: '',
     marketing_consent: false,
   })
@@ -112,6 +129,8 @@ export default function PublicVolunteerRegistration() {
     if (step === 1) return form.first_name.trim().length > 0 && age !== null && age >= 16 && (form.phone.trim() || form.email.trim())
       && form.address.trim().length > 0 && postcodeOk && referralOk
     if (step === 2) return form.emergency_contact_name.trim().length > 0 && form.emergency_contact_phone.trim().length > 0
+    // Step 4: they say whether they have a DBS, so "nothing filled in" is never ambiguous.
+    if (step === 4) return form.has_dbs !== '' && !dbsFileProblem(form.dbs_file)
     return true
   }
 
@@ -124,7 +143,9 @@ export default function PublicVolunteerRegistration() {
       p_email: form.email || null, p_phone: form.phone || null, p_dob: form.date_of_birth || null,
       p_emergency_contact_name: form.emergency_contact_name || null, p_emergency_contact_phone: form.emergency_contact_phone || null,
       p_skills: form.skills.length ? form.skills : null, p_availability: form.availability.length ? form.availability : null,
-      p_dbs_number: form.dbs_number.trim() || null, p_dbs_expiry: form.dbs_expiry || null,
+      p_dbs_number: form.has_dbs === 'yes' ? form.dbs_number.trim() || null : null,
+      p_dbs_expiry: form.has_dbs === 'yes' ? form.dbs_expiry || null : null,
+      p_dbs_status: form.has_dbs || null,
       p_referral_source: form.referral_source,
       p_referral_detail: form.referral_source === 'Other' ? form.referral_detail.trim() : null,
       p_marketing_consent: form.marketing_consent,
@@ -138,6 +159,18 @@ export default function PublicVolunteerRegistration() {
       setError(err.message || "Something went wrong submitting this — please try again, or contact the organisation directly.")
       return
     }
+
+    // The DBS photo goes under the new application's id, which only this
+    // applicant was given. A failed upload doesn't lose the application: the
+    // team still see it, flagged as having no certificate on file.
+    let photoNote = ''
+    if (form.has_dbs === 'yes' && form.dbs_file && applicationId) {
+      const path = dbsFileName(applicationId, form.dbs_file)
+      const { error: upErr } = await supabase.storage.from('volunteer-dbs').upload(path, form.dbs_file, { contentType: form.dbs_file.type, upsert: false })
+      const { error: attachErr } = upErr ? { error: upErr } : await supabase.rpc('attach_volunteer_dbs_certificate', { p_application_id: applicationId, p_path: path })
+      if (attachErr) photoNote = `Your application is in, but the ${vet.scheme} photo didn't upload. ${org.name} may ask you for it.`
+    }
+    setPhotoWarning(photoNote)
 
     // With an email address the application lands as 'unverified' and stays
     // invisible to the organisation until the applicant confirms the address
@@ -180,6 +213,7 @@ export default function PublicVolunteerRegistration() {
               ? <>Thanks {form.first_name} — one last step. We've emailed <strong style={{ color: 'var(--text)' }}>{form.email.trim()}</strong> with a link to confirm it's yours. Your application reaches {org.name} once you've clicked it.</>
               : <>Thanks {form.first_name} — your volunteer application has been sent to {org.name} for review. They'll be in touch soon.</>}
           </div>
+          {photoWarning && <div role="status" style={{ marginTop: 14, fontSize: 13, fontWeight: 600, color: 'var(--warn-text)', background: 'var(--warn-bg)', borderRadius: 10, padding: '10px 12px' }}>{photoWarning}</div>}
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, marginTop: 22, paddingTop: 18, borderTop: '1px dashed var(--org-a35)', fontSize: 12.5, fontWeight: 700, color: 'var(--org-ink)' }}>
             {org.logo_url && <img src={org.logo_url} alt="" style={{ width: 28, height: 28, borderRadius: 8, objectFit: 'contain', background: 'var(--logo-backdrop)', padding: 3, boxSizing: 'border-box' }} />}
             Volunteering with {org.name}
@@ -305,9 +339,43 @@ export default function PublicVolunteerRegistration() {
         )}
 
         {step === 4 && (
-          <BrandCard org={org} stripe={stripe} step={4} title={`${vet.check} (if you have one)`}>
-            <Field><label style={label}>{vet.number}</label><input className="pvr-field" style={inp} value={form.dbs_number} onChange={e => set('dbs_number', e.target.value)} placeholder="Leave blank if you don't have one yet" /></Field>
-            <Field><label style={label}>{localiseVetting('DBS expiry date', vet)}</label><input type="date" className="pvr-field" style={inp} value={form.dbs_expiry} onChange={e => set('dbs_expiry', e.target.value)} /></Field>
+          <BrandCard org={org} stripe={stripe} step={4} title={vet.check}>
+            <Field>
+              <div role="radiogroup" aria-label={`Do you have a ${vet.check}?`} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                {[['yes', `I have a ${vet.scheme}`, 'safeguarding'], ['no', `I don't have one`, 'close']].map(([k, text, icon]) => {
+                  const on = form.has_dbs === k
+                  return (
+                    <button key={k} type="button" role="radio" aria-checked={on} className="pvr-pill"
+                      onClick={() => setForm(f => ({ ...f, has_dbs: k, ...(k === 'no' ? { dbs_number: '', dbs_expiry: '', dbs_file: null } : {}) }))}
+                      style={{ ...pill(on), minHeight: 56, borderRadius: 14, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, fontSize: 14 }}>
+                      <Icon name={on ? 'check' : icon} /> {text}
+                    </button>
+                  )
+                })}
+              </div>
+            </Field>
+            {form.has_dbs === 'no' && (
+              <div style={{ fontSize: 13.5, lineHeight: 1.5, color: 'var(--text2)', background: 'var(--org-a05)', border: '1px solid var(--org-a20)', borderRadius: 12, padding: '12px 14px', marginBottom: 14 }}>
+                No problem. {org.name} will talk to you about getting one before you help at sessions.
+              </div>
+            )}
+            {form.has_dbs === 'yes' && (<>
+              <Field>
+                <label style={label} htmlFor="pvr-dbs-file">Photo of your certificate</label>
+                <label htmlFor="pvr-dbs-file" className="pvr-pill" style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '14px', borderRadius: 14, border: `1.5px dashed ${form.dbs_file ? 'var(--org-solid)' : 'var(--border)'}`, background: form.dbs_file ? 'var(--org-a05)' : 'var(--surface)', cursor: 'pointer' }}>
+                  <span aria-hidden="true" style={{ width: 40, height: 40, borderRadius: 12, display: 'grid', placeItems: 'center', background: 'var(--org-a10)', color: 'var(--org-ink)', flexShrink: 0 }}><Icon name={form.dbs_file ? 'check' : '📷'} /></span>
+                  <span style={{ minWidth: 0 }}>
+                    <span style={{ display: 'block', fontSize: 14, fontWeight: 800, color: 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{form.dbs_file ? form.dbs_file.name : 'Take or choose a photo'}</span>
+                    <span style={{ display: 'block', fontSize: 12, color: 'var(--text3)' }}>{form.dbs_file ? 'Tap to change it' : 'A clear photo of the whole certificate, or a PDF. Only ' + org.name + ' can see it.'}</span>
+                  </span>
+                </label>
+                <input id="pvr-dbs-file" type="file" accept="image/*,application/pdf" style={{ position: 'absolute', width: 1, height: 1, opacity: 0 }}
+                  onChange={e => set('dbs_file', e.target.files?.[0] || null)} />
+                {dbsFileProblem(form.dbs_file) && <div role="alert" style={{ marginTop: 6, color: 'var(--danger-text)', fontSize: 12.5, fontWeight: 600 }}>{dbsFileProblem(form.dbs_file)}</div>}
+              </Field>
+              <Field><label style={label}>{vet.number}</label><input className="pvr-field" style={inp} value={form.dbs_number} onChange={e => set('dbs_number', e.target.value)} placeholder="The 12-digit number on the certificate" /></Field>
+              <Field><label style={label}>{localiseVetting('DBS expiry date', vet)}</label><input type="date" className="pvr-field" style={inp} value={form.dbs_expiry} onChange={e => set('dbs_expiry', e.target.value)} /></Field>
+            </>)}
             <Field><label style={label}>Anything else we should know?</label><textarea className="pvr-field" style={{ ...inp, minHeight: 70, resize: 'vertical' }} value={form.notes} onChange={e => set('notes', e.target.value)} /></Field>
             <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, fontSize: 13.5, color: 'var(--text2)', marginTop: 6, cursor: 'pointer', lineHeight: 1.4, minHeight: 44 }}>
               <input type="checkbox" checked={form.marketing_consent} onChange={e => set('marketing_consent', e.target.checked)} style={{ marginTop: 2 }} />
@@ -327,7 +395,7 @@ export default function PublicVolunteerRegistration() {
               ...(junior ? [['Age', 'Under 18 — junior volunteer']] : []),
               ['Skills', form.skills.join(', ') || 'None selected'],
               ['Availability', form.availability.join(', ') || 'None selected'],
-              [vet.number, form.dbs_number || 'Not provided'],
+              [vet.check, form.has_dbs === 'no' ? "I don't have one yet" : [form.dbs_number, form.dbs_file && 'photo added'].filter(Boolean).join(' · ') || 'Yes'],
               ['How you found us', form.referral_source === 'Other' ? form.referral_detail : form.referral_source],
               ['News and events', form.marketing_consent ? 'Yes, keep me updated' : ''],
             ].map(([k, v]) => v ? (

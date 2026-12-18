@@ -5,6 +5,8 @@ import VolunteerInviteActions from './VolunteerInvites'
 import { callInviteApi, confirmInvite, inviteReceipt } from '../../lib/invitations'
 import { inviteStatus } from '../../lib/inviteStatus'
 import VolunteerProfileWindow from './VolunteerProfileWindow'
+import { dbsInfo } from './VolunteersApplications'
+import { useVetting } from '../../lib/jurisdiction'
 
 // Volunteers the organisation already has -- brought over from another
 // system, or approved by staff -- who do not have a LaunchSession account yet.
@@ -22,6 +24,7 @@ export const inviteFromRecord = (org, a) =>
 export default function VolunteersToInvite({ org, people, invited = [], onChanged, personalLocked = false }) {
   const [busy, setBusy] = useState(null)
   const [note, setNote] = useState(null)
+  const vet = useVetting()
   const [open, setOpen] = useState(null)
   // Keep the same alphabetical position when an application becomes a
   // pending profile. Never include a pending address in the next bulk send.
@@ -106,7 +109,12 @@ export default function VolunteersToInvite({ org, people, invited = [], onChange
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                 <Avatar name={name || a.email} size={32} color={org?.primary_color || undefined} />
                 <div style={{ flex: '1 1 180px', minWidth: 0 }}>
-                  <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text)' }}>{name}</div>
+                  <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text)' }}>
+                    {name}
+                    {dbsInfo(a) === 'none' && (
+                      <span style={{ marginLeft: 8, fontSize: 10, fontWeight: 800, color: 'var(--danger-text)', background: 'var(--danger-bg)', borderRadius: 99, padding: '2px 9px', verticalAlign: 'middle' }}>No {vet.scheme} info</span>
+                    )}
+                  </div>
                   <div style={{ fontSize: 11.5, color: 'var(--text3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {[a.email || 'No email', a.phone].filter(Boolean).join(' · ')}
                   </div>
