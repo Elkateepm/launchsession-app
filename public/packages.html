@@ -664,6 +664,23 @@ a, button, .faq-q, .step-card, .feature-card, .pricing-card {
 <style>
 /* ── PACKAGES PAGE: EXTRAS (on top of the shared stylesheet) ────── */
 
+/* Pricing questions: the accordion. Its base styles lived only in the old
+   homepage, so without them the questions showed as plain browser buttons. */
+.faq-list{max-width:760px;margin:40px auto 0;display:flex;flex-direction:column;gap:12px}
+.faq-item{background:var(--glass);border:1px solid var(--border);border-radius:16px;overflow:hidden;transition:border-color .2s}
+.faq-item.open{border-color:rgba(99,132,255,.45)}
+.faq-q{width:100%;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:20px 22px;background:none;border:none;cursor:pointer;text-align:left;font-family:var(--font);font-size:15.5px;font-weight:700;color:#fff;-webkit-appearance:none;appearance:none}
+.faq-q:hover{background:rgba(255,255,255,.03)}
+.faq-q:focus-visible{outline:2px solid #6384ff;outline-offset:-2px;border-radius:16px}
+.faq-chevron{font-size:18px;line-height:1;color:var(--text2);transition:transform .25s;flex-shrink:0}
+.faq-item.open .faq-chevron{transform:rotate(180deg)}
+.faq-a{max-height:0;overflow:hidden;transition:max-height .3s ease}
+.faq-item.open .faq-a{max-height:600px}
+.faq-a p{margin:0;padding:0 22px 20px;font-size:14.5px;color:var(--text2);line-height:1.7}
+#pk-faq .container{text-align:center}
+#pk-faq .faq-list{text-align:left}
+@media (prefers-reduced-motion: reduce){.faq-a,.faq-chevron{transition:none}}
+
 /* Hero */
 #pk-hero{padding-top:calc(150px + var(--promo-h,0px));text-align:center}
 .pk-eyebrow{display:inline-flex;align-items:center;gap:7px;padding:6px 15px;border-radius:99px;
