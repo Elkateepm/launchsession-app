@@ -3,6 +3,7 @@ import { refuseIfReadOnly, orgIsReadOnly } from '../src/server/orgLock.js'
 import { secretEquals, userScopedClient, isActiveProfile, moduleCanEdit, safeError } from '../src/server/apiGuards.js'
 import { renderBlocks } from '../src/lib/newsletterRender.js'
 import { sendSessionBroadcast, retrySessionBroadcast } from '../src/server/sessionBroadcast.js'
+import { sendVolunteerApplication } from '../src/server/volunteerApplication.js'
 import { attachUnsubscribeTokens } from '../src/server/unsubscribeTokens.js'
 
 // This route serves two senders, not one.
@@ -343,8 +344,13 @@ export default async function handler(req, res) {
     // too: POST { type: 'session_broadcast_retry', broadcastId }.
     const isSessionBroadcastRetry = (req.body || {}).type === 'session_broadcast_retry'
 
+    // Website → Enquiries → "Send full application" branches in here too:
+    // POST { type: 'volunteer_application', enquiryId }. Who may send is the
+    // enquiry's own RLS (website managers), checked below, not messaging.
+    const isVolunteerApplication = (req.body || {}).type === 'volunteer_application'
+
     const { org_id, channel, subject, body_html, audience, audience_label } = req.body || {}
-    if (!isNewsletter && !isSessionBroadcast && !isSessionBroadcastRetry) {
+    if (!isNewsletter && !isSessionBroadcast && !isSessionBroadcastRetry && !isVolunteerApplication) {
       if (!org_id || !body_html) return res.status(400).json({ error: 'Missing org_id or message body' })
       if (channel && !['email', 'portal', 'notes'].includes(channel)) {
         return res.status(400).json({ error: `Unsupported channel: ${channel}` })
@@ -359,6 +365,13 @@ export default async function handler(req, res) {
     // A pending or suspended profile can still hold a valid JWT (invites
     // create the auth row early); role alone must not let it send mail.
     if (!isActiveProfile(profile)) return res.status(403).json({ error: 'Your account is not active yet' })
+    if (isVolunteerApplication) {
+      if (!['owner', 'admin', 'manager', 'staff'].includes(profile.role)) return res.status(403).json({ error: 'Only your team can send the application' })
+      if (await refuseIfReadOnly(res, adminClient, profile.org_id, user.id)) return
+      const userClient = userScopedClient(REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_ANON_KEY, authHeader)
+      const out = await sendVolunteerApplication(adminClient, userClient, profile, user.id, req.body || {})
+      return res.status(out.status).json(out.body)
+    }
     // Owners and managers rank above staff, who could already send; leaving
     // them out meant an owner adding volunteers to a session could not email them.
     if (!['owner', 'admin', 'manager', 'staff'].includes(profile.role)) return res.status(403).json({ error: 'Only staff, managers, admins or owners can send broadcasts' })
