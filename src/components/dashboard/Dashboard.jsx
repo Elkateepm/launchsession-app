@@ -633,7 +633,7 @@ export default function Dashboard({ session, org }) {
     if (!org?.id) return
     const load = async () => {
       const todayStr = todayInLondon()
-      const [{ data: sess }, { count: mentoringCount }, { data: asks }, { data: ahead }] = await Promise.all([
+      const [{ data: sess }, { count: mentoringCount }, { data: asks }, { data: ahead }, { count: newApplications }] = await Promise.all([
         // Enough of each row for the bottom bar to name the moment: live,
         // just ended or quiet, at which venue, and whether you are on it
         // (see mobilenav/bottomBarModel.js).
@@ -643,6 +643,9 @@ export default function Dashboard({ session, org }) {
         supabase.from('sessions').select('id, title, session_date, start_time, end_time, location, status, cancelled_at')
           .eq('org_id', org.id).gte('session_date', todayStr).is('cancelled_at', null)
           .order('session_date').order('start_time').limit(10),
+        // Volunteer applications waiting for a yes or no. Without access to
+        // them (row-level security) this counts nothing.
+        supabase.from('volunteer_applications').select('id', { count: 'exact', head: true }).eq('org_id', org.id).eq('status', 'pending'),
       ])
       // Volunteers waiting for a yes or no, on sessions still to come: an
       // unanswered ask for a past session would light the badge for ever.
@@ -699,7 +702,7 @@ export default function Dashboard({ session, org }) {
       const classified = classifySessions(enriched)
       const stillIn = classified.finish.reduce((n, s) => n + (s.signedIn || 0), 0)
       const registerJobs = classified.live.filter(s => !s.registerTaken).length + stillIn
-      setNavBadges({ registers: registerJobs, mentoring: mentoringCount || 0, volunteers: volunteerAsks })
+      setNavBadges({ registers: registerJobs, mentoring: mentoringCount || 0, volunteers: volunteerAsks + (newApplications || 0) })
       setTodaySessions(enriched)
       const now = new Date()
       setNextBarSession((ahead || []).find(s => s.status !== 'draft'

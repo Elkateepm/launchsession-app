@@ -7,6 +7,8 @@ import VolunteerDirectory from './VolunteerDirectory'
 import VolunteersApplications from './VolunteersApplications'
 import VolunteersCoverage, { coverLook, coverCount } from './VolunteersCoverage'
 import VolunteersNeedsYou from './VolunteersNeedsYou'
+import NewApplicationSpotlight from './NewApplicationSpotlight'
+import { reviewApplication, newestFirst, readSeen, markSeen } from './applicationReview'
 import { sessionCover, volunteerToDo, tabCounts, todayLine, isCancelled, when } from './volunteerAttention'
 import { useVetting } from '../../lib/jurisdiction'
 import VolunteersTraining from './VolunteersTraining'
@@ -84,6 +86,10 @@ export default function VolunteersMain({ org, autoOpenInvite, addToSession, onNa
   const [enquiries, setEnquiries] = useState([])
   // The Directory filter a Needs you item opened it with.
   const [directoryFilter, setDirectoryFilter] = useState('all')
+  // Applications this person has opened on this device; the rest show as NEW.
+  const [seenApps, setSeenApps] = useState(() => readSeen(org?.id))
+  // The sign-up the spotlight's "See full application" opened.
+  const [focusApplicationId, setFocusApplicationId] = useState(null)
   const [loading, setLoading] = useState(true)
   const [tab, setTab] = useState('dashboard')
 
@@ -215,6 +221,21 @@ export default function VolunteersMain({ org, autoOpenInvite, addToSession, onNa
     signUps, training, enquiries, scheme: vetting?.scheme || 'DBS', personalLocked,
   })
   const counts = tabCounts({ today, sessions, sessionStaff, signUps, toInvite: personalLocked ? [] : toInvite, invited, training, volunteers })
+
+  // Each new application, read and judged (applicationReview.js), newest first.
+  const teamEmails = new Set([...volunteers, ...invited, ...applicants].map(p => (p.email || '').trim().toLowerCase()).filter(Boolean))
+  const scheme = vetting?.scheme || 'DBS'
+  const applicationItems = newestFirst(signUps).map(app => ({
+    app, review: reviewApplication(app, { today, scheme, teamEmails, sessions, sessionStaff }),
+  }))
+  const reviewFor = app => applicationItems.find(i => i.app.id === app.id)?.review || null
+  const unseenApps = new Set(signUps.map(a => a.id).filter(id => !seenApps.has(id)))
+  const seeApp = app => setSeenApps(markSeen(org?.id, [app.id]))
+  function openApplication(app) {
+    seeApp(app)
+    setFocusApplicationId(app.id)
+    setTab('signups')
+  }
 
   // Where each Needs you item goes.
   function go(target) {
@@ -394,7 +415,12 @@ export default function VolunteersMain({ org, autoOpenInvite, addToSession, onNa
         <motion.div key={tab} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.2 }}>
           {tab === 'dashboard' && (
             <>
-              <VolunteersNeedsYou items={toDo} onGo={go} mobile={isMobile} />
+              <NewApplicationSpotlight items={applicationItems} unseen={unseenApps} primary={primary} mobile={isMobile}
+                onApprove={app => { seeApp(app); approvePublicApplication(app) }}
+                onOpen={openApplication}
+                onDecline={app => { seeApp(app); rejectPublicApplication(app.id) }} />
+              {/* The spotlight above is the sign-ups item, in full. */}
+              <VolunteersNeedsYou items={applicationItems.length ? toDo.filter(i => i.key !== 'signups') : toDo} onGo={go} mobile={isMobile} />
               {requestsCard}
               {/* KPI CARDS — colour-coded, each answers a different question at a glance */}
               <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'repeat(2, minmax(0, 1fr))' : 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12, marginBottom: 20 }}>
@@ -532,17 +558,10 @@ export default function VolunteersMain({ org, autoOpenInvite, addToSession, onNa
                   <VolunteersToInvite org={org} people={toInvite} invited={invited} onChanged={() => loadAll(true)} personalLocked={personalLocked} />
 
 
-                  <Card>
-                    <SectionTitle icon="📮" title="New Applications" right={(applicants.length + publicApplications.length) > 0 && <Badge bg="rgba(220,38,38,0.1)" color="#DC2626">New</Badge>} />
-                    {applicants.length === 0 && publicApplications.length === 0 ? (
-                      <div style={{ fontSize: 12.5, color: 'var(--text-faint)' }}>No pending applications.</div>
-                    ) : (
+                  {applicants.length > 0 && (
+                    <Card>
+                      <SectionTitle icon="📮" title="Applications in progress" />
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                        {publicApplications.length > 0 && (
-                          <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--danger-text)', background: 'rgba(220,38,38,0.06)', borderRadius: 8, padding: '6px 10px' }}>
-                            {publicApplications.length} new sign-up{publicApplications.length !== 1 ? 's' : ''} from your volunteer QR / link
-                          </div>
-                        )}
                         {applicants.slice(0, 3).map(a => (
                           <div key={a.id} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                             <Avatar name={a.full_name} photoUrl={a.photo_url} size={32} color={primary} />
@@ -550,15 +569,12 @@ export default function VolunteersMain({ org, autoOpenInvite, addToSession, onNa
                               <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text)' }}>{a.full_name}</div>
                               <div style={{ fontSize: 11, color: 'var(--text3)' }}>{a.created_at && !isNaN(new Date(a.created_at)) ? `Applied ${new Date(a.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}` : 'Waiting to join'}</div>
                             </div>
-                            <button onClick={() => setTab('signups')} style={{ minHeight: 40, padding: '0 12px', borderRadius: 10, border: `1.5px solid ${primary}`, background: 'var(--surface)', fontSize: 12.5, fontWeight: 700, color: 'var(--org-ink)', cursor: 'pointer', whiteSpace: 'nowrap' }}>Review <Icon name="→" /></button>
+                            <button onClick={() => setTab('signups')} style={{ minHeight: 44, padding: '0 12px', borderRadius: 10, border: `1.5px solid ${primary}`, background: 'var(--surface)', fontSize: 12.5, fontWeight: 700, color: 'var(--org-ink)', cursor: 'pointer', whiteSpace: 'nowrap' }}>Review <Icon name="→" /></button>
                           </div>
                         ))}
-                        {applicants.length === 0 && publicApplications.length > 0 && (
-                          <button onClick={() => setTab('signups')} style={{ minHeight: 44, padding: '0 12px', borderRadius: 10, border: `1.5px solid ${primary}`, background: 'var(--surface)', fontSize: 12.5, fontWeight: 700, color: 'var(--org-ink)', cursor: 'pointer' }}>Review sign-ups <Icon name="→" /></button>
-                        )}
                       </div>
-                    )}
-                  </Card>
+                    </Card>
+                  )}
                 </div>
               </div>
 
@@ -599,7 +615,8 @@ export default function VolunteersMain({ org, autoOpenInvite, addToSession, onNa
           {tab === 'signups' && (<>
             <VolunteersToInvite org={org} people={toInvite} invited={invited} onChanged={() => loadAll(true)} personalLocked={personalLocked} />
             <VolunteersApplications org={org} applicants={applicants} onDataChange={loadAll}
-              publicApplications={publicApplications} onApprovePublic={approvePublicApplication} onRejectPublic={rejectPublicApplication} />
+              reviewFor={reviewFor} focusId={focusApplicationId} unseen={unseenApps} onSeen={seeApp}
+              publicApplications={newestFirst(publicApplications)} onApprovePublic={approvePublicApplication} onRejectPublic={rejectPublicApplication} />
           </>)}
           {tab === 'coverage' && (<>
             {requestsCard}

@@ -62,3 +62,39 @@ describe('VolunteersCoverage', () => {
     expect(coverLook(sessionCover({ id: 'x' }, [{ session_id: 'x', volunteer_id: 'v' }])).label).toBe('1 booked')
   })
 })
+
+describe('NewApplicationSpotlight', () => {
+  const { default: NewApplicationSpotlight } = jest.requireActual('./NewApplicationSpotlight')
+  const { reviewApplication } = jest.requireActual('./applicationReview')
+  const mk = (id, extra) => {
+    const app = { id, first_name: id === 'a' ? 'Rosa' : 'Ali', last_name: 'Test', email: `${id}@x.org`, submitted_at: '2026-12-18T10:00:00Z', ...extra }
+    return { app, review: reviewApplication(app, { today: '2026-12-18', now: new Date('2026-12-18T12:00:00Z') }) }
+  }
+
+  test('nothing waiting shows nothing', () => {
+    const { container } = render(<NewApplicationSpotlight items={[]} />)
+    expect(container).toBeEmptyDOMElement()
+  })
+
+  test('the newest is open with its verdict and buttons; a decline asks first', () => {
+    const onApprove = jest.fn(); const onOpen = jest.fn(); const onDecline = jest.fn()
+    const items = [mk('a', { dbs_number: '1' }), mk('b')]
+    render(<NewApplicationSpotlight items={items} unseen={new Set(['a'])} onApprove={onApprove} onOpen={onOpen} onDecline={onDecline} />)
+    expect(screen.getByText('2 volunteer applications · 1 new')).toBeInTheDocument()
+    expect(screen.getByTestId('new-pill')).toBeInTheDocument()
+    expect(screen.getAllByTestId('application-verdict')[0]).toHaveAttribute('data-verdict', 'ready')
+    fireEvent.click(screen.getByRole('button', { name: /Approve & invite Rosa/ }))
+    expect(onApprove).toHaveBeenCalledWith(items[0].app)
+    fireEvent.click(screen.getByRole('button', { name: 'Decline' }))
+    expect(onDecline).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, decline' }))
+    expect(onDecline).toHaveBeenCalledWith(items[0].app)
+    fireEvent.click(screen.getByTestId('waiting-b'))
+    expect(onOpen).toHaveBeenCalledWith(items[1].app)
+  })
+
+  test('no email: approve is disabled', () => {
+    render(<NewApplicationSpotlight items={[mk('a', { email: '' })]} />)
+    expect(screen.getByRole('button', { name: /Approve & invite/ })).toBeDisabled()
+  })
+})
