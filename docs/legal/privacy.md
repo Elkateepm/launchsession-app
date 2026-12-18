@@ -6,7 +6,7 @@ previous: 2026-11-27
 status: final
 description: How LaunchSession (LaunchNexus Ltd) uses personal data, who is responsible for the records organisations keep about young people, and your rights.
 ---
-LaunchSession is provided by **LaunchNexus Ltd** (company no. 17333693), Souldern Street, Watford, WD18 0EU. [ICO registration number: to add.] This policy explains what we do with personal data and who to ask about it.
+LaunchSession is provided by **LaunchNexus Ltd** (company no. 17333693), Souldern Street, Watford, WD18 0EU. ICO registration number: ZC332371. This policy explains what we do with personal data and who to ask about it.
 
 > **Two different kinds of data.** // **Records about young people, families, staff and volunteers** that an organisation keeps in LaunchSession belong to that organisation. The organisation is the *controller* and decides what is kept and why; we are its *processor* and only look after the data for it. If you want to see, correct or delete those records, ask the organisation (your club, charity or youth group). Part B explains this. // **Information about the people who run an organisation's account**, people who contact us, and visitors to our website is ours to look after. Part A explains this.
 
