@@ -4,7 +4,7 @@
 > LaunchNexus Ltd's facts. Keep this up to date whenever a module, supplier or
 > data field changes.
 
-**Organisation:** LaunchNexus Ltd (company no. 17333693), 14 Souldern Street, Watford, WD18 0EU · **ICO registration:** [number] · **Data protection contact / DPO:** [name], info@launchnexus.co.uk
+**Organisation:** LaunchNexus Ltd (company no. 17333693), 14 Souldern Street, Watford, WD18 0EU · **ICO registration:** ZC332371 · **Data protection contact / DPO:** [name], info@launchnexus.co.uk
 
 ## Part 1: LaunchNexus Ltd as controller (Art. 30(1))
 
