@@ -7,7 +7,7 @@ import { isDbError, readableDbError } from '../../lib/dbErrors'
 import {
   WEBSITE_ADDON_MONTHLY, WEBSITE_ADDON_FEATURES, PUBLIC_SESSION_TYPES, PUBLIC_TIMETABLE_DAYS, ENQUIRY_STATUSES,
   enquiryStatusLabel, filterEnquiries, ukToday, addDays, noticeState, currentNotice,
-  validateNotice, ukDate, shortTime, replyLink, isVolunteerEnquiry, applicationLink,
+  validateNotice, ukDate, shortTime, replyLink, isVolunteerEnquiry,
   TIMETABLE_SOURCES, timetableSource, WEEKDAYS, PUBLIC_TYPE_OPTIONS, publicTypeLabel, blankEntry,
   entryToDraft, validateTimetableEntry, entryPayload, nextEntryDate, entryState, entriesOnSoon,
   groupEntries, entryWhen, agesLabel,
@@ -273,7 +273,8 @@ function Enquiries({ org, mobile, userId, flash }) {
             <EnquiryRow key={e.id} e={e} first={i === 0} open={openId === e.id} mobile={mobile} members={members} org={org} userId={userId}
               onToggle={() => setOpenId(openId === e.id ? null : e.id)}
               onUpdate={(patch, msg) => update(e.id, patch, msg)}
-              onDelete={() => remove(e.id)} />
+              onDelete={() => remove(e.id)}
+              onSent={(msg, isError) => { flash(msg, isError); if (!isError) load() }} />
           ))}
         </div>
       )}
@@ -286,8 +287,9 @@ function StatusPill({ status }) {
   return <span style={{ fontSize: 11.5, fontWeight: 850, padding: '3px 9px', borderRadius: 999, background: tone[0], color: tone[1], whiteSpace: 'nowrap' }}>{enquiryStatusLabel(status)}</span>
 }
 
-function EnquiryRow({ e, first, open, mobile, members, org, userId, onToggle, onUpdate, onDelete }) {
+function EnquiryRow({ e, first, open, mobile, members, org, userId, onToggle, onUpdate, onDelete, onSent }) {
   const [note, setNote] = useState(e.note || '')
+  const [sending, setSending] = useState(false)
   useEffect(() => { setNote(e.note || '') }, [e.note])
   const who = members.find(m => m.id === e.assigned_to)
   const panelId = `enq-${e.id}`
@@ -332,11 +334,29 @@ function EnquiryRow({ e, first, open, mobile, members, org, userId, onToggle, on
               <Icon name="mail" /> Reply by email
             </a>
             {isVolunteerEnquiry(e) && (
-              <a href={applicationLink(e, org, window.location.origin)} style={quietBtn}
-                title="Opens an email to them with the link to your full volunteer application"
-                onClick={() => onUpdate({ status: e.status === 'new' ? 'in_progress' : e.status, assigned_to: e.assigned_to || userId, note: [e.note, `Full application sent ${ukDate(new Date().toISOString())}.`].filter(Boolean).join('\n') }, 'Noted on the enquiry: full application sent.')}>
-                <Icon name="addChild" /> Send full application
-              </a>
+              <button type="button" style={quietBtn} disabled={sending}
+                title={`Emails ${e.email} the link to your full volunteer application`}
+                onClick={async () => {
+                  if (!window.confirm(`Email ${e.name || 'them'} (${e.email}) your full volunteer application?`)) return
+                  setSending(true)
+                  try {
+                    const { data: { session } } = await supabase.auth.getSession()
+                    const res = await fetch('/api/send-volunteer-broadcast', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token || ''}` },
+                      body: JSON.stringify({ type: 'volunteer_application', enquiryId: e.id }),
+                    })
+                    const out = await res.json().catch(() => ({}))
+                    if (!res.ok) throw new Error(out.error || 'The email didn’t send. Please try again.')
+                    onSent(`Full application emailed to ${out.sentTo || e.email}.`)
+                  } catch (err) {
+                    onSent(err.message, true)
+                  } finally {
+                    setSending(false)
+                  }
+                }}>
+                <Icon name="addChild" /> {sending ? 'Sending…' : 'Send full application'}
+              </button>
             )}
             {ENQUIRY_STATUSES.filter(s => s.key !== e.status).map(s => (
               <button key={s.key} type="button" style={quietBtn} onClick={() => onUpdate({ status: s.key }, s.key === 'done' ? 'Marked as done.' : null)}>
