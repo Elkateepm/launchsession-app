@@ -1,9 +1,11 @@
-import React, { useState } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { motion } from 'framer-motion'
 import { supabase } from '../../lib/supabase'
 import { Card, SectionTitle, Avatar, PURPLE } from './vh_shared'
 import { useVetting } from '../../lib/jurisdiction'
 import Icon from '../../lib/icons'
+import { dbsInfo } from './volunteerDbs'
+import { ApplicationVerdict } from './NewApplicationSpotlight'
 
 const STAGES = [
   { key: 'new', label: 'New', color: '#6366F1' },
@@ -16,12 +18,7 @@ const STAGES = [
 
 // What the team know about a sign-up's DBS (or PVG / AccessNI): 'none' when
 // the applicant said they don't have one, or gave no number and no photo.
-export function dbsInfo(a) {
-  if (a?.dbs_certificate_path || a?.dbs_number) return 'on_file'
-  if (a?.dbs_status === 'in_progress') return 'in_progress'
-  if (a?.dbs_status === 'yes') return 'said_yes'
-  return 'none'
-}
+export { dbsInfo }
 
 // The certificate photo, opened through a short-lived signed link: the
 // volunteer-dbs bucket is private to the organisation's team.
@@ -37,8 +34,22 @@ async function openDbsPhoto(path) {
   else window.location.href = data.signedUrl
 }
 
-export default function VolunteersApplications({ org, applicants, onDataChange, publicApplications = [], onApprovePublic, onRejectPublic }) {
+export default function VolunteersApplications({ org, applicants, onDataChange, publicApplications = [], onApprovePublic, onRejectPublic, reviewFor, focusId, unseen, onSeen }) {
   const vet = useVetting()
+  // The application the Overview's "See full application" opened: scrolled
+  // to and outlined. Opening this tab counts as having seen every sign-up.
+  const focusRef = useRef(null)
+  useEffect(() => {
+    if (!focusId) return undefined
+    // After the tab's entrance animation, or the scroll lands short.
+    const t = setTimeout(() => focusRef.current?.scrollIntoView?.({ behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }), 450)
+    return () => clearTimeout(t)
+  }, [focusId])
+  useEffect(() => {
+    if (!onSeen) return undefined
+    const t = setTimeout(() => publicApplications.forEach(a => { if (unseen?.has(a.id)) onSeen(a) }), 1500)
+    return () => clearTimeout(t)
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const primary = org?.primary_color || PURPLE
   const [dragId, setDragId] = useState(null)
 
@@ -57,13 +68,20 @@ export default function VolunteersApplications({ org, applicants, onDataChange, 
         <div style={{ marginBottom: 24 }}>
           <SectionTitle icon="📱" title="New Sign-Ups" subtitle={`${publicApplications.length} waiting from your volunteer QR code / link`} />
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {publicApplications.map(a => (
-              <Card key={a.id} style={{ padding: 14 }}>
+            {publicApplications.map(a => {
+              const review = reviewFor?.(a)
+              const focused = a.id === focusId
+              return (
+              <Card key={a.id} data-testid={`signup-${a.id}`} style={{ padding: 14, ...(focused ? { outline: '2.5px solid var(--org-solid)', outlineOffset: 2 } : {}) }}>
+                <div ref={focused ? focusRef : undefined} style={{ scrollMarginTop: 90 }} />
                 <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
                   <Avatar name={`${a.first_name} ${a.last_name || ''}`} size={36} color={primary} />
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: 13.5, fontWeight: 800, color: 'var(--text)' }}>
                       {a.first_name} {a.last_name}
+                      {unseen?.has(a.id) && (
+                        <span style={{ marginLeft: 8, fontSize: 10, fontWeight: 900, color: '#fff', background: '#DC2626', borderRadius: 99, padding: '2px 8px', verticalAlign: 'middle' }}>NEW</span>
+                      )}
                       {dbsInfo(a) === 'none' && (
                         <span style={{ marginLeft: 8, fontSize: 10, fontWeight: 800, color: 'var(--danger-text)', background: 'var(--danger-bg, rgba(239,68,68,0.1))', borderRadius: 99, padding: '2px 9px', verticalAlign: 'middle' }}>No {vet.scheme} info</span>
                       )}
@@ -72,6 +90,7 @@ export default function VolunteersApplications({ org, applicants, onDataChange, 
                       )}
                     </div>
                     <div style={{ fontSize: 11.5, color: 'var(--text3)', marginTop: 1 }}>{[a.phone, a.email].filter(Boolean).join(' · ') || 'No contact provided'}</div>
+                    {review && <div style={{ marginTop: 8 }}><ApplicationVerdict review={review} compact /></div>}
                     {(a.address || a.postcode) && <div style={{ fontSize: 11.5, color: 'var(--text3)', marginTop: 1 }}>{[a.address, a.postcode].filter(Boolean).join(', ')}</div>}
                     {(a.skills || []).length > 0 && (
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 6 }}>
@@ -98,12 +117,13 @@ export default function VolunteersApplications({ org, applicants, onDataChange, 
                     <div style={{ fontSize: 10, color: 'var(--text-faint)', marginTop: 6 }}>Applied {new Date(a.submitted_at || a.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</div>
                   </div>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 6, flexShrink: 0 }}>
-                    <button onClick={() => onApprovePublic?.(a)} style={{ fontSize: 11.5, fontWeight: 800, padding: '6px 12px', borderRadius: 8, border: 'none', background: 'rgba(34,197,94,0.12)', color: 'var(--ok-text)', cursor: 'pointer', whiteSpace: 'nowrap' }}><Icon name="✓" /> Approve & Invite</button>
-                    <button onClick={() => onRejectPublic?.(a.id)} style={{ fontSize: 11.5, fontWeight: 800, padding: '6px 12px', borderRadius: 8, border: 'none', background: 'rgba(239,68,68,0.1)', color: 'var(--danger-text)', cursor: 'pointer' }}>Decline</button>
+                    <button onClick={() => onApprovePublic?.(a)} style={{ minHeight: 44, fontSize: 12, fontWeight: 800, padding: '0 12px', borderRadius: 8, border: 'none', background: 'rgba(34,197,94,0.12)', color: 'var(--ok-text)', cursor: 'pointer', whiteSpace: 'nowrap' }}><Icon name="✓" /> Approve & Invite</button>
+                    <button onClick={() => onRejectPublic?.(a.id)} style={{ minHeight: 44, fontSize: 12, fontWeight: 800, padding: '0 12px', borderRadius: 8, border: 'none', background: 'rgba(239,68,68,0.1)', color: 'var(--danger-text)', cursor: 'pointer' }}>Decline</button>
                   </div>
                 </div>
               </Card>
-            ))}
+              )
+            })}
           </div>
         </div>
       )}

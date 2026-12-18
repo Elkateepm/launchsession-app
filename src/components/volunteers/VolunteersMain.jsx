@@ -5,7 +5,12 @@ import { teamMinutes, isVolunteerRow, signedInMonth } from '../../lib/volunteerH
 import { Card, SectionTitle, Badge, Avatar, CountUp, daysUntil, statusStyle, inputStyle, btnBrand, btnGhost, glass, PURPLE, PAGE_BG } from './vh_shared'
 import VolunteerDirectory from './VolunteerDirectory'
 import VolunteersApplications from './VolunteersApplications'
-import VolunteersCoverage from './VolunteersCoverage'
+import VolunteersCoverage, { coverLook, coverCount } from './VolunteersCoverage'
+import VolunteersNeedsYou from './VolunteersNeedsYou'
+import NewApplicationSpotlight from './NewApplicationSpotlight'
+import { reviewApplication, newestFirst, readSeen, markSeen } from './applicationReview'
+import { sessionCover, volunteerToDo, tabCounts, todayLine, isCancelled, when } from './volunteerAttention'
+import { useVetting } from '../../lib/jurisdiction'
 import VolunteersTraining from './VolunteersTraining'
 import VolunteersRecognition from './VolunteersRecognition'
 import VolunteersReports from './VolunteersReports'
@@ -29,6 +34,9 @@ import { lockMessage, PERSONAL } from '../../lib/sensitiveFields'
 
 const TABS = [
   { key: 'dashboard', label: 'Overview', icon: '❤️' },
+  // Sign-ups had its own screen but no tab: it was only reachable from the
+  // Overview's Review button, so a sign-up could sit unseen.
+  { key: 'signups', label: 'Sign-ups', icon: '📮' },
   { key: 'directory', label: 'Directory', icon: '👥' },
   { key: 'coverage', label: 'Coverage', icon: '📅' },
   { key: 'training', label: 'Training', icon: '🎓' },
@@ -55,7 +63,8 @@ const CHANNELS = [
   { key: 'push', label: 'Push', icon: '📲', wired: false },
 ]
 
-export default function VolunteersMain({ org, autoOpenInvite, addToSession }) {
+export default function VolunteersMain({ org, autoOpenInvite, addToSession, onNavigate }) {
+  const vetting = useVetting()
   const isMobile = useIsMobile()
   const [shareOpen, setShareOpen] = useState(false)
   const [volunteers, setVolunteers] = useState([])
@@ -73,6 +82,14 @@ export default function VolunteersMain({ org, autoOpenInvite, addToSession }) {
   const [training, setTraining] = useState([])
   const [recognition, setRecognition] = useState([])
   const [broadcasts, setBroadcasts] = useState([])
+  // Volunteering enquiries from the organisation's website, still new.
+  const [enquiries, setEnquiries] = useState([])
+  // The Directory filter a Needs you item opened it with.
+  const [directoryFilter, setDirectoryFilter] = useState('all')
+  // Applications this person has opened on this device; the rest show as NEW.
+  const [seenApps, setSeenApps] = useState(() => readSeen(org?.id))
+  // The sign-up the spotlight's "See full application" opened.
+  const [focusApplicationId, setFocusApplicationId] = useState(null)
   const [loading, setLoading] = useState(true)
   const [tab, setTab] = useState('dashboard')
 
@@ -122,7 +139,7 @@ export default function VolunteersMain({ org, autoOpenInvite, addToSession }) {
   async function loadAll(quiet = false) {
     if (quiet !== true) setLoading(true)
     const from = new Date(); from.setDate(from.getDate() - 60)
-    const [{ data: profiles }, { data: allSessions }, { data: staff }, { data: trainingRows }, { data: recognitionRows }, { data: broadcastRows }, { data: publicApps }, { data: askRows }, { data: { session: me } }] = await Promise.all([
+    const [{ data: profiles }, { data: allSessions }, { data: staff }, { data: trainingRows }, { data: recognitionRows }, { data: broadcastRows }, { data: publicApps }, { data: askRows }, { data: { session: me } }, enquiryResult] = await Promise.all([
       supabase.from('user_profiles').select('*').eq('org_id', org.id).eq('role', 'volunteer').order('created_at', { ascending: false }),
       supabase.from('sessions').select('*').eq('org_id', org.id).gte('session_date', from.toISOString().slice(0, 10)).order('session_date'),
       supabase.from('session_staff').select('*').eq('org_id', org.id),
@@ -134,7 +151,10 @@ export default function VolunteersMain({ org, autoOpenInvite, addToSession }) {
       supabase.from('volunteer_applications').select('*').eq('org_id', org.id).in('status', ['pending', 'approved']).order('submitted_at', { ascending: false }),
       supabase.from('session_volunteer_requests').select('id, session_id, user_id, created_at').eq('org_id', org.id).eq('status', 'requested'),
       supabase.auth.getSession(),
+      // Without the Website add-on (or access to it) this returns nothing.
+      Promise.resolve(supabase.from('website_enquiries').select('id, name, topic, status, created_at').eq('org_id', org.id).eq('topic', 'Volunteering').eq('status', 'new').limit(50)).catch(() => ({ data: [] })),
     ])
+    setEnquiries(enquiryResult?.data || [])
     // Private details (DBS, emergency contact, ...) only for people allowed them.
     const all = await listWithPrivate(profiles || [])
     setVolunteers(all.filter(v => v.status === 'active'))
@@ -187,15 +207,47 @@ export default function VolunteersMain({ org, autoOpenInvite, addToSession }) {
   const hoursThisMonth = Math.round(sessionStaff
     .filter(ss => isVolunteerRow(ss) && signedInMonth(ss) === thisMonth)
     .reduce((sum, ss) => sum + teamMinutes(ss, sessionsById[ss.session_id]), 0) / 60)
-  const upcomingSessionsList = sessions.filter(s => s.session_date >= today).sort((a, b) => a.session_date.localeCompare(b.session_date)).slice(0, 4)
+  const upcomingSessionsList = sessions.filter(s => s.session_date >= today && !isCancelled(s)).sort((a, b) => `${a.session_date} ${a.start_time || ''}`.localeCompare(`${b.session_date} ${b.start_time || ''}`)).slice(0, 4)
 
-  const todaySessions = sessions.filter(s => s.session_date === today)
-  const todaySessionsWithCoverage = todaySessions.map(s => {
-    const assigned = sessionStaff.filter(ss => ss.session_id === s.id).length
-    const required = s.volunteer_limit || 2
-    return { ...s, assigned, required, covered: assigned >= required }
+  const todaySessions = sessions.filter(s => s.session_date === today && !isCancelled(s))
+  // Volunteers only, against the session's own target: the old count took
+  // every row (so the admin leading it was "1 confirmed") and assumed 2 were
+  // needed when no target was set.
+  const todaySessionsWithCoverage = todaySessions.map(s => ({ ...s, cover: sessionCover(s, sessionStaff) }))
+  const needCoverToday = todaySessionsWithCoverage.filter(s => s.cover.state === 'short').length
+  const signUps = personalLocked ? [] : publicApplications
+  const toDo = volunteerToDo({
+    today, sessions, sessionStaff, volunteers, invited, toInvite: personalLocked ? [] : toInvite,
+    signUps, training, enquiries, scheme: vetting?.scheme || 'DBS', personalLocked,
   })
-  const needCoverToday = todaySessionsWithCoverage.filter(s => !s.covered).length
+  const counts = tabCounts({ today, sessions, sessionStaff, signUps, toInvite: personalLocked ? [] : toInvite, invited, training, volunteers })
+
+  // Each new application, read and judged (applicationReview.js), newest first.
+  const teamEmails = new Set([...volunteers, ...invited, ...applicants].map(p => (p.email || '').trim().toLowerCase()).filter(Boolean))
+  const scheme = vetting?.scheme || 'DBS'
+  const applicationItems = newestFirst(signUps).map(app => ({
+    app, review: reviewApplication(app, { today, scheme, teamEmails, sessions, sessionStaff }),
+  }))
+  const reviewFor = app => applicationItems.find(i => i.app.id === app.id)?.review || null
+  const unseenApps = new Set(signUps.map(a => a.id).filter(id => !seenApps.has(id)))
+  const seeApp = app => setSeenApps(markSeen(org?.id, [app.id]))
+  function openApplication(app) {
+    seeApp(app)
+    setFocusApplicationId(app.id)
+    setTab('signups')
+  }
+
+  // Where each Needs you item goes.
+  function go(target) {
+    if (!target) return
+    if (target.addTo) { setAddingToSession(target.addTo); return }
+    if (target.compose) { setAudienceMode('custom'); setCustomIds(target.compose.ids || []); setBody('Hi {{FirstName}}, '); setShowBroadcastModal(true); return }
+    if (target.app) { onNavigate?.(target.app, target.payload); return }
+    if (target.view) {
+      if (target.view === 'directory') setDirectoryFilter(target.filter || 'all')
+      setTab(target.view)
+    }
+  }
   const trainingDueSoon = training
     .map(t => ({ ...t, daysLeft: daysUntil(t.expiry_date) }))
     .filter(t => t.daysLeft !== null && t.daysLeft >= 0 && t.daysLeft <= 30)
@@ -205,7 +257,7 @@ export default function VolunteersMain({ org, autoOpenInvite, addToSession }) {
     { label: 'All volunteers', value: volunteers.length + applicants.length + invited.length + toInvite.length, icon: '👥', color: 'var(--ok-text)', bg: 'rgba(34,197,94,0.12)' },
     { label: 'Active', value: volunteers.length, icon: '🟢', color: '#0891B2', bg: 'rgba(8,145,178,0.12)' },
     { label: 'Sessions today', value: todaySessions.length, icon: '📅', color: 'var(--warn-text)', bg: 'rgba(245,158,11,0.14)' },
-    { label: 'Need cover today', value: needCoverToday, icon: '⚠️', color: 'var(--danger-text)', bg: 'rgba(220,38,38,0.12)' },
+    { label: 'Short today', value: needCoverToday, icon: '⚠️', color: 'var(--danger-text)', bg: 'rgba(220,38,38,0.12)' },
     { label: 'Training due', value: trainingDueSoon.length, icon: '🎓', color: 'var(--violet-text)', bg: 'rgba(124,58,237,0.12)' },
     { label: 'Hours this month', value: hoursThisMonth, icon: '⭐', color: 'var(--org-ink)', bg: 'rgba(79,70,229,0.12)' },
   ]
@@ -224,7 +276,7 @@ export default function VolunteersMain({ org, autoOpenInvite, addToSession }) {
       id: `rec-${r.id}`, ts: r.awarded_at || r.created_at, icon: '🏆', color: 'var(--warn-text)',
       title: `${volunteers.find(v => v.id === r.volunteer_id)?.full_name || 'A volunteer'} — ${r.title}`, sub: r.note || 'Recognition',
     })),
-    ...todaySessionsWithCoverage.filter(s => s.covered).map(s => ({
+    ...todaySessionsWithCoverage.filter(s => s.cover.state === 'covered').map(s => ({
       id: `cov-${s.id}`, ts: s.updated_at || s.created_at || s.session_date, icon: '✅', color: 'var(--ok-text)',
       title: `${s.title} is fully covered`, sub: 'Today',
     })),
@@ -320,7 +372,7 @@ export default function VolunteersMain({ org, autoOpenInvite, addToSession }) {
           title and the brand-yellow subtitle could not be read. */}
       <OrgPageHero org={org} mobile={isMobile} title="Volunteers"
         subtitle="Invite your volunteers, keep them in the loop and make sure every session is covered."
-        label="Today" detail={todaySessions.length === 0 ? 'No sessions running' : needCoverToday > 0 ? `${needCoverToday} of ${todaySessions.length} need cover` : `${todaySessions.length} session${todaySessions.length === 1 ? '' : 's'}, all covered`}
+        label="Today" detail={todayLine(todaySessions, sessionStaff)}
         actions={<>
           <button onClick={() => { setApplication(null); setInviteEmail(''); setInviteName(''); setInviteMsg(''); setShowInviteModal(true) }} style={{ ...onHero.main, flex: isMobile ? '1 1 100%' : undefined }}>+ Invite a volunteer</button>
           <button onClick={() => setShowBroadcastModal(true)} style={{ ...onHero.quiet, flex: isMobile ? 1 : undefined }}><Icon name="📢" /> Message volunteers</button>
@@ -352,7 +404,10 @@ export default function VolunteersMain({ org, autoOpenInvite, addToSession }) {
             flex: '1 0 auto', minHeight: 44, padding: '9px 16px', borderRadius: 10, border: 'none', cursor: 'pointer', fontSize: 13, fontWeight: 800, fontFamily: 'inherit',
             background: tab === t.key ? 'var(--org-solid)' : 'transparent', color: tab === t.key ? 'var(--org-on-solid)' : 'var(--text2)',
             boxShadow: tab === t.key ? `0 4px 14px -6px var(--org-a60)` : 'none', whiteSpace: 'nowrap',
-          }}>{t.label}</button>
+            display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 7,
+          }}>{t.label}{counts[t.key] > 0 && (
+            <span aria-label={`${counts[t.key]} to look at`} style={{ minWidth: 20, height: 20, padding: '0 6px', borderRadius: 99, fontSize: 11, fontWeight: 900, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: tab === t.key ? 'var(--org-on-solid)' : '#DC2626', color: tab === t.key ? 'var(--org-solid)' : '#fff' }}>{counts[t.key]}</span>
+          )}</button>
         ))}
       </div>
 
@@ -360,6 +415,12 @@ export default function VolunteersMain({ org, autoOpenInvite, addToSession }) {
         <motion.div key={tab} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.2 }}>
           {tab === 'dashboard' && (
             <>
+              <NewApplicationSpotlight items={applicationItems} unseen={unseenApps} primary={primary} mobile={isMobile}
+                onApprove={app => { seeApp(app); approvePublicApplication(app) }}
+                onOpen={openApplication}
+                onDecline={app => { seeApp(app); rejectPublicApplication(app.id) }} />
+              {/* The spotlight above is the sign-ups item, in full. */}
+              <VolunteersNeedsYou items={applicationItems.length ? toDo.filter(i => i.key !== 'signups') : toDo} onGo={go} mobile={isMobile} />
               {requestsCard}
               {/* KPI CARDS — colour-coded, each answers a different question at a glance */}
               <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'repeat(2, minmax(0, 1fr))' : 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12, marginBottom: 20 }}>
@@ -401,33 +462,32 @@ export default function VolunteersMain({ org, autoOpenInvite, addToSession }) {
                   </Card>
 
                   <Card>
-                    <SectionTitle icon="📅" title="Upcoming Sessions" right={<button onClick={() => setTab('coverage')} style={{ background: 'none', border: 'none', color: 'var(--org-ink)', fontSize: 12.5, fontWeight: 700, cursor: 'pointer', minHeight: 44, padding: '0 4px', fontFamily: 'inherit' }}>View calendar <Icon name="→" /></button>} />
+                    <SectionTitle icon="📅" title="Upcoming Sessions" right={<button onClick={() => setTab('coverage')} style={{ background: 'none', border: 'none', color: 'var(--org-ink)', fontSize: 12.5, fontWeight: 700, cursor: 'pointer', minHeight: 44, padding: '0 4px', fontFamily: 'inherit' }}>All coverage <Icon name="→" /></button>} />
                     {upcomingSessionsList.length === 0 ? (
                       <div style={{ fontSize: 12.5, color: 'var(--text-faint)' }}>No upcoming sessions scheduled.</div>
                     ) : (
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                         {upcomingSessionsList.map(s => {
-                          const assigned = sessionStaff.filter(ss => ss.session_id === s.id).length
-                          const required = s.volunteer_limit || 2
-                          const pct = Math.min(100, (assigned / Math.max(1, required)) * 100)
-                          const covered = assigned >= required
-                          const barColor = covered ? '#16A34A' : assigned === 0 ? '#DC2626' : '#D97706'
+                          const cover = sessionCover(s, sessionStaff)
+                          const look = coverLook(cover)
+                          const small = { minHeight: 44, padding: '0 12px', borderRadius: 10, fontSize: 12, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit' }
                           return (
                             <div key={s.id} style={{ padding: '12px 14px', borderRadius: 14, background: 'var(--surface2)', border: '1px solid var(--border-soft)' }}>
-                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 6 }}>
-                                <div>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, marginBottom: 6 }}>
+                                <div style={{ minWidth: 0 }}>
                                   <div style={{ fontSize: 13.5, fontWeight: 800, color: 'var(--text)' }}>{s.title}</div>
-                                  <div style={{ fontSize: 11.5, color: 'var(--text-faint)' }}>{new Date(s.session_date).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })} · {s.start_time}–{s.end_time}{s.location ? ` · ${s.location}` : ''}</div>
+                                  <div style={{ fontSize: 11.5, color: 'var(--text-faint)' }}>{when(s.session_date, today)}{s.start_time ? ` · ${String(s.start_time).slice(0, 5)}` : ''}{s.end_time ? `–${String(s.end_time).slice(0, 5)}` : ''}{s.location ? ` · ${s.location}` : ''}</div>
                                 </div>
-                                <Badge bg={`${withAlpha(barColor, '18')}`} color={barColor}>{assigned}/{required}</Badge>
+                                <Badge bg="var(--surface)" color={look.color}>{cover.target ? coverCount(cover) : look.label}</Badge>
                               </div>
-                              <div style={{ height: 5, borderRadius: 99, background: 'var(--surface3)', overflow: 'hidden', marginBottom: 8 }}>
-                                <motion.div initial={{ width: 0 }} animate={{ width: `${pct}%` }} transition={{ duration: 0.6 }} style={{ height: '100%', background: barColor, borderRadius: 99 }} />
-                              </div>
-                              <div style={{ display: 'flex', gap: 6 }}>
-                                <button onClick={() => setTab('coverage')} style={{ padding: '5px 10px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--surface)', fontSize: 11, fontWeight: 700, color: 'var(--text2)', cursor: 'pointer' }}>Open Register</button>
-                                <button onClick={() => openComposerForSession(s)} style={{ padding: '5px 10px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--surface)', fontSize: 11, fontWeight: 700, color: 'var(--text2)', cursor: 'pointer' }}>Message Volunteers</button>
-                                {!covered && <button onClick={() => openComposerForSession(s)} style={{ padding: '5px 10px', borderRadius: 8, border: 'none', background: barColor, fontSize: 11, fontWeight: 700, color: '#fff', cursor: 'pointer' }}>Find Cover</button>}
+                              {look.pct !== null && (
+                                <div style={{ height: 5, borderRadius: 99, background: 'var(--surface3)', overflow: 'hidden', marginBottom: 8 }}>
+                                  <motion.div initial={{ width: 0 }} animate={{ width: `${look.pct}%` }} transition={{ duration: 0.6 }} style={{ height: '100%', background: look.bar, borderRadius: 99 }} />
+                                </div>
+                              )}
+                              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                                <button onClick={() => setAddingToSession(s)} style={{ ...small, border: cover.state === 'short' ? 'none' : '1px solid var(--border)', background: cover.state === 'short' ? 'var(--org-solid)' : 'var(--surface)', color: cover.state === 'short' ? 'var(--org-on-solid)' : 'var(--text2)' }}>Add volunteers</button>
+                                <button onClick={() => openComposerForSession(s)} style={{ ...small, border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text2)' }}>{cover.state === 'short' ? 'Ask for cover' : 'Message volunteers'}</button>
                               </div>
                             </div>
                           )
@@ -446,18 +506,21 @@ export default function VolunteersMain({ org, autoOpenInvite, addToSession }) {
                     ) : (
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: needCoverToday > 0 ? 14 : 0 }}>
                         {todaySessionsWithCoverage.map(s => {
-                          const pct = Math.min(100, (s.assigned / Math.max(1, s.required)) * 100)
-                          const barColor = s.covered ? '#16A34A' : '#D97706'
+                          const look = coverLook(s.cover)
                           return (
-                            <div key={s.id} style={{ padding: 12, borderRadius: 14, background: `${withAlpha(barColor, '0c')}`, border: `1px solid ${withAlpha(barColor, '30')}` }}>
-                              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
-                                <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text)' }}>{s.title}</div>
-                                <span style={{ fontSize: 11, fontWeight: 800, color: barColor }}>{s.covered ? '🟢 Ready' : `🟡 Need ${s.required - s.assigned}`}</span>
+                            <div key={s.id} style={{ padding: 12, borderRadius: 14, background: 'var(--surface2)', border: '1px solid var(--border-soft, var(--border))' }}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, marginBottom: 4 }}>
+                                <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text)', minWidth: 0 }}>{s.title}</div>
+                                <span style={{ fontSize: 11.5, fontWeight: 800, color: look.color, whiteSpace: 'nowrap' }}>{look.label}</span>
                               </div>
-                              <div style={{ fontSize: 11, color: 'var(--text-faint)', marginBottom: 6 }}>{s.required} needed · {s.assigned} confirmed</div>
-                              <div style={{ height: 5, borderRadius: 99, background: 'var(--surface3)', overflow: 'hidden' }}>
-                                <motion.div initial={{ width: 0 }} animate={{ width: `${pct}%` }} transition={{ duration: 0.6 }} style={{ height: '100%', background: barColor, borderRadius: 99 }} />
+                              <div style={{ fontSize: 11.5, color: 'var(--text-faint)', marginBottom: look.pct !== null ? 6 : 0 }}>
+                                {s.start_time ? `${String(s.start_time).slice(0, 5)} · ` : ''}{s.cover.target ? `${s.cover.booked} of ${s.cover.target} volunteers booked` : s.cover.booked ? `${s.cover.booked} volunteer${s.cover.booked === 1 ? '' : 's'} booked, no target` : 'No volunteers booked, no target set'}
                               </div>
+                              {look.pct !== null && (
+                                <div style={{ height: 5, borderRadius: 99, background: 'var(--surface3)', overflow: 'hidden' }}>
+                                  <motion.div initial={{ width: 0 }} animate={{ width: `${look.pct}%` }} transition={{ duration: 0.6 }} style={{ height: '100%', background: look.bar, borderRadius: 99 }} />
+                                </div>
+                              )}
                             </div>
                           )
                         })}
@@ -495,17 +558,10 @@ export default function VolunteersMain({ org, autoOpenInvite, addToSession }) {
                   <VolunteersToInvite org={org} people={toInvite} invited={invited} onChanged={() => loadAll(true)} personalLocked={personalLocked} />
 
 
-                  <Card>
-                    <SectionTitle icon="📮" title="New Applications" right={(applicants.length + publicApplications.length) > 0 && <Badge bg="rgba(220,38,38,0.1)" color="#DC2626">New</Badge>} />
-                    {applicants.length === 0 && publicApplications.length === 0 ? (
-                      <div style={{ fontSize: 12.5, color: 'var(--text-faint)' }}>No pending applications.</div>
-                    ) : (
+                  {applicants.length > 0 && (
+                    <Card>
+                      <SectionTitle icon="📮" title="Applications in progress" />
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                        {publicApplications.length > 0 && (
-                          <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--danger-text)', background: 'rgba(220,38,38,0.06)', borderRadius: 8, padding: '6px 10px' }}>
-                            {publicApplications.length} new sign-up{publicApplications.length !== 1 ? 's' : ''} from your volunteer QR / link
-                          </div>
-                        )}
                         {applicants.slice(0, 3).map(a => (
                           <div key={a.id} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                             <Avatar name={a.full_name} photoUrl={a.photo_url} size={32} color={primary} />
@@ -513,15 +569,12 @@ export default function VolunteersMain({ org, autoOpenInvite, addToSession }) {
                               <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text)' }}>{a.full_name}</div>
                               <div style={{ fontSize: 11, color: 'var(--text3)' }}>{a.created_at && !isNaN(new Date(a.created_at)) ? `Applied ${new Date(a.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}` : 'Waiting to join'}</div>
                             </div>
-                            <button onClick={() => setTab('applications')} style={{ minHeight: 40, padding: '0 12px', borderRadius: 10, border: `1.5px solid ${primary}`, background: 'var(--surface)', fontSize: 12.5, fontWeight: 700, color: 'var(--org-ink)', cursor: 'pointer', whiteSpace: 'nowrap' }}>Review <Icon name="→" /></button>
+                            <button onClick={() => setTab('signups')} style={{ minHeight: 44, padding: '0 12px', borderRadius: 10, border: `1.5px solid ${primary}`, background: 'var(--surface)', fontSize: 12.5, fontWeight: 700, color: 'var(--org-ink)', cursor: 'pointer', whiteSpace: 'nowrap' }}>Review <Icon name="→" /></button>
                           </div>
                         ))}
-                        {applicants.length === 0 && publicApplications.length > 0 && (
-                          <button onClick={() => setTab('applications')} style={{ minHeight: 44, padding: '0 12px', borderRadius: 10, border: `1.5px solid ${primary}`, background: 'var(--surface)', fontSize: 12.5, fontWeight: 700, color: 'var(--org-ink)', cursor: 'pointer' }}>Review sign-ups <Icon name="→" /></button>
-                        )}
                       </div>
-                    )}
-                  </Card>
+                    </Card>
+                  )}
                 </div>
               </div>
 
@@ -553,21 +606,23 @@ export default function VolunteersMain({ org, autoOpenInvite, addToSession }) {
 
           {tab === 'directory' && (<>
             <VolunteersToInvite org={org} people={toInvite} invited={invited} onChanged={() => loadAll(true)} personalLocked={personalLocked} />
-            <VolunteerDirectory org={org} volunteers={volunteers} sessionStaff={sessionStaff} sessions={sessions}
+            <VolunteerDirectory key={directoryFilter} initialFilter={directoryFilter} org={org} volunteers={volunteers} sessionStaff={sessionStaff} sessions={sessions}
               training={training} recognition={recognition} onMessageVolunteer={openComposerFor} onDataChange={loadAll} personalLocked={personalLocked} />
           </>)}
-          {tab === 'applications' && personalLocked && (
+          {tab === 'signups' && personalLocked && (
             <AskAdminLock title="Volunteer applications are personal details" style={{ marginBottom: 16 }}>{lockMessage({ details: true })}</AskAdminLock>
           )}
-          {tab === 'applications' && (<>
+          {tab === 'signups' && (<>
             <VolunteersToInvite org={org} people={toInvite} invited={invited} onChanged={() => loadAll(true)} personalLocked={personalLocked} />
             <VolunteersApplications org={org} applicants={applicants} onDataChange={loadAll}
-              publicApplications={publicApplications} onApprovePublic={approvePublicApplication} onRejectPublic={rejectPublicApplication} />
+              reviewFor={reviewFor} focusId={focusApplicationId} unseen={unseenApps} onSeen={seeApp}
+              publicApplications={newestFirst(publicApplications)} onApprovePublic={approvePublicApplication} onRejectPublic={rejectPublicApplication} />
           </>)}
           {tab === 'coverage' && (<>
             {requestsCard}
-            <VolunteersCoverage org={org} sessions={sessions} sessionStaff={sessionStaff} volunteers={volunteers}
-              onRequestCover={openComposerForSession} onMessageAll={openComposerForSession} />
+            <VolunteersCoverage sessions={sessions} sessionStaff={sessionStaff} volunteers={volunteers}
+              onAddVolunteers={setAddingToSession} onRequestCover={openComposerForSession}
+              onSetTarget={onNavigate ? s => onNavigate('planner', { editSessionId: s.id }) : undefined} />
           </>)}
           {tab === 'training' && (
             <VolunteersTraining org={org} volunteers={volunteers} training={training} onDataChange={loadAll} />
@@ -590,7 +645,7 @@ export default function VolunteersMain({ org, autoOpenInvite, addToSession }) {
           orgId={org?.id}
           primary={primary}
           secondary={org?.secondary_color || primary}
-          alreadyAssignedIds={sessionStaff.filter(r => r.session_id === addingToSession.id && r.volunteer_id).map(r => r.volunteer_id)}
+          alreadyAssignedIds={[...sessionCover(addingToSession, sessionStaff).ids]}
           isMobile={isMobile}
           onClose={() => setAddingToSession(null)}
           onDone={() => { setAddingToSession(null); loadAll() }}
