@@ -90,8 +90,10 @@ export default function VolunteersToInvite({ org, people, invited = [], onChange
 
   return (
     <Card style={{ marginBottom: 20 }}>
-      <SectionTitle icon="🙋" title="Not on LaunchSession yet"
-        subtitle={`${available.length} not invited · ${invited.length} pending${withEmail.length > 1 ? '. Invite all skips pending invitations.' : ''}`}
+      <SectionTitle icon="🙋" title={people.length ? 'Not on LaunchSession yet' : 'Invites waiting for a reply'}
+        subtitle={people.length
+          ? `${available.length} not invited · ${invited.length} pending${withEmail.length > 1 ? '. Invite all skips pending invitations.' : ''}`
+          : `${invited.length} sent, not accepted yet`}
         right={withEmail.length > 1 && (
           <button type="button" onClick={inviteAll} disabled={!!busy}
             style={{ ...btn, border: 'none', background: 'var(--org-solid)', color: 'var(--org-on-solid)', opacity: busy ? 0.6 : 1 }}>{allLabel}</button>

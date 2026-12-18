@@ -107,5 +107,5 @@ test('tabCounts', () => {
     sessions: [s('a', today, { volunteer_limit: 1 }), s('b', addDays(today, 10), { volunteer_limit: 1 })],
     signUps: [{}], toInvite: [{}], invited: [],
     volunteers: [{ id: 'v' }], training: [{ volunteer_id: 'v', expiry_date: '2026-12-20' }, { volunteer_id: 'gone', expiry_date: '2026-12-20' }],
-  })).toEqual({ signups: 2, coverage: 1, training: 1 })
+  })).toEqual({ signups: 1, coverage: 1, training: 1 })
 })

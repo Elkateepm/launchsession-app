@@ -82,7 +82,7 @@ export function reviewApplication(app, {
 
   // Can they be invited at all? The invite goes by email.
   if (!email) {
-    points.push({ tone: 'stop', key: 'no-email', text: `No email address, so the invite can't be sent.${app?.phone ? ` Ring ${app.phone} to get one.` : ''}` })
+    points.push({ tone: 'stop', key: 'no-email', text: `No email address, so no invite can be sent. You can still add them to the directory${app?.phone ? ` and ring ${app.phone} for one` : ''}.` })
   } else if (app?.email_verified === false) {
     points.push({ tone: 'warn', key: 'unverified', text: 'They haven\'t confirmed their email yet. Check the address is right before inviting.' })
   }
@@ -135,7 +135,7 @@ export function reviewApplication(app, {
   if (stops.length) {
     verdict = 'hold'
     headline = stops[0].key === 'duplicate' ? 'Check before approving: they may already be on your team'
-      : stops[0].key === 'no-email' ? 'Get an email address before approving'
+      : stops[0].key === 'no-email' ? 'Add to the directory, then get an email to invite them'
       : `Check before approving: ${scheme} expired`
   } else if (vet === 'on_file' && !warns.some(w => w.key !== 'waiting')) {
     verdict = 'ready'

@@ -34,7 +34,7 @@ async function openDbsPhoto(path) {
   else window.location.href = data.signedUrl
 }
 
-export default function VolunteersApplications({ org, applicants, onDataChange, publicApplications = [], onApprovePublic, onRejectPublic, reviewFor, focusId, unseen, onSeen }) {
+export default function VolunteersApplications({ org, applicants, onDataChange, publicApplications = [], onApprovePublic, onAcceptPublic, onRejectPublic, reviewFor, focusId, unseen, onSeen }) {
   const vet = useVetting()
   // The application the Overview's "See full application" opened: scrolled
   // to and outlined. Opening this tab counts as having seen every sign-up.
@@ -117,7 +117,10 @@ export default function VolunteersApplications({ org, applicants, onDataChange, 
                     <div style={{ fontSize: 10, color: 'var(--text-faint)', marginTop: 6 }}>Applied {new Date(a.submitted_at || a.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</div>
                   </div>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 6, flexShrink: 0 }}>
-                    <button onClick={() => onApprovePublic?.(a)} style={{ minHeight: 44, fontSize: 12, fontWeight: 800, padding: '0 12px', borderRadius: 8, border: 'none', background: 'rgba(34,197,94,0.12)', color: 'var(--ok-text)', cursor: 'pointer', whiteSpace: 'nowrap' }}><Icon name="✓" /> Approve & Invite</button>
+                    {onAcceptPublic && (
+                      <button onClick={() => onAcceptPublic(a)} title="Puts them on your directory. Nothing is sent to them." style={{ minHeight: 44, fontSize: 12, fontWeight: 800, padding: '0 12px', borderRadius: 8, border: 'none', background: 'var(--org-solid)', color: 'var(--org-on-solid)', cursor: 'pointer', whiteSpace: 'nowrap' }}><Icon name="✓" /> Add to directory</button>
+                    )}
+                    <button onClick={() => onApprovePublic?.(a)} disabled={!a.email} style={{ minHeight: 44, fontSize: 12, fontWeight: 800, padding: '0 12px', borderRadius: 8, border: 'none', background: 'rgba(34,197,94,0.12)', color: a.email ? 'var(--ok-text)' : 'var(--text-faint)', cursor: a.email ? 'pointer' : 'not-allowed', whiteSpace: 'nowrap' }}>{onAcceptPublic ? '✉️ Add & invite' : <><Icon name="✓" /> Approve & Invite</>}</button>
                     <button onClick={() => onRejectPublic?.(a.id)} style={{ minHeight: 44, fontSize: 12, fontWeight: 800, padding: '0 12px', borderRadius: 8, border: 'none', background: 'rgba(239,68,68,0.1)', color: 'var(--danger-text)', cursor: 'pointer' }}>Decline</button>
                   </div>
                 </div>

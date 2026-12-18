@@ -12,6 +12,7 @@ const FILTERS = [
   { key: 'available', label: 'Available' },
   { key: 'unavailable', label: 'Unavailable' },
   { key: 'pending', label: 'Pending' },
+  { key: 'no_login', label: 'No login yet' },
   { key: 'dbs_expiring', label: 'DBS Expiring' },
 ]
 
@@ -34,27 +35,37 @@ function volunteerStats(v, sessionStaff, sessions) {
   return { sessionsCompleted: attended.length, hours: Math.round(hours), attendancePct, nextSession: upcoming }
 }
 
-export default function VolunteerDirectory({ org, volunteers, sessionStaff, sessions, training, recognition, onMessageVolunteer, onDataChange, personalLocked = false, initialFilter = 'all' }) {
+// People accepted onto the team without an invite are volunteer_applications
+// rows (status 'approved'). They sit in the directory with everyone else,
+// marked "No login yet", and can be invited from their card.
+const recordName = a => a.full_name || `${a.first_name || ''} ${a.last_name || ''}`.trim()
+export const asDirectoryEntry = a => ({ ...a, full_name: recordName(a), noLogin: true })
+
+export default function VolunteerDirectory({ org, volunteers, sessionStaff, sessions, training, recognition, onMessageVolunteer, onDataChange, personalLocked = false, initialFilter = 'all', noLogin = [], onInvite, onRemoveRecord }) {
   const vet = useVetting()
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState(initialFilter || 'all')
   const [selected, setSelected] = useState(null)
   const primary = org?.primary_color || PURPLE
 
+  const everyone = useMemo(() => [...volunteers, ...noLogin.map(asDirectoryEntry)]
+    .sort((a, b) => (a.full_name || '').localeCompare(b.full_name || '')), [volunteers, noLogin])
   const filtered = useMemo(() => {
-    return volunteers.filter(v => {
+    return everyone.filter(v => {
       if (search && !(`${v.full_name} ${v.email}`.toLowerCase().includes(search.toLowerCase()))) return false
       if (filter === 'available') return (v.availability && Object.values(v.availability).some(Boolean))
       if (filter === 'unavailable') return !(v.availability && Object.values(v.availability).some(Boolean))
       if (filter === 'pending') return v.status === 'pending'
+      if (filter === 'no_login') return !!v.noLogin
+      if (v.noLogin && (filter === 'available' || filter === 'unavailable')) return false
       if (filter === 'dbs_expiring') { const d = daysUntil(v.dbs_expiry); return d !== null && d <= 30 }
       return true
     })
-  }, [volunteers, search, filter])
+  }, [everyone, search, filter])
 
   return (
     <div>
-      <SectionTitle icon="📇" title="Volunteer Directory" subtitle={`${volunteers.length} volunteer${volunteers.length !== 1 ? 's' : ''} in your organisation`} />
+      <SectionTitle icon="📇" title="Volunteer Directory" subtitle={`${everyone.length} volunteer${everyone.length !== 1 ? 's' : ''} in your organisation${noLogin.length ? ` · ${noLogin.length} without a login yet` : ''}`} />
 
       <div style={{ display: 'flex', gap: 10, marginBottom: 14, flexWrap: 'wrap', alignItems: 'center' }}>
         <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search volunteers..."
@@ -77,6 +88,7 @@ export default function VolunteerDirectory({ org, volunteers, sessionStaff, sess
       ) : (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 14 }}>
           {filtered.map((v, i) => {
+            if (v.noLogin) return <NoLoginCard key={`rec-${v.id}`} v={v} i={i} primary={primary} vet={vet} onOpen={() => setSelected(v)} onInvite={onInvite} />
             const stats = volunteerStats(v, sessionStaff, sessions)
             const st = v.status === 'pending' ? statusStyle('pending') : statusStyle(stats.attendancePct === null ? 'available' : (stats.attendancePct >= 60 ? 'available' : 'unavailable'))
             const spotlighted = recognition.some(r => r.volunteer_id === v.id && r.type === 'spotlight')
@@ -120,7 +132,13 @@ export default function VolunteerDirectory({ org, volunteers, sessionStaff, sess
         </div>
       )}
 
-      {selected && (
+      {selected?.noLogin && (
+        <VolunteerProfileWindow org={org} kind="application" record={selected} personalLocked={personalLocked}
+          onClose={() => setSelected(null)}
+          onInvite={onInvite ? async a => { const ok = await onInvite(a); if (ok) setSelected(null); return false } : undefined}
+          onRemove={onRemoveRecord ? async a => { const ok = await onRemoveRecord(a); if (ok) setSelected(null); return ok } : undefined} />
+      )}
+      {selected && !selected.noLogin && (
         <VolunteerProfileWindow
           org={org}
           kind="profile"
@@ -144,5 +162,49 @@ function MiniStat({ label, value }) {
       <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--text)' }}>{value}</div>
       <div style={{ fontSize: 9.5, color: 'var(--text-faint)', fontWeight: 700, textTransform: 'uppercase' }}>{label}</div>
     </div>
+  )
+}
+
+// A volunteer on the team who hasn't been sent a login. Same size as the
+// other cards, so the directory reads as one list.
+function NoLoginCard({ v, i, primary, vet, onOpen, onInvite }) {
+  const [sending, setSending] = useState(false)
+  const btn = { flex: 1, minHeight: 44, borderRadius: 11, fontSize: 12.5, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit' }
+  return (
+    <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i, 12) * 0.03 }}
+      data-testid={`directory-nologin-${v.id}`}
+      onClick={onOpen} role="button" tabIndex={0} aria-label={`Open ${v.full_name || 'volunteer'}'s details`}
+      onKeyDown={e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onOpen() } }}
+      style={{ background: 'var(--surface)', border: '1.5px dashed var(--border)', borderRadius: 20, padding: 16, cursor: 'pointer', display: 'flex', flexDirection: 'column' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+        <Avatar name={v.full_name || v.email} color={primary} />
+        <div style={{ minWidth: 0, flex: 1 }}>
+          <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--text)' }}>{v.full_name || '—'}</div>
+          <div style={{ fontSize: 11.5, color: 'var(--text3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{[v.email || 'No email', v.phone].filter(Boolean).join(' · ')}</div>
+        </div>
+        <Badge bg="var(--surface2)" color="var(--text2)">No login yet</Badge>
+      </div>
+      <div style={{ fontSize: 12, color: 'var(--text3)', marginBottom: 10, lineHeight: 1.4 }}>
+        On your team. They can't see the volunteer portal or be added to sessions until they have a login.
+      </div>
+      {(v.skills || []).length > 0 && (
+        <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginBottom: 10 }}>
+          {v.skills.slice(0, 3).map(s => <Badge key={s} bg="var(--org-a10, var(--surface2))" color="var(--org-ink)">{s}</Badge>)}
+        </div>
+      )}
+      {!v.dbs_number && !v.dbs_certificate_path && (
+        <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--danger-text)', marginBottom: 10 }}>No {vet.scheme} info</div>
+      )}
+      <div style={{ display: 'flex', gap: 6, marginTop: 'auto' }}>
+        {v.email && onInvite ? (
+          <button type="button" disabled={sending}
+            onClick={async e => { e.stopPropagation(); setSending(true); try { await onInvite(v) } finally { setSending(false) } }}
+            style={{ ...btn, border: 'none', background: 'var(--org-solid)', color: 'var(--org-on-solid)', opacity: sending ? 0.6 : 1 }}>{sending ? 'Sending…' : 'Send invite'}</button>
+        ) : (
+          <span style={{ flex: 1, alignSelf: 'center', fontSize: 11.5, fontWeight: 700, color: 'var(--text-faint)' }}>{v.email ? '' : 'Add an email to invite'}</span>
+        )}
+        <button type="button" onClick={e => { e.stopPropagation(); onOpen() }} style={{ ...btn, border: '1.5px solid var(--border)', background: 'var(--surface)', color: 'var(--text2)' }}>Details</button>
+      </div>
+    </motion.div>
   )
 }

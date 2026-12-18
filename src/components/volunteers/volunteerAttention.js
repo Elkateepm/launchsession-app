@@ -193,13 +193,14 @@ export function volunteerToDo({
     })
   }
 
-  // 7. Approved but never sent an invite.
+  // 7. On the directory without a login. Often deliberate (added without an
+  //    invite), so it is a reminder, not a job.
   if (toInvite.length) {
     push({
-      key: 'to-invite', tone: 'soon', icon: '✉️',
-      title: `${plural(toInvite.length, 'approved volunteer')} not invited yet`,
-      detail: 'They have no LaunchSession account until you send the invite.',
-      action: 'Invite', go: { view: 'signups' },
+      key: 'to-invite', tone: 'info', icon: '✉️',
+      title: `${plural(toInvite.length, 'volunteer')} on your directory without a login`,
+      detail: 'They can\'t use the volunteer portal or be added to sessions until you invite them.',
+      action: 'See them', go: { view: 'directory', filter: 'no_login' },
     })
   }
 
@@ -258,7 +259,9 @@ export function volunteerToDo({
 export function tabCounts({ today, sessions = [], sessionStaff = [], signUps = [], toInvite = [], invited = [], training = [], volunteers = [] }) {
   const ids = new Set(volunteers.map(v => v.id))
   return {
-    signups: signUps.length + toInvite.length + invited.length,
+    // Applications waiting for a decision. People added without an invite
+    // are a choice already made, and live in the Directory.
+    signups: signUps.length,
     coverage: sessionsBetween(sessions, today, 7).filter(s => sessionCover(s, sessionStaff).state === 'short').length,
     training: training.filter(t => ids.has(t.volunteer_id)).filter(t => { const d = daysBetween(today, t.expiry_date); return d !== null && d <= 30 }).length,
   }

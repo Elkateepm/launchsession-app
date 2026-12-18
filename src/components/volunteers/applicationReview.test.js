@@ -44,7 +44,7 @@ describe('reviewApplication', () => {
   test('no email means no invite: says to ring them', () => {
     const r = reviewApplication(app({ email: '', phone: '07700 900123', dbs_number: '1' }), ctx())
     expect(r.verdict).toBe('hold')
-    expect(r.points[0].text).toMatch(/Ring 07700 900123/)
+    expect(r.points[0].text).toMatch(/ring 07700 900123/)
   })
 
   test('juniors and unconfirmed emails are follow-ups', () => {

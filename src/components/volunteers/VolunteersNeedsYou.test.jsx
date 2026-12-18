@@ -97,4 +97,21 @@ describe('NewApplicationSpotlight', () => {
     render(<NewApplicationSpotlight items={[mk('a', { email: '' })]} />)
     expect(screen.getByRole('button', { name: /Approve & invite/ })).toBeDisabled()
   })
+
+  test('add to directory sends nothing; inviting is the second choice', async () => {
+    const onAccept = jest.fn().mockResolvedValue(true); const onApprove = jest.fn()
+    const items = [mk('a', { dbs_number: '1' })]
+    render(<NewApplicationSpotlight items={items} onAccept={onAccept} onApprove={onApprove} />)
+    fireEvent.click(screen.getByRole('button', { name: /Add to directory/ }))
+    expect(onAccept).toHaveBeenCalledWith(items[0].app)
+    expect(onApprove).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: /Add & invite Rosa/ }))
+    expect(onApprove).toHaveBeenCalledWith(items[0].app)
+  })
+
+  test('no email: can still be added to the directory, not invited', () => {
+    render(<NewApplicationSpotlight items={[mk('a', { email: '' })]} onAccept={jest.fn()} />)
+    expect(screen.getByRole('button', { name: /Add to directory/ })).toBeEnabled()
+    expect(screen.getByRole('button', { name: /Add & invite/ })).toBeDisabled()
+  })
 })
