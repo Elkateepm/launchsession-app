@@ -1489,7 +1489,7 @@ export default function Dashboard({ session, org }) {
 
           {/* ── DELIVERY PACK ── */}
           {effectiveTab === 'registers'  && (hasModule('registers')  ? <Registers key={registersKey} org={org} session={session} onNavigate={handleSetTab} autoOpenAdd={autoOpenAddChild} canOpenRegister={tabLevel === 'edit'} /> : <LockedModule moduleKey="registers"  label="Registers"  icon="📋" onNavigate={handleSetTab} onTrial={onTrial} />)}
-          {effectiveTab === 'volunteers' && (hasModule('volunteers') ? <Volunteers org={org} session={session} autoOpenInvite={autoOpenInviteVolunteer} addToSession={volunteerSessionTarget} />                   : <LockedModule moduleKey="volunteers" label="Volunteers" icon="❤️" onNavigate={handleSetTab} onTrial={onTrial} />)}
+          {effectiveTab === 'volunteers' && (hasModule('volunteers') ? <Volunteers org={org} session={session} autoOpenInvite={autoOpenInviteVolunteer} addToSession={volunteerSessionTarget} onNavigate={handleSetTab} />                   : <LockedModule moduleKey="volunteers" label="Volunteers" icon="❤️" onNavigate={handleSetTab} onTrial={onTrial} />)}
           {effectiveTab === 'messaging'  && (hasModule('messaging')  ? <Messaging org={org} session={session} initialThreadId={initialThreadId} readOnly={tabLevel === 'view'} />                   : <LockedModule moduleKey="messaging"  label="Messaging"  icon="💬" onNavigate={handleSetTab} onTrial={onTrial} />)}
           {effectiveTab === 'broadcast_station' && (hasModule('messaging')
             ? <BroadcastStation key={`${org.id}:${session.user.id}`} org={org} canSend={canMessageFamilies && tabLevel === 'edit'} canSeeSessions={searchSeesSessions} onLog={hiddenItems.includes('messages_log') ? null : () => handleSetTab('messages_log')} />

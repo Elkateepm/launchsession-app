@@ -4,6 +4,7 @@ import { supabase } from '../../lib/supabase'
 import { Card, SectionTitle, Avatar, PURPLE } from './vh_shared'
 import { useVetting } from '../../lib/jurisdiction'
 import Icon from '../../lib/icons'
+import { dbsInfo } from './volunteerDbs'
 
 const STAGES = [
   { key: 'new', label: 'New', color: '#6366F1' },
@@ -16,12 +17,7 @@ const STAGES = [
 
 // What the team know about a sign-up's DBS (or PVG / AccessNI): 'none' when
 // the applicant said they don't have one, or gave no number and no photo.
-export function dbsInfo(a) {
-  if (a?.dbs_certificate_path || a?.dbs_number) return 'on_file'
-  if (a?.dbs_status === 'in_progress') return 'in_progress'
-  if (a?.dbs_status === 'yes') return 'said_yes'
-  return 'none'
-}
+export { dbsInfo }
 
 // The certificate photo, opened through a short-lived signed link: the
 // volunteer-dbs bucket is private to the organisation's team.

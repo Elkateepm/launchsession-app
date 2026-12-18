@@ -34,10 +34,10 @@ function volunteerStats(v, sessionStaff, sessions) {
   return { sessionsCompleted: attended.length, hours: Math.round(hours), attendancePct, nextSession: upcoming }
 }
 
-export default function VolunteerDirectory({ org, volunteers, sessionStaff, sessions, training, recognition, onMessageVolunteer, onDataChange, personalLocked = false }) {
+export default function VolunteerDirectory({ org, volunteers, sessionStaff, sessions, training, recognition, onMessageVolunteer, onDataChange, personalLocked = false, initialFilter = 'all' }) {
   const vet = useVetting()
   const [search, setSearch] = useState('')
-  const [filter, setFilter] = useState('all')
+  const [filter, setFilter] = useState(initialFilter || 'all')
   const [selected, setSelected] = useState(null)
   const primary = org?.primary_color || PURPLE
 
