@@ -16,8 +16,9 @@ import {
 // Website: the organisation's own website, run from here. Off until
 // LaunchSession switches it on (an add-on, on request). Owners and admins
 // without it see what it does and can ask for it; with it, owners, admins and
-// managers handle website enquiries, choose which sessions the site lists or
-// write its timetable themselves, and put a notice across the site.
+// managers handle website enquiries, see who joins the mailing list on the
+// website, choose which sessions the site lists or write its timetable
+// themselves, and put a notice across the site.
 
 const card = { background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 18 }
 const quietBtn = {
@@ -35,12 +36,13 @@ const eyebrow = { fontSize: 12, fontWeight: 850, letterSpacing: 0.6, textTransfo
 
 const VIEWS = [
   { key: 'enquiries', label: 'Enquiries', icon: 'mail' },
+  { key: 'mailing', label: 'Mailing list', icon: '📨' },
   { key: 'timetable', label: 'Timetable', icon: 'calendar' },
   { key: 'custom', label: 'Custom timetable', icon: '📝' },
   { key: 'notice', label: 'Site notice', icon: 'megaphone' },
 ]
 
-export default function WebsiteHub({ org, userRole, userId, onStateChange }) {
+export default function WebsiteHub({ org, userRole, userId, onStateChange, onNavigate, newsletterAccess = true }) {
   const mobile = useIsMobile()
   const [state, setState] = useState(null)
   const [error, setError] = useState('')
@@ -86,7 +88,7 @@ export default function WebsiteHub({ org, userRole, userId, onStateChange }) {
         mobile={mobile}
         title="Website"
         subtitle={state?.enabled
-          ? 'Run your website from here: answer enquiries, choose what its timetable shows, and put a notice across it.'
+          ? 'Run your website from here: answer enquiries, grow your mailing list, choose what its timetable shows, and put a notice across it.'
           : 'Connect your website to LaunchSession and run it from here.'}
         label="Website"
         detail={!state ? 'Loading…' : state.enabled ? 'Connected' : state.request?.status === 'pending' ? 'Requested' : 'Add-on'}
@@ -126,6 +128,7 @@ export default function WebsiteHub({ org, userRole, userId, onStateChange }) {
           })}
         </div>
         {view === 'enquiries' && <Enquiries org={org} mobile={mobile} userId={userId} flash={flash} />}
+        {view === 'mailing' && <MailingList org={org} mobile={mobile} onNavigate={onNavigate} newsletterAccess={newsletterAccess} />}
         {view === 'timetable' && <Timetable org={org} mobile={mobile} isAdmin={isAdmin} state={state} siteUrl={siteUrl} flash={flash} onChanged={loadState} onOpenCustom={() => setView('custom')} />}
         {view === 'custom' && <CustomTimetable org={org} mobile={mobile} isAdmin={isAdmin} state={state} siteUrl={siteUrl} flash={flash} onChanged={loadState} />}
         {view === 'notice' && <Notices org={org} mobile={mobile} flash={flash} />}
@@ -278,6 +281,133 @@ function Enquiries({ org, mobile, userId, flash }) {
           ))}
         </div>
       )}
+    </section>
+  )
+}
+
+// ── Mailing list: who joins on the website ─────────────────────────────────
+// A website run from here can have its own sign-up form. Its server sends
+// each sign-up to LaunchSession with the website's key, and they join the
+// same mailing list Newsletter sends to (newsletter_subscribers, marked
+// website_form), once they tap the link we email them. This shows that list's
+// size, who joined on the website lately, and the way into Newsletter.
+
+const SUBSCRIBER_STATES = {
+  on: { label: 'On the list', bg: 'var(--ok-bg)', fg: 'var(--ok-text)' },
+  waiting: { label: 'Waiting to confirm', bg: 'var(--warn-bg)', fg: 'var(--warn-text)' },
+  left: { label: 'Unsubscribed', bg: 'var(--surface-hover)', fg: 'var(--text3)' },
+}
+
+function MailingList({ org, mobile, onNavigate, newsletterAccess }) {
+  const [data, setData] = useState(null)
+  const [err, setErr] = useState('')
+
+  const load = useCallback(async () => {
+    const mine = () => supabase.from('newsletter_subscribers')
+    const [audience, waiting, fromSite, recent, gone] = await Promise.all([
+      // Who a newsletter to sign-ups would reach: confirmed, and not unsubscribed.
+      supabase.rpc('resolve_newsletter_audience', {
+        p_org_id: org.id, p_roles: ['subscriber'], p_group_names: [], p_project_ids: [], p_manual_emails: [], p_excluded_emails: [],
+      }),
+      mine().select('id', { count: 'exact', head: true }).eq('org_id', org.id).is('confirmed_at', null),
+      mine().select('id', { count: 'exact', head: true }).eq('org_id', org.id).eq('source', 'website_form'),
+      mine().select('id, first_name, email, confirmed_at, created_at').eq('org_id', org.id).eq('source', 'website_form')
+        .order('created_at', { ascending: false }).limit(8),
+      supabase.from('newsletter_unsubscribes').select('email').eq('org_id', org.id),
+    ])
+    if (audience.error || recent.error) {
+      setErr('Your mailing list couldn\'t load. Refresh to try again.')
+      setData({ onList: null, waiting: null, fromSite: null, recent: [] })
+      return
+    }
+    const left = new Set((gone.data || []).map(u => String(u.email || '').toLowerCase()))
+    setErr('')
+    setData({
+      onList: (audience.data || []).length,
+      waiting: waiting.count ?? 0,
+      fromSite: fromSite.count ?? 0,
+      recent: (recent.data || []).map(r => ({
+        ...r,
+        state: !r.confirmed_at ? 'waiting' : left.has(String(r.email || '').toLowerCase()) ? 'left' : 'on',
+      })),
+    })
+  }, [org.id])
+  useEffect(() => { if (newsletterAccess) load() }, [load, newsletterAccess])
+
+  if (!newsletterAccess) {
+    return (
+      <section aria-label="Mailing list" style={{ ...card, padding: mobile ? 20 : 28 }}>
+        <div style={{ fontSize: 17, fontWeight: 850, color: 'var(--text)', marginBottom: 4 }}>Your mailing list lives in Newsletter</div>
+        <p style={{ margin: 0, fontSize: 14, color: 'var(--text2)', lineHeight: 1.55 }}>
+          People who join on your website still go onto it. Newsletter isn't open to you, so ask an owner or admin if you need to see who's on it.
+        </p>
+      </section>
+    )
+  }
+
+  const stat = (label, value, hint) => (
+    <div style={{ borderRadius: 14, padding: '12px 14px', background: 'var(--org-a05, var(--surface-hover))', border: '1px solid var(--border)', minWidth: 0 }}>
+      <div style={{ fontSize: 12.5, fontWeight: 800, color: 'var(--text3)' }}>{label}</div>
+      <div style={{ fontSize: 26, fontWeight: 900, color: 'var(--org-ink, var(--text))', marginTop: 2 }}>{value == null ? '…' : value}</div>
+      {hint && <div style={{ fontSize: 12, color: 'var(--text3)', lineHeight: 1.4, marginTop: 2 }}>{hint}</div>}
+    </div>
+  )
+
+  return (
+    <section aria-label="Mailing list">
+      <div style={{ ...card, padding: mobile ? 18 : 24, marginBottom: 14 }}>
+        <div style={eyebrow}>Your website's sign-up form</div>
+        <h2 style={{ margin: '6px 0', fontSize: mobile ? 19 : 21, fontWeight: 850, color: 'var(--text)' }}>Sign-ups go straight onto your mailing list</h2>
+        <p style={{ margin: 0, fontSize: 14, color: 'var(--text2)', lineHeight: 1.55 }}>
+          When someone joins on your website, they go onto the same mailing list your newsletters are sent to. We email them a link first, and they're on the list once they tap it, so nobody can sign someone else up.
+        </p>
+        <div style={{ display: 'grid', gridTemplateColumns: mobile ? 'repeat(2, minmax(0, 1fr))' : 'repeat(3, minmax(0, 1fr))', gap: 10, marginTop: 16 }}>
+          {stat('On your mailing list', data?.onList, 'Confirmed, however they joined')}
+          {stat('Joined on your website', data?.fromSite)}
+          {stat('Waiting to confirm', data?.waiting, 'Removed after 30 days if they never tap the link')}
+        </div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 16 }}>
+          <button type="button" style={solidBtn} onClick={() => onNavigate?.('newsletter')}>Write a newsletter</button>
+          <button type="button" style={quietBtn} onClick={() => onNavigate?.('newsletter', { view: 'list' })}>See your mailing list</button>
+        </div>
+      </div>
+
+      {err && <div role="alert" style={{ fontSize: 14, fontWeight: 700, color: 'var(--danger-text)', marginBottom: 10 }}>{err}</div>}
+      <div style={{ ...card, overflow: 'hidden' }}>
+        <div style={{ padding: mobile ? '14px 16px' : '14px 20px', borderBottom: '1px solid var(--border)', fontSize: 15, fontWeight: 850, color: 'var(--text)' }}>
+          Latest from your website
+        </div>
+        {!data && <div style={{ height: 96, opacity: 0.5 }} aria-hidden="true" />}
+        {data && data.recent.length === 0 && (
+          <div style={{ padding: mobile ? 20 : 26, textAlign: 'center' }}>
+            <div style={{ fontSize: 16, fontWeight: 850, color: 'var(--text)', marginBottom: 4 }}>Nobody yet</div>
+            <p style={{ margin: 0, fontSize: 14, color: 'var(--text3)' }}>People who join on your website show up here as they come in.</p>
+          </div>
+        )}
+        {data && data.recent.length > 0 && (
+          <ul aria-label="Latest sign-ups from your website" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+            {data.recent.map((r, i) => {
+              const st = SUBSCRIBER_STATES[r.state]
+              return (
+                <li key={r.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: mobile ? '12px 16px' : '12px 20px', borderTop: i ? '1px solid var(--border)' : 'none', flexWrap: mobile ? 'wrap' : 'nowrap' }}>
+                  <span aria-hidden="true" style={{ width: 36, height: 36, flexShrink: 0, borderRadius: '50%', display: 'grid', placeItems: 'center', background: 'var(--org-a10, var(--surface-hover))', color: 'var(--org-ink, var(--text))', fontWeight: 900 }}>
+                    {(r.first_name || r.email || '?').trim().charAt(0).toUpperCase()}
+                  </span>
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div style={{ fontSize: 14.5, fontWeight: 800, color: 'var(--text)' }}>{r.first_name || 'No name given'}</div>
+                    <div style={{ fontSize: 13, color: 'var(--text3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.email}</div>
+                  </div>
+                  <span style={{ fontSize: 12, fontWeight: 800, padding: '4px 10px', borderRadius: 999, background: st.bg, color: st.fg, whiteSpace: 'nowrap' }}>{st.label}</span>
+                  <span style={{ fontSize: 12.5, color: 'var(--text3)', whiteSpace: 'nowrap' }}>{ukDate(r.created_at, { day: 'numeric', month: 'short' })}</span>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+      </div>
+      <p style={{ fontSize: 13, color: 'var(--text3)', margin: '12px 2px 0', lineHeight: 1.5 }}>
+        Website without a sign-up form yet? The pop-up in Your mailing list adds one with a single line of code.
+      </p>
     </section>
   )
 }

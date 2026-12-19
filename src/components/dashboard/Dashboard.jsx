@@ -348,6 +348,9 @@ export default function Dashboard({ session, org }) {
   const [reflectSessionId, setReflectSessionId] = useState(null)
   const [feedbackSession, setFeedbackSession] = useState(null)
   const [formsSection, setFormsSection] = useState(null)
+  // Newsletter opened on one of its views from elsewhere (the Website tab's
+  // "See your mailing list").
+  const [newsletterView, setNewsletterView] = useState(null)
   const [openAssessmentId, setOpenAssessmentId] = useState(null)
   const [openCaseId, setOpenCaseId] = useState(null)
   const [openConcernId, setOpenConcernId] = useState(null)
@@ -493,6 +496,7 @@ export default function Dashboard({ session, org }) {
     if (t === 'registers') setRegistersKey(k => k + 1)
     setReflectSessionId(t === 'planner' && payload?.reflectSessionId ? payload.reflectSessionId : null)
     setFormsSection(t === 'forms' && payload?.section ? { section: payload.section, token: Date.now() } : null)
+    setNewsletterView(t === 'newsletter' && payload?.view ? { name: payload.view, token: Date.now() } : null)
     setFeedbackSession(t === 'forms' && payload?.feedbackSessionId ? { id: payload.feedbackSessionId, audience: payload.feedbackAudience || null, token: Date.now() } : null)
     setOpenAssessmentId(t === 'risk_assessments' && payload?.openAssessmentId ? payload.openAssessmentId : null)
     // t has already been aliased to 'safeguarding' by this point, so the
@@ -1541,7 +1545,7 @@ export default function Dashboard({ session, org }) {
   {effectiveTab === 'office' && (
     <OfficeOverview org={org} tabs={visibleOfficeTabs} onSelect={handleSetTab} newResponses={unreadSubs.length} unread={unreadSubs} userRole={userProfile?.role} />
   )}
-  {effectiveTab === 'newsletter' && (hasModule('messaging')  ? <NewsletterStudio org={org} session={session} />            : <LockedModule moduleKey="messaging"  label="Newsletter" icon="📨" onNavigate={handleSetTab} onTrial={onTrial} />)}
+  {effectiveTab === 'newsletter' && (hasModule('messaging')  ? <NewsletterStudio org={org} session={session} openView={newsletterView} />            : <LockedModule moduleKey="messaging"  label="Newsletter" icon="📨" onNavigate={handleSetTab} onTrial={onTrial} />)}
   {effectiveTab === 'forms'           && (hasModule('forms')           ? <Forms key={org.id} org={org} session={session} isAdmin={isAdmin} askAbout={feedbackSession} initialSection={formsSection} onNavigate={handleSetTab} />                                  : <LockedModule moduleKey="forms"           label="Forms"           icon="📝" onNavigate={handleSetTab} onTrial={onTrial} />)}
 
   {/* HR is part of the Office add-on. Team and Volunteers keep their own
@@ -1563,7 +1567,8 @@ export default function Dashboard({ session, org }) {
 
           {/* The Website page stands on its own: inside the Office block above
               it never rendered, because that block draws only Office tabs. */}
-          {effectiveTab === 'website' && <WebsiteHub org={org} userRole={userProfile?.role} userId={session?.user?.id} onStateChange={setWebsiteState} />}
+          {effectiveTab === 'website' && <WebsiteHub org={org} userRole={userProfile?.role} userId={session?.user?.id} onStateChange={setWebsiteState}
+            onNavigate={handleSetTab} newsletterAccess={hasModule('messaging') && moduleLevel('messaging') !== 'none'} />}
 
           {/* ── CATCH-ALL ── */}
           {!['home','help','planner','calendar','events_trips','children','medical_alerts','team','templates','settings','branding','registers','volunteers','messaging','broadcast_station','messages_log','newsletter','safeguarding','forms','risk_assessments','reports','impact_outcomes','fundraising','hr','payments','resource_booking','mentoring','parent_portal','projects','projects_list','today','office','policies','website','__no_access'].includes(effectiveTab)
