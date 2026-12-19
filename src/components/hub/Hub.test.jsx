@@ -1,5 +1,5 @@
 import React from 'react'
-import { render, screen, fireEvent, within, act } from '@testing-library/react'
+import { render, screen, fireEvent, within, act, waitFor } from '@testing-library/react'
 import Hub, { SessionQuickActions } from './Hub'
 import { supabase } from '../../lib/supabase'
 import { useModuleAccess } from '../../context/ModuleAccessContext'
@@ -130,7 +130,7 @@ test('Home shows the five-day forecast only through the Weather shortcut', async
   }
 })
 
-test('once sessions have run this month, impact and learning appear', async () => {
+test('Home leaves out the learning and impact panels even once sessions have run', async () => {
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date())
   const earlier = `${today.slice(0, 7)}-01` < today ? `${today.slice(0, 7)}-01` : today
   const delivered = { id: 'd1', org_id: org.id, title: 'Football', session_date: earlier, start_time: '10:00:00', end_time: '11:00:00', closed_at: `${earlier}T11:00:00Z`, status: 'completed' }
@@ -140,8 +140,11 @@ test('once sessions have run this month, impact and learning appear', async () =
     return query
   })
   render(<Hub org={org} userProfile={{ role: 'admin' }} onNavigate={jest.fn()} />)
-  expect(await screen.findByText('Impact snapshot · this month')).toBeInTheDocument()
-  expect(screen.getByText('What are we learning?')).toBeInTheDocument()
+  await screen.findByRole('region', { name: 'Daily command centre' })
+  // Wait for the delivered session to load, so the check below is not just a first render.
+  await waitFor(() => expect(supabase.from).toHaveBeenCalledWith('sessions'))
+  expect(screen.queryByText('Impact snapshot · this month')).not.toBeInTheDocument()
+  expect(screen.queryByText('What are we learning?')).not.toBeInTheDocument()
 })
 
 test('restricted staff do not see report widgets or creation shortcuts', async () => {

@@ -30,9 +30,9 @@ import { darken } from '../../lib/brandColors'
 import { useNow } from '../../hooks/useNow'
 import { useTrialClock } from '../../hooks/useTrialClock'
 import { useModuleAccess } from '../../context/ModuleAccessContext'
-import { todayOverview, monthReflectionCount } from './homeOverview'
+import { todayOverview } from './homeOverview'
 import GettingStarted from './GettingStarted'
-import { DaySpine, GlanceStats, QuickJump, LearningBrief, hubHomeKeyframes, CountUp } from './HubHomeSections'
+import { DaySpine, QuickJump, hubHomeKeyframes, CountUp } from './HubHomeSections'
 import { RiskRow, useSessionRisk, SessionRiskChip } from '../riskassessments/SessionRiskRow'
 import { WeekStrip, NextUpCard, BirthdaysCard, ComingUpCard, ArrivalsCard, PostSessionReviewCard } from './HomeWidgets'
 import { postSessionReviewItems, countBySession, liveReviewSessions } from './postSessionReview'
@@ -63,7 +63,6 @@ import InviteSheet from '../registers/InviteSheet'
 import { SignupQrButton } from '../shared/QRShareSheet'
 import InviteSignups from '../registers/InviteSignups'
 import { weekStrip, birthdaysSoon, comingUp, weeklyArrivals, nextSession } from './homeWidgetData'
-import { monthAttendance as calcMonthAttendance, reachedThisMonth as calcReachedThisMonth } from './glanceStats'
 import { useTerms } from '../../context/OrgContext'
 import SignedImg from '../shared/SignedImg'
 import OverlayPortal from '../shared/OverlayPortal'
@@ -2983,24 +2982,6 @@ export default function Hub({ org, session, setTab, onNavigate, onDeepLink, user
       return new Date(review.reviewed_at).getTime() < cutoff
     }).length
   }, [children, medicalReviewByChild]);
-  // Attendance for the month, as present out of the places somebody actually
-  // marked. This read signedIn / children.length -- today's sign-ins over the
-  // whole register -- under a heading saying "this month", which showed 22%
-  // against a real figure of 83%: an organisation with 54 on the roll and 12 in
-  // today could not score above 22% however well the session went.
-  //
-  // Present over present-plus-absent is the definition Reports uses. An
-  // unmarked place is not an absence, so it is excluded rather than counted
-  // against the rate.
-  const monthAttendance = useMemo(
-    () => calcMonthAttendance(sessions, attendance, today), [sessions, attendance, today]);
-  const attendanceRate = monthAttendance.rate;
-
-  // Distinct people who turned up at least once this month. The panel says
-  // "this month", so the headcount should mean something monthly -- the size of
-  // the register does not change because a month passed.
-  const reachedThisMonth = useMemo(
-    () => calcReachedThisMonth(sessions, attendance, today), [sessions, attendance, today]);
   const strictlyTodaySessions = useMemo(() => todaySessions.filter(s => s.session_date === today), [todaySessions, today]);
   // The session on now: the header's Live now chip opens its register.
   const liveNowSession = useMemo(() => {
@@ -3021,16 +3002,6 @@ export default function Hub({ org, session, setTab, onNavigate, onDeepLink, user
   const showTrialDays = trialDaysLeft !== null && trialDaysLeft > 0;
 
   // ── Home hero helpers ──────────────────────────────────────────────────
-  // Attendance grades itself rather than taking a brand tint, matching the
-  // rule Reports already applies. A missing figure stays neutral: "no
-  // registers yet" must not render as a crisis.
-  const attendanceTone = React.useMemo(() => {
-    // No marked places means no rate, which is different from a rate of zero.
-    if (attendanceRate == null) return { bg: 'var(--surface-hover)', fg: 'var(--text3)' }
-    if (attendanceRate >= 75) return { bg: 'var(--ok-bg)', fg: 'var(--ok-text)' }
-    if (attendanceRate >= 50) return { bg: 'var(--warn-bg)', fg: 'var(--warn-text)' }
-    return { bg: 'var(--danger-bg)', fg: 'var(--danger-text)' }
-  }, [attendanceRate])
   // Mobile-first: full-width, 44px-tall touch targets that lay out in a grid.
   // These used to be an inline-flex row with flexShrink:0, which pushed the
   // primary "Open live register" CTA off the right edge of a 390px screen.
@@ -3062,13 +3033,6 @@ export default function Hub({ org, session, setTab, onNavigate, onDeepLink, user
     if (concerns.length > 0) bits.push(`${concerns.length} open concern${concerns.length > 1 ? 's' : ''}`)
     return bits.join(' · ') + '.'
   }, [strictlyTodaySessions, upcomingSessions, today, todayAttendance, concerns, terms.session, terms.sessions, terms.person, terms.people])
-
-  // Sessions actually delivered this calendar month — "sessions run" is a more
-  // honest headline than "sessions planned", which counted future ones too.
-  const sessionsRunThisMonth = useMemo(() => {
-    const monthStart = `${today.slice(0, 7)}-01`
-    return sessions.filter(s => !s.cancelled_at && s.session_date >= monthStart && s.session_date <= today && (s.closed_at || s.session_date < today)).length
-  }, [sessions, today]);
 
   // Shortcuts the hero is not already showing. The hero carries the
   // register button when something is on today, "Plan a session" when
@@ -4243,23 +4207,7 @@ export default function Hub({ org, session, setTab, onNavigate, onDeepLink, user
 
 
         </div></Reveal>}
-        {/* Learning and impact wait until there is something to learn from:
-            on day one they were two panels of zeros explaining themselves. */}
-        {hasModule('reports') && sessionsRunThisMonth > 0 && <Reveal enabled={isMobile} delay={180}><div {...rise(4)} style={{ ...rise(4).style, minWidth: 0 }}><LearningBrief reflections={reflections} sessions={sessions} today={today} primary={primary} terms={terms} onOpen={() => go('reports')} /></div></Reveal>}
-        {hasModule('reports') && (sessionsRunThisMonth > 0 || reachedThisMonth > 0) && <Reveal enabled={isMobile} delay={240}><div {...rise(5)} style={{ ...rise(5).style, gridColumn: '1 / -1', minWidth: 0 }}>
-          <Panel title="Impact snapshot · this month" right={<button onClick={() => go('reports')} style={sectionLinkBtn('var(--org-ink)')}>Explore reports →</button>}>
-            <GlanceStats isMobile={isMobile} stats={[
-              { key: 'children', value: reachedThisMonth, label: `${terms.People} reached`, bg: 'var(--org-a10)', colour: 'var(--org-ink)', onClick: () => go('reports') },
-              { key: 'sessions', value: sessionsRunThisMonth, label: `${terms.Sessions} delivered`, bg: 'var(--org-secondary-soft)', colour: 'var(--org-secondary-ink)', onClick: () => go('reports') },
-              { key: 'attendance', value: attendanceRate ?? '—', suffix: attendanceRate == null ? '' : '%', label: 'Marked attendance', bg: attendanceTone.bg, colour: attendanceTone.fg, onClick: () => go('reports') },
-              { key: 'reflections', value: monthReflectionCount(sessions, reflections, today), label: 'Delivery reflections', bg: 'var(--org-a05)', colour: 'var(--org-ink)', onClick: () => go('reports') },
-            ]} />
-            <p style={{ margin: '14px 0 0', fontSize: 13, lineHeight: 1.6, color: 'var(--text2)' }}>
-              {monthAttendance.marked ? `${monthAttendance.present} of ${monthAttendance.marked} marked places attended this month. Unmarked places are excluded.` : 'Attendance insights appear once registers are marked. Unmarked places are not counted as absences.'}
-            </p>
-          </Panel>
-        </div></Reveal>}
-        {hasModule('messaging') && ['admin', 'owner', 'manager', 'staff'].includes(userProfile?.role) && <Reveal enabled={isMobile} delay={300}><div {...rise(6)} style={{ ...rise(6).style, gridColumn: '1 / -1' }}><AnnouncementsPanel orgId={orgId} primary={primary} userId={session?.user?.id} /></div></Reveal>}
+        {hasModule('messaging') && ['admin', 'owner', 'manager', 'staff'].includes(userProfile?.role) && <Reveal enabled={isMobile} delay={180}><div {...rise(4)} style={{ ...rise(4).style, gridColumn: '1 / -1' }}><AnnouncementsPanel orgId={orgId} primary={primary} userId={session?.user?.id} /></div></Reveal>}
           </div>
         </div>
         </Reveal>
