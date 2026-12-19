@@ -7,7 +7,7 @@ import { birthdayAlreadyError, claimBirthdayChannel, parseBirthdayRecipient, res
 import { handleWhatsapp } from '../src/lib/whatsappCloud.js'
 import { DEFAULT_SUPPORT_INBOX, cleanSupportMessage, supportEmail } from '../src/lib/supportMessage.js'
 import { sendPublicEnquiry } from '../src/server/publicEnquiry.js'
-import { joinMailingList, mailingListPopupConfig, mailingListPopupPreflight } from '../src/server/mailingListJoin.js'
+import { joinMailingList, joinMailingListFromWebsite, mailingListPopupConfig, mailingListPopupPreflight } from '../src/server/mailingListJoin.js'
 import { sendDetailsChecks } from '../src/server/detailsCheckSend.js'
 import { BULK_MAX } from '../src/lib/detailsCheck.js'
 import { donationReceiptEmail, thankYouEmail, declarationRequestEmail } from '../src/lib/fundraisingEmail.js'
@@ -199,6 +199,15 @@ export default async function handler(req, res) {
       const { REACT_APP_SUPABASE_URL: url, REACT_APP_SUPABASE_SERVICE_KEY: key } = process.env
       if (!url || !key) return res.status(503).json({ error: 'Sign-up is unavailable just now.' })
       return await joinMailingList(req, res, createClient(url, key), process.env.PUBLIC_APP_URL || 'https://app.launchsession.co.uk', req.body.type === 'mailing_list_popup_join')
+    }
+
+    // A website run from the Website tab, server to server: its own sign-up
+    // form joins people to the organisation's mailing list with the key the
+    // Website tab issued. See joinMailingListFromWebsite.
+    if (req.body?.type === 'website_mailing_list_join') {
+      const { REACT_APP_SUPABASE_URL: url, REACT_APP_SUPABASE_SERVICE_KEY: key } = process.env
+      if (!url || !key) return res.status(503).json({ error: 'Sign-up is unavailable just now.' })
+      return await joinMailingListFromWebsite(req, res, createClient(url, key), process.env.PUBLIC_APP_URL || 'https://app.launchsession.co.uk')
     }
 
     // ── Signup invite — called by create_trial_signup via pg_net once the

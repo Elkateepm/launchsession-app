@@ -87,3 +87,9 @@ test('skipping straight to Send still counts the audience', async () => {
   expect(await screen.findByText('3 people will get it')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Send to 3 people' })).toBeEnabled()
 })
+
+test('another page can open the mailing list directly', async () => {
+  render(<NewsletterStudio org={org} session={{ user: { id: 'u1' } }} openView={{ name: 'list', token: 1 }} />)
+  expect(await screen.findByText('Your mailing list')).toBeInTheDocument()
+})
+

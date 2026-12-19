@@ -1,4 +1,5 @@
-import { joinMailingList, mailingListPopupConfig, mailingListPopupPreflight, originMatchesWebsite, popupOriginAllowed } from './mailingListJoin'
+import { createHash } from 'crypto'
+import { joinMailingList, joinMailingListFromWebsite, mailingListPopupConfig, mailingListPopupPreflight, originMatchesWebsite, popupOriginAllowed } from './mailingListJoin'
 
 const TOKEN = '3f2b6c1e-8a4d-4f5e-9b7a-1c2d3e4f5a6b'
 const confirmRow = { kind: 'confirm', subscriber_id: 's1', email: 'sam@example.org', first_name: 'Sam', confirm_token: TOKEN, org_id: 'o1', org_name: 'Riverside Youth', org_slug: 'riverside' }
@@ -231,3 +232,93 @@ test('preflights and origin rules: https anywhere, http only on localhost, www i
   expect(originMatchesWebsite('https://evil-riverside.example', 'https://www.riverside.example')).toBe(false)
   expect(originMatchesWebsite('https://anything.example', null)).toBe(true)
 })
+
+// ── The organisation's own website, server to server with its key ──────────
+
+const SITE_KEY = 'lsw_0123456789abcdef0123456789abcdef'
+const VISITOR = 'a'.repeat(64)
+
+function websiteSetup({ key = SITE_KEY, enabled = true, storedKey = SITE_KEY, body = {}, headers = {}, lookupError = null } = {}) {
+  const req = {
+    headers: { 'content-type': 'application/json', 'x-launchsession-website-key': key, 'x-vercel-forwarded-for': '203.0.113.7', ...headers },
+    body: { type: 'website_mailing_list_join', slug: 'riverside', email: ' Sam@Example.org ', first_name: ' Sam ', consent: true, visitor: VISITOR, ...body },
+  }
+  const res = { status: jest.fn().mockReturnThis(), json: jest.fn(), setHeader: jest.fn() }
+  const rpc = jest.fn((fn) => (fn === 'check_rate_limit'
+    ? Promise.resolve({ data: true })
+    : Promise.resolve({ data: [confirmRow], error: null })))
+  const updates = []
+  const brand = { name: 'Riverside Youth', primary_color: '#EC5428', logo_url: null, email_logo_url: null, branding_enabled: false, email_sender_name: '', email_footer_text: '', contact_email: '' }
+  const from = jest.fn((table) => ({
+    select: (cols) => ({
+      eq: () => ({
+        maybeSingle: () => {
+          if (lookupError) return Promise.resolve({ data: null, error: lookupError })
+          if (table === 'website_connections') return Promise.resolve({ data: storedKey ? { key_hash: createHash('sha256').update(storedKey).digest('hex') } : null, error: null })
+          if (table === 'organisations' && /website_enabled/.test(cols)) return Promise.resolve({ data: { id: 'o1', website_enabled: enabled }, error: null })
+          return Promise.resolve({ data: brand, error: null })
+        },
+      }),
+    }),
+    update: (row) => { updates.push([table, row]); return { eq: () => Promise.resolve({ error: null }) } },
+  }))
+  const invoke = jest.fn().mockResolvedValue({ data: { results: [{ ok: true }] } })
+  const run = () => joinMailingListFromWebsite(req, res, { rpc, from, functions: { invoke } }, 'https://app.launchsession.co.uk')
+  return { req, res, rpc, from, invoke, updates, run }
+}
+
+test('a website with its key joins someone as website_form, and they get the same confirmation email', async () => {
+  const { res, rpc, invoke, updates, run } = websiteSetup()
+  await run()
+  expect(rpc.mock.calls.map(c => c[1].p_bucket).filter(Boolean)).toEqual([
+    `mailing-list-site:visitor:${VISITOR}`, 'mailing-list-site:org:o1', 'mailing-list-site:all',
+  ])
+  expect(rpc).toHaveBeenCalledWith('join_mailing_list', { p_org_slug: 'riverside', p_email: 'Sam@Example.org', p_first_name: 'Sam', p_source: 'website_form' })
+  expect(invoke).toHaveBeenCalledTimes(1)
+  expect(invoke.mock.calls[0][1].body.recipients).toEqual([{ email: 'sam@example.org' }])
+  expect(invoke.mock.calls[0][1].body.body_html).toContain(`https://app.launchsession.co.uk/subscribe/riverside/confirm/${TOKEN}`)
+  expect(updates).toEqual([['website_connections', { last_used_at: expect.any(String) }]])
+  expect(res.status).toHaveBeenCalledWith(200)
+  expect(res.json).toHaveBeenCalledWith({ success: true })
+  // Server to server: no CORS, so no browser can use this door.
+  expect(res.setHeader).not.toHaveBeenCalled()
+})
+
+test('a wrong or missing key, or the add-on switched off, gets the same quiet 404 and joins nobody', async () => {
+  for (const opts of [{ key: 'lsw_wrongwrongwrongwrongwrongwrong' }, { headers: { 'x-launchsession-website-key': undefined } }, { key: 'short' }, { enabled: false }, { storedKey: null }]) {
+    const { res, rpc, invoke, updates, run } = websiteSetup(opts)
+    await run()
+    expect(res.status).toHaveBeenCalledWith(404)
+    expect(res.json).toHaveBeenCalledWith({ error: 'This mailing list is not available.' })
+    expect(rpc).not.toHaveBeenCalled()
+    expect(invoke).not.toHaveBeenCalled()
+    expect(updates).toEqual([])
+  }
+})
+
+test('the website door needs a first name, an email, the tick and JSON, and a filled-in trap is refused', async () => {
+  for (const [body, headers] of [
+    [{ consent: false }, {}], [{ first_name: '' }, {}], [{ email: 'not-an-email' }, {}],
+    [{ website: 'http://spam.example' }, {}], [{ first_name: 'Sam<script>' }, {}], [{}, { 'content-type': 'text/plain' }],
+  ]) {
+    const { res, from, rpc, run } = websiteSetup({ body, headers })
+    await run()
+    expect(res.status).toHaveBeenCalledWith(400)
+    expect(from).not.toHaveBeenCalled()
+    expect(rpc).not.toHaveBeenCalled()
+  }
+})
+
+test('a visitor hash that is not a hash is ignored, and the organisation limit still applies', async () => {
+  const { rpc, run } = websiteSetup({ body: { visitor: '203.0.113.7' } })
+  await run()
+  expect(rpc.mock.calls.map(c => c[1].p_bucket).filter(Boolean)).toEqual(['mailing-list-site:org:o1', 'mailing-list-site:all'])
+})
+
+test('a lookup that fails is a 503, not a join', async () => {
+  const { res, rpc, run } = websiteSetup({ lookupError: { message: 'connection reset' } })
+  await run()
+  expect(res.status).toHaveBeenCalledWith(503)
+  expect(rpc).not.toHaveBeenCalled()
+})
+

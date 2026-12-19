@@ -66,6 +66,49 @@ test('Dashboard renders the Website page outside the Office block', () => {
   expect(at > officeOpen && at < officeClose).toBe(false)
 })
 
+test('Mailing list: who joined on the website, where each stands, and the way into Newsletter', async () => {
+  mockState = { enabled: true, can_manage: true, website: 'example.org' }
+  mockRows = {
+    newsletter_subscribers: [
+      { id: 's1', first_name: 'Wendy', email: 'wendy@example.org', confirmed_at: '2026-12-18T10:00:00Z', created_at: '2026-12-18T09:00:00Z' },
+      { id: 's2', first_name: 'Pat', email: 'pat@example.org', confirmed_at: null, created_at: '2026-12-19T09:00:00Z' },
+      { id: 's3', first_name: '', email: 'gone@example.org', confirmed_at: '2026-12-17T10:00:00Z', created_at: '2026-12-17T09:00:00Z' },
+    ],
+    newsletter_unsubscribes: [{ email: 'GONE@example.org' }],
+  }
+  const onNavigate = jest.fn()
+  render(<WebsiteHub org={org} userRole="admin" userId="u1" onNavigate={onNavigate} />)
+  fireEvent.click(await screen.findByRole('tab', { name: /Mailing list/ }))
+  const list = await screen.findByRole('list', { name: 'Latest sign-ups from your website' })
+  expect(within(list).getByText('Wendy').closest('li')).toHaveTextContent('On the list')
+  expect(within(list).getByText('Pat').closest('li')).toHaveTextContent('Waiting to confirm')
+  // An unsubscribe is matched whatever the case of the address.
+  expect(within(list).getByText('gone@example.org').closest('li')).toHaveTextContent('Unsubscribed')
+  expect(within(list).getByText('gone@example.org').closest('li')).toHaveTextContent('No name given')
+  expect(mockCalls).toContainEqual(['rpc', 'resolve_newsletter_audience', expect.objectContaining({ p_org_id: 'o1', p_roles: ['subscriber'] })])
+  fireEvent.click(screen.getByRole('button', { name: 'See your mailing list' }))
+  expect(onNavigate).toHaveBeenCalledWith('newsletter', { view: 'list' })
+  fireEvent.click(screen.getByRole('button', { name: 'Write a newsletter' }))
+  expect(onNavigate).toHaveBeenLastCalledWith('newsletter')
+})
+
+test('Mailing list without Newsletter access says where the list lives, and reads nothing', async () => {
+  mockState = { enabled: true, can_manage: true, website: 'example.org' }
+  render(<WebsiteHub org={org} userRole="manager" userId="u1" newsletterAccess={false} />)
+  fireEvent.click(await screen.findByRole('tab', { name: /Mailing list/ }))
+  expect(await screen.findByText('Your mailing list lives in Newsletter')).toBeInTheDocument()
+  expect(mockCalls.some(c => c[0] === 'rpc' && c[1] === 'resolve_newsletter_audience')).toBe(false)
+})
+
+test('Dashboard lets the Website page open Newsletter, and tells it who can see the list', () => {
+  const src = fs.readFileSync(path.join(__dirname, '../dashboard/Dashboard.jsx'), 'utf8')
+  const at = src.indexOf("effectiveTab === 'website' && <WebsiteHub")
+  const tag = src.slice(at, src.indexOf('/>', at))
+  expect(tag).toContain('onNavigate={handleSetTab}')
+  expect(tag).toContain("newsletterAccess={hasModule('messaging') && moduleLevel('messaging') !== 'none'}")
+  expect(src).toContain('<NewsletterStudio org={org} session={session} openView={newsletterView} />')
+})
+
 const openCustom = async (role, state) => {
   mockState = { enabled: true, can_manage: true, website: 'example.org', ...state }
   render(<WebsiteHub org={org} userRole={role} userId="u1" />)

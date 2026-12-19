@@ -97,3 +97,9 @@ insert into public.user_profiles (id, org_id, email, first_name, role) values
   ('10000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-00000000000b', 'staff@b.org', 'Ben', 'staff');
 insert into public.volunteers (org_id, email, first_name) values
   ('00000000-0000-0000-0000-00000000000a', 'both@example.org', 'Bo');
+
+-- Stand-in for the read-only-organisation trigger function, which the
+-- pop-up migration attaches to its settings table. These cases never make an
+-- organisation read-only, so it only lets writes through.
+create or replace function public.enforce_org_write_lock() returns trigger
+language plpgsql as $$ begin return coalesce(new, old); end $$;

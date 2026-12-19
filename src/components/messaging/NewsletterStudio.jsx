@@ -69,7 +69,7 @@ function Row({ n, onOpen, onDelete }) {
   )
 }
 
-export default function NewsletterStudio({ org, session }) {
+export default function NewsletterStudio({ org, session, openView = null }) {
   const terms = useTerms()
   const isMobile = useIsMobile()
   const [view, setView] = useState({ name: 'home' }) // home | compose | report | list
@@ -90,6 +90,12 @@ export default function NewsletterStudio({ org, session }) {
 
   const goHome = () => { setView({ name: 'home' }); load() }
   const compose = (initial) => { setComposeKey(k => k + 1); setView({ name: 'compose', initial }) }
+
+  // Another page can open the mailing list directly: the Website tab's
+  // "See your mailing list" does. A new token opens it again.
+  useEffect(() => {
+    if (openView?.name === 'list') setView({ name: 'list' })
+  }, [openView?.name, openView?.token])
 
   const startTemplate = (t) => compose({
     subject: t.subject, preheader: t.preheader, blocks: t.blocks(), design: { theme: t.theme },

@@ -156,7 +156,7 @@ export default function NewsletterSubscribers({ org, terms = {}, onBack }) {
         })}
       </div>
       <div style={{ fontSize: 12.5, color: 'var(--text3)', marginBottom: 16, lineHeight: 1.5 }}>
-        Parents come from the contact email on each {terms.person || 'young person'}'s record; archived records drop off. Volunteers and staff come from your team. Sign-ups come from your sign-up page, once they confirm by email. Each address is counted once.
+        Parents come from the contact email on each {terms.person || 'young person'}'s record; archived records drop off. Volunteers and staff come from your team. Sign-ups come from your sign-up page, your website's own form and the pop-up, once they confirm by email. Each address is counted once.
       </div>
 
       {signUpUrl && (
