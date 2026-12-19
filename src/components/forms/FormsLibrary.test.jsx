@@ -161,6 +161,27 @@ describe('the replies inbox', () => {
     }))
   })
 
+  test('desktop keeps the reply list in view and only marks an explicitly opened reply read', async () => {
+    const { rerender } = render(<ResponseInbox wide org={org} forms={FORMS} />)
+    const first = await screen.findByRole('button', { name: /Moe/ })
+    expect(screen.getByText('Select a reply to read it here')).toBeInTheDocument()
+    expect(update).not.toHaveBeenCalled()
+    fireEvent.click(first)
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(1))
+    expect(within(screen.getByRole('region', { name: 'Selected reply' })).getByText('£12')).toBeVisible()
+    expect(screen.getByRole('button', { name: /Moe/ })).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(screen.getByRole('button', { name: /Sam/ }))
+    expect(screen.queryByText('£12')).not.toBeInTheDocument()
+    rerender(<ResponseInbox org={org} forms={FORMS} />)
+    expect(screen.getByRole('heading', { name: 'Sam' })).toBeVisible()
+    expect(screen.getByRole('button', { name: /All replies/ })).toBeVisible()
+    rerender(<ResponseInbox wide org={org} forms={FORMS} />)
+    expect(screen.getByRole('button', { name: /Sam/ })).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.change(screen.getByLabelText('Search replies'), { target: { value: 'Moe' } })
+    expect(screen.queryByRole('region', { name: 'Selected reply' })).not.toBeInTheDocument()
+    expect(update).toHaveBeenCalledTimes(1)
+  })
+
   test('opens on one form when asked, and New means not opened yet', async () => {
     render(<ResponseInbox org={org} forms={FORMS} initialFormId="exp" />)
     expect(await screen.findByText('Moe')).toBeInTheDocument()
@@ -214,4 +235,24 @@ test('a hidden flag cannot promote a form above the visible draft', () => {
   const submissions = [{ id: 's4', form_id: 'inj', review_status: 'needs_review' }]
   setup({ submissions, canViewSubmissions: f => f.id !== 'inj' })
   expect(within(screen.getAllByRole('article')[0]).getByRole('button', { name: 'Edit draft' })).toBeTruthy()
+})
+
+test('desktop status shortcuts keep the current filters when the sidebar changes width', () => {
+  const props = { org, forms: FORMS, submissions: SUBS, isAdmin: true, canViewSubmissions: () => true, ...handlers() }
+  const { rerender } = render(<FormsLibrary wide {...props} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Drafts 1' }))
+  expect(screen.getAllByRole('article')).toHaveLength(1)
+  fireEvent.change(screen.getByLabelText('Find a form'), { target: { value: 'Volunteer' } })
+  rerender(<FormsLibrary {...props} />)
+  fireEvent.click(screen.getByRole('button', { name: /Filters/ }))
+  expect(screen.getByLabelText('Form status')).toHaveValue('draft')
+  expect(screen.getByLabelText('Find a form')).toHaveValue('Volunteer')
+})
+
+test('desktop limits last reply dates and counts to forms the viewer can read', () => {
+  setup({ wide: true, isAdmin: false, canViewSubmissions: () => false })
+  const [exp] = row('Expense Claim')
+  expect(within(exp).getByText('Admins only')).toBeInTheDocument()
+  expect(within(exp).queryByRole('time')).not.toBeInTheDocument()
+  expect(within(exp).queryByRole('button', { name: /Replies/ })).not.toBeInTheDocument()
 })

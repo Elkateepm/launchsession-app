@@ -44,6 +44,8 @@ export default function SessionReport(props) {
 
 function Preview({ org, sessionId, onClose, onReflect }) {
   const isMobile = useIsMobile()
+  // The document opens over the whole dashboard, including its sidebar.
+  const sideControls = !useIsMobile(1050)
   const terms = useTerms()
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
@@ -82,9 +84,10 @@ function Preview({ org, sessionId, onClose, onReflect }) {
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
         {!data.feedbackUnavailable && !data.reflectionUnavailable && <ReadyMark />}
         <h2 style={{ flex: '1 1 180px', margin: 0, fontSize: 16, fontWeight: 850 }}>Include in this report</h2>
+        {sideControls && <span style={{ width: '100%', fontSize: 12.5, fontWeight: 700, marginTop: 9, color: 'var(--text2)' }}>Attendance</span>}
         <select aria-label={`${terms.Person} names`} value={participant}
           onChange={e => setParticipant(e.target.value)} disabled={!attendees.length}
-          style={{ ...ctl, maxWidth: '100%', width: isMobile ? '100%' : undefined, minWidth: 0 }}>
+          style={{ ...ctl, maxWidth: '100%', width: isMobile || sideControls ? '100%' : undefined, minWidth: 0 }}>
           <option value="">{attendees.length ? 'No names from the register' : 'No named attendees'}</option>
           {attendees.length > 0 && <option value="all">All {terms.people} who attended ({attendees.length})</option>}
           {attendees.length > 0 && <optgroup label={`One ${terms.person}`}>
@@ -92,7 +95,7 @@ function Preview({ org, sessionId, onClose, onReflect }) {
           </optgroup>}
         </select>
       </div>
-      <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: isMobile || sideControls ? '1fr' : 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
         <Choice label="Feedback" checked={includeFeedback} onChange={setFeedback}
           hint={data.feedbackUnavailable ? 'Replies unavailable' : `${feedbackCount} ${feedbackCount === 1 ? 'reply' : 'replies'}${individual ? ' linked to this ' + terms.person : ' from forms and QR codes'}`} />
         <Choice label="Reflections" checked={includeReflections} onChange={setReflections}
@@ -122,7 +125,7 @@ function Preview({ org, sessionId, onClose, onReflect }) {
       org={org}
       onClose={onClose} onPrint={() => window.print()}
       loading={!data && !error} error={error} generatedAt={data?.generatedAt}
-      isMobile={isMobile} controls={controls}
+      isMobile={isMobile} controls={controls} sideControls={sideControls}
       toolbar={error
         ? <button type="button" onClick={() => { setError(''); setRetry(n => n + 1) }} style={ctl}>Try again</button>
         : <button type="button" onClick={copy} disabled={!data} style={ctl}>{copied ? '✓ Copied' : 'Copy summary'}</button>}

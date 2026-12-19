@@ -152,15 +152,17 @@ function AudienceChips({ audiences, terms, small }) {
   )
 }
 
-function ReviewRow({ review, onOpen, onAsk, onQuick, onReport, isMobile }) {
+function ReviewRow({ review, wide, onOpen, onAsk, onQuick, onReport, isMobile }) {
   const { session, state, score } = review
   const ready = state === 'in'
-  const action = { ...BTN, flex: isMobile ? '1 1 auto' : undefined, padding: '0 10px', gap: 5 }
+  const action = { ...BTN, flex: isMobile || wide ? '1 1 auto' : undefined, padding: '0 10px', gap: 5 }
   return (
-    <article aria-label={`${session.title}, ${sessionDay(session)}`}
-      style={{ ...CARD, display: 'flex', alignItems: 'center', gap: 12, padding: isMobile ? 12 : 16, flexWrap: 'wrap' }}>
-      <div style={{ flex: '1 1 260px', minWidth: 0, display: 'flex', gap: 12, alignItems: 'center' }}>
-        <MoodFace score={score} size={42} />
+    <motion.article aria-label={`${session.title}, ${sessionDay(session)}`}
+      whileHover={wide ? { y: -2 } : undefined} transition={{ duration: 0.18 }}
+      style={{ ...CARD, display: 'flex', flexDirection: wide ? 'column' : 'row', alignItems: wide ? 'stretch' : 'center',
+        justifyContent: 'space-between', gap: wide ? 16 : 12, padding: isMobile ? 12 : wide ? 20 : 16, flexWrap: 'wrap' }}>
+      <div style={{ flex: wide ? undefined : '1 1 260px', minWidth: 0, display: 'flex', gap: 12, alignItems: 'center' }}>
+        <MoodFace score={score} size={wide ? 50 : 42} />
         <div style={{ flex: 1, minWidth: 0 }}>
           <h3 style={{ fontSize: 15, fontWeight: 800, color: 'var(--text)', margin: 0, overflowWrap: 'anywhere' }}>{session.title}</h3>
           <div style={{ fontSize: 12.5, color: 'var(--text3)', marginTop: 3 }}>
@@ -181,7 +183,7 @@ function ReviewRow({ review, onOpen, onAsk, onQuick, onReport, isMobile }) {
           <Icon name="insights" /> Report
         </button>}
       </div>
-    </article>
+    </motion.article>
   )
 }
 
@@ -306,7 +308,7 @@ export function ReviewSheet({ review, forms, onClose, onAsk, onQuick, onReport, 
 
 const FILTERS = [['all', 'All'], ['in', 'Reviewed'], ['waiting', 'Waiting for replies'], ['todo', 'Not asked yet']]
 
-export default function SessionReviews({ reviews, forms, loading, onAsk, onQuick, onReport, onReflect, onReplies, openId, onDownload }) {
+export default function SessionReviews({ wide = false, reviews, forms, loading, onAsk, onQuick, onReport, onReflect, onReplies, openId, onDownload }) {
   const isMobile = useIsMobile()
   const terms = useTerms()
   const [filter, setFilter] = useState('all')
@@ -362,9 +364,9 @@ export default function SessionReviews({ reviews, forms, loading, onAsk, onQuick
         <div style={{ ...CARD, padding: '30px 20px', textAlign: 'center', color: 'var(--text3)', fontSize: 13.5 }}>{reviews.length ? 'No matches. Try a different title, date or filter.' : `Your ${terms.sessions} will appear here once they finish.`}</div>
       ) : (
         <>
-          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: wide ? 'repeat(2, minmax(0, 1fr))' : 'minmax(0, 1fr)', gap: wide ? 14 : 8 }}>
             {list.slice(0, shown).map(r => (
-              <ReviewRow key={r.session.id} review={r} isMobile={isMobile} onOpen={x => setOpen(x.session.id)}
+              <ReviewRow wide={wide} key={r.session.id} review={r} isMobile={isMobile} onOpen={x => setOpen(x.session.id)}
                 onAsk={onAsk} onQuick={onQuick} onReport={onReport} />
             ))}
           </div>

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react'
-import { motion } from 'framer-motion'
+import { motion, useReducedMotion } from 'framer-motion'
 import { supabase } from '../../lib/supabase'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import Icon from '../../lib/icons'
@@ -43,8 +43,9 @@ const show = v => {
   return v === null || v === undefined || v === '' ? '—' : String(v)
 }
 
-export function ResponseInbox({ org, forms = [], sessions = [], initialFilter = 'all', initialFormId = null, initialSessionId = null, initialOpenId = null, onChanged, onDownload }) {
+export function ResponseInbox({ wide = false, org, forms = [], sessions = [], initialFilter = 'all', initialFormId = null, initialSessionId = null, initialOpenId = null, onChanged, onDownload }) {
   const isMobile = useIsMobile()
+  const still = useReducedMotion()
   const [filter, setFilter] = useState(initialFilter)
   const [formId, setFormId] = useState(initialFormId || 'all')
   const [sessionId, setSessionId] = useState(initialSessionId || 'all')
@@ -122,13 +123,16 @@ export function ResponseInbox({ org, forms = [], sessions = [], initialFilter = 
     onChanged?.()
   }
 
-  if (open) {
-    const form = forms.find(f => f.id === open.form_id)
-    return (
-      <div>
-        <button type="button" onClick={() => setOpenId(null)} style={{ ...BTN, marginBottom: 14 }}><Icon name="←" /> All replies</button>
-
-        <div style={{ ...CARD, padding: isMobile ? 18 : 24, maxWidth: 760 }}>
+  const form = open && forms.find(f => f.id === open.form_id)
+  // Keep the reader empty until a deliberate click. Auto-selecting the first
+  // result would mark it read as soon as someone opened the inbox.
+  const detail = open && (
+      <motion.section aria-label="Selected reply" key={open.id}
+        initial={wide && !still ? { opacity: 0.6, x: 7 } : false} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.16 }}>
+        {!wide && <button type="button" onClick={() => setOpenId(null)} style={{ ...BTN, marginBottom: 14 }}><Icon name="←" /> All replies</button>}
+        <div style={{ ...CARD, padding: isMobile ? 18 : 24, maxWidth: wide ? undefined : 760, overflowWrap: 'anywhere' }}>
+          {wide && <button type="button" aria-label="Close reply" title="Close reply" onClick={() => setOpenId(null)}
+            style={{ ...BTN, float: 'right', width: 44, padding: 0, marginLeft: 10 }}><Icon name="close" size={18} /></button>}
           <h2 style={{ margin: 0, fontSize: 21, fontWeight: 900, color: 'var(--text)', overflowWrap: 'anywhere' }}>{replierName(open)}</h2>
           <div style={{ fontSize: 13.5, color: 'var(--text3)', marginTop: 3 }}>
             {form?.name || 'Form'} · {new Date(open.created_at).toLocaleString('en-GB', {
@@ -161,9 +165,9 @@ export function ResponseInbox({ org, forms = [], sessions = [], initialFilter = 
             <button type="button" onClick={() => markReviewed(open)} style={{ ...BTN_BRAND, marginTop: 22, padding: '0 20px' }}>Mark reviewed</button>
           )}
         </div>
-      </div>
-    )
-  }
+      </motion.section>
+  )
+  if (open && !wide) return detail
 
   const unreadHere = filtered.filter(r => !r.viewed_at).map(r => r.id)
 
@@ -172,8 +176,8 @@ export function ResponseInbox({ org, forms = [], sessions = [], initialFilter = 
       <div style={{ display: 'flex', gap: 8, marginBottom: 10, flexWrap: 'wrap', alignItems: 'center' }}>
         <div role="group" aria-label="Show replies that are" style={{ display: 'flex', gap: 4, padding: 4, borderRadius: 13, background: 'var(--surface-hover)', maxWidth: '100%', overflowX: 'auto', boxSizing: 'border-box' }}>
           {[['all', 'All'], ['new', 'New'], ['needs_review', 'To check']].map(([key, label]) => (
-            <button key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)} style={{
-              minHeight: 40, padding: '0 13px', borderRadius: 10, border: 'none', cursor: 'pointer', fontFamily: 'inherit',
+            <button key={key} type="button" aria-pressed={filter === key} onClick={() => { setFilter(key); setOpenId(null) }} style={{
+              minHeight: 44, padding: '0 13px', borderRadius: 10, border: 'none', cursor: 'pointer', fontFamily: 'inherit',
               fontSize: 13, fontWeight: 800, whiteSpace: 'nowrap',
               background: filter === key ? 'var(--surface)' : 'transparent',
               color: filter === key ? 'var(--text)' : 'var(--text3)',
@@ -183,19 +187,19 @@ export function ResponseInbox({ org, forms = [], sessions = [], initialFilter = 
             </button>
           ))}
         </div>
-        <select aria-label="Replies to" value={formId} onChange={e => setFormId(e.target.value)} style={{
+        <select aria-label="Replies to" value={formId} onChange={e => { setFormId(e.target.value); setOpenId(null) }} style={{
           minHeight: 44, padding: '0 12px', borderRadius: 11, border: '1px solid var(--border)', background: 'var(--surface)',
           color: 'var(--text2, #334155)', fontSize: 13, fontWeight: 700, fontFamily: 'inherit', maxWidth: '100%',
-          flex: isMobile ? '1 1 100%' : '0 1 280px', minWidth: 0,
+          flex: isMobile ? '1 1 100%' : wide ? '1 1 160px' : '0 1 280px', minWidth: 0,
         }}>
           <option value="all">Every form</option>
           {formsWithReplies.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
         </select>
         {sessionOptions.length > 0 && (
-          <select aria-label="Replies about" value={sessionId} onChange={e => setSessionId(e.target.value)} style={{
+          <select aria-label="Replies about" value={sessionId} onChange={e => { setSessionId(e.target.value); setOpenId(null) }} style={{
             minHeight: 44, padding: '0 12px', borderRadius: 11, border: '1px solid var(--border)', background: 'var(--surface)',
             color: 'var(--text2, #334155)', fontSize: 13, fontWeight: 700, fontFamily: 'inherit', maxWidth: '100%',
-            flex: isMobile ? '1 1 100%' : '0 1 260px', minWidth: 0,
+            flex: isMobile ? '1 1 100%' : wide ? '1 1 160px' : '0 1 260px', minWidth: 0,
           }}>
             <option value="all">Any session</option>
             {sessionOptions.map(s => <option key={s.id} value={s.id}>{s.title}, {sessionDay(s)}</option>)}
@@ -214,16 +218,18 @@ export function ResponseInbox({ org, forms = [], sessions = [], initialFilter = 
         )}
       </div>
 
+      <div style={wide ? { display: 'grid', gridTemplateColumns: 'minmax(350px, 37%) minmax(0, 1fr)', alignItems: 'start', gap: 18 } : undefined}>
+      <div style={wide ? { minWidth: 0, position: 'sticky', top: 12 } : undefined}>
       <input
         type="search"
         aria-label="Search replies"
         value={search}
-        onChange={e => setSearch(e.target.value)}
+        onChange={e => { setSearch(e.target.value); setOpenId(null) }}
         placeholder="Search replies by name or answer"
         style={{
           width: '100%', minHeight: 46, padding: '0 14px', borderRadius: 12, fontSize: 14,
           border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text)',
-          outline: 'none', boxSizing: 'border-box', fontFamily: 'inherit', marginBottom: 14,
+          boxSizing: 'border-box', fontFamily: 'inherit', marginBottom: 14,
         }}
       />
 
@@ -242,11 +248,14 @@ export function ResponseInbox({ org, forms = [], sessions = [], initialFilter = 
         </div>
       )}
 
-      <div style={{ display: 'grid', gap: 8 }}>
+      <div style={{ display: 'grid', gap: 8, ...(wide ? { maxHeight: 'max(280px, calc(100dvh - 280px))', overflowY: 'auto', padding: 3 } : {}) }}>
         {filtered.map((r, i) => {
           const form = forms.find(f => f.id === r.form_id)
           const flagged = r.review_status === 'needs_review'
           const fresh = !r.viewed_at
+          const selected = wide && openId === r.id
+          const edge = selected ? 'var(--org-ink)' : 'var(--border)'
+          const stripe = flagged ? 'var(--danger-text)' : fresh || selected ? 'var(--org-solid)' : edge
           return (
             <motion.button
               key={r.id}
@@ -254,11 +263,14 @@ export function ResponseInbox({ org, forms = [], sessions = [], initialFilter = 
               initial={{ opacity: 0, y: 4 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.18, delay: Math.min(i * 0.015, 0.2) }}
+              aria-pressed={wide ? selected : undefined}
               onClick={() => setOpenId(r.id)}
               style={{
-                ...CARD, padding: 14, minHeight: 60, textAlign: 'left', cursor: 'pointer',
+                borderRadius: CARD.borderRadius, padding: 14, minHeight: 60, textAlign: 'left', cursor: 'pointer', minWidth: 0, overflowWrap: 'anywhere',
+                background: selected ? 'var(--org-a05)' : CARD.background,
+                borderStyle: 'solid', borderWidth: '1px 1px 1px 3px',
+                borderColor: `${edge} ${edge} ${edge} ${stripe}`,
                 fontFamily: 'inherit', width: '100%',
-                borderLeft: `3px solid ${flagged ? 'var(--danger-text)' : fresh ? 'var(--org-primary)' : 'var(--border)'}`,
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
@@ -272,6 +284,16 @@ export function ResponseInbox({ org, forms = [], sessions = [], initialFilter = 
             </motion.button>
           )
         })}
+      </div>
+      </div>
+      {wide && <div key={openId || 'empty'} style={{ position: 'sticky', top: 12, minWidth: 0, maxHeight: 'max(340px, calc(100dvh - 220px))', overflowY: 'auto' }}>
+        {detail || (!loading && filtered.length > 0 && (
+          <div style={{ ...CARD, display: 'grid', justifyItems: 'center', alignContent: 'center', gap: 12, minHeight: 278, padding: 24, textAlign: 'center' }}>
+            <span style={{ padding: 15, borderRadius: 18, display: 'inline-flex', background: 'var(--org-a05)', color: 'var(--org-ink)' }}><Icon name="mail" size={26} /></span>
+            <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800, color: 'var(--text)' }}>Select a reply to read it here</h2>
+          </div>
+        ))}
+      </div>}
       </div>
     </div>
   )

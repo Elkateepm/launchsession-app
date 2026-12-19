@@ -61,3 +61,25 @@ test('retries the picker and warns about missing optional reads instead of claim
   expect(await screen.findByRole('alert')).toHaveTextContent('Form replies could not be loaded')
   expect(screen.getByLabelText(/names$/)).toBeDisabled()
 })
+
+test('moves options beside the paper without losing report choices on resize', async () => {
+  const width = window.innerWidth
+  try {
+    window.innerWidth = 1366
+    render(<SessionReportPicker org={org} onClose={jest.fn()} />)
+    fireEvent.click(await button(/Football.*25 Nov/))
+    const options = await screen.findByRole('region', { name: 'Report options' })
+    expect(options).toHaveStyle({ position: 'sticky' })
+    fireEvent.change(screen.getByLabelText(/names$/), { target: { value: '1' } })
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Reflections' }))
+    window.innerWidth = 390
+    fireEvent(window, new Event('resize'))
+    expect(options).not.toHaveStyle({ position: 'sticky' })
+    expect(paper()).toContain('Alex attended')
+    expect(paper()).toContain('Teamwork')
+    expect(paper()).not.toContain('Anonymous review')
+    expect(loadSessionReport).toHaveBeenCalledTimes(1)
+  } finally {
+    window.innerWidth = width
+  }
+})
