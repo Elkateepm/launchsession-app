@@ -12,7 +12,7 @@
 import { audienceOf } from '../components/forms/sessionFeedback'
 import { replyScore, toneOf, outOfTen, TONES } from '../components/forms/reviewRules'
 import { replierName } from '../components/forms/formsRules'
-import { feedbackSummary } from './sessionReport'
+import { feedbackSummary, isIdentityField } from './sessionReport'
 import { londonDate } from './sessionPhase'
 
 export const ALL_FEEDBACK = 'feedback'
@@ -22,7 +22,6 @@ const AUDIENCE_LABEL = {
 }
 const audienceLabel = (key, terms = {}) => (key === 'young' ? terms.People || 'Young people' : AUDIENCE_LABEL[key] || 'Other forms')
 
-const isName = label => /\bname\b/i.test(label || '')
 const clean = v => String(v ?? '').trim()
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
@@ -194,8 +193,12 @@ export function feedbackSheets({ report, replies = [], forms = [], sessions = []
 
   // Questions in each form's own order, then anything since removed.
   const questions = []
-  const add = label => { if (label && !questions.includes(label) && (report.includeNames || !isName(label))) questions.push(label) }
   const usedForms = [...new Set(replies.map(r => r.form_id))].map(id => formById.get(id)).filter(Boolean)
+  const privateLabels = new Set(usedForms.flatMap(f => (f.fields || []).filter(isIdentityField).map(q => q.label)))
+  const add = label => {
+    if (!report.includeNames && (privateLabels.has(label) || isIdentityField({ label }))) return
+    if (label && !questions.includes(label)) questions.push(label)
+  }
   usedForms.forEach(f => (f.fields || []).forEach(q => { if (!['heading', 'paragraph', 'section'].includes(q.type)) add(q.label) }))
   replies.forEach(r => Object.keys(r.data || {}).forEach(add))
 

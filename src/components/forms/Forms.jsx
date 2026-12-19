@@ -1,16 +1,17 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react'
-import { MotionConfig } from 'framer-motion'
+import { motion, MotionConfig, useReducedMotion } from 'framer-motion'
 import { supabase } from '../../lib/supabase'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { ResponseInbox } from './FormsOverview'
-import FormsLibrary, { BTN_BRAND } from './FormsLibrary'
+import FormsHeader from './FormsHeader'
+import FormsLibrary, { BTN, formLink } from './FormsLibrary'
 import { WhatsAppFormSheet } from './WhatsAppSend'
 import SessionFeedbackSheet from './SessionFeedbackSheet'
-import { SESSION_TEMPLATES, askedBySession, sessionsThatRan, libraryForms } from './sessionFeedback'
+import { SESSION_TEMPLATES, askedBySession, sessionsThatRan, libraryForms, isSessionForm } from './sessionFeedback'
 import { FeedbackGuide, FeedbackForms } from './FeedbackGuide'
-import FormsTutorial, { tutorialSeen } from './FormsTutorial'
+import FormsTutorial from './FormsTutorial'
 import FormPreviewSheet from './FormPreviewSheet'
-import { formLink } from './FormsLibrary'
+import { useCoalescedReload } from '../../lib/coalescedReload'
 import { londonDate } from '../../lib/sessionPhase'
 import { replyStats } from './formsRules'
 import { mergeTemplates } from './formTemplates'
@@ -20,9 +21,10 @@ import Icon from '../../lib/icons'
 import { withAlpha } from '../../lib/withAlpha'
 import SessionReviews from './SessionReviews'
 import QuickReviewSheet from './QuickReview'
-import { buildReviews, reviewPulse } from './reviewRules'
+import { buildReviews } from './reviewRules'
 import { useTerms } from '../../context/OrgContext'
 import SessionReport from '../reports/SessionReport'
+import SessionReportPicker from '../reports/SessionReportPicker'
 import FeedbackReport from '../reports/FeedbackReport'
 
 
@@ -538,7 +540,8 @@ function DuplicatePickerModal({ forms, onClose, onDuplicate }) {
 // "New form" offers every way in as a labelled list: blank, ready-made, a copy
 // of one you have, or an import. Two of those used to be a "Quick actions"
 // panel that repeated the Templates tab.
-function NewFormMenu({ onBlank, onTemplates, onCopy, onImport, fullWidth }) {
+function NewFormMenu({ onBlank, onTemplates, onCopy, onImport, buttonStyle }) {
+  const still = useReducedMotion()
   const [open, setOpen] = useState(false)
   const ref = useRef(null)
   useEffect(() => {
@@ -550,20 +553,20 @@ function NewFormMenu({ onBlank, onTemplates, onCopy, onImport, fullWidth }) {
     return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey) }
   }, [open])
   const items = [
-    ['Blank form', 'Start from nothing', onBlank],
-    ['From a ready-made form', 'Consent, sign-ups, feedback and more', onTemplates],
-    ['Copy one of your forms', 'Start from a form you already use', onCopy],
-    ['Import a form file', 'Paste a form saved as JSON', onImport],
+    ['Use a template', 'Consent, sign-ups, feedback and more', onTemplates],
+    ['Blank form', 'Write your own questions', onBlank],
+    onCopy && ['Copy a form', 'Reuse your existing questions', onCopy],
+    ['Import a form', 'Paste a form saved as JSON', onImport],
   ]
   return (
-    <div ref={ref} style={{ position: 'relative', width: fullWidth ? '100%' : undefined }}>
-      <button type="button" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(v => !v)}
-        style={{ ...BTN_BRAND, minHeight: 46, padding: '0 18px', fontSize: 14, fontWeight: 800, width: fullWidth ? '100%' : undefined }}>
+    <div ref={ref} style={{ position: 'relative', flex: '1 1 auto' }}>
+      <motion.button whileTap={still ? undefined : { scale: 0.97 }} type="button" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(v => !v)}
+        style={{ ...buttonStyle, width: '100%', fontWeight: 800 }}>
         <Icon name="➕" /> New form <Icon name="▾" />
-      </button>
+      </motion.button>
       {open && (
-        <div role="menu" aria-label="New form" style={{ position: 'absolute', right: 0, top: 'calc(100% + 6px)', zIndex: 40, width: fullWidth ? '100%' : 290, boxSizing: 'border-box', background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, padding: 5, boxShadow: '0 18px 40px -16px rgba(15,23,42,0.35)' }}>
-          {items.map(([label, hint, run]) => (
+        <motion.div initial={still ? false : { opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.16 }} role="menu" aria-label="New form" style={{ position: 'absolute', right: 0, top: 'calc(100% + 6px)', zIndex: 40, width: 'min(290px, calc(100vw - 64px))', boxSizing: 'border-box', background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, padding: 5, boxShadow: '0 18px 40px -16px rgba(15,23,42,0.35)' }}>
+          {items.filter(Boolean).map(([label, hint, run]) => (
             <button key={label} type="button" role="menuitem" onClick={() => { setOpen(false); run() }}
               style={{ display: 'block', width: '100%', minHeight: 52, padding: '8px 12px', border: 'none', borderRadius: 10, background: 'transparent', textAlign: 'left', cursor: 'pointer', fontFamily: 'inherit' }}
               onMouseEnter={e => { e.currentTarget.style.background = 'var(--surface-hover)' }}
@@ -572,32 +575,27 @@ function NewFormMenu({ onBlank, onTemplates, onCopy, onImport, fullWidth }) {
               <span style={{ display: 'block', fontSize: 12, color: 'var(--text3)', marginTop: 1 }}>{hint}</span>
             </button>
           ))}
-        </div>
+        </motion.div>
       )}
     </div>
   )
 }
 
-// The parts of Forms as one row of labelled tabs. They were four large cards
-// with a line under each, which read as more content rather than the way
-// around the page.
 function SectionTabs({ sections, current, onPick, isMobile }) {
   return (
-    <div role="tablist" aria-label="Parts of Forms"
-      style={{ display: isMobile ? 'grid' : 'flex', gridTemplateColumns: `repeat(${sections.length}, minmax(0, 1fr))`, gap: 4, padding: 4, borderRadius: 14, background: 'var(--surface-hover)', marginBottom: 20, maxWidth: '100%', boxSizing: 'border-box', width: isMobile ? '100%' : 'fit-content' }}>
+    <div role="tablist" aria-label="Parts of Forms" style={{ display: 'flex', gap: isMobile ? 0 : 20, borderBottom: '1px solid var(--border)', marginBottom: 18 }}>
       {sections.map(t => {
         const on = current === t.key
         return (
           <button key={t.key} type="button" role="tab" aria-selected={on} onClick={() => onPick(t.key)}
-            style={{
-              display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: isMobile ? 5 : 8, minHeight: 44, minWidth: 0, padding: isMobile ? '0 4px' : '0 16px', borderRadius: 11, border: 'none', cursor: 'pointer', fontFamily: 'inherit', whiteSpace: 'nowrap',
-              fontSize: isMobile ? 13 : 14, fontWeight: 800, background: on ? 'var(--surface)' : 'transparent', color: on ? 'var(--text)' : 'var(--text3)', boxShadow: on ? '0 1px 4px rgba(15,23,42,0.14)' : 'none', transition: 'background 160ms ease, color 160ms ease',
-            }}>
-            {!isMobile && <span aria-hidden="true" style={{ color: on ? t.color : 'inherit', display: 'inline-flex' }}><Icon name={t.icon} /></span>}
+            style={{ ...BTN, border: 'none', borderRadius: 0, position: 'relative',
+              color: on ? 'var(--org-ink)' : 'var(--text3)', background: 'transparent', fontWeight: 800, fontSize: isMobile ? 13 : 14,
+              flex: isMobile ? 1 : undefined, minWidth: 0, padding: '0 6px', minHeight: 48, gap: 6 }}>
+            {on && <motion.span layoutId="forms-tab-line" aria-hidden="true" transition={{ type: 'spring', stiffness: 440, damping: 34 }}
+              style={{ position: 'absolute', left: 0, right: 0, bottom: -1, height: 3, borderRadius: 99, background: 'var(--org-solid)' }} />}
+            {!isMobile && <Icon name={t.icon} size={16} />}
             {t.label}
-            {t.badge > 0 && (
-              <span aria-label={`${t.badge} new`} style={{ minWidth: 20, height: 20, padding: '0 6px', boxSizing: 'border-box', borderRadius: 99, fontSize: 11, fontWeight: 900, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: 'var(--org-solid)', color: 'var(--org-on-solid)' }}>{t.badge}</span>
-            )}
+            {t.badge > 0 && <span aria-label={`${t.badge} new`} style={{ fontSize: 11, padding: '3px 6px', borderRadius: 99, color: 'var(--org-on-solid)', background: 'var(--org-solid)' }}>{t.badge > 99 ? '99+' : t.badge}</span>}
           </button>
         )
       })}
@@ -609,6 +607,7 @@ export default function Forms({ org, session, isAdmin, askAbout, onNavigate, ini
   const isMobile = useIsMobile()
   const terms = useTerms()
   const vet = useVetting()
+  const still = useReducedMotion()
   // Ready-made questions say PVG/AccessNI, not DBS, outside England and Wales.
   const templates = React.useMemo(() => localiseDeep(TEMPLATES, vet), [vet])
   const authUserId = session?.user?.id
@@ -619,6 +618,7 @@ export default function Forms({ org, session, isAdmin, askAbout, onNavigate, ini
   const [sent, setSent] = useState([]) // session_forms rows
   const [reflections, setReflections] = useState([]) // session_reflections, for Reviews
   const [quickFor, setQuickFor] = useState(null) // session whose Quick review QR is open
+  const [chooseReport, setChooseReport] = useState(false)
   const [reportFor, setReportFor] = useState(null) // session whose full report is open
   const [feedbackReport, setFeedbackReport] = useState(null) // { formId, sessionId } while the branded download is open
   const [reviewOpen, setReviewOpen] = useState(null) // { id, token }: a review to open in Reviews
@@ -626,11 +626,8 @@ export default function Forms({ org, session, isAdmin, askAbout, onNavigate, ini
   const [loading, setLoading] = useState(true)
   const [view, setView] = useState('list') // 'list' | 'builder'
   const [selectedForm, setSelectedForm] = useState(null)
-  // Forms is where people land, because finding a form is the commonest job
-  // here and what needs doing now sits at the top of it.
-  const [section, setSection] = useState(initialSection?.section === 'reviews' ? 'reviews' : 'forms') // forms | reviews | replies | templates
-  // Sent here from elsewhere (Home's Quick review) to a section, each time.
-  useEffect(() => { if (initialSection?.section === 'reviews') setSection('reviews') }, [initialSection])
+  const [section, setSection] = useState('forms')
+  const [loadError, setLoadError] = useState(false)
   // Each way into Replies (a row's button, the strip, the side panel) says what
   // to show; `n` remounts the inbox so a second visit starts from that, not
   // from wherever the last one was left.
@@ -645,9 +642,6 @@ export default function Forms({ org, session, isAdmin, askAbout, onNavigate, ini
   const [accessModalFor, setAccessModalFor] = useState(null)
   const [previewFor, setPreviewFor] = useState(null)
   const [tutorial, setTutorial] = useState(false)
-  // Offered once, until it has been opened or waved away on this device.
-  const [offerTutorial, setOfferTutorial] = useState(() => !tutorialSeen())
-  const dismissTutorialOffer = () => { setOfferTutorial(false); try { window.localStorage.setItem('ls-forms-tutorial-seen', '1') } catch (e) { /* private mode */ } }
   // Session feedback forms live on Feedback, not in the library (sessionFeedback.js).
   const library = React.useMemo(() => libraryForms(forms), [forms])
   const primary = org?.primary_color || '#1B9AAA'
@@ -667,9 +661,10 @@ export default function Forms({ org, session, isAdmin, askAbout, onNavigate, ini
 
   // `quiet` refreshes counts after replies are read without flashing the
   // whole list back to "Loading".
+  const loadedAt = useRef(0)
   const load = useCallback(async (quiet) => {
     if (quiet !== true) setLoading(true)
-    const [{ data: formRows }, { data: subRows }, { data: staffRows }, { data: sessionRows }, { data: sentRows }, { data: reflRows }] = await Promise.all([
+    const [formResult, subResult, { data: staffRows }, sessionResult, { data: sentRows }, { data: reflRows }] = await Promise.all([
       supabase.from('org_forms').select('*').eq('org_id', org.id).order('updated_at', { ascending: false }),
       // '*' because session_id only exists once its migration has run, and naming
       // a missing column would empty the page.
@@ -685,17 +680,41 @@ export default function Forms({ org, session, isAdmin, askAbout, onNavigate, ini
         .eq('org_id', org.id).order('created_at', { ascending: false }).limit(500))
         .then(r => (r.error ? { data: [] } : r), () => ({ data: [] })),
     ])
-    setForms(formRows || [])
-    setSubmissions(subRows || [])
+    loadedAt.current = Date.now()
+    setLoadError(!!(formResult.error || subResult.error || sessionResult.error))
+    setForms(formResult.data || [])
+    setSubmissions(subResult.data || [])
     setStaff(staffRows || [])
-    setSessions(sessionRows || [])
+    setSessions(sessionResult.data || [])
     setSent(sentRows || [])
     setReflections(reflRows || [])
     setLoading(false)
   }, [org.id])
 
   useEffect(() => { load() }, [load])
-  const refreshQuietly = useCallback(() => load(true), [load])
+  const refreshQuietly = useCoalescedReload(() => load(true), 3000)
+
+  // Pick up new QR replies when coming back without polling the entire library.
+  useEffect(() => {
+    if (section !== 'reviews' || loading) return
+    const refreshIfStale = () => {
+      if (!document.hidden && Date.now() - loadedAt.current > 30000) refreshQuietly()
+    }
+    refreshIfStale()
+    document.addEventListener('visibilitychange', refreshIfStale)
+    return () => document.removeEventListener('visibilitychange', refreshIfStale)
+  }, [section, loading, feedbackReport, refreshQuietly])
+
+  // Reuse the viewer checks and exports here when Reports opens Feedback.
+  const openedSection = useRef(null)
+  useEffect(() => {
+    if (loading || !initialSection || openedSection.current === initialSection) return
+    openedSection.current = initialSection
+    if (['reviews', 'feedback-report'].includes(initialSection.section)) {
+      setSection('reviews')
+      if (initialSection.section === 'feedback-report' && (isAdmin || forms.some(canViewSubmissions))) setFeedbackReport({})
+    }
+  }, [initialSection, loading, forms, isAdmin, canViewSubmissions])
 
   // Sent here from a session's own menu: open on that session, once it has loaded.
   const askedFor = useRef(null)
@@ -782,65 +801,42 @@ export default function Forms({ org, session, isAdmin, askAbout, onNavigate, ini
       initial={selectedForm}
       // Autosave writes directly; this fires on publish, so the list is fresh
       // and the user lands back where they started.
-      onSave={() => { load(); setView('list'); setSelectedForm(null) }}
-      onSaved={load}
+      onSave={() => {
+        refreshQuietly()
+        if (section === 'templates') setSection(isSessionForm(selectedForm) ? 'reviews' : 'forms')
+        setView('list'); setSelectedForm(null)
+      }}
+      onSaved={refreshQuietly}
       onCancel={() => { setView('list'); setSelectedForm(null) }}
     />
   )
 
-  const pulse = reviewPulse(reviews)
-  const toAsk = pulse.toAsk || 0
+  const canRead = isAdmin || forms.some(canViewSubmissions)
   const sections = [
-    { key: 'forms', label: 'Forms', icon: 'forms', color: '#2563EB' },
-    { key: 'reviews', label: 'Feedback', icon: '⭐', color: '#7C3AED', badge: toAsk },
-    // Hidden from someone who may read no replies: it could only ever be empty.
-    (isAdmin || forms.some(canViewSubmissions)) && { key: 'replies', label: 'Replies', icon: '📬', color: '#0369A1', badge: unreadCount },
-    isAdmin && { key: 'templates', label: 'Ready-made', icon: 'templates', color: '#0F766E' },
+    { key: 'forms', label: 'Your forms', icon: 'forms' },
+    canRead && { key: 'replies', label: 'Replies', icon: 'mail', badge: unreadCount },
+    { key: 'reviews', label: 'Feedback', icon: 'messaging' },
   ].filter(Boolean)
+  const reflect = onNavigate && (s => onNavigate('planner', { reflectSessionId: s.id }))
+  const templatesOpen = section === 'templates'
 
   return (
     <MotionConfig reducedMotion="user">
-    <div style={{ background: 'var(--bg)', minHeight: '100%', padding: isMobile ? 16 : 24, boxSizing: 'border-box' }}>
+    <div style={{ minHeight: '100%', padding: isMobile ? 16 : 24, maxWidth: 1240, margin: '0 auto', boxSizing: 'border-box' }}>
+      <FormsHeader org={org} section={section} library={library} unreadCount={unreadCount} reviews={reviews}
+        loading={loading || loadError} mobile={isMobile} terms={terms} onHelp={() => setTutorial(true)}
+        onBack={() => setSection('forms')} onReport={() => setChooseReport(true)}>
+        {isAdmin && (buttonStyle => <NewFormMenu buttonStyle={buttonStyle} onBlank={openBlank}
+          onTemplates={() => setSection('templates')}
+          onCopy={library.length ? () => setShowDuplicatePicker(true) : null} onImport={() => setShowImport(true)} />)}
+      </FormsHeader>
+      {!templatesOpen && <SectionTabs sections={sections} current={section} isMobile={isMobile}
+        onPick={key => (key === 'replies' ? openReplies() : setSection(key))} />}
+      {loadError && <div role="alert" style={{ fontSize: 14, color: 'var(--warn-text)', marginBottom: 12 }}>
+        Some forms or replies could not be loaded. <button type="button" style={BTN} onClick={refreshQuietly}>Try again</button>
+      </div>}
 
-      <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'flex-end', gap: 14, marginBottom: 18 }}>
-        <div style={{ minWidth: 0 }}>
-          <h1 style={{ fontSize: isMobile ? 24 : 28, fontWeight: 800, color: 'var(--text)', letterSpacing: -0.6, margin: 0 }}>Forms</h1>
-          <p style={{ fontSize: 13.5, color: 'var(--text3)', margin: '4px 0 0', lineHeight: 1.5 }}>Make and share forms, read replies, and see how your {terms.sessions} went.</p>
-        </div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', width: isMobile ? '100%' : 'auto' }}>
-        <button type="button" onClick={() => { setTutorial(true); setOfferTutorial(false) }}
-          style={{ minHeight: 46, padding: '0 16px', borderRadius: 12, border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', fontSize: 14, fontWeight: 800, fontFamily: 'inherit', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8, flex: isMobile ? '1 1 100%' : '0 0 auto' }}>
-          <Icon name="help" /> How Forms works
-        </button>
-        {(isAdmin || forms.some(canViewSubmissions)) && (
-          <button type="button" onClick={() => setFeedbackReport({})}
-            style={{ minHeight: 46, padding: '0 16px', borderRadius: 12, border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', fontSize: 14, fontWeight: 800, fontFamily: 'inherit', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8, flex: isMobile ? '1 1 100%' : '0 0 auto' }}>
-            <Icon name="⬇" /> Download feedback
-          </button>
-        )}
-        {isAdmin && (
-          <NewFormMenu
-            fullWidth={isMobile}
-            onBlank={openBlank}
-            onTemplates={() => setSection('templates')}
-            onCopy={() => setShowDuplicatePicker(true)}
-            onImport={() => setShowImport(true)}
-          />
-        )}
-        </div>
-      </div>
-
-      {offerTutorial && (
-        <div role="note" style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', padding: '12px 12px 12px 16px', borderRadius: 14, marginBottom: 16, background: 'var(--org-a05, var(--surface-hover))', border: '1px solid var(--border)' }}>
-          <span style={{ flex: '1 1 240px', fontSize: 14, fontWeight: 700, color: 'var(--text)', lineHeight: 1.45 }}>New to Forms? A short tutorial shows how to make, share and read forms, and ask how {terms.sessions} went.</span>
-          <button type="button" onClick={() => { setTutorial(true); setOfferTutorial(false) }} style={{ ...BTN_BRAND, minHeight: 44 }}>Start the tutorial</button>
-          <button type="button" onClick={dismissTutorialOffer} style={{ minHeight: 44, padding: '0 14px', borderRadius: 11, border: 'none', background: 'transparent', color: 'var(--text3)', fontSize: 13, fontWeight: 700, fontFamily: 'inherit', cursor: 'pointer' }}>Not now</button>
-        </div>
-      )}
-
-      <SectionTabs sections={sections} current={section} isMobile={isMobile}
-        onPick={key => (key === 'replies' ? openReplies() : setSection(key))} />
-
+      <motion.div key={section} initial={still ? false : { opacity: 0.6, y: 7 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2 }}>
       {section === 'forms' && (
         <FormsLibrary
           org={org}
@@ -864,13 +860,13 @@ export default function Forms({ org, session, isAdmin, askAbout, onNavigate, ini
         />
       )}
 
-      {section === 'reviews' && <FeedbackGuide isMobile={isMobile} />}
       {section === 'reviews' && (
         <SessionReviews
           reviews={reviews}
           forms={forms}
           loading={loading}
           openId={reviewOpen}
+          onDownload={canRead ? () => setFeedbackReport({}) : null}
           onAsk={s => setAsking({ session: s })}
           onQuick={setQuickFor}
           onReport={s => setReportFor(s)}
@@ -878,6 +874,7 @@ export default function Forms({ org, session, isAdmin, askAbout, onNavigate, ini
           onReplies={s => openReplies({ sessionId: s.id })}
         />
       )}
+      {section === 'reviews' && !loading && <FeedbackGuide isMobile={isMobile} />}
       {section === 'reviews' && !loading && (
         <FeedbackForms forms={forms} isAdmin={isAdmin}
           replyCount={f => (canViewSubmissions(f) ? stats[f.id]?.total || 0 : 0)}
@@ -936,6 +933,7 @@ export default function Forms({ org, session, isAdmin, askAbout, onNavigate, ini
         </div>
       )}
 
+      </motion.div>
       {asking && (
         <SessionFeedbackSheet
           org={org}
@@ -959,11 +957,12 @@ export default function Forms({ org, session, isAdmin, askAbout, onNavigate, ini
           onClose={() => { setQuickFor(null); refreshQuietly() }}
           onOpenReviews={openReview} />
       )}
+      {chooseReport && <SessionReportPicker org={org} onClose={() => setChooseReport(false)} onReflect={reflect} />}
       {reportFor && (
         <SessionReport org={org} sessionId={reportFor.id} onClose={() => setReportFor(null)}
-          onReflect={onNavigate && (sess => { setReportFor(null); onNavigate('planner', { reflectSessionId: sess.id }) })} />
+          onReflect={reflect} />
       )}
-      {feedbackReport && (
+      {feedbackReport && canRead && (
         <FeedbackReport org={org}
           forms={forms.filter(canViewSubmissions)}
           submissions={submissions}

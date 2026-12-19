@@ -489,13 +489,13 @@ export const HELP_ARTICLES = [
   {
     id: 'forms-around', topic: 'forms', popular: true, who: FORMS,
     title: 'Find your way around Forms',
-    summary: 'The four tabs, and a tutorial that walks you through them.',
+    summary: 'Find a form, read replies or make a {session} report.',
     keywords: 'forms tutorial tour guide how to learn tabs feedback replies ready-made',
     steps: [
       'Open **Office**, then **Forms**.',
-      '**Forms** lists your own forms, with **Needs you** at the top for anything waiting.',
+      'Find a form under **Your forms**. Replies that need checking come first. Use **Filters** to change the order.',
       '**Feedback** shows how each {session} went and what people are asked afterwards.',
-      '**Replies** has everything people have sent. **Ready-made** has forms to start from (admins only).',
+      'Open **Replies** to see responses you can read. Admins can use **New form** to start from a template.',
       'Press **How Forms works** at the top for a step-by-step tutorial. Each step has a **Show me** button that takes you there.',
     ],
     open: { label: 'Open Forms', tab: 'forms' },
@@ -508,7 +508,7 @@ export const HELP_ARTICLES = [
     keywords: 'create survey consent permission slip registration link qr email publish',
     steps: [
       'Open **Office**, then **Forms**, and press **New form**.',
-      'Choose **From a ready-made form** for a head start, or **Blank form**.',
+      'Choose **Use a template** for a head start, or **Blank form**.',
       'Change the questions, then press **Publish Form**. Until then it is a draft and nobody can fill it in.',
       'Press **Share** on the form to copy its link, email it, send it on WhatsApp or show a QR code.',
     ],
@@ -534,7 +534,7 @@ export const HELP_ARTICLES = [
     summary: 'Send a short form to the people who were there.',
     keywords: 'feedback reflection survey after past parents volunteers young people evaluation',
     steps: [
-      'Open **Forms**, then the **Feedback** tab, and press **Ask how it went** on a {session}. Or press **•••** on a past {session} and choose **Ask how it went**.',
+      'Open **Forms**, then the **Feedback** tab, and press **Ask for feedback** on a {session}. If feedback is already in, open **Read feedback** and choose **Ask more people**. Or press **•••** on a past {session} and choose **Ask how it went**.',
       'Choose who to ask: your team, {people}, parents and carers, or volunteers.',
       'Check the form. If there is not one yet, an admin can press **Use this form** to take a ready-made one.',
       'Send it by **Email** or **WhatsApp**, or use **Show QR code** or **Copy link**.',
@@ -703,6 +703,20 @@ export const HELP_ARTICLES = [
     ],
     open: { label: 'Open Insights', tab: 'reports' },
     related: ['make-report'],
+  },
+  {
+    id: 'one-session-report', topic: 'reports', who: REPORTS,
+    title: 'Report on one {session}',
+    summary: 'Choose feedback, names and reflections before printing.',
+    keywords: 'participant attendance register session feedback reflection pdf',
+    steps: [
+      'In **Reports** or **Forms**, open **{Session} report**. Search by title or choose a date and select the finished {session}.',
+      'Choose whether to include **Feedback** and **Reflections**. The preview updates as you go.',
+      'For an internal report, add everyone who attended or select one {person}. Only feedback linked to that person is included. Reflections and attendance totals cover the whole {session}.',
+      'Check written comments before sharing. Choose **Print or save as PDF** for the full report or **Copy summary** for a shorter version.',
+    ],
+    open: { label: 'Open Reports', tab: 'reports' },
+    related: ['ask-how-it-went', 'reflection'],
   },
   {
     id: 'make-report', topic: 'reports', who: REPORTS,

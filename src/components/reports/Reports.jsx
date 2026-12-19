@@ -10,6 +10,7 @@ import { definitionFromRow, definitionFromTemplate, definitionRange, canSaveRepo
 import { markReportRun } from '../../lib/insightsService'
 import { formatDay } from '../../lib/insights'
 import FunderReport from './FunderReport'
+import SessionReportPicker from './SessionReportPicker'
 import ReportDocument from './ReportDocument'
 import ReportStudio from './ReportStudio'
 import InsightsHome from './InsightsHome'
@@ -45,7 +46,7 @@ const CATEGORY_TONE = {
   Impact: 'amber', Team: 'blue', Safeguarding: 'red', Funding: 'green',
 }
 
-export default function Reports({ org, session, userProfile, onNavigate, initialReport, initialMapFocus }) {
+export default function Reports({ org, session, userProfile, onNavigate, canOpenForms, initialReport, initialMapFocus }) {
   const isMobile = useIsMobile()
   const terms = useTerms()
   const orgId = org?.id
@@ -58,6 +59,7 @@ export default function Reports({ org, session, userProfile, onNavigate, initial
   const [attention, setAttention] = useState([])
   const [savedReports, setSavedReports] = useState([])
   const [studio, setStudio] = useState(null)
+  const [showSession, setShowSession] = useState(false)
   const [showFunder, setShowFunder] = useState(false)
   // Another page can ask for one ready-made report on arrival (Impact &
   // Outcomes' "Open the impact report"). The same access rule as the library.
@@ -107,8 +109,8 @@ export default function Reports({ org, session, userProfile, onNavigate, initial
 
   const brand = orgBrand(org)
   const onHero = heroButtons(brand, {
-    display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 44, padding: '0 18px',
-    borderRadius: 12, border: '1px solid transparent', fontSize: 13.5, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit',
+    display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: isMobile ? 5 : 8, minHeight: 44, padding: isMobile ? '0 7px' : '0 18px',
+    borderRadius: 12, border: '1px solid transparent', fontSize: isMobile ? 13 : 13.5, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit',
   })
 
   return (
@@ -118,10 +120,11 @@ export default function Reports({ org, session, userProfile, onNavigate, initial
         label={savedReports.length ? 'Saved reports' : null}
         detail={savedReports.length ? `${savedReports.length} ready to rerun` : null}
         actions={<>
-          <button type="button" onClick={() => setStudio({ initial: null })} style={{ ...onHero.main, flex: isMobile ? 1 : undefined }}><Icon name="add" size={16} />New report</button>
+          <button type="button" onClick={() => setStudio({ initial: null })} style={{ ...onHero.main, flex: isMobile ? '1 1 110px' : undefined }}><Icon name="add" size={16} />New report</button>
+          <button type="button" onClick={() => setShowSession(true)} style={{ ...onHero.quiet, flex: isMobile ? '1 1 132px' : undefined }}><Icon name="calendar" size={16} />{terms.Session} report</button>
           {/* The one report most organisations are asked for, a click away
               rather than inside the ready-made list. */}
-          <button type="button" onClick={() => setShowFunder(true)} style={{ ...onHero.quiet, flex: isMobile ? 1 : undefined }}><Icon name="fundraising" size={16} />Funder report</button>
+          <button type="button" onClick={() => setShowFunder(true)} style={{ ...onHero.quiet, flex: isMobile ? '1 1 126px' : undefined }}><Icon name="fundraising" size={16} />Funder report</button>
           {/* On a phone the tabs below already offer this, and two buttons
               side by side squeeze the label onto two lines. */}
           {!isMobile && <button type="button" onClick={() => setView('library')} style={onHero.quiet}>Ready-made reports</button>}
@@ -154,6 +157,8 @@ export default function Reports({ org, session, userProfile, onNavigate, initial
       {view === 'reports' && (
         <YourReports role={role} terms={terms} isMobile={isMobile} reports={savedReports} orgId={orgId} session={session}
           onChanged={loadSaved} onOpen={openSaved}
+          onSession={() => setShowSession(true)}
+          onFeedback={canOpenForms && onNavigate ? () => onNavigate('forms', { section: 'feedback-report' }) : null}
           onStart={(key) => setStudio({ initial: definitionFromTemplate(key) })} />
       )}
 
@@ -164,6 +169,8 @@ export default function Reports({ org, session, userProfile, onNavigate, initial
         }} />
       )}
 
+      {showSession && <SessionReportPicker org={org} onClose={() => setShowSession(false)}
+        onReflect={onNavigate && (s => onNavigate('planner', { reflectSessionId: s.id }))} />}
       {showFunder && <FunderReport org={org} range={range} onClose={() => setShowFunder(false)} />}
 
       {docReport && (
@@ -184,10 +191,15 @@ function SectionLabel({ children }) {
   )
 }
 
-function YourReports({ role, terms, isMobile, reports, orgId, session, onChanged, onOpen, onStart }) {
+function YourReports({ role, terms, isMobile, reports, orgId, session, onChanged, onOpen, onStart, onSession, onFeedback }) {
   const [menuId, setMenuId] = useState(null)
   const [busy, setBusy] = useState(false)
   const canSave = canSaveReports(role)
+  const starters = [
+    { key: 'one-session', icon: 'calendar', name: `${terms.Session} report`, blurb: `Choose one ${terms.session}, then include attendance, feedback or reflections.`, open: onSession },
+    ...(onFeedback ? [{ key: 'forms-feedback', icon: 'messaging', name: 'Feedback report', blurb: `Compare replies from Forms across ${terms.sessions} or download them to Excel.`, open: onFeedback }] : []),
+    ...templatesFor(role),
+  ]
 
   const act = async (fn) => {
     setBusy(true)
@@ -199,8 +211,8 @@ function YourReports({ role, terms, isMobile, reports, orgId, session, onChanged
     <>
       <SectionLabel>Start a report</SectionLabel>
       <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(auto-fill,minmax(220px,1fr))', gap: 10 }}>
-        {templatesFor(role).map(t => (
-          <button key={t.key} type="button" onClick={() => onStart(t.key)} style={{
+        {starters.map(t => (
+          <button key={t.key} type="button" onClick={t.open || (() => onStart(t.key))} style={{
             ...card({ padding: 14, textAlign: 'left', cursor: 'pointer', display: 'flex', gap: 12, alignItems: 'flex-start', fontFamily: 'inherit' }),
             borderStyle: t.key === 'blank' ? 'dashed' : 'solid',
           }}>

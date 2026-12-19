@@ -68,7 +68,9 @@ test('a draft cannot be shared, and asks to be finished', () => {
 test('twin forms are pointed out, and Compare shows just the two', () => {
   setup()
   for (const a of row('Volunteer Application')) expect(within(a).getByRole('note')).toBeInTheDocument()
-  fireEvent.click(within(screen.getByRole('region', { name: 'Needs you' })).getByRole('button', { name: 'Compare' }))
+  const jobs = within(screen.getByRole('region', { name: 'Needs you' }))
+  fireEvent.click(jobs.getByRole('button', { name: /more/ }))
+  fireEvent.click(jobs.getByRole('button', { name: 'Compare' }))
   expect(screen.getAllByRole('article')).toHaveLength(2)
   expect(screen.getByText(/Showing the 2 forms called “Volunteer Application”/)).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: 'Show all forms' }))
@@ -77,6 +79,8 @@ test('twin forms are pointed out, and Compare shows just the two', () => {
 
 test('pick a type from one list, and All types to clear it', () => {
   setup()
+  expect(screen.queryByRole('combobox', { name: 'Type of form' })).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Filters' }))
   const types = screen.getByRole('combobox', { name: 'Type of form' })
   expect([...types.options].map(o => o.textContent)).toEqual(['All types (4)', 'Safety & health (1)', 'Staff & volunteers (2)', 'Requests & claims (1)'])
   fireEvent.change(types, { target: { value: 'people' } })
@@ -195,4 +199,19 @@ describe('the replies inbox', () => {
 test('answers a form no longer asks still show, after the ones it does', () => {
   expect(orderedAnswers({ fields: [{ label: 'B' }, { label: 'A' }] }, { A: 1, Old: 2, B: 3 }).map(([k]) => k)).toEqual(['B', 'A', 'Old'])
   expect(orderedAnswers(undefined, null)).toEqual([])
+})
+
+test('flags, new replies and drafts come first without revealing restricted reply activity', () => {
+  const flagged = { id: 's4', form_id: 'inj', review_status: 'needs_review', viewed_at: '2026-11-02T10:00:00Z' }
+  setup({ submissions: [...SUBS, flagged] })
+  const list = screen.getAllByRole('article')
+  expect(list[0]).toBe(row('Report an injury')[0])
+  expect(list[1]).toBe(row('Expense Claim')[0])
+  expect(within(list[2]).getByRole('button', { name: 'Edit draft' })).toBeTruthy()
+})
+
+test('a hidden flag cannot promote a form above the visible draft', () => {
+  const submissions = [{ id: 's4', form_id: 'inj', review_status: 'needs_review' }]
+  setup({ submissions, canViewSubmissions: f => f.id !== 'inj' })
+  expect(within(screen.getAllByRole('article')[0]).getByRole('button', { name: 'Edit draft' })).toBeTruthy()
 })

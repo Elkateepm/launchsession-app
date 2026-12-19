@@ -6,15 +6,14 @@
 // an aggregate. The rules live here, away from the screen, so they are tested
 // rather than clicked through.
 //
-// Two copies come out of the same records:
-// - the shareable copy (the default) carries no names of young people, no
-//   incidents and no safeguarding flag, so it can go to a funder or partner;
-// - the internal copy adds names, follow-up owners and incident counts.
+// Register names, reflections and internal details have separate controls.
+// Written comments should always be checked for personal details before sharing.
 
 import { headcountTotal, headcountWords } from './headcountRules'
 import { normalisePlan, withTimes, kindOf } from './sessionPlan'
 import { londonDate } from './sessionPhase'
 import { reviewFields } from './quickReview'
+import { audienceOf } from '../components/forms/sessionFeedback'
 
 const PRESENT = ['signed_in', 'signed_out']
 
@@ -87,7 +86,7 @@ const score = n => (n ? `${n}/5` : null)
 
 // Answers from the feedback forms. A select answer is counted, a written one is
 // quoted; a name question is never shown in the shareable copy.
-const isNameQuestion = label => /\bname\b/i.test(label)
+export const isIdentityField = f => f.quickReview === 'name' || /\b(name|nickname|surname|phone|mobile|e-?mail|postcode)\b/i.test(f.label || '')
 
 export function feedbackSummary(submissions = [], forms = [], { includeNames = false } = {}) {
   const byForm = new Map()
@@ -98,8 +97,8 @@ export function feedbackSummary(submissions = [], forms = [], { includeNames = f
   })
   return [...byForm.values()].map(({ form, replies }) => {
     const fields = reviewFields(form)
-    const choice = fields.filter(f => ['select', 'radio', 'rating', 'checkbox'].includes(f.type) && !isNameQuestion(f.label || ''))
-    const written = fields.filter(f => ['textarea', 'text'].includes(f.type) && !isNameQuestion(f.label || ''))
+    const choice = fields.filter(f => ['select', 'radio', 'rating', 'checkbox'].includes(f.type) && !isIdentityField(f))
+    const written = fields.filter(f => ['textarea', 'text'].includes(f.type) && !isIdentityField(f))
     const counts = choice.map(f => {
       const tally = {}
       replies.forEach(r => {
@@ -128,21 +127,61 @@ export function feedbackSummary(submissions = [], forms = [], { includeNames = f
 
 const OPEN = a => a.status !== 'completed'
 
+const londonTime = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit' })
+function attendanceTimes(row) {
+  if (!row) return ''
+  const clock = time => time && Number.isFinite(Date.parse(time)) ? londonTime.format(new Date(time)) : ''
+  const start = clock(row.signed_in_at)
+  const end = clock(row.signed_out_at)
+  const duration = stayLabel(minutesBetween(row.signed_in_at, row.signed_out_at))
+  return [start && `Signed in at ${start}`, end && `Signed out at ${end}`, duration].filter(Boolean).join(' · ')
+}
+
+export function reportParticipants(rows = []) {
+  return rows.filter(r => PRESENT.includes(r.status) && r.child_id && fullName(r.children))
+    .map(r => ({ id: r.child_id, name: fullName(r.children) }))
+    .sort((a, b) => a.name.localeCompare(b.name))
+}
+
+// Use the same scope for the paper and the clipboard. A free-text name on
+// a QR reply is never evidence that it belongs to a particular attendee.
+export function sessionContent(data, { participant = '', includeFeedback = true, includeReflections = true } = {}) {
+  const individual = participant && participant !== 'all'
+  const audiences = new Map((data.forms || []).map(f => [f.id, audienceOf(f)]))
+  const eligible = !individual || reportParticipants(data.attendance).some(p => p.id === participant)
+  const linked = (data.submissions || []).filter(r => r.session_id && r.session_id === data.session?.id && audiences.get(r.form_id))
+  const feedback = linked.filter(r => audiences.get(r.form_id) !== 'staff' && (!individual || (eligible && r.linked_child_id === participant)))
+  const team = linked.filter(r => audiences.get(r.form_id) === 'staff')
+  return {
+    replies: [...(includeFeedback ? feedback : []), ...(includeReflections ? team : [])],
+    feedbackCount: feedback.length,
+    teamCount: team.length,
+    reflection: includeReflections ? data.reflection : null,
+    actions: (data.actions || []).filter(a => includeReflections || !a.reflection_id),
+  }
+}
+
 /**
  * Everything the report shows, as a spec the shared document renderer draws.
  *
  * `data` is what loadSessionReport returns. `today` is passed in so overdue
  * actions are decided the same way in a test as on the page.
  */
-export function buildSessionReport(data, { terms = {}, includeNames = false, today = londonDate() } = {}) {
-  const t = { session: 'session', Session: 'Session', people: 'young people', People: 'Young People', ...terms }
-  const { session = {}, project = null, attendance = [], reflection = null, actions = [], outcomes = [], submissions = [], forms = [], injuries = 0, concerns = 0 } = data || {}
+export function buildSessionReport(data, options = {}) {
+  const { terms = {}, includeNames = false, includeReflections = true, includeFeedback = true,
+    participant = includeNames ? 'all' : '', today = londonDate() } = options
+  const t = { session: 'session', Session: 'Session', person: 'participant', people: 'young people', People: 'Young People', ...terms }
+  const { session = {}, project = null, attendance = [], outcomes = [], forms = [], injuries = 0, concerns = 0 } = data || {}
+  const { reflection, actions, replies, feedbackCount, teamCount } = sessionContent(data || {}, options)
   const att = attendanceSummary(attendance)
+  const individual = participant && participant !== 'all'
+  const selected = individual ? reportParticipants(attendance).find(p => p.id === participant) : null
+  if (participant !== 'all') att.presentNames = selected ? [selected.name] : []
   const counted = headcountTotal(data?.headcount)
   const team = teamList(data || {})
   const owners = data?.people || []
   const plan = withTimes(normalisePlan(session.plan), session.start_time)
-  const feedback = feedbackSummary(submissions, forms, { includeNames })
+  const feedback = feedbackSummary(replies, forms, { includeNames })
   const sections = []
 
   // ── At a glance ─────────────────────────────────────────────
@@ -157,9 +196,15 @@ export function buildSessionReport(data, { terms = {}, includeNames = false, tod
   }
   if (counted) glance.push(`${counted} counted at the door without names (${data.headcount.new} new, ${data.headcount.returning} returning)${att.present ? `, as well as the ${att.present} signed in by name` : ''}.${data.headcount.correctedAt ? ' The headcount was corrected after the session.' : ''}`)
   if (reflection?.overall_rating) glance.push(`The ${t.session} lead rated it ${reflection.overall_rating} out of 5 (${SCORE[reflection.overall_rating]}).`)
-  else glance.push(`The ${t.session} lead has not written a reflection yet.`)
-  const replyCount = feedback.reduce((s, f) => s + f.replies, 0)
-  if (replyCount) glance.push(`${plural(replyCount, 'person', 'people')} answered a feedback form about it.`)
+  else if (includeReflections && !reflection && !data?.reflectionUnavailable) glance.push(`The ${t.session} lead has not written a reflection yet.`)
+  if (includeFeedback && feedbackCount) glance.push(`${plural(feedbackCount, 'feedback reply', 'feedback replies')} ${individual ? 'linked to this ' + t.person : 'received'}.`)
+  if (includeReflections && teamCount) glance.push(`${plural(teamCount, 'team reflection', 'team reflections')} received.`)
+  if (selected) sections.push({
+    title: t.Person || 'Participant',
+    prose: [`${selected.name} attended.`, attendanceTimes(attendance.find(row => row.child_id === selected.id && PRESENT.includes(row.status))),
+      `Attendance totals and reflections cover the whole ${t.session}.`,
+      includeFeedback && !data.feedbackUnavailable && !feedbackCount ? `No feedback was linked to this ${t.person}.` : null],
+  })
 
   sections.push({
     title: 'At a glance',
@@ -179,12 +224,12 @@ export function buildSessionReport(data, { terms = {}, includeNames = false, tod
     if (att.absent) bullets.push(`${plural(att.absent, 'absence', 'absences')} recorded.`)
     if (att.unmarked) bullets.push(`${att.unmarked} left unmarked when the register closed.`)
     if (att.avgStay != null) bullets.push(`On average people stayed ${stayLabel(att.avgStay)}.`)
-    att.absenceReasons.slice(0, 4).forEach(r => bullets.push(`Absent: ${r.label} (${r.n}).`))
+    if (includeNames) att.absenceReasons.slice(0, 4).forEach(r => bullets.push(`Absent: ${r.label} (${r.n}).`))
     if (clean(reflection?.attendance_notes)) bullets.push(clean(reflection.attendance_notes))
-    sections.push({
+    if (bullets.length || (participant === 'all' && att.presentNames.length)) sections.push({
       title: 'Attendance',
-      hint: includeNames ? `Internal copy: names of ${t.people} who came are shown.` : null,
-      prose: [includeNames && att.presentNames.length ? `Came: ${att.presentNames.join(', ')}.` : null],
+      hint: participant === 'all' && att.presentNames.length ? `Internal copy · ${t.people} who attended` : null,
+      prose: [participant === 'all' && att.presentNames.length ? att.presentNames.join(', ') : null],
       bullets,
     })
   }
@@ -202,10 +247,10 @@ export function buildSessionReport(data, { terms = {}, includeNames = false, tod
   }
 
   // ── Team ────────────────────────────────────────────────────
-  if (team.length) {
+  if (team.length && (includeNames || clean(reflection?.staffing_notes))) {
     sections.push({
       title: 'Team',
-      ranked: { rows: team.map(m => ({ label: m.name, value: m.role })) },
+      ranked: includeNames ? { rows: team.map(m => ({ label: m.name, value: m.role })) } : null,
       prose: [clean(reflection?.staffing_notes)],
     })
   }
@@ -241,18 +286,19 @@ export function buildSessionReport(data, { terms = {}, includeNames = false, tod
     }))
     sections.push({
       title: 'Outcomes',
-      hint: 'Planned outcomes, and which the lead saw happen.',
-      table: rows.length ? { columns: [{ key: 'label', label: 'Outcome' }, { key: 'planned', label: 'Planned' }, { key: 'seen', label: 'Observed', strong: true }], rows } : null,
+      hint: reflection ? 'Planned outcomes, and which the lead saw happen.' : 'Planned outcomes.',
+      table: rows.length ? { columns: [{ key: 'label', label: 'Outcome' }, { key: 'planned', label: 'Planned' }, ...(reflection ? [{ key: 'seen', label: 'Observed', strong: true }] : [])], rows } : null,
       prose: [clean(reflection?.evidence_notes) && `Evidence: ${clean(reflection.evidence_notes)}`],
     })
   }
 
   // ── What people said ────────────────────────────────────────
-  const voice = clean(reflection?.participant_voice)
+  const voice = includeFeedback && !individual ? clean(reflection?.participant_voice) : ''
   if (voice || feedback.length) {
     const bullets = []
     if (voice) bullets.push(`“${voice.replace(/^["“]|["”]$/g, '')}” (noted by the lead)`)
     feedback.forEach(f => {
+      if (feedback.length > 1 || individual) bullets.push(f.name)
       f.counts.forEach(q => bullets.push(`${q.question} ${q.rows.map(r => `${r.label} ${r.n}`).join(' · ')}`))
       f.quotes.slice(0, 8).forEach(q => bullets.push(`“${q.text}”${q.who ? ` (${q.who})` : ''}`))
     })
@@ -277,7 +323,7 @@ export function buildSessionReport(data, { terms = {}, includeNames = false, tod
         ],
         rows: actions.map(a => ({
           label: a.title,
-          owner: ownerName(a.owner_id) || '—',
+          ...(includeNames ? { owner: ownerName(a.owner_id) || '—' } : {}),
           due: a.due_date ? shortDate(a.due_date) : '—',
           status: !OPEN(a) ? 'Done' : a.due_date && a.due_date < today ? 'Overdue' : 'Open',
         })),
@@ -299,7 +345,7 @@ export function buildSessionReport(data, { terms = {}, includeNames = false, tod
   }
 
   const docTitle = clean(session.title) || `${t.Session} report`
-  const subtitle = [when, where, project?.name].filter(Boolean).join(' · ')
+  const subtitle = [includeNames || participant ? 'INTERNAL COPY' : '', when, where, project?.name].filter(Boolean).join(' · ')
   return { docTitle, subtitle, sections, attendance: att, feedback, team }
 }
 
@@ -307,17 +353,21 @@ export function buildSessionReport(data, { terms = {}, includeNames = false, tod
  * A short plain-text version for an email or WhatsApp message. Never carries
  * names, whatever copy is on screen.
  */
-export function sessionReportText(data, { terms = {} } = {}) {
-  const t = { Session: 'Session', people: 'young people', ...terms }
-  const { session = {}, reflection = null, actions = [] } = data || {}
+export function sessionReportText(data, options = {}) {
+  const { terms = {}, includeFeedback = true, includeReflections = true, participant } = options
+  const t = { Session: 'Session', person: 'participant', people: 'young people', ...terms }
+  const { session = {} } = data || {}
+  const { reflection, actions, feedbackCount, teamCount } = sessionContent(data || {}, options)
   const att = attendanceSummary(data?.attendance || [])
   const lines = [`${clean(session.title) || `${t.Session} report`} · ${longDate(session.session_date)}`]
   if (att.booked) lines.push(`Attendance: ${att.present} of ${att.booked} ${t.people}${att.rate != null ? ` (${att.rate}%)` : ''}`)
   if (headcountTotal(data?.headcount)) lines.push(`Counted at the door: ${headcountTotal(data.headcount)} (${headcountWords(data.headcount)})`)
+  if (includeFeedback && feedbackCount) lines.push(`Feedback replies${participant && participant !== 'all' ? ' linked to the selected ' + (t.person || 'participant') : ''}: ${feedbackCount}`)
+  if (includeReflections && teamCount) lines.push(`Team reflections: ${teamCount}`)
   if (reflection?.overall_rating) lines.push(`Lead rating: ${reflection.overall_rating}/5`)
   if (clean(reflection?.what_went_well)) lines.push(`Went well: ${clean(reflection.what_went_well)}`)
   if (clean(reflection?.what_could_improve)) lines.push(`To change: ${clean(reflection.what_could_improve)}`)
-  if (clean(reflection?.participant_voice)) lines.push(`They said: “${clean(reflection.participant_voice).replace(/^["“]|["”]$/g, '')}”`)
+  if (includeFeedback && (!participant || participant === 'all') && clean(reflection?.participant_voice)) lines.push(`They said: “${clean(reflection.participant_voice).replace(/^["“]|["”]$/g, '')}”`)
   const open = actions.filter(OPEN)
   if (open.length) lines.push(`Next steps: ${open.map(a => a.title).join('; ')}`)
   return lines.join('\n')

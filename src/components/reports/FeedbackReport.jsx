@@ -6,7 +6,7 @@ import { londonDate } from '../../lib/sessionPhase'
 import {
   ALL_FEEDBACK, reportableForms, reportReplies, defaultPeriod, buildFeedbackReport, feedbackSheets, feedbackFileName,
 } from '../../lib/feedbackReport'
-import { audienceOf, sessionDay } from '../forms/sessionFeedback'
+import { sessionDay } from '../forms/sessionFeedback'
 import { DocShell, Section, Prose, Figures, Distribution, Table, Caveats, SpecChart, INK, MUTED, RULE_SOFT, docBrand } from './docShared'
 
 // Survey feedback as the organisation's own document: logo, brand colour,
@@ -26,8 +26,7 @@ export default function FeedbackReport({ org, forms = [], submissions = [], sess
   const terms = useTerms()
   const brand = docBrand(org)
   const choosable = useMemo(() => reportableForms(forms, submissions), [forms, submissions])
-  const hasFeedback = choosable.some(f => audienceOf(f))
-  const [formId, setFormId] = useState(() => (initialFormId && choosable.some(f => f.id === initialFormId) ? initialFormId : hasFeedback || !choosable.length ? ALL_FEEDBACK : choosable[0].id))
+  const [formId, setFormId] = useState(() => (initialFormId && choosable.some(f => f.id === initialFormId) ? initialFormId : ALL_FEEDBACK))
   const [sessionId, setSessionId] = useState(initialSessionId || 'all')
   const [internal, setInternal] = useState(false)
   const [period, setPeriod] = useState(() => {
@@ -74,7 +73,7 @@ export default function FeedbackReport({ org, forms = [], submissions = [], sess
 
   const toolbar = <>
     <select aria-label="Which forms" value={formId} onChange={e => { setFormId(e.target.value); setSessionId('all') }} style={{ ...ctl, flex: isMobile ? '1 1 100%' : '0 1 230px' }}>
-      {hasFeedback && <option value={ALL_FEEDBACK}>All feedback forms</option>}
+      <option value={ALL_FEEDBACK}>All feedback forms</option>
       {choosable.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
     </select>
     {sessionChoices.length > 0 && (
@@ -117,7 +116,7 @@ export default function FeedbackReport({ org, forms = [], submissions = [], sess
       toolbar={toolbar}
       footerNote={internal
         ? 'INTERNAL COPY: contains names. Do not share outside the organisation.'
-        : 'Drawn from replies to the organisation’s own feedback forms. Nobody is named.'}
+        : 'Name fields are omitted. Review written answers for personal details before sharing.'}
     >
       <Section title="At a glance">
         <Prose lines={report.summary} />

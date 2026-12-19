@@ -20,6 +20,10 @@ const DAY = 86400000
 
 export const statusOf = f => f.status || (f.is_active ? 'active' : 'draft')
 
+// Keep the stored workflow status for editing. A form past its closing day
+// is still published, but it can no longer accept replies.
+export const libraryStatus = (f, today) => statusOf(f) === 'active' && (f.is_active === false || (today && f.closing_date && f.closing_date < today))
+  ? 'closed' : statusOf(f)
 export const STATUS_LABEL = { active: 'Live', draft: 'Draft', archived: 'Archived' }
 
 // ─── what a form is for ──────────────────────────────────────────────
@@ -188,7 +192,7 @@ export function buildFormsNeeds({ forms = [], submissions = [], canView = () => 
     detail: 'Medical information, medication or withdrawn consent was given.', action: 'Check them', go: { section: 'replies', filter: 'needs_review' } })
 
   if (today) {
-    const closing = forms
+    const closing = forms.filter(f => !isSessionForm(f))
       .filter(f => statusOf(f) === 'active' && f.closing_date && f.closing_date >= today)
       .map(f => ({ f, days: Math.round((new Date(`${f.closing_date}T12:00:00`) - new Date(`${today}T12:00:00`)) / DAY) }))
       .filter(x => x.days <= 7)
@@ -213,7 +217,7 @@ export function buildFormsNeeds({ forms = [], submissions = [], canView = () => 
         detail: `${parts.join(', ')}. Keep one, so nobody fills in the wrong one.`, action: 'Compare', go: { lookalike: g.key } })
     }
     const inGroup = new Set(lookalikes.flatMap(g => g.forms.map(f => f.id)))
-    const drafts = forms.filter(f => statusOf(f) === 'draft' && !inGroup.has(f.id))
+    const drafts = forms.filter(f => !isSessionForm(f) && statusOf(f) === 'draft' && !inGroup.has(f.id))
     if (drafts.length) out.push({ key: 'drafts', tone: 'later', title: plural(drafts.length, 'draft not published', 'drafts not published'),
       detail: 'Nobody can fill in a draft. Publish it when it is ready, or archive it.', action: drafts.length === 1 ? 'Open it' : 'Show drafts',
       go: drafts.length === 1 ? { edit: drafts[0].id } : { status: 'draft' } })
@@ -225,6 +229,7 @@ export function buildFormsNeeds({ forms = [], submissions = [], canView = () => 
 // ─── finding a form ──────────────────────────────────────────────────
 
 export const SORTS = [
+  { key: 'smart', label: 'Needs attention first' },
   { key: 'updated', label: 'Recently updated' },
   { key: 'replies', label: 'Most replies' },
   { key: 'name', label: 'Name A–Z' },
@@ -232,36 +237,42 @@ export const SORTS = [
 ]
 
 /**
- * The forms to show, in section order then by `sort` within each section.
+ * Use section order when no explicit sort is requested.
  * `status` is all|active|draft|archived; `group` is a GROUPS key or 'all';
  * `lookalike` narrows to one look-alike set; `closing` to forms closing
  * within a week.
  */
-export function visibleForms(forms = [], { query = '', status = 'all', group = 'all', sort = 'updated', stats = {}, lookalike = null, closing = false, today = null } = {}) {
+export function visibleForms(forms = [], { query = '', status = 'all', group = 'all', sort = 'group', stats = {}, lookalike = null, closing = false, today = null } = {}) {
   const q = query.trim().toLowerCase()
   const lookalikeIds = lookalike ? new Set((findLookalikes(forms).find(g => g.key === lookalike)?.forms || []).map(f => f.id)) : null
   const weekOut = today ? new Date(new Date(`${today}T12:00:00`).getTime() + 7 * DAY).toLocaleDateString('en-CA', { timeZone: 'Europe/London' }) : null
   const list = forms.filter(f => {
     if (lookalikeIds) return lookalikeIds.has(f.id)
     if (closing) return statusOf(f) === 'active' && f.closing_date && today && f.closing_date >= today && f.closing_date <= weekOut
-    if (status !== 'all' && statusOf(f) !== status) return false
+    if (status !== 'all' && libraryStatus(f, today) !== status) return false
     if (group !== 'all' && groupOf(f) !== group) return false
     if (q && !`${f.name || ''} ${f.description || ''}`.toLowerCase().includes(q)) return false
     return true
   })
   const stamp = f => new Date(f.updated_at || f.created_at || 0).getTime()
+  const priority = f => stats[f.id]?.review ? 0 : stats[f.id]?.unread ? 1 : statusOf(f) === 'draft' ? 2 : 3
   const within = {
+    smart: (a, b) => priority(a) - priority(b) || stamp(b) - stamp(a),
+    group: (a, b) => GROUP_RANK[groupOf(a)] - GROUP_RANK[groupOf(b)] || stamp(b) - stamp(a),
     updated: (a, b) => stamp(b) - stamp(a),
     replies: (a, b) => (stats[b.id]?.total || 0) - (stats[a.id]?.total || 0) || stamp(b) - stamp(a),
     name: (a, b) => String(a.name || '').localeCompare(String(b.name || '')),
     newest: (a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0),
   }[sort] || ((a, b) => stamp(b) - stamp(a))
-  return [...list].sort((a, b) => (GROUP_RANK[groupOf(a)] - GROUP_RANK[groupOf(b)]) || within(a, b))
+  return list.sort(within)
 }
 
 /** Counts for the status tabs. */
-export function statusCounts(forms = []) {
+export function statusCounts(forms = [], today = null) {
   const c = { all: forms.length, active: 0, draft: 0, archived: 0 }
-  for (const f of forms) c[statusOf(f)] = (c[statusOf(f)] || 0) + 1
+  for (const f of forms) {
+    const key = libraryStatus(f, today)
+    c[key] = (c[key] || 0) + 1
+  }
   return c
 }
