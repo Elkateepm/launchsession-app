@@ -345,11 +345,11 @@ export function SpecSections({ sections, isMobile, org }) {
 export function DocShell({
   title, org, docTitle, from, to, onFrom, onTo, onClose, onPrint,
   loading, error, generatedAt, children, isMobile, footerNote,
-  subtitle, toolbar,
+  subtitle, toolbar, controls,
 }) {
   const ctl = {
     padding: '9px 11px', borderRadius: 9, border: '1.5px solid var(--border)',
-    fontSize: 13, fontFamily: 'inherit', minHeight: 40, background: 'var(--surface)', color: 'var(--text)',
+    fontSize: 13, fontFamily: 'inherit', minHeight: 44, background: 'var(--surface)', color: 'var(--text)',
   }
   return toBody(
     <div id="ls-doc-print-root" style={{ position: 'fixed', inset: 0, zIndex: 10500, background: 'var(--surface-hover)', overflowY: 'auto' }}>
@@ -371,7 +371,8 @@ export function DocShell({
         }}>Print or save as PDF</button>
       </div>
 
-      <div id="ls-doc-paper" style={{
+      {controls && <div className="ls-doc-noprint" style={{ maxWidth: 820, margin: isMobile ? '14px 10px' : '22px auto' }}>{controls}</div>}
+      <div id="ls-doc-paper" role="region" aria-label="Report preview" style={{
         maxWidth: 820, margin: isMobile ? '14px 10px' : '22px auto', background: PAPER,
         padding: isMobile ? '26px 20px' : '46px 52px', borderRadius: isMobile ? 12 : 4,
         boxShadow: '0 10px 40px rgba(15,23,42,0.10)', color: INK, boxSizing: 'border-box',

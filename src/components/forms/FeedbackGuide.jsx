@@ -14,7 +14,7 @@ import { QUICK_TEMPLATE } from '../../lib/quickReview'
 // are seen and changed.
 
 const SEEN_KEY = 'ls-feedback-guide-closed'
-const readClosed = () => { try { return window.localStorage.getItem(SEEN_KEY) === '1' } catch (e) { return false } }
+const readClosed = () => { try { return window.localStorage.getItem(SEEN_KEY) !== '0' } catch (e) { return true } }
 const saveClosed = v => { try { window.localStorage.setItem(SEEN_KEY, v ? '1' : '0') } catch (e) { /* private mode */ } }
 
 const STEPS = [
@@ -45,10 +45,10 @@ export function FeedbackGuide({ isMobile }) {
           How {terms.session} feedback works
         </h2>
         {/* The questions sit below the reviews; this gets there in one tap. */}
-        <button type="button" onClick={() => document.getElementById('feedback-forms')?.scrollIntoView({ behavior: 'smooth', block: 'start' })} style={{ ...BTN, minHeight: 40 }}>
+        <button type="button" onClick={() => document.getElementById('feedback-forms')?.scrollIntoView({ behavior: 'smooth', block: 'start' })} style={{ ...BTN, minHeight: 44 }}>
           <Icon name="forms" /> {isMobile ? 'Questions' : 'What people are asked'}
         </button>
-        <button type="button" onClick={toggle} aria-expanded={!closed} style={{ ...BTN, minHeight: 40 }}>{closed ? 'Show' : 'Hide'}</button>
+        <button type="button" onClick={toggle} aria-expanded={!closed} style={{ ...BTN, minHeight: 44 }}>{closed ? 'Show' : 'Hide'}</button>
       </div>
       {!closed && (
         <>
@@ -89,7 +89,7 @@ export function FeedbackForms({ forms, replyCount = () => 0, isAdmin, onEdit, on
     <section aria-labelledby="feedback-forms" style={{ marginTop: 26 }}>
       <h2 id="feedback-forms" style={{ margin: '0 2px 4px', fontSize: 17, fontWeight: 900, color: 'var(--text)', letterSpacing: -0.2 }}>What people are asked</h2>
       <p style={{ margin: '0 2px 12px', fontSize: 13, color: 'var(--text3)', lineHeight: 1.5 }}>
-        One short form per group, used again for every {terms.session}. They are kept here, not in Your forms.
+        Edit a group’s questions here to use them for future {terms.sessions}.
       </p>
       <div style={{ display: 'grid', gap: 10, gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 300px), 1fr))' }}>
         {GROUPS.map(g => {
@@ -122,12 +122,12 @@ export function FeedbackForms({ forms, replyCount = () => 0, isAdmin, onEdit, on
               )}
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 'auto' }}>
                 {fields.length > 0 && (
-                  <button type="button" aria-expanded={expanded} onClick={() => setOpen(expanded ? null : g.key)} style={{ ...BTN, minHeight: 40, flex: '1 1 auto' }}>
+                  <button type="button" aria-expanded={expanded} onClick={() => setOpen(expanded ? null : g.key)} style={{ ...BTN, minHeight: 44, flex: '1 1 auto' }}>
                     {expanded ? 'Hide questions' : 'See questions'}
                   </button>
                 )}
-                {form && live && onPreview && <button type="button" onClick={() => onPreview(form)} aria-label={`Preview the ${label} form`} style={{ ...BTN, minHeight: 40, flex: '1 1 auto' }}><Icon name="👁" /> Preview</button>}
-                {form && isAdmin && onEdit && <button type="button" onClick={() => onEdit(form)} aria-label={`Change the ${label} questions`} style={{ ...BTN_BRAND, minHeight: 40, flex: '1 1 auto' }}><Icon name="✏️" /> Change questions</button>}
+                {form && live && onPreview && <button type="button" onClick={() => onPreview(form)} aria-label={`Preview the ${label} form`} style={{ ...BTN, minHeight: 44, flex: '1 1 auto' }}><Icon name="👁" /> Preview</button>}
+                {form && isAdmin && onEdit && <button type="button" onClick={() => onEdit(form)} aria-label={`Change the ${label} questions`} style={{ ...BTN_BRAND, minHeight: 44, flex: '1 1 auto' }}><Icon name="✏️" /> Change questions</button>}
               </div>
             </div>
           )

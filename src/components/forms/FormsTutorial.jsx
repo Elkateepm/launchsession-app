@@ -47,7 +47,7 @@ const PICTURES = {
   tabs: () => (
     <Frame>
       <div style={{ display: 'flex', gap: 3, padding: 3, borderRadius: 11, background: 'var(--border-soft, var(--border))', width: 'fit-content', maxWidth: '100%', flexWrap: 'wrap' }}>
-        <Chip on>Forms</Chip><Chip>Feedback</Chip><Chip>Replies</Chip><Chip>Ready-made</Chip>
+        <Chip on>Your forms</Chip><Chip>Replies</Chip><Chip>Feedback</Chip>
       </div>
       <Bar w="55%" /><Bar w="80%" c="var(--border-soft, var(--border))" /><Bar w="65%" c="var(--border-soft, var(--border))" />
     </Frame>
@@ -56,7 +56,7 @@ const PICTURES = {
     <Frame>
       <div style={{ justifySelf: 'end' }}><MiniBtn brand>+ New form ▾</MiniBtn></div>
       <div style={{ borderRadius: 12, background: 'var(--surface)', border: '1px solid var(--border)', padding: 8, display: 'grid', gap: 6, width: '82%', justifySelf: 'end' }}>
-        {['Blank form', 'From a ready-made form', 'Copy one of your forms'].map((t, i) => (
+        {['Use a template', 'Blank form', 'Copy a form'].map((t, i) => (
           <span key={t} style={{ fontSize: 12, fontWeight: i === 1 ? 900 : 700, color: i === 1 ? 'var(--org-ink, var(--text))' : 'var(--text2, var(--text))', padding: '4px 6px', borderRadius: 7, background: i === 1 ? 'var(--org-a05, var(--surface-hover))' : 'transparent' }}>{t}</span>
         ))}
       </div>
@@ -92,7 +92,7 @@ const PICTURES = {
         <span style={{ flex: 1, fontSize: 12, fontWeight: 800, color: 'var(--text)' }}>2 forms called “Trip consent”</span>
         <MiniBtn>Compare</MiniBtn>
       </div>
-      <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}><MiniBtn>All 9</MiniBtn><MiniBtn>Live 7</MiniBtn><MiniBtn>Drafts 1</MiniBtn><MiniBtn>Archived 1</MiniBtn></div>
+      <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}><MiniBtn>Search 9 forms</MiniBtn><MiniBtn>Filters</MiniBtn></div>
     </Frame>
   ),
   feedback: () => (
@@ -104,7 +104,7 @@ const PICTURES = {
           <span style={{ display: 'block', fontSize: 11, color: 'var(--text3)' }}>8/10 · Great · 7 replies</span>
         </span>
       </div>
-      <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', justifyContent: 'center' }}><MiniBtn brand>📤 Ask how it went</MiniBtn><MiniBtn>📱 QR code</MiniBtn></div>
+      <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', justifyContent: 'center' }}><MiniBtn brand>Ask for feedback</MiniBtn><MiniBtn>📱 QR code</MiniBtn></div>
     </Frame>
   ),
 }
@@ -116,13 +116,13 @@ export function tutorialSteps({ isAdmin, terms }) {
   const s = terms.session
   return [
     {
-      key: 'tabs', color: '#2563EB', icon: 'forms', title: 'Four parts, one row of tabs',
-      lead: 'Everything in Forms sits under the tabs at the top.',
+      key: 'tabs', color: '#2563EB', icon: 'forms', title: 'Find your way around Forms',
+      lead: 'Start with the task you want to do.',
       points: [
-        '**Forms**: your own forms, and anything that needs you.',
-        `**Feedback**: how each ${s} went, and the questions people are asked.`,
-        '**Replies**: everything people have sent, newest first.',
-        isAdmin && '**Ready-made**: forms you can start from.',
+        'Open **Your forms** to find and share a form.',
+        `Open **Feedback** to see how each ${s} went.`,
+        'Use **Replies** to read responses, newest first.',
+        `Choose **${terms.Session || 'Session'} report** to include attendance, feedback or reflections.`,
       ],
       go: { section: 'forms', label: 'Show me Forms' },
     },
@@ -130,7 +130,7 @@ export function tutorialSteps({ isAdmin, terms }) {
       key: 'make', color: '#0F766E', icon: 'templates', title: 'Make a form',
       lead: 'Start from a ready-made form for a head start. There are consent, sign-up, medical and feedback forms ready to edit.',
       points: [
-        'Press **New form**, then **From a ready-made form** or **Blank form**.',
+        'Press **New form**, then **Use a template** or **Blank form**.',
         'Add, change or reorder the questions. Your draft saves as you go.',
         'Press **Publish Form** when it is ready. Nobody can fill in a draft.',
         'Say why you are asking, and make a question required only when you truly need the answer.',
@@ -160,21 +160,21 @@ export function tutorialSteps({ isAdmin, terms }) {
     },
     isAdmin && {
       key: 'tidy', color: '#B45309', icon: '✅', title: 'Keep the list tidy',
-      lead: 'Needs you, at the top of Forms, lists what is waiting: new replies, forms closing soon, drafts, and two forms with the same name.',
+      lead: 'Replies that need checking come first, followed by unread replies and unfinished drafts.',
       points: [
-        'Find a form by name, or narrow the list by **Live**, **Drafts**, **Archived** or type.',
+        'Search by name or use **Filters** to choose a status, type or sort order.',
         'When a form is finished with, **More** → **Archive** keeps its replies but takes it off the list.',
         '**More** → **Make a copy** is the quickest way to run the same form again.',
         'Two live forms with one name confuse people. **Compare** shows both so you can keep one.',
       ],
-      go: { section: 'forms', label: 'Show me Needs you' },
+      go: { section: 'forms', label: 'Show me my forms' },
     },
     {
       key: 'feedback', color: '#BE185D', icon: '⭐', title: `Ask how a ${s} went`,
       lead: `Feedback shows every ${s} that has run, with a mood score from the replies and the lead's reflection.`,
       points: [
         `At the end of a ${s}, put up its **QR code** so anyone there can give feedback.`,
-        `Afterwards, press **Ask how it went** and choose the team, ${terms.people}, parents and carers or volunteers. Send by **Email** or **WhatsApp**, or **Copy link**.`,
+        `Afterwards, press **Ask for feedback** and choose the team, ${terms.people}, parents and carers or volunteers. Send by **Email** or **WhatsApp**, or **Copy link**.`,
         `Replies land on that ${s}'s review. The same short form is used every time, so these forms stay out of your list.`,
         isAdmin && `Change what each group is asked under **What people are asked**, at the bottom of Feedback.`,
       ],

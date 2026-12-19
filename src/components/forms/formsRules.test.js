@@ -182,3 +182,12 @@ describe('finding a form', () => {
     expect(statusOf({ is_active: false })).toBe('draft')
   })
 })
+
+test('the header and the live filter agree about forms that have closed', () => {
+  const expired = { ...volLive, closing_date: '2026-12-10' }
+  const closesToday = { ...volLive, id: 'today', closing_date: '2026-12-11' }
+  const today = '2026-12-11'
+  expect(statusCounts([expired, closesToday], today)).toMatchObject({ active: 1, closed: 1 })
+  expect(visibleForms([expired, closesToday], { status: 'active', today })).toEqual([closesToday])
+  expect(visibleForms([expired, closesToday], { status: 'closed', today })).toEqual([expired])
+})

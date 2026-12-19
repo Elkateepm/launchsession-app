@@ -116,3 +116,16 @@ test('the new QR keeps past comments and mood, counts outcomes and omits names f
   expect(JSON.stringify(sheet.summary)).toContain('Try something new')
   expect(JSON.stringify(buildFeedbackReport({ forms, replies, includeNames: true }))).toContain('ExampleName')
 })
+
+test('keeps renamed QR identity and contact fields out of both default exports', () => {
+  const form = { ...quick, fields: [
+    ...quick.fields,
+    { type: 'text', label: 'Who are you?', quickReview: 'name' },
+    { type: 'text', label: 'Email address' },
+  ] }
+  const replies = [{ ...subs[0], data: { ...subs[0].data, 'Who are you?': 'Test person', 'Email address': 'test@example.org' } }]
+  const report = buildFeedbackReport({ replies, forms: [form], sessions })
+  const sheets = feedbackSheets({ report, replies, forms: [form], sessions })
+  expect(JSON.stringify([report.groups, sheets])).not.toMatch(/Test person|test@example.org/)
+  expect(JSON.stringify(sheets)).toContain('Scoring a goal')
+})

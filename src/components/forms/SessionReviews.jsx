@@ -12,14 +12,6 @@ import ReviewChips from './ReviewChips'
 import MoodFace from './MoodFace'
 import Hint from '../shared/Hint'
 
-// Forms → Reviews: how each session that has run went, as people told it.
-//
-// The top is the pulse: the mood across recent sessions as a line, and how many
-// have been reviewed at all. Below, one card per session, coloured by its mood,
-// with who answered and a line worth reading. A card opens the whole review:
-// every question as a bar, every written answer as a quote, and the lead's own
-// reflection beside them.
-
 export const WHO = {
   staff: { label: 'Team', color: '#7C3AED' },
   young: { label: terms => terms.People || 'Young people', color: '#BE185D' },
@@ -30,12 +22,6 @@ export const WHO = {
   other: { label: 'Other forms', color: '#475569' },
 }
 const whoLabel = (key, terms) => { const l = (WHO[key] || WHO.other).label; return typeof l === 'function' ? l(terms) : l }
-
-const STATE = {
-  in: { label: 'Reviewed', icon: '✓' },
-  waiting: { label: 'Waiting for replies', icon: 'clock' },
-  todo: { label: 'Not asked yet', icon: '📤' },
-}
 
 // A bar split by how replies felt, best on the left.
 function ToneBar({ tones, height = 8 }) {
@@ -166,56 +152,36 @@ function AudienceChips({ audiences, terms, small }) {
   )
 }
 
-function ReviewCard({ review, index, terms, onOpen, onAsk, onQuick }) {
-  const { session, score, state, replies, reflection, quote, tones, audiences } = review
-  const tone = toneOf(score)
-  const accent = tone?.color || 'var(--border)'
-  const status = STATE[state]
+function ReviewRow({ review, onOpen, onAsk, onQuick, onReport, isMobile }) {
+  const { session, state, score } = review
+  const ready = state === 'in'
+  const action = { ...BTN, flex: isMobile ? '1 1 auto' : undefined, padding: '0 10px', gap: 5 }
   return (
-    <motion.article aria-label={`${session.title}, ${sessionDay(session)}`} initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} whileHover={{ y: -3 }}
-      transition={{ duration: 0.26, delay: Math.min(index * 0.04, 0.3) }}
-      style={{ ...CARD, borderTop: `5px solid ${accent}`, display: 'flex', flexDirection: 'column', padding: 14, gap: 10 }}>
-      <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
-        <MoodFace score={score} size={46} />
+    <article aria-label={`${session.title}, ${sessionDay(session)}`}
+      style={{ ...CARD, display: 'flex', alignItems: 'center', gap: 12, padding: isMobile ? 12 : 16, flexWrap: 'wrap' }}>
+      <div style={{ flex: '1 1 260px', minWidth: 0, display: 'flex', gap: 12, alignItems: 'center' }}>
+        <MoodFace score={score} size={42} />
         <div style={{ flex: 1, minWidth: 0 }}>
-          <h3 style={{ margin: 0, fontSize: 15.5, fontWeight: 800, color: 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{session.title}</h3>
-          <div style={{ fontSize: 12.5, color: 'var(--text3)', marginTop: 2 }}>{sessionDay(session)}{session.start_time ? ` · ${String(session.start_time).slice(0, 5)}` : ''}</div>
-        </div>
-        {score != null && (
-          <div style={{ textAlign: 'right', flexShrink: 0 }}>
-            <div style={{ fontSize: 22, fontWeight: 900, color: tone.color, lineHeight: 1 }}>{outOfTen(score)}</div>
-            <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--text3)' }}>{tone.label}</div>
+          <h3 style={{ fontSize: 15, fontWeight: 800, color: 'var(--text)', margin: 0, overflowWrap: 'anywhere' }}>{session.title}</h3>
+          <div style={{ fontSize: 12.5, color: 'var(--text3)', marginTop: 3 }}>
+            {sessionDay(session)}{session.start_time ? ` · ${String(session.start_time).slice(0, 5)}` : ''}
           </div>
-        )}
-      </div>
-
-      <ReviewChips chips={reviewChips(review).filter(c => c.key !== 'mood')} />
-
-      {state === 'in' ? (
-        <>
-          <ToneBar tones={tones} />
-          <AudienceChips audiences={{ ...audiences, ...(reflection ? { lead: 1 } : {}) }} terms={terms} small />
-          {quote && (
-            <blockquote style={{ margin: 0, padding: '8px 12px', borderLeft: `3px solid ${(WHO[quote.who] || WHO.other).color}`, borderRadius: '0 10px 10px 0', background: 'var(--surface-hover)', fontSize: 13, lineHeight: 1.5, color: 'var(--text)', overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical' }}>
-              “{quote.text}”
-            </blockquote>
-          )}
-        </>
-      ) : (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 700, color: state === 'waiting' ? 'var(--warn-text)' : 'var(--text3)', padding: '8px 10px', borderRadius: 10, background: state === 'waiting' ? 'var(--warn-bg)' : 'var(--surface-hover)' }}>
-          <Icon name={status.icon} /> {state === 'waiting' ? 'Replies appear here as they come in.' : `Nobody has said how this ${terms.session} went yet.`}
+          <ReviewChips chips={reviewChips(review)} style={{ marginTop: 7 }} />
         </div>
-      )}
-
-      <div style={{ flex: 1 }} />
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 6 }}>
-        {state === 'in'
-          ? <button type="button" onClick={() => onOpen(review)} style={{ ...BTN_BRAND, gridColumn: '1 / -1' }}><Icon name="📊" /> See the review{replies.length ? ` · ${replies.length} ${replies.length === 1 ? 'reply' : 'replies'}` : ''}</button>
-          : <button type="button" onClick={() => onAsk(session)} style={{ ...BTN_BRAND, gridColumn: '1 / -1' }}><Icon name="📤" /> Ask how it went</button>}
-        {state === 'in' && <button type="button" onClick={() => onAsk(session)} aria-label={`Ask more people about ${session.title}`} style={{ ...BTN, padding: '0 8px' }}><Icon name="📤" /> Ask people</button>}
-        <button type="button" onClick={() => onQuick(session)} aria-label={`Quick review QR code for ${session.title}`} style={{ ...BTN, padding: '0 8px', ...(state === 'in' ? {} : { gridColumn: '1 / -1' }) }}><Icon name="📱" /> QR code</button>
       </div>
-    </motion.article>
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', width: isMobile ? '100%' : undefined }}>
+        <button type="button" onClick={() => ready ? onOpen(review) : onAsk(session)}
+          style={{ ...action, color: 'var(--org-ink)', background: 'var(--org-a05)', borderColor: 'transparent' }}>
+          {ready ? 'Read feedback' : state === 'waiting' ? 'Ask again' : 'Ask for feedback'}
+        </button>
+        <button type="button" onClick={() => onQuick(session)} aria-label={`Quick review QR code for ${session.title}`} style={action}>
+          <Icon name="qr" /> {isMobile ? 'QR' : 'QR code'}
+        </button>
+        {onReport && <button type="button" onClick={() => onReport(session)} aria-label={`Report for ${session.title}, ${sessionDay(session)}`} style={action}>
+          <Icon name="insights" /> Report
+        </button>}
+      </div>
+    </article>
   )
 }
 
@@ -269,7 +235,7 @@ export function ReviewSheet({ review, forms, onClose, onAsk, onQuick, onReport, 
   const quotes = groups.flatMap(g => g.quotes.map(q => ({ ...q, form: g.name })))
 
   return (
-    <FormSheet title={session.title} subtitle={`Post-session review · ${sessionDay(session)} · ${replies.length} ${replies.length === 1 ? 'reply' : 'replies'}${reflection ? ' · lead reflection' : ''}`} onClose={onClose} maxWidth={780}>
+    <FormSheet title={session.title} subtitle={`${terms.Session} feedback · ${sessionDay(session)} · ${replies.length} ${replies.length === 1 ? 'reply' : 'replies'}${reflection ? ' · lead reflection' : ''}`} onClose={onClose} maxWidth={780}>
       <div style={{ display: 'flex', gap: 16, alignItems: 'center', padding: 14, borderRadius: 16, background: tone ? withAlpha(tone.color, '1A') : 'var(--surface-hover)', marginBottom: 14, flexWrap: 'wrap' }}>
         <MoodFace score={score} size={64} />
         <div style={{ flex: '1 1 200px', minWidth: 0 }}>
@@ -325,7 +291,7 @@ export function ReviewSheet({ review, forms, onClose, onAsk, onQuick, onReport, 
         </section>
       )}
 
-      <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr 1fr' : 'repeat(4, minmax(0, 1fr))', gap: 8, marginTop: 14 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 162px), 1fr))', gap: 8, marginTop: 14 }}>
         {onReport && <button type="button" onClick={() => onReport(session)} style={BTN_BRAND}><Icon name="📄" /> Full report</button>}
         <button type="button" onClick={() => onAsk(session)} style={BTN}><Icon name="📤" /> Ask more people</button>
         <button type="button" onClick={() => onQuick(session)} style={BTN}><Icon name="📱" /> Quick review QR</button>
@@ -340,12 +306,13 @@ export function ReviewSheet({ review, forms, onClose, onAsk, onQuick, onReport, 
 
 const FILTERS = [['all', 'All'], ['in', 'Reviewed'], ['waiting', 'Waiting for replies'], ['todo', 'Not asked yet']]
 
-export default function SessionReviews({ reviews, forms, loading, onAsk, onQuick, onReport, onReflect, onReplies, openId }) {
+export default function SessionReviews({ reviews, forms, loading, onAsk, onQuick, onReport, onReflect, onReplies, openId, onDownload }) {
   const isMobile = useIsMobile()
   const terms = useTerms()
   const [filter, setFilter] = useState('all')
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState(null)
+  const [trends, setTrends] = useState(false)
   const [shown, setShown] = useState(24)
   const pulse = useMemo(() => reviewPulse(reviews), [reviews])
   const words = useMemo(() => commonWords(reviews.slice(0, 40), forms), [reviews, forms])
@@ -360,55 +327,45 @@ export default function SessionReviews({ reviews, forms, loading, onAsk, onQuick
   }, [openId, reviews])
 
   const q = query.trim().toLowerCase()
-  const list = reviews.filter(r => (filter === 'all' || r.state === filter) && (!q || r.session.title.toLowerCase().includes(q)))
+  const list = reviews.filter(r => (filter === 'all' || r.state === filter) && (!q || `${r.session.title} ${r.session.session_date} ${sessionDay(r.session)}`.toLowerCase().includes(q)))
   const current = open ? reviews.find(r => r.session.id === open) : null
 
   if (loading) return <div role="status" style={{ ...CARD, padding: 40, textAlign: 'center', color: 'var(--text3)' }}>Loading reviews…</div>
 
-  if (!reviews.length) {
-    return (
-      <div style={{ ...CARD, padding: '44px 20px', textAlign: 'center' }}>
-        <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 10 }}><MoodFace score={null} size={56} /></div>
-        <h2 style={{ margin: 0, fontSize: 17, fontWeight: 800, color: 'var(--text)' }}>No {terms.sessions} have run yet</h2>
-        <p style={{ fontSize: 13.5, color: 'var(--text3)', margin: '6px auto 0', maxWidth: 400, lineHeight: 1.6 }}>Once one finishes, it appears here. Put the Quick review QR code up at the end and the replies land on its review.</p>
-      </div>
-    )
-  }
-
   return (
-    <div>
-      <Pulse pulse={pulse} words={words} onPick={r => setOpen(r.session.id)} isMobile={isMobile} />
-
-      <Hint id="reviews-how-the-mood-works" title="Where the mood comes from" style={{ marginBottom: 16 }}>
-        Each reply's first scale question (such as "How was today?") gives a mark, with the best answer counting as 10. The lead's reflection rating counts as one more. For more replies, put the Quick review QR code up at the end of a {terms.session}.
-      </Hint>
-
-      <h2 style={{ margin: '0 2px 10px', fontSize: 17, fontWeight: 900, color: 'var(--text)', letterSpacing: -0.2 }}>
-        Finished {terms.sessions} <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text3)' }}>{reviews.length}</span>
-      </h2>
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 14 }}>
-        <div role="group" aria-label="Show reviews" style={{ display: 'flex', gap: 4, padding: 4, borderRadius: 13, background: 'var(--surface-hover)', overflowX: 'auto', maxWidth: '100%', boxSizing: 'border-box' }}>
-          {FILTERS.map(([key, label]) => (
-            <button key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)}
-              style={{ minHeight: 40, padding: '0 12px', borderRadius: 10, border: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: 13, fontWeight: 800, whiteSpace: 'nowrap', background: filter === key ? 'var(--surface)' : 'transparent', color: filter === key ? 'var(--text)' : 'var(--text3)', boxShadow: filter === key ? '0 1px 3px rgba(15,23,42,0.12)' : 'none' }}>
-              {label} <span style={{ fontSize: 11.5, color: 'var(--text3)', fontWeight: 700 }}>{counts[key]}</span>
-            </button>
-          ))}
+    <div style={{ marginBottom: 20 }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginBottom: 14 }}>
+        <div style={{ flex: '1 1 280px' }}>
+          <div style={{ color: 'var(--text2)', fontSize: 13.5, lineHeight: 1.5 }}>Replies from links and QR codes appear in the matching {terms.session} report.</div>
         </div>
-        <input type="search" aria-label={`Find a ${terms.session}`} value={query} onChange={e => setQuery(e.target.value)} placeholder={`Find a ${terms.session}`}
-          style={{ flex: '1 1 200px', minHeight: 44, padding: '0 14px', borderRadius: 12, border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', fontSize: 14, fontFamily: 'inherit', boxSizing: 'border-box' }} />
-        <div aria-hidden={isMobile} style={{ display: isMobile ? 'none' : 'flex', gap: 10, fontSize: 11.5, fontWeight: 700, color: 'var(--text3)' }}>
-          {TONES.map(t => <span key={t.key} style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}><span style={{ width: 9, height: 9, borderRadius: 99, background: t.color }} />{t.label}</span>)}
-        </div>
+        {reviews.length > 0 && <button type="button" style={BTN} aria-expanded={trends} onClick={() => setTrends(t => !t)}>
+          <Icon name="reports" /> {trends ? 'Hide trends' : 'Trends'}
+        </button>}
+        {onDownload && <button type="button" style={{ ...BTN, color: 'var(--org-ink)' }} onClick={onDownload}>
+          <Icon name="export" /> Feedback report
+        </button>}
       </div>
-
+      {trends && <>
+        <Pulse pulse={pulse} words={words} onPick={r => setOpen(r.session.id)} isMobile={isMobile} />
+        <Hint id="reviews-how-the-mood-works" title="Where the mood comes from" style={{ marginBottom: 16 }}>
+          The first scale question on each reply gives a score out of 10. The lead’s rating counts as one more response.
+        </Hint>
+      </>}
+      {!!reviews.length && <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
+        <input type="search" aria-label={`Find a ${terms.session}`} value={query} onChange={e => setQuery(e.target.value)} placeholder={isMobile ? 'Title or date' : 'Search by title or date'}
+          style={{ ...BTN, display: 'block', flex: '1 1 130px', minWidth: 0, fontSize: isMobile ? 16 : 14, fontWeight: 500, cursor: 'text' }} />
+        <select aria-label="Show reviews" value={filter} onChange={e => setFilter(e.target.value)} style={{ ...BTN, display: 'block', minWidth: 0, maxWidth: isMobile ? '42%' : '100%', padding: '0 8px', fontSize: 13 }}>
+          {FILTERS.map(([key, label]) => <option key={key} value={key}>{label} ({counts[key]})</option>)}
+        </select>
+      </div>}
       {list.length === 0 ? (
-        <div style={{ ...CARD, padding: '30px 20px', textAlign: 'center', color: 'var(--text3)', fontSize: 13.5 }}>Nothing here.</div>
+        <div style={{ ...CARD, padding: '30px 20px', textAlign: 'center', color: 'var(--text3)', fontSize: 13.5 }}>{reviews.length ? 'No matches. Try a different title, date or filter.' : `Your ${terms.sessions} will appear here once they finish.`}</div>
       ) : (
         <>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 300px), 1fr))', gap: 12 }}>
-            {list.slice(0, shown).map((r, i) => (
-              <ReviewCard key={r.session.id} review={r} index={i} terms={terms} onOpen={x => setOpen(x.session.id)} onAsk={onAsk} onQuick={onQuick} />
+          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8 }}>
+            {list.slice(0, shown).map(r => (
+              <ReviewRow key={r.session.id} review={r} isMobile={isMobile} onOpen={x => setOpen(x.session.id)}
+                onAsk={onAsk} onQuick={onQuick} onReport={onReport} />
             ))}
           </div>
           {list.length > shown && <div style={{ textAlign: 'center', marginTop: 14 }}><button type="button" onClick={() => setShown(n => n + 24)} style={BTN}>Show more</button></div>}

@@ -1,7 +1,7 @@
 // Post-session reviews: what people said about each session that has run, as
 // figures a screen can draw. Kept apart from the screen so it is tested here.
 //
-// A review is made of what is already stored: replies to any form sent for the
+// A review is made of what is already stored: replies to feedback forms sent for the
 // session (form_submissions.session_id), including the Quick review a QR code
 // on Home collects, and the lead's own reflection (session_reflections).
 // Nothing here writes.
@@ -89,7 +89,7 @@ export function buildReviews({ sessions = [], forms = [], submissions = [], refl
   const formById = new Map(forms.map(f => [f.id, f]))
   const bySession = new Map()
   for (const s of submissions) {
-    if (!s.session_id) continue
+    if (!s.session_id || !audienceOf(formById.get(s.form_id))) continue
     if (!bySession.has(s.session_id)) bySession.set(s.session_id, [])
     bySession.get(s.session_id).push(s)
   }

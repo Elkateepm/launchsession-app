@@ -1,4 +1,4 @@
-import { attendanceSummary, teamList, feedbackSummary, buildSessionReport, sessionReportText } from './sessionReport'
+import { attendanceSummary, teamList, feedbackSummary, buildSessionReport, sessionReportText, reportParticipants, sessionContent } from './sessionReport'
 
 const kid = (first, last) => ({ first_name: first, last_name: last })
 
@@ -170,5 +170,59 @@ describe('headcounts at the door', () => {
     const g = glance(buildSessionReport(data, { today }))
     expect(g.figures.find(f => f && f.label === 'Young People attended')).toMatchObject({ value: '2' })
     expect(g.figures.find(f => f && f.label === 'New at the door')).toBeUndefined()
+  })
+})
+
+describe('choosing what to include for one session', () => {
+  const reply = (form_id, text, linked_child_id = null, session_id = 's1') => ({
+    session_id, form_id, linked_child_id, submitted_name: 'Amira Khan', data: { Comment: text },
+  })
+  const scoped = {
+    ...data,
+    attendance: data.attendance.map((a, i) => ({ ...a, child_id: `p${i}` })),
+    forms: ['Quick review', 'Parent feedback', 'Team reflection', 'Consent'].map((purpose, i) => ({
+      id: `f${i}`, purpose, name: `Feedback ${i}`, fields: [{ type: 'textarea', label: 'Comment' }],
+    })),
+    submissions: [
+      reply('f0', 'Own answer', 'p0'), reply('f0', 'Same name, unlinked'), reply('f1', 'Other answer', 'p1'),
+      reply('f2', 'Team view'), reply('f3', 'Consent answer', 'p0'), reply('f0', 'Other week', 'p0', 's2'),
+      reply('unknown', 'Unknown form'), reply('f0', 'Missing link', 'p0', null),
+    ],
+    actions: [...data.actions, { title: 'From reflection', reflection_id: 'ref1' }],
+  }
+  it('selects attendees only and never guesses from a typed name', () => {
+    expect(reportParticipants(scoped.attendance)).toEqual([{ id: 'p0', name: 'Amira Khan' }, { id: 'p1', name: 'Ben Ode' }])
+    const options = { participant: 'p0', includeReflections: false }
+    const spec = buildSessionReport(scoped, options)
+    expect(spec.subtitle).toContain('INTERNAL COPY')
+    expect(allText(spec)).toContain('Amira Khan attended')
+    expect(allText(spec)).toContain('Signed in at 18:00 · Signed out at 19:30 · 1h 30m')
+    expect(allText(spec)).not.toContain('18:10')
+    expect(allText(spec)).toContain('Own answer')
+    expect(allText(spec)).not.toMatch(/Ben Ode|Same name|Other answer|Team view|Consent answer|Other week|Unknown form|Missing link|From reflection|Everyone joined|Sam Lead/)
+    expect(sessionReportText(scoped, options)).toContain('linked to the selected participant: 1')
+    expect(sessionReportText(scoped, options)).not.toMatch(/Amira|Everyone joined|From reflection|Team reflections/)
+    expect(sessionContent({ ...scoped, attendance: [] }, options).replies).toEqual([])
+  })
+
+  it('counts anonymous feedback once across the session and keeps names and reflections optional', () => {
+    const spec = buildSessionReport(scoped, { includeReflections: false })
+    expect(allText(spec)).toContain('3 feedback replies received')
+    expect(allText(spec)).toContain('Same name, unlinked')
+    expect(allText(spec)).not.toMatch(/Amira|Jo Coach|Ben Ode|Team view|Best Friday|Consent answer|Other week/)
+    const everyone = allText(buildSessionReport(scoped, { participant: 'all', includeFeedback: false, includeReflections: true }))
+    expect(everyone).toContain('Amira Khan, Ben Ode')
+    expect(everyone).toContain('Team view')
+    expect(everyone).toContain('Everyone joined')
+    expect(everyone).not.toMatch(/Own answer|Same name|Other answer|Best Friday|Cal Ray/)
+  })
+
+  it('keeps the group quote out of an individual report even with reflections on', () => {
+    const options = { participant: 'p1', includeReflections: true }
+    const spec = buildSessionReport(scoped, options)
+    expect(allText(spec)).toContain('Other answer')
+    expect(allText(spec)).toContain('Team view')
+    expect(allText(spec)).not.toMatch(/Own answer|Amira|Best Friday/)
+    expect(sessionReportText(scoped, options)).not.toContain('Best Friday')
   })
 })

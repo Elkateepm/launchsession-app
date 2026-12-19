@@ -1512,7 +1512,7 @@ export default function Dashboard({ session, org }) {
           {effectiveTab === 'risk_assessments' && (hasModule('risk_assessments') ? <RiskAssessments org={org} session={session} initialOpenAssessmentId={openAssessmentId} userProfile={userProfile} />                    : <LockedModule moduleKey="risk_assessments" label="Risk Assessments" icon="🛡️" onNavigate={handleSetTab} onTrial={onTrial} />)}
 
           {/* ── GROWTH PACK ── */}
-          {effectiveTab === 'reports'         && (hasModule('reports')         ? <Reports org={org} session={session} userProfile={userProfile} onNavigate={handleSetTab} initialReport={openReportKey} initialMapFocus={mapFocus} />                                : <LockedModule moduleKey="reports"         label="Reports"           icon="📊" onNavigate={handleSetTab} onTrial={onTrial} />)}
+          {effectiveTab === 'reports'         && (hasModule('reports')         ? <Reports key={org.id} org={org} canOpenForms={canOpen('forms')} session={session} userProfile={userProfile} onNavigate={handleSetTab} initialReport={openReportKey} initialMapFocus={mapFocus} />                                : <LockedModule moduleKey="reports"         label="Reports"           icon="📊" onNavigate={handleSetTab} onTrial={onTrial} />)}
           {effectiveTab === 'impact_outcomes' && (hasModule('impact_outcomes') ? <ImpactOutcomes org={org} session={session} isAdmin={isAdmin} onNavigate={handleSetTab} canSeeReports={hasModule('reports')} />                        : <LockedModule moduleKey="impact_outcomes" label="Impact & Outcomes" icon="🌱" onNavigate={handleSetTab} onTrial={onTrial} />)}
           {effectiveTab === 'fundraising'     && (hasModule('fundraising')     ? <Fundraising org={org} session={session} isAdmin={isAdmin} />                           : <LockedModule moduleKey="fundraising"     label="Fundraising"       icon="💷" onNavigate={handleSetTab} onTrial={onTrial} />)}
 
@@ -1542,7 +1542,7 @@ export default function Dashboard({ session, org }) {
     <OfficeOverview org={org} tabs={visibleOfficeTabs} onSelect={handleSetTab} newResponses={unreadSubs.length} unread={unreadSubs} userRole={userProfile?.role} />
   )}
   {effectiveTab === 'newsletter' && (hasModule('messaging')  ? <NewsletterStudio org={org} session={session} />            : <LockedModule moduleKey="messaging"  label="Newsletter" icon="📨" onNavigate={handleSetTab} onTrial={onTrial} />)}
-  {effectiveTab === 'forms'           && (hasModule('forms')           ? <Forms org={org} session={session} isAdmin={isAdmin} askAbout={feedbackSession} initialSection={formsSection} onNavigate={handleSetTab} />                                  : <LockedModule moduleKey="forms"           label="Forms"           icon="📝" onNavigate={handleSetTab} onTrial={onTrial} />)}
+  {effectiveTab === 'forms'           && (hasModule('forms')           ? <Forms key={org.id} org={org} session={session} isAdmin={isAdmin} askAbout={feedbackSession} initialSection={formsSection} onNavigate={handleSetTab} />                                  : <LockedModule moduleKey="forms"           label="Forms"           icon="📝" onNavigate={handleSetTab} onTrial={onTrial} />)}
 
   {/* HR is part of the Office add-on. Team and Volunteers keep their own
       rows under People for every plan. */}

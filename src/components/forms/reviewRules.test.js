@@ -107,3 +107,10 @@ test('a finished session is labelled in words: mood, who was asked, reflection',
   expect(text({ replies: [{}], asked: true, score: 0.5 })).toEqual(['5/10 · Mixed', '1 reply'])
   expect(reviewChips({ replies: [{}, {}] }).find(c => c.key === 'feedback')).toMatchObject({ text: '2 replies', tone: 'ok' })
 })
+
+test('feedback rows ignore unrelated submissions even on the right session', () => {
+  const forms = [...FORMS, { id: 'consent', purpose: 'Consent', name: 'Photo consent and feedback' }]
+  const submissions = ['fy', 'fq', 'consent', 'unknown'].map(form_id => ({ form_id, session_id: 'run' }))
+  const [review] = buildReviews({ forms, sessions: [{ id: 'run' }], submissions })
+  expect(review.replies.map(r => r.form_id)).toEqual(['fy', 'fq'])
+})

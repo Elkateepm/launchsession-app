@@ -7,6 +7,8 @@ beforeEach(() => window.localStorage.clear())
 test('the guide explains the four steps and closes, staying closed', () => {
   const { unmount } = render(<FeedbackGuide />)
   const guide = screen.getByRole('region', { name: /feedback works/ })
+  expect(within(guide).queryByText('Getting useful feedback')).not.toBeInTheDocument()
+  fireEvent.click(within(guide).getByRole('button', { name: 'Show' }))
   expect(within(guide).getByText(/Quick review/)).toBeInTheDocument()
   expect(within(guide).getByText('Getting useful feedback')).toBeInTheDocument()
   fireEvent.click(within(guide).getByRole('button', { name: 'Hide' }))

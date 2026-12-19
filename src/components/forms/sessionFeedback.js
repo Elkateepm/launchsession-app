@@ -114,6 +114,8 @@ const WHO = [
 /** Who a form asks about how things went, or null when it does something else. */
 export function audienceOf(form) {
   if (!form || form.updates_child || (form.creates_record && form.creates_record !== 'none')) return null
+  // Explicit intake and consent purposes take precedence over a word in the title.
+  if (/^(registration|register_.*|medical information|emergency contacts|consent)$/i.test(form.purpose || '')) return null
   const exact = AUDIENCES.find(a => a.purpose === form.purpose)
   if (exact) return exact.key
   // The QR-code survey on Home: anyone who was there, in three taps.

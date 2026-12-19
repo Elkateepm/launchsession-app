@@ -18,7 +18,7 @@ test('steps through with Next and Back, and Show me goes to that tab', () => {
   const onGo = jest.fn(); const onClose = jest.fn()
   render(<FormsTutorial isAdmin onGo={onGo} onClose={onClose} />)
   expect(tutorialSeen()).toBe(true)
-  expect(screen.getByRole('heading', { name: 'Four parts, one row of tabs' })).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: 'Find your way around Forms' })).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: 'Next' }))
   expect(screen.getByText('How Forms works · 2 of 6')).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: 'Back' }))
