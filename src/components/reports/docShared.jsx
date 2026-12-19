@@ -131,6 +131,7 @@ export const PRINT_CSS = `
   #ls-doc-print-root { position: static !important; inset: auto !important;
     background: #fff !important; overflow: visible !important; }
   #ls-doc-toolbar, .ls-doc-noprint { display: none !important; }
+  .ls-doc-layout { display: block !important; margin: 0 !important; padding: 0 !important; max-width: none !important; }
   #ls-doc-paper { box-shadow: none !important; border: none !important;
     margin: 0 !important; padding: 0 !important; max-width: none !important; }
   .ls-doc-section { break-inside: avoid; page-break-inside: avoid; }
@@ -345,8 +346,9 @@ export function SpecSections({ sections, isMobile, org }) {
 export function DocShell({
   title, org, docTitle, from, to, onFrom, onTo, onClose, onPrint,
   loading, error, generatedAt, children, isMobile, footerNote,
-  subtitle, toolbar, controls,
+  subtitle, toolbar, controls, sideControls = false,
 }) {
+  const split = sideControls && !!controls
   const ctl = {
     padding: '9px 11px', borderRadius: 9, border: '1.5px solid var(--border)',
     fontSize: 13, fontFamily: 'inherit', minHeight: 44, background: 'var(--surface)', color: 'var(--text)',
@@ -371,9 +373,15 @@ export function DocShell({
         }}>Print or save as PDF</button>
       </div>
 
-      {controls && <div className="ls-doc-noprint" style={{ maxWidth: 820, margin: isMobile ? '14px 10px' : '22px auto' }}>{controls}</div>}
+      <div className="ls-doc-layout" style={split ? {
+        display: 'grid', gridTemplateColumns: 'minmax(284px, 320px) minmax(0, 820px)', alignItems: 'start',
+        gap: 24, maxWidth: 1164, margin: '24px auto', padding: '0 24px', boxSizing: 'content-box',
+      } : { display: 'contents' }}>
+      {controls && <div className="ls-doc-noprint" role="region" aria-label="Report options" style={split
+        ? { position: 'sticky', top: 93, maxHeight: 'calc(100dvh - 114px)', overflowY: 'auto', borderRadius: 16 }
+        : { maxWidth: 820, margin: isMobile ? '14px 10px' : '22px auto' }}>{controls}</div>}
       <div id="ls-doc-paper" role="region" aria-label="Report preview" style={{
-        maxWidth: 820, margin: isMobile ? '14px 10px' : '22px auto', background: PAPER,
+        maxWidth: 820, minWidth: 0, margin: split ? 0 : isMobile ? '14px 10px' : '22px auto', background: PAPER,
         padding: isMobile ? '26px 20px' : '46px 52px', borderRadius: isMobile ? 12 : 4,
         boxShadow: '0 10px 40px rgba(15,23,42,0.10)', color: INK, boxSizing: 'border-box',
       }}>
@@ -391,6 +399,7 @@ export function DocShell({
             <DocFooter org={org} generatedAt={generatedAt} note={footerNote} />
           </>
         )}
+      </div>
       </div>
     </div>,
   )

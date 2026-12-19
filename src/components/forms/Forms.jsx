@@ -627,6 +627,24 @@ export default function Forms({ org, session, isAdmin, askAbout, onNavigate, ini
   const [view, setView] = useState('list') // 'list' | 'builder'
   const [selectedForm, setSelectedForm] = useState(null)
   const [section, setSection] = useState('forms')
+  const workspace = useRef(null)
+  const [wide, setWide] = useState(false)
+
+  // The Office sidebar can change width without a window resize. Keep the
+  // current search and selection when moving in and out of the desktop layout.
+  React.useLayoutEffect(() => {
+    const node = workspace.current
+    if (!node) return
+    const measure = () => setWide(node.clientWidth >= 992)
+    measure()
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', measure)
+      return () => window.removeEventListener('resize', measure)
+    }
+    const observer = new ResizeObserver(measure)
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [view])
   const [loadError, setLoadError] = useState(false)
   // Each way into Replies (a row's button, the strip, the side panel) says what
   // to show; `n` remounts the inbox so a second visit starts from that, not
@@ -822,7 +840,7 @@ export default function Forms({ org, session, isAdmin, askAbout, onNavigate, ini
 
   return (
     <MotionConfig reducedMotion="user">
-    <div style={{ minHeight: '100%', padding: isMobile ? 16 : 24, maxWidth: 1240, margin: '0 auto', boxSizing: 'border-box' }}>
+    <div ref={workspace} style={{ width: '100%', flexShrink: 0, minHeight: '100%', padding: isMobile ? 16 : 24, maxWidth: 1520, margin: '0 auto', boxSizing: 'border-box' }}>
       <FormsHeader org={org} section={section} library={library} unreadCount={unreadCount} reviews={reviews}
         loading={loading || loadError} mobile={isMobile} terms={terms} onHelp={() => setTutorial(true)}
         onBack={() => setSection('forms')} onReport={() => setChooseReport(true)}>
@@ -839,6 +857,7 @@ export default function Forms({ org, session, isAdmin, askAbout, onNavigate, ini
       <motion.div key={section} initial={still ? false : { opacity: 0.6, y: 7 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2 }}>
       {section === 'forms' && (
         <FormsLibrary
+          wide={wide}
           org={org}
           forms={library}
           allForms={forms}
@@ -862,6 +881,7 @@ export default function Forms({ org, session, isAdmin, askAbout, onNavigate, ini
 
       {section === 'reviews' && (
         <SessionReviews
+          wide={wide}
           reviews={reviews}
           forms={forms}
           loading={loading}
@@ -883,6 +903,7 @@ export default function Forms({ org, session, isAdmin, askAbout, onNavigate, ini
 
       {section === 'replies' && (
         <ResponseInbox
+          wide={wide}
           key={replyTarget.n}
           org={org}
           forms={forms.filter(canViewSubmissions)}
