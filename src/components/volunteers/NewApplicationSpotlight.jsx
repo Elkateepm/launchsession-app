@@ -44,7 +44,8 @@ export function ApplicationVerdict({ review, compact = false }) {
 
 const btn = { minHeight: 44, padding: '0 16px', borderRadius: 12, fontSize: 13.5, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit', whiteSpace: 'nowrap' }
 
-export default function NewApplicationSpotlight({ items = [], unseen = new Set(), primary, mobile = false, onApprove, onOpen, onDecline }) {
+export default function NewApplicationSpotlight({ items = [], unseen = new Set(), primary, mobile = false, onApprove, onAccept, onOpen, onDecline }) {
+  const [adding, setAdding] = useState(null)
   const [confirmDecline, setConfirmDecline] = useState(null)
   if (!items.length) return null
   const [lead, ...rest] = items
@@ -100,9 +101,18 @@ export default function NewApplicationSpotlight({ items = [], unseen = new Set()
         )}
 
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 14 }}>
+          {onAccept && (
+            <button onClick={async () => { setAdding(app.id); try { await onAccept(app) } finally { setAdding(null) } }} disabled={adding === app.id}
+              title="Puts them on your directory. Nothing is sent to them."
+              style={{ ...btn, flex: mobile ? '1 1 100%' : undefined, border: 'none', background: 'var(--org-solid)', color: 'var(--org-on-solid)', opacity: adding === app.id ? 0.6 : 1 }}>
+              <Icon name="✓" /> {adding === app.id ? 'Adding…' : 'Add to directory'}
+            </button>
+          )}
           <button onClick={() => onApprove?.(app)} disabled={!app.email}
-            style={{ ...btn, flex: mobile ? '1 1 100%' : undefined, border: 'none', background: app.email ? 'var(--org-solid)' : 'var(--surface3)', color: app.email ? 'var(--org-on-solid)' : 'var(--text-faint)', cursor: app.email ? 'pointer' : 'not-allowed' }}>
-            <Icon name="✓" /> Approve & invite {r.first}
+            style={onAccept
+              ? { ...btn, flex: mobile ? '1 1 100%' : undefined, border: '1.5px solid var(--org-solid)', background: 'var(--surface)', color: app.email ? 'var(--org-ink)' : 'var(--text-faint)', borderColor: app.email ? 'var(--org-solid)' : 'var(--border)', cursor: app.email ? 'pointer' : 'not-allowed' }
+              : { ...btn, flex: mobile ? '1 1 100%' : undefined, border: 'none', background: app.email ? 'var(--org-solid)' : 'var(--surface3)', color: app.email ? 'var(--org-on-solid)' : 'var(--text-faint)', cursor: app.email ? 'pointer' : 'not-allowed' }}>
+            {onAccept ? <>✉️ Add &amp; invite {r.first}</> : <><Icon name="✓" /> Approve &amp; invite {r.first}</>}
           </button>
           <button onClick={() => onOpen?.(app)} style={{ ...btn, flex: mobile ? 1 : undefined, border: '1.5px solid var(--border)', background: 'var(--surface)', color: 'var(--text)' }}>See full application</button>
           {confirmDecline === app.id ? (

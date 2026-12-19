@@ -23,7 +23,7 @@ import { useIsMobile } from '../../hooks/useIsMobile'
 import OrgPageHero, { orgBrand, heroButtons } from '../shared/OrgPageHero'
 import { feedText } from './volunteerFeed'
 import { callInviteApi, confirmInvite, inviteReceipt } from '../../lib/invitations'
-import VolunteersToInvite from './VolunteersToInvite'
+import VolunteersToInvite, { inviteFromRecord } from './VolunteersToInvite'
 import VolunteerRequestsCard from './VolunteerRequestsCard'
 import { openRequests } from '../../lib/volunteerRequests'
 import AddVolunteersToSessionModal from './AddVolunteersToSessionModal'
@@ -105,6 +105,8 @@ export default function VolunteersMain({ org, autoOpenInvite, addToSession, onNa
   const [inviteName, setInviteName] = useState('')
   const [inviting, setInviting] = useState(false)
   const [inviteMsg, setInviteMsg] = useState('')
+  // A one-line result after accepting, inviting or declining someone.
+  const [flash, setFlash] = useState(null)
   const [copied, setCopied] = useState(false)
   const qrRef = useRef(null)
   const qrGenerated = useRef(false)
@@ -185,6 +187,45 @@ export default function VolunteersMain({ org, autoOpenInvite, addToSession, onNa
     setInviteName(`${app.first_name} ${app.last_name || ''}`.trim())
     setInviteEmail(app.email || '')
     setShowInviteModal(true)
+  }
+
+  // Accept onto the team without sending anything: the application becomes
+  // 'approved', which is how the app already keeps volunteers who have no
+  // login (VolunteersToInvite). They show in the Directory, ready to invite.
+  async function acceptWithoutInvite(app) {
+    const name = `${app.first_name || ''} ${app.last_name || ''}`.trim() || 'They'
+    const { error } = await supabase.from('volunteer_applications')
+      .update({ status: 'approved', reviewed_at: new Date().toISOString(), reviewed_by: myId })
+      .eq('id', app.id).eq('org_id', org.id)
+    if (error) { setFlash({ ok: false, text: `${name} couldn't be added. Only an admin can accept applications.` }); return false }
+    setFlash({ ok: true, text: `${name} is on your directory. Nothing has been sent to them; invite them from the Directory whenever you're ready.`, action: { label: 'Open Directory', go: () => { setDirectoryFilter('no_login'); setTab('directory') } } })
+    await loadAll(true)
+    return true
+  }
+
+  // Send the invite for someone already on the directory without a login.
+  async function inviteRecord(a) {
+    const name = a.full_name || `${a.first_name || ''} ${a.last_name || ''}`.trim()
+    if (!confirmInvite(org, { email: a.email, name, role: 'volunteer' })) return false
+    try {
+      const result = await inviteFromRecord(org, a)
+      setFlash({ ok: true, text: inviteReceipt(result, a.email) })
+      await loadAll(true)
+      return true
+    } catch (err) {
+      setFlash({ ok: false, text: `${name}: ${err.message}` })
+      return false
+    }
+  }
+
+  async function removeRecord(a) {
+    const name = a.full_name || `${a.first_name || ''} ${a.last_name || ''}`.trim()
+    if (!window.confirm(`Take ${name} off your directory? Nothing is sent to them.`)) return false
+    const { error } = await supabase.from('volunteer_applications')
+      .update({ status: 'rejected', rejection_reason: 'Taken off the directory' }).eq('id', a.id).eq('org_id', org.id)
+    if (error) { setFlash({ ok: false, text: 'Only an admin can change the directory.' }); return false }
+    await loadAll(true)
+    return true
   }
 
   async function rejectPublicApplication(appId) {
@@ -397,6 +438,15 @@ export default function VolunteersMain({ org, autoOpenInvite, addToSession, onNa
           </div>
         </>} />
 
+      {flash && (
+        <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 14, padding: '10px 14px', borderRadius: 14, fontSize: 13, fontWeight: 700, overflowWrap: 'anywhere',
+          color: flash.ok ? 'var(--ok-text)' : 'var(--danger-text)', background: flash.ok ? 'var(--ok-bg)' : 'var(--danger-bg)', border: `1px solid ${flash.ok ? 'var(--ok-border)' : 'var(--danger-border)'}` }}>
+          <span style={{ flex: '1 1 220px' }}>{flash.text}</span>
+          {flash.action && <button onClick={() => { flash.action.go(); setFlash(null) }} style={{ minHeight: 44, padding: '0 14px', borderRadius: 11, border: 'none', background: 'var(--org-solid)', color: 'var(--org-on-solid)', fontSize: 13, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit' }}>{flash.action.label}</button>}
+          <button aria-label="Dismiss" onClick={() => setFlash(null)} style={{ minWidth: 44, minHeight: 44, border: 'none', background: 'none', color: 'inherit', fontSize: 18, cursor: 'pointer' }}>×</button>
+        </div>
+      )}
+
       {/* TAB NAV */}
       <div role="tablist" aria-label="Volunteers" style={{ display: 'flex', gap: 4, marginBottom: 20, background: 'var(--surface)', border: '1px solid var(--border-soft, var(--border))', borderRadius: 14, padding: 4, overflowX: 'auto' }}>
         {TABS.map(t => (
@@ -417,6 +467,7 @@ export default function VolunteersMain({ org, autoOpenInvite, addToSession, onNa
             <>
               <NewApplicationSpotlight items={applicationItems} unseen={unseenApps} primary={primary} mobile={isMobile}
                 onApprove={app => { seeApp(app); approvePublicApplication(app) }}
+                onAccept={app => { seeApp(app); return acceptWithoutInvite(app) }}
                 onOpen={openApplication}
                 onDecline={app => { seeApp(app); rejectPublicApplication(app.id) }} />
               {/* The spotlight above is the sign-ups item, in full. */}
@@ -605,9 +656,11 @@ export default function VolunteersMain({ org, autoOpenInvite, addToSession, onNa
           )}
 
           {tab === 'directory' && (<>
-            <VolunteersToInvite org={org} people={toInvite} invited={invited} onChanged={() => loadAll(true)} personalLocked={personalLocked} />
+            {/* Invites waiting for a reply. People with no login at all are in the directory itself. */}
+            <VolunteersToInvite org={org} people={[]} invited={invited} onChanged={() => loadAll(true)} personalLocked={personalLocked} />
             <VolunteerDirectory key={directoryFilter} initialFilter={directoryFilter} org={org} volunteers={volunteers} sessionStaff={sessionStaff} sessions={sessions}
-              training={training} recognition={recognition} onMessageVolunteer={openComposerFor} onDataChange={loadAll} personalLocked={personalLocked} />
+              training={training} recognition={recognition} onMessageVolunteer={openComposerFor} onDataChange={loadAll} personalLocked={personalLocked}
+              noLogin={toInvite} onInvite={inviteRecord} onRemoveRecord={removeRecord} />
           </>)}
           {tab === 'signups' && personalLocked && (
             <AskAdminLock title="Volunteer applications are personal details" style={{ marginBottom: 16 }}>{lockMessage({ details: true })}</AskAdminLock>
@@ -616,7 +669,7 @@ export default function VolunteersMain({ org, autoOpenInvite, addToSession, onNa
             <VolunteersToInvite org={org} people={toInvite} invited={invited} onChanged={() => loadAll(true)} personalLocked={personalLocked} />
             <VolunteersApplications org={org} applicants={applicants} onDataChange={loadAll}
               reviewFor={reviewFor} focusId={focusApplicationId} unseen={unseenApps} onSeen={seeApp}
-              publicApplications={newestFirst(publicApplications)} onApprovePublic={approvePublicApplication} onRejectPublic={rejectPublicApplication} />
+              publicApplications={newestFirst(publicApplications)} onApprovePublic={approvePublicApplication} onAcceptPublic={acceptWithoutInvite} onRejectPublic={rejectPublicApplication} />
           </>)}
           {tab === 'coverage' && (<>
             {requestsCard}
