@@ -72,3 +72,32 @@ test('failed loads retry and London summer dates start on the right day', async 
   expect(await screen.findByText(/No published sessions/)).toBeTruthy()
   expect(q.or).toHaveBeenCalledWith('session_date.gte.2026-07-06,end_date.gte.2026-07-06')
 })
+
+describe('mailing list card (Website add-on)', () => {
+  const countQuery = count => { const q = { select: () => q, eq: () => q, is: () => q, then: (ok, fail) => Promise.resolve({ count }).then(ok, fail) }; return q }
+  beforeEach(() => {
+    supabase.rpc = jest.fn(() => Promise.resolve({ data: [{ email: 'a@x.test' }, { email: 'b@x.test' }], error: null }))
+    let n = 0
+    supabase.from.mockImplementation(t => t === 'newsletter_subscribers' ? countQuery(n++ ? 1 : 5) : query({ data: [first] }))
+  })
+
+  test('shows the list and opens Newsletter addressed to it', async () => {
+    const onNavigate = jest.fn()
+    render(<BroadcastStation org={org} canSend canSeeSessions mailingList onNavigate={onNavigate} />)
+    const card = await screen.findByRole('region', { name: 'Mailing list' })
+    expect(await screen.findByText('2')).toBeTruthy()
+    expect(supabase.rpc).toHaveBeenCalledWith('resolve_newsletter_audience', expect.objectContaining({ p_org_id: 'o1', p_roles: ['subscriber'] }))
+    expect(card.textContent).toMatch(/aren’t on any session/)
+    fireEvent.click(screen.getByRole('button', { name: /Write to your mailing list/ }))
+    expect(onNavigate).toHaveBeenCalledWith('newsletter', { view: 'compose_subscribers' })
+    fireEvent.click(screen.getByRole('button', { name: /See who’s on it/ }))
+    expect(onNavigate).toHaveBeenLastCalledWith('newsletter', { view: 'list' })
+  })
+
+  test('not shown, and nothing read, without the Website add-on', async () => {
+    render(<BroadcastStation org={org} canSend canSeeSessions onNavigate={jest.fn()} />)
+    await screen.findByText('Football')
+    expect(screen.queryByRole('region', { name: 'Mailing list' })).toBeNull()
+    expect(supabase.rpc).not.toHaveBeenCalled()
+  })
+})

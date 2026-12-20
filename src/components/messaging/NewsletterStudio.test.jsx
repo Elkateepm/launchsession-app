@@ -93,3 +93,12 @@ test('another page can open the mailing list directly', async () => {
   expect(await screen.findByText('Your mailing list')).toBeInTheDocument()
 })
 
+
+test('Broadcast Station can open a blank newsletter addressed only to the mailing list', async () => {
+  render(<NewsletterStudio org={org} session={{ user: { id: 'u1' } }} openView={{ name: 'compose_subscribers', token: 2 }} />)
+  fireEvent.click(await screen.findByRole('button', { name: /Who gets it/ }))
+  await screen.findByRole('button', { name: /Mailing list sign-ups/ })
+  const asked = supabase.rpc.mock.calls.filter(c => c[0] === 'resolve_newsletter_audience').map(c => c[1].p_roles)
+  expect(asked).toContainEqual(['subscriber'])
+  expect(asked).not.toContainEqual(['parent', 'subscriber'])
+})
