@@ -313,6 +313,11 @@ export default function AppHeader({ org, brand, orgName, page = null, planText, 
   // Too narrow for a useful box: a search button opens the same search in
   // a floating panel instead (a full screen one on phones).
   const boxed = !isMobile && width >= 860
+  // iPad widths (and a desktop window with the side bar open at 1024) leave
+  // the header under ~1000px: the clock and your name give way so the page's
+  // own title is never the thing cut short.
+  const showClock = !isMobile && width >= 1000
+  const showName = !isMobile && width >= 860
   const terms = search.terms || NONE
   const onPage = !!page
   const data = useMemo(() => ({
@@ -372,7 +377,7 @@ export default function AppHeader({ org, brand, orgName, page = null, planText, 
         {/* Who we are, and where you are */}
         <div className={still ? undefined : 'ls-hdr-in'} style={{ display: 'flex', alignItems: 'center', gap: isMobile ? 10 : 14, minWidth: 0, flexShrink: isMobile || page ? 1 : 0 }}>
           <span className={still ? undefined : 'ls-hdr-pop'} style={{ display: 'flex', padding: 4, borderRadius: 16, background: 'var(--surface)', boxShadow: '0 6px 18px -10px var(--org-a35)', border: '1px solid var(--org-a10)', flexShrink: 0 }}>
-            <OrgLogo org={org} height={isMobile ? (page ? 28 : 34) : page ? 40 : 46} maxWidth={isMobile ? (page ? 60 : 84) : page ? 140 : 180} />
+            <OrgLogo org={org} height={isMobile ? (page ? 28 : 34) : page ? 40 : 46} maxWidth={isMobile ? (page ? 60 : 84) : page ? (showName ? 140 : 104) : 180} />
           </span>
           {page ? (
             <div style={{ minWidth: 0 }}>
@@ -415,21 +420,21 @@ export default function AppHeader({ org, brand, orgName, page = null, planText, 
           {!boxed && (
             <button type="button" className="ls-hdr-btn" aria-label="Search" onClick={() => setOverlayOpen(true)} onPointerEnter={search.onOpen}
               style={{ height: 44, minWidth: 44, padding: isMobile ? 0 : '0 14px', gap: 8, borderRadius: 14, border: '1.5px solid var(--org-a20)', background: 'var(--surface)', color: 'var(--org-ink)', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', fontFamily: 'inherit', fontSize: 13.5, fontWeight: 800 }}>
-              <Icon name="🔍" size={17} />{!isMobile && <span>Search</span>}{!isMobile && <kbd aria-hidden="true" style={kbd}>{isMac() ? '⌘K' : 'Ctrl K'}</kbd>}
+              <Icon name="🔍" size={17} />{!isMobile && <span>Search</span>}{showName && <kbd aria-hidden="true" style={kbd}>{isMac() ? '⌘K' : 'Ctrl K'}</kbd>}
             </button>
           )}
-          {!isMobile && <HeaderClock />}
-          {!isMobile && <span aria-hidden="true" style={{ width: 1, height: 34, background: 'var(--org-a20)' }} />}
+          {showClock && <HeaderClock />}
+          {showClock && <span aria-hidden="true" style={{ width: 1, height: 34, background: 'var(--org-a20)' }} />}
           {bell}
           <div role="button" tabIndex={0} className="ls-hdr-btn" aria-label="Your profile, settings and sign out" onClick={onAvatarClick}
             onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onAvatarClick?.() } }}
-            style={{ display: 'flex', alignItems: 'center', gap: 9, cursor: 'pointer', padding: isMobile ? 3 : '4px 12px 4px 4px', borderRadius: 99, background: 'var(--surface)', border: '1px solid var(--org-a20)', boxShadow: '0 4px 14px -10px var(--org-a35)' }}>
+            style={{ display: 'flex', alignItems: 'center', gap: 9, cursor: 'pointer', padding: showName ? '4px 12px 4px 4px' : 3, borderRadius: 99, background: 'var(--surface)', border: '1px solid var(--org-a20)', boxShadow: '0 4px 14px -10px var(--org-a35)' }}>
             <span style={{ width: isMobile ? 36 : 34, height: isMobile ? 36 : 34, borderRadius: '50%', padding: 2, background: `conic-gradient(${brand.primary}, ${brand.secondary}, ${brand.accent}, ${brand.primary})`, flexShrink: 0 }}>
               <span style={{ width: '100%', height: '100%', borderRadius: '50%', display: 'grid', placeItems: 'center', overflow: 'hidden', background: brand.ink, color: '#fff', fontSize: 12.5, fontWeight: 900, border: '2px solid var(--surface)', boxSizing: 'border-box' }}>
                 {avatar || (first[0] || '?').toUpperCase()}
               </span>
             </span>
-            {!isMobile && (
+            {showName && (
               <span style={{ lineHeight: 1.15 }}>
                 <span style={{ display: 'block', fontSize: 13, fontWeight: 800, color: 'var(--text)' }}>{first}</span>
                 {userProfile?.role && <span style={{ display: 'block', fontSize: 10.5, fontWeight: 750, color: 'var(--org-ink)', textTransform: 'capitalize' }}>{userProfile.role}</span>}
