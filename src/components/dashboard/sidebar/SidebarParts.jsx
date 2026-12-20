@@ -15,6 +15,17 @@ import Icon from '../../../lib/icons'
  * game. Rendered in a portal with position: fixed because the nav list
  * scrolls (overflow-y: auto), which would clip anything placed beside it.
  */
+// Shared rules for the side bar that inline styles cannot express: a visible
+// keyboard ring, the scrollbar, the rail label's entrance, and switching the
+// motion off for people who ask their device for less of it.
+export const SIDEBAR_CSS = [
+  '@keyframes pulse-dot{0%,100%{opacity:1;transform:scale(1)}50%{opacity:0.5;transform:scale(1.4)}}',
+  '.sb-nav::-webkit-scrollbar{width:4px}.sb-nav::-webkit-scrollbar-thumb{background:rgba(255,255,255,0.12);border-radius:99px}',
+  '.sb-item:focus-visible,.sb-ctl:focus-visible{box-shadow:inset 0 0 0 2px var(--org-a60, rgba(255,255,255,0.6))}',
+  '@keyframes sb-label-in{from{opacity:0;margin-left:-6px}to{opacity:1;margin-left:0}}.sb-rail-label{animation:sb-label-in 140ms ease-out}',
+  '@media (prefers-reduced-motion: reduce){.sb-icon{transform:none!important;transition:none!important}.sb-rail-label{animation:none}}',
+].join('')
+
 export function RailLabel({ anchorRef, show, label }) {
   const [pos, setPos] = useState(null)
   useLayoutEffect(() => {
@@ -43,6 +54,35 @@ export function RailLabel({ anchorRef, show, label }) {
   )
 }
 
+/**
+ * The icon's tile. On hover or keyboard focus it lifts, grows and fills with
+ * the organisation's colour, so the item under the pointer is unmistakable.
+ * The active page keeps a filled tile too, without the lift. The motion is
+ * switched off under prefers-reduced-motion (see SIDEBAR_CSS); the colour
+ * change stays, because it is the part that carries the meaning.
+ */
+export function NavIcon({ icon, active, highlight, primary, collapsed, muted }) {
+  const size = collapsed ? 36 : 28
+  // Hover is a white tile with the icon in the rail's own dark colour: it stands out on
+  // any rail colour, where a brand-coloured tile vanished on a rail tinted
+  // with the same brand. The page you are on keeps a brand-coloured tile.
+  const background = highlight ? '#fff' : active ? (primary || 'var(--org-primary)') : 'transparent'
+  const color = highlight ? 'var(--org-sidebar, #0f172a)' : active ? '#fff'
+    : muted ? 'rgba(255,255,255,0.62)' : 'rgba(255,255,255,0.72)'
+  return (
+    <span className="sb-icon" data-lift={highlight ? 'on' : undefined} style={{
+      width: size, height: size, borderRadius: collapsed ? 11 : 8, flexShrink: 0,
+      display: 'flex', alignItems: 'center', justifyContent: 'center',
+      background, color,
+      boxShadow: highlight
+        ? '0 6px 16px -4px rgba(0,0,0,0.6)'
+        : active ? '0 0 0 1px rgba(255,255,255,0.14)' : 'none',
+      transform: highlight ? 'translateY(-2px) scale(1.14)' : 'none',
+      transition: 'transform 220ms cubic-bezier(0.34,1.56,0.64,1), background 160ms ease, color 160ms ease, box-shadow 160ms ease',
+    }}><Icon name={icon} size={collapsed ? 19 : 17} tone="inherit" /></span>
+  )
+}
+
 export function SidebarItem({
   icon, label, active, onClick, badge, primary, collapsed, indent, muted,
   expanded, hasPopup, chevron,
@@ -56,6 +96,7 @@ export function SidebarItem({
     <>
     <button
       ref={btnRef}
+      className="sb-item"
       onClick={onClick}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
@@ -67,40 +108,28 @@ export function SidebarItem({
       aria-label={collapsed ? label : undefined}
       style={{
         width: '100%', display: 'flex', alignItems: 'center', gap: 10,
-        padding: collapsed ? '10px 0' : `8px 12px 8px ${indent ? 26 : 12}px`,
+        // 38px rows (44px on the icon-only rail): comfortable for a finger on
+        // an iPad as well as a pointer.
+        minHeight: collapsed ? 44 : 38,
+        padding: collapsed ? '4px 0' : `4px 10px 4px ${indent ? 22 : 6}px`,
         justifyContent: collapsed ? 'center' : 'flex-start',
-        borderRadius: 10, border: 'none', fontFamily: 'inherit',
-        // 3px indicator on the active row; a transparent one on every other row
-        // so nothing shifts horizontally when the active item changes.
-        borderLeft: active ? `3px solid ${primary}` : '3px solid transparent',
-        background: active
+        borderRadius: 12, border: 'none', fontFamily: 'inherit',
+        background: active && !collapsed
           ? 'var(--org-nav-active)'
-          : highlight ? 'rgba(255,255,255,0.045)' : 'transparent',
-        color: active ? '#fff' : highlight ? 'rgba(255,255,255,0.82)' : 'rgba(255,255,255,0.5)',
-        fontSize: 13, fontWeight: active ? 650 : 500,
-        marginBottom: 1, cursor: 'pointer', textAlign: 'left',
-        outline: focused ? `2px solid var(--org-a60)` : 'none',
-        outlineOffset: -2,
+          : highlight && !collapsed ? 'rgba(255,255,255,0.06)' : 'transparent',
+        color: active ? '#fff' : highlight ? '#fff' : muted ? 'rgba(255,255,255,0.66)' : 'rgba(255,255,255,0.74)',
+        fontSize: 13.5, fontWeight: active ? 650 : 500,
+        marginBottom: 2, cursor: 'pointer', textAlign: 'left',
+        outline: 'none',
         position: 'relative',
-        transition: 'background 180ms ease, color 180ms ease',
+        transition: 'background 160ms ease, color 160ms ease',
       }}
     >
-      {/* grayscale() was there to mute emoji. A Lucide icon inherits
-          currentColor, so opacity alone does the same job without the
-          filter, and Icon falls back to the raw glyph for anything not
-          converted yet. */}
-      <span className="sb-icon" style={{
-        fontSize: 15, width: 20, display: 'flex', alignItems: 'center',
-        justifyContent: 'center', flexShrink: 0,
-        opacity: active ? 1 : muted ? 0.75 : 0.85,
-        // A small springy lift on hover/focus, so the rail feels alive.
-        transform: highlight ? 'translateY(-1px) scale(1.16) rotate(-6deg)' : 'none',
-        transition: 'transform 260ms cubic-bezier(0.34,1.56,0.64,1), opacity 180ms ease',
-      }}><Icon name={icon} size={17} tone="inherit" /></span>
+      <NavIcon icon={icon} active={active} highlight={highlight} primary={primary} collapsed={collapsed} muted={muted} />
 
       {!collapsed && (
         <span style={{
-          flex: 1, fontSize: 13, minWidth: 0,
+          flex: 1, minWidth: 0,
           overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
         }}>{label}</span>
       )}
@@ -111,9 +140,9 @@ export function SidebarItem({
 
       {chevron != null && !collapsed && (
         <span aria-hidden="true" style={{
-          fontSize: 12, color: 'rgba(255,255,255,0.35)', flexShrink: 0,
+          fontSize: 14, lineHeight: 1, color: highlight ? 'rgba(255,255,255,0.8)' : 'rgba(255,255,255,0.4)', flexShrink: 0,
           transform: expanded ? 'rotate(90deg)' : 'rotate(0deg)',
-          transition: 'transform 180ms ease',
+          transition: 'transform 180ms ease, color 160ms ease',
         }}>›</span>
       )}
     </button>
@@ -192,8 +221,9 @@ export function SidebarBadge({ value, tone = 'urgent', collapsed }) {
   if (collapsed) {
     return (
       <span style={{
-        position: 'absolute', top: 6, right: 12,
-        width: 7, height: 7, borderRadius: 7, background: bg,
+        position: 'absolute', top: 4, right: 10,
+        width: 9, height: 9, borderRadius: 9, background: bg,
+        border: '2px solid var(--org-sidebar, #0a1e2e)',
       }} />
     )
   }
@@ -209,16 +239,16 @@ export function SidebarBadge({ value, tone = 'urgent', collapsed }) {
 
 export function SidebarSection({ title, children, collapsed }) {
   return (
-    <div style={{ marginBottom: 14 }}>
+    <div role="group" aria-label={title || undefined} style={{ marginBottom: collapsed ? 6 : 12 }}>
       {title && !collapsed && (
-        <div style={{
-          fontSize: 10, fontWeight: 700, letterSpacing: 1.1,
-          textTransform: 'uppercase', color: 'rgba(255,255,255,0.28)',
-          padding: '0 12px', marginBottom: 6,
+        <div aria-hidden="true" style={{
+          fontSize: 11, fontWeight: 700, letterSpacing: 0.9,
+          textTransform: 'uppercase', color: 'rgba(255,255,255,0.46)',
+          padding: '0 10px', margin: '2px 0 4px',
         }}>{title}</div>
       )}
       {title && collapsed && (
-        <div style={{ height: 1, background: 'rgba(255,255,255,0.06)', margin: '0 14px 8px' }} />
+        <div style={{ height: 1, background: 'rgba(255,255,255,0.08)', margin: '2px 16px 6px' }} />
       )}
       {children}
     </div>
@@ -228,7 +258,6 @@ export function SidebarSection({ title, children, collapsed }) {
 export function SidebarCollapsibleGroup({
   label, icon, open, onToggle, children, primary, collapsed, hasActiveChild, items, onSelect, tab,
 }) {
-  const [hovered, setHovered] = useState(false)
   const [flyout, setFlyout] = useState(false)
   const ref = useRef(null)
 
@@ -296,30 +325,16 @@ export function SidebarCollapsibleGroup({
 
   return (
     <div style={{ marginBottom: 2 }}>
-      <button
+      <SidebarItem
+        icon={icon}
+        label={label}
+        // Bold, not filled: the filled row is the page you are on, inside.
+        active={false}
+        primary={primary}
+        chevron
+        expanded={open}
         onClick={onToggle}
-        onMouseEnter={() => setHovered(true)}
-        onMouseLeave={() => setHovered(false)}
-        aria-expanded={open}
-        style={{
-          width: '100%', display: 'flex', alignItems: 'center', gap: 10,
-          padding: '8px 12px', borderRadius: 10, border: 'none',
-          borderLeft: '3px solid transparent',
-          background: hovered ? 'rgba(255,255,255,0.045)' : 'transparent',
-          color: hasActiveChild ? 'rgba(255,255,255,0.9)' : hovered ? 'rgba(255,255,255,0.8)' : 'rgba(255,255,255,0.5)',
-          fontSize: 13, fontWeight: hasActiveChild ? 650 : 500,
-          cursor: 'pointer', textAlign: 'left', fontFamily: 'inherit',
-          transition: 'background 180ms ease, color 180ms ease',
-        }}
-      >
-        <span style={{ fontSize: 15, width: 20, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, opacity: 0.85 }}><Icon name={icon} size={17} tone={hasActiveChild ? 'brand' : 'inherit'} /></span>
-        <span style={{ flex: 1 }}>{label}</span>
-        <span style={{
-          fontSize: 11, color: 'rgba(255,255,255,0.3)',
-          transform: open ? 'rotate(90deg)' : 'rotate(0deg)',
-          transition: 'transform 180ms ease',
-        }}>›</span>
-      </button>
+      />
 
       <AnimatePresence initial={false}>
         {open && (
@@ -356,30 +371,34 @@ export function CreateMenu({ actions, onSelect, primary, collapsed }) {
   if (!actions.length) return null
 
   return (
-    <div ref={ref} style={{ position: 'relative', padding: collapsed ? '10px 8px' : '10px 12px' }}>
+    <div ref={ref} style={{ position: 'relative', padding: collapsed ? '10px 10px 8px' : '12px 12px 10px' }}>
       <button
         ref={btnRef}
+        className="sb-ctl"
         onClick={() => setOpen(o => !o)}
         onFocus={() => setHint(true)}
         onBlur={() => setHint(false)}
+        onMouseEnter={() => setHint(true)}
+        onMouseLeave={() => setHint(false)}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label="Create"
         style={{
-          width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center',
-          gap: 7, padding: collapsed ? '9px 0' : '9px 12px', borderRadius: 10,
-          border: `1px solid var(--org-a35)`, background: 'var(--org-a10)',
-          color: '#fff', fontSize: 13, fontWeight: 700,
-          cursor: 'pointer', fontFamily: 'inherit',
-          transition: 'background 180ms ease',
+          width: '100%', minHeight: 42, display: 'flex', alignItems: 'center', justifyContent: 'center',
+          gap: 8, padding: collapsed ? '0' : '0 14px', borderRadius: 12,
+          border: '1px solid rgba(255,255,255,0.16)',
+          background: primary || 'var(--org-primary)',
+          color: '#fff', fontSize: 13.5, fontWeight: 750,
+          cursor: 'pointer', fontFamily: 'inherit', outline: 'none',
+          filter: hint || open ? 'brightness(1.1)' : 'none',
+          boxShadow: hint || open ? '0 8px 18px -8px rgba(0,0,0,0.6)' : 'none',
+          transition: 'filter 160ms ease, box-shadow 160ms ease',
         }}
-        onMouseEnter={e => { e.currentTarget.style.background = 'var(--org-a20)'; setHint(true) }}
-        onMouseLeave={e => { e.currentTarget.style.background = 'var(--org-a10)'; setHint(false) }}
       >
         <span className="sb-icon" style={{
-          fontSize: 15, lineHeight: 1, display: 'inline-block',
-          transform: hint || open ? 'rotate(90deg) scale(1.2)' : 'none',
-          transition: 'transform 260ms cubic-bezier(0.34,1.56,0.64,1)',
+          fontSize: 18, lineHeight: 1, display: 'inline-block', fontWeight: 600,
+          transform: hint || open ? 'rotate(90deg) scale(1.25)' : 'none',
+          transition: 'transform 240ms cubic-bezier(0.34,1.56,0.64,1)',
         }}>+</span>
         {!collapsed && <span>Create</span>}
       </button>
@@ -441,7 +460,7 @@ export function ProfileMenu({
   }, [open])
 
   return (
-    <div ref={ref} style={{ position: 'relative', padding: '10px 10px 14px', borderTop: '1px solid rgba(255,255,255,0.05)' }}>
+    <div ref={ref} style={{ position: 'relative', padding: '8px 10px 12px', borderTop: '1px solid rgba(255,255,255,0.08)' }}>
       <RailLabel anchorRef={btnRef} show={collapsed && (hovered || focused) && !open} label={userName} />
       <button
         ref={btnRef}
@@ -453,17 +472,21 @@ export function ProfileMenu({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={collapsed ? userName : undefined}
+        className="sb-ctl"
         style={{
-          width: '100%', display: 'flex', alignItems: 'center', gap: 10,
-          padding: '8px 10px', borderRadius: 10, border: 'none',
-          background: hovered || open ? 'rgba(255,255,255,0.05)' : 'transparent',
+          width: '100%', minHeight: 48, display: 'flex', alignItems: 'center', gap: 10,
+          padding: collapsed ? '6px 0' : '6px 10px 6px 6px', borderRadius: 12, border: 'none', outline: 'none',
+          background: (hovered || focused || open) && !collapsed ? 'rgba(255,255,255,0.06)' : 'transparent',
           cursor: 'pointer', fontFamily: 'inherit',
           justifyContent: collapsed ? 'center' : 'flex-start',
           transition: 'background 180ms ease',
         }}
       >
-        <span style={{
-          width: 32, height: 32, borderRadius: '50%', flexShrink: 0, overflow: 'hidden',
+        <span className="sb-icon" style={{
+          width: 34, height: 34, borderRadius: '50%', flexShrink: 0, overflow: 'hidden',
+          transform: hovered || focused ? 'translateY(-2px) scale(1.1)' : 'none',
+          boxShadow: hovered || focused ? '0 0 0 2px rgba(255,255,255,0.3), 0 6px 14px -4px rgba(0,0,0,0.55)' : 'none',
+          transition: 'transform 220ms cubic-bezier(0.34,1.56,0.64,1), box-shadow 160ms ease',
           background: `linear-gradient(135deg, var(--org-hero-start), var(--org-hero-end))`,
           display: 'flex', alignItems: 'center', justifyContent: 'center',
           fontSize: 13, fontWeight: 800, color: '#fff',
@@ -478,16 +501,16 @@ export function ProfileMenu({
           <>
             <span style={{ flex: 1, minWidth: 0, textAlign: 'left' }}>
               <span style={{
-                display: 'block', fontSize: 12.5, fontWeight: 700, color: 'var(--text-faint)',
+                display: 'block', fontSize: 13, fontWeight: 700, color: 'rgba(255,255,255,0.92)',
                 overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
               }}>{userName}</span>
               <span style={{
-                display: 'block', fontSize: 10.5, color: 'rgba(255,255,255,0.35)',
+                display: 'block', fontSize: 11, color: 'rgba(255,255,255,0.56)',
                 textTransform: 'capitalize',
               }}>{roleLabel}</span>
             </span>
             <span style={{
-              fontSize: 12, color: 'rgba(255,255,255,0.25)',
+              fontSize: 14, color: 'rgba(255,255,255,0.4)',
               transform: open ? 'rotate(90deg)' : 'none', transition: 'transform 180ms ease',
             }}>›</span>
           </>

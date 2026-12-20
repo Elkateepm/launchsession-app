@@ -80,6 +80,19 @@ export const NAV_SECTIONS = [
   },
 ]
 
+// How the side bar shows NAV_SECTIONS. Six headings for nine rows was most of
+// the clutter: Office, Money and Online each headed a single row. The side
+// bar now shows four headings, with Safety moved up beside the people it
+// protects and the three one-row sections sharing "Manage". Display only:
+// Settings > Display, search and the phone's More sheet still list the
+// sections themselves, so nothing an organisation switched off changes.
+export const SIDEBAR_BLOCKS = [
+  { id: 'delivery', label: 'Delivery', sections: ['delivery'] },
+  { id: 'people', label: 'People', sections: ['people'] },
+  { id: 'safety', label: 'Safety', sections: ['safety'] },
+  { id: 'manage', label: 'Manage', sections: ['office', 'money', 'online'] },
+]
+
 // Collapsed by default. These are things staff consult occasionally rather than
 // work in daily, and keeping them shut is most of what shortens the sidebar.
 export const NAV_GROUPS = [

@@ -17,3 +17,16 @@ test('no label when the side bar is open', () => {
   fireEvent.mouseEnter(screen.getByRole('button', { name: /Home/ }))
   expect(screen.queryByRole('tooltip')).toBeNull()
 })
+
+test('hover and keyboard focus lift the icon out, and it settles on leave', () => {
+  const { container } = render(<SidebarItem icon="home" label="Home" primary="#000" onClick={() => {}} />)
+  const btn = screen.getByRole('button', { name: /Home/ })
+  const icon = container.querySelector('.sb-icon')
+  expect(icon).not.toHaveAttribute('data-lift')
+  fireEvent.mouseEnter(btn)
+  expect(icon).toHaveAttribute('data-lift', 'on')
+  fireEvent.mouseLeave(btn)
+  expect(icon).not.toHaveAttribute('data-lift')
+  fireEvent.focus(btn)
+  expect(icon).toHaveAttribute('data-lift', 'on')
+})

@@ -61,11 +61,11 @@ import CauseForConcernForm from '../safeguarding/CauseForConcernForm'
 import { useTerms, useOrg } from '../../context/OrgContext'
 import Today from './Today'
 import {
-  NAV_SECTIONS, NAV_GROUPS, ORG_ITEMS, CREATE_ACTIONS, OFFICE_TABS, SAFEGUARDING_VIEWS,
+  NAV_SECTIONS, NAV_GROUPS, ORG_ITEMS, CREATE_ACTIONS, OFFICE_TABS, SAFEGUARDING_VIEWS, SIDEBAR_BLOCKS,
   visibleItems, groupContainingTab, isItemActive,
 } from './sidebar/navConfig'
 import {
-  SidebarItem, SidebarSection, SidebarCollapsibleGroup, SidebarParentItem, CreateMenu, ProfileMenu,
+  SidebarItem, SidebarSection, SidebarCollapsibleGroup, SidebarParentItem, CreateMenu, ProfileMenu, SIDEBAR_CSS,
 } from './sidebar/SidebarParts'
 import { makeHasModule, isTrialActive, isPlanEnded } from '../../lib/moduleAccess'
 import { useTrialClock } from '../../hooks/useTrialClock'
@@ -1170,11 +1170,11 @@ export default function Dashboard({ session, org }) {
 
       {/* SIDEBAR */}
       <div style={{
-        width: sidebarCollapsed ? 64 : 240,
+        width: sidebarCollapsed ? 72 : 248,
         background: 'linear-gradient(165deg, var(--org-sidebar), var(--org-sidebar-end))',
         transition: isTablet ? 'transform 0.28s cubic-bezier(0.4,0,0.2,1)' : 'width 0.28s cubic-bezier(0.4,0,0.2,1)',
         display: isMobileBottomNav ? 'none' : 'flex', flexDirection: 'column', flexShrink: 0,
-        borderRight: '1px solid rgba(255,255,255,0.06)',
+        borderRight: '1px solid rgba(255,255,255,0.08)',
         // Not 'hidden' when collapsed: flyout menus are absolutely positioned
         // outside the 64px rail and would be clipped away entirely.
         overflow: sidebarCollapsed ? 'visible' : 'hidden',
@@ -1183,35 +1183,32 @@ export default function Dashboard({ session, org }) {
         transform: isTablet ? (tabletNavOpen ? 'translateX(0)' : 'translateX(-100%)') : 'none',
         boxShadow: isTablet && tabletNavOpen ? '0 0 60px rgba(0,0,0,0.45)' : 'none',
       }}>
-        <style>{`@keyframes pulse-dot{0%,100%{opacity:1;transform:scale(1)}50%{opacity:0.5;transform:scale(1.4)}}.sb-nav::-webkit-scrollbar{width:3px}.sb-nav::-webkit-scrollbar-thumb{background:rgba(255,255,255,0.08);border-radius:99px}@keyframes sb-label-in{from{opacity:0;margin-left:-6px}to{opacity:1;margin-left:0}}.sb-rail-label{animation:sb-label-in 140ms ease-out}@media (prefers-reduced-motion: reduce){.sb-icon{transform:none!important;transition:none!important}.sb-rail-label{animation:none}}`}</style>
-        <div style={{ position:'absolute',top:-60,left:-60,width:200,height:200,borderRadius:'50%',background:`radial-gradient(circle, var(--org-a10), transparent 70%)`,pointerEvents:'none',zIndex:0 }} />
-        <div style={{ position:'absolute',bottom:80,right:-40,width:160,height:160,borderRadius:'50%',background:'radial-gradient(circle, var(--org-secondary), transparent 70%)',opacity:0.15,pointerEvents:'none',zIndex:0 }} />
+        <style>{SIDEBAR_CSS}</style>
 
         {/* COLLAPSE BUTTON — desktop only; tablet uses the burger to open/close instead */}
         {!isTablet && (
         <button
+          className="sb-ctl"
           onClick={() => setSidebarCollapsed(c => !c)}
           title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-          style={{ position: 'absolute', top: 20, right: -10, width: 20, height: 20, borderRadius: '50%', background: '#1E2A3A', border: '1px solid rgba(255,255,255,0.1)', color: 'rgba(255,255,255,0.5)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 10, zIndex: 10, transition: 'all 0.15s' }}
-          onMouseEnter={e => { e.currentTarget.style.background = '#2A3A4A'; e.currentTarget.style.color = '#fff' }}
-          onMouseLeave={e => { e.currentTarget.style.background = '#1E2A3A'; e.currentTarget.style.color = 'rgba(255,255,255,0.5)' }}
+          aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          aria-expanded={!sidebarCollapsed}
+          style={{ position: 'absolute', top: 24, right: -12, width: 24, height: 24, borderRadius: '50%', background: '#1E2A3A', border: '1px solid rgba(255,255,255,0.18)', color: 'rgba(255,255,255,0.75)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, lineHeight: 1, zIndex: 10, outline: 'none', transition: 'background 150ms ease, color 150ms ease, transform 150ms ease' }}
+          onMouseEnter={e => { e.currentTarget.style.background = primary; e.currentTarget.style.color = '#fff'; e.currentTarget.style.transform = 'scale(1.12)' }}
+          onMouseLeave={e => { e.currentTarget.style.background = '#1E2A3A'; e.currentTarget.style.color = 'rgba(255,255,255,0.75)'; e.currentTarget.style.transform = 'none' }}
         >
           {sidebarCollapsed ? '›' : '‹'}
         </button>
         )}
 
         {/* ORG HEADER */}
-        <div style={{ padding: '16px 12px 14px', borderBottom: `1px solid var(--org-a10)`, background: `linear-gradient(180deg, var(--org-a10), transparent)`, position: 'relative', overflow: 'hidden' }}>
-          <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 2, background: `linear-gradient(90deg, ${primary}, var(--org-a20))` }} />
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <img src={org?.logo_url || FALLBACK_LOGO_URL} alt={orgName} style={{ width: sidebarCollapsed ? 38 : 48, height: sidebarCollapsed ? 38 : 48, borderRadius: 10, objectFit: 'contain', flexShrink: 0, background: 'var(--logo-backdrop)', padding: 3, border: `1.5px solid var(--org-a20)` }} />
+        <div style={{ padding: sidebarCollapsed ? '16px 0 12px' : '16px 14px 12px', display: 'flex', justifyContent: sidebarCollapsed ? 'center' : 'flex-start', borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+            <img src={org?.logo_url || FALLBACK_LOGO_URL} alt={orgName} style={{ width: 40, height: 40, borderRadius: 10, objectFit: 'contain', flexShrink: 0, background: 'var(--logo-backdrop)', padding: 3 }} />
             {!sidebarCollapsed && <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontSize: 13, fontWeight: 800, color: '#fff', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontFamily: 'var(--font-display, sans-serif)' }}>{orgName}</div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: 2 }}>
-                <div style={{ width: 5, height: 5, borderRadius: '50%', background: '#22C55E', flexShrink: 0, boxShadow: '0 0 4px #22C55E' }} />
-                {/* The plan's name, not its key: this showed PLATFORM_OFFICE_BRANDI… */}
-                <span title={planLabel(plan)} style={{ background: primary + '25', color: 'var(--org-ink)', borderRadius: 6, padding: '1px 7px', fontSize: 9.5, fontWeight: 800, textTransform: 'uppercase', letterSpacing: 0.8, border: `1px solid var(--org-a20)`, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{planLabel(plan)}</span>
-              </div>
+              <div style={{ fontSize: 14, fontWeight: 800, color: '#fff', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontFamily: 'var(--font-display, sans-serif)' }}>{orgName}</div>
+              {/* The plan's name, not its key: this showed PLATFORM_OFFICE_BRANDI… */}
+              <div title={planLabel(plan)} style={{ marginTop: 2, fontSize: 11, fontWeight: 600, color: 'rgba(255,255,255,0.56)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{planLabel(plan)}</div>
             </div>}
           </div>
         </div>
@@ -1228,7 +1225,7 @@ export default function Dashboard({ session, org }) {
         <NavVisibleContext.Provider value={isTablet ? tabletNavOpen : true}>
         <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
 
-        <div style={{ padding: '0 8px 6px', flexShrink: 0 }}>
+        <div style={{ padding: sidebarCollapsed ? '0 10px 4px' : '0 10px 4px', flexShrink: 0 }}>
           <SidebarItem icon="🏠" label="Home" active={tab === 'home'} primary={primary}
             collapsed={sidebarCollapsed} onClick={() => handleSetTab('home')} />
           {isAdmin && (
@@ -1236,15 +1233,16 @@ export default function Dashboard({ session, org }) {
               collapsed={sidebarCollapsed} onClick={() => handleSetTab('today')} />
           )}
         </div>
-        <div style={{ height: 1, margin: '0 12px 10px', background: 'rgba(255,255,255,0.06)', flexShrink: 0 }} />
+        <div className="sb-nav" style={{ flex: 1, padding: '6px 10px 10px', overflowY: 'auto' }}>
 
-        <div className="sb-nav" style={{ flex: 1, padding: '0 8px 8px', overflowY: 'auto' }}>
-
-          {NAV_SECTIONS.map(section => {
-            const items = visibleItems(section.items, { hasModule, isAdmin, isManager, moduleLevel, hiddenItems })
+          {SIDEBAR_BLOCKS.map(block => {
+            const items = block.sections.flatMap(id => visibleItems(
+              NAV_SECTIONS.find(sec => sec.id === id)?.items || [],
+              { hasModule, isAdmin, isManager, moduleLevel, hiddenItems },
+            ))
             if (!items.length) return null
             return (
-              <SidebarSection key={section.id} title={section.label} collapsed={sidebarCollapsed}>
+              <SidebarSection key={block.id} title={block.label} collapsed={sidebarCollapsed}>
                 {items.map(item => {
                   const label = item.label || terms[item.termKey] || item.id
                   const active = isItemActive(item, tab)
@@ -1286,8 +1284,7 @@ export default function Dashboard({ session, org }) {
             )
           })}
 
-          <div style={{ height: 1, margin: '4px 12px 12px', background: 'rgba(255,255,255,0.06)' }} />
-
+          <SidebarSection title="More" collapsed={sidebarCollapsed}>
           {NAV_GROUPS.map(group => {
             const items = visibleItems(group.items, { hasModule, isAdmin, isManager, moduleLevel, hiddenItems })
             if (!items.length) return null
@@ -1324,7 +1321,6 @@ export default function Dashboard({ session, org }) {
 
           {isAdmin && (
             <>
-              <div style={{ height: 1, margin: '12px 12px', background: 'rgba(255,255,255,0.06)' }} />
               <SidebarCollapsibleGroup
                 label="Organisation"
                 icon="⚙️"
@@ -1355,6 +1351,7 @@ export default function Dashboard({ session, org }) {
               </SidebarCollapsibleGroup>
             </>
           )}
+          </SidebarSection>
         </div>
         </div>
         </NavVisibleContext.Provider>
@@ -1395,7 +1392,7 @@ export default function Dashboard({ session, org }) {
           onClick={() => setTabletNavOpen(v => !v)}
           title={tabletNavOpen ? 'Close menu' : 'Open menu'}
           style={{
-            position: 'fixed', left: tabletNavOpen ? 240 : 0, top: '50%', transform: 'translateY(-50%)', zIndex: 970,
+            position: 'fixed', left: tabletNavOpen ? 248 : 0, top: '50%', transform: 'translateY(-50%)', zIndex: 970,
             width: 26, height: 64, borderRadius: '0 14px 14px 0', border: '1px solid rgba(255,255,255,0.12)', borderLeft: 'none',
             background: '#0D1117', color: 'rgba(255,255,255,0.75)', cursor: 'pointer',
             display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14,
