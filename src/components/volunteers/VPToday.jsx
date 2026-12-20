@@ -4,6 +4,9 @@ import Icon from '../../lib/icons'
 import { useNow } from '../../hooks/useNow'
 import { useVetting } from '../../lib/jurisdiction'
 import { formatDuration, formatHours, summariseHours } from '../../lib/volunteerHours'
+import { levelFor, weekStreak } from '../../lib/hourTracker'
+import { heroButtons, orgBrand } from '../shared/OrgPageHero'
+import { withAlpha } from '../../lib/withAlpha'
 
 // The volunteer's home screen.
 //
@@ -35,9 +38,14 @@ import { formatDuration, formatHours, summariseHours } from '../../lib/volunteer
 //   with done: true hardcoded — struck through on arrival, every day, wired to
 //   nothing.
 //
-// Hours earn a single line rather than a dashboard: the running total, and
-// while the volunteer is signed in on a register, the time ticking up. The
-// full picture is on the Hours tab.
+// Hours earn one compact card rather than a dashboard: the running total, the
+// level and streak from the hour tracker, and while the volunteer is signed in
+// on a register, the time ticking up. The playful side (levels, streaks,
+// confetti) lives on the Hours tab, where the volunteer goes looking for it,
+// and every number there is still a register number.
+//
+// The greeting and the next session sit on the organisation's hero, so the
+// first thing a volunteer sees is their club's colours and logo.
 //
 // Safeguarding stays, deliberately, and stays reachable without scrolling. It
 // is styled as a plain high-contrast row rather than the red alarm banner it
@@ -93,7 +101,21 @@ const actionBtn = {
   background: 'var(--org-primary, #1B9AAA)', color: 'var(--org-on-primary, #fff)', fontSize: 14, fontWeight: 800,
   cursor: 'pointer', fontFamily: 'inherit', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', textDecoration: 'none',
 }
-const quietBtn = { ...actionBtn, border: '1.5px solid var(--border)', background: 'var(--surface)', color: 'var(--text)' }
+const heroBase = { ...actionBtn, border: '1.5px solid transparent' }
+
+function MiniRing({ progress, colour, size = 46, stroke = 5, children }) {
+  const r = (size - stroke) / 2
+  const c = 2 * Math.PI * r
+  return (
+    <span style={{ position: 'relative', width: size, height: size, flexShrink: 0, display: 'inline-flex' }}>
+      <svg width={size} height={size} aria-hidden="true" style={{ transform: 'rotate(-90deg)' }}>
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--org-a10, #1B9AAA1a)" strokeWidth={stroke} />
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={colour} strokeWidth={stroke} strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - Math.max(0.02, progress))} />
+      </svg>
+      <span style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', color: colour, fontSize: 17 }}>{children}</span>
+    </span>
+  )
+}
 
 export default function VPToday({
   org, profile, todaySessions = [], futureSessions = [], announcements = [],
@@ -104,6 +126,10 @@ export default function VPToday({
   const signedIn = teamRows.some(row => row.signed_in_at && !row.signed_out_at)
   const now = useNow(signedIn, 1000)
   const hours = useMemo(() => summariseHours(teamRows, sessionsById, now), [teamRows, sessionsById, now])
+  const brand = orgBrand(org)
+  const hero = heroButtons(brand, heroBase)
+  const level = levelFor(hours.totalMinutes)
+  const streak = weekStreak(hours.entries, now)
   const firstName = profile?.first_name || profile?.full_name?.split(' ')[0] || 'there'
   const hour = new Date().getHours()
   const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'
@@ -127,51 +153,54 @@ export default function VPToday({
   return (
     <div style={{ padding: '18px 16px 24px', display: 'flex', flexDirection: 'column', gap: 16 }}>
 
-      <header>
-        <h1 style={{ margin: 0, fontSize: 24, fontWeight: 900, color: 'var(--text)', letterSpacing: -0.4 }}>
-          {greeting}, {firstName}
-        </h1>
-        <div style={{ fontSize: 13.5, color: 'var(--text3)', marginTop: 2 }}>Thank you for helping at {org?.name}.</div>
-      </header>
+      <motion.section
+        aria-label={next ? (isToday ? 'On today' : 'Next session') : 'Welcome'}
+        initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25 }}
+        style={{ position: 'relative', overflow: 'hidden', borderRadius: 24, background: brand.hero, color: '#fff', padding: '18px 16px 16px', boxShadow: `0 22px 44px -28px ${withAlpha(brand.primary, 'CC')}` }}
+      >
+        <div aria-hidden="true" style={{ position: 'absolute', width: 240, height: 240, right: -100, top: -130, borderRadius: '50%', border: `2px solid ${withAlpha(brand.secondary, '99')}` }} />
+        <div aria-hidden="true" style={{ position: 'absolute', width: 160, height: 160, left: -90, bottom: -110, borderRadius: '50%', border: `2px solid ${withAlpha(brand.accent, '80')}` }} />
+        <div style={{ position: 'relative' }}>
+          <h1 style={{ margin: 0, fontSize: 23, fontWeight: 900, letterSpacing: -0.4, fontFamily: 'var(--font-display, inherit)' }}>
+            {greeting}, {firstName}
+          </h1>
+          <div style={{ fontSize: 13.5, color: '#ffffffd9', marginTop: 2 }}>Thank you for helping at {org?.name}.</div>
 
-      {next ? (
-        <motion.div
-          initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25 }}
-          style={{ ...CARD, overflow: 'hidden' }}
-        >
-          <div style={{ padding: '15px 16px 14px' }}>
-            <div style={{ fontSize: 11, fontWeight: 900, letterSpacing: 1.2, textTransform: 'uppercase', color: 'var(--text3)' }}>
-              {isToday ? 'On today' : 'Next session'}
-            </div>
-            <div style={{ fontSize: 19, fontWeight: 900, color: 'var(--text)', marginTop: 5, lineHeight: 1.2 }}>
-              {next.title || 'Session'}
-            </div>
-            <div style={{ fontSize: 13.5, color: 'var(--text2)', marginTop: 4 }}>{fmtWhen(next)}</div>
-            {next.location && (
-              <div style={{ fontSize: 13.5, color: 'var(--text2)', marginTop: 2 }}>
-                <Icon name="📍" /> {next.location}
+          {next ? (
+            <div style={{ marginTop: 16, background: '#ffffff1a', border: '1px solid #ffffff33', borderRadius: 18, padding: '13px 14px 14px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, fontWeight: 900, letterSpacing: 1.2, textTransform: 'uppercase', color: '#ffffffcc' }}>
+                {isToday && <motion.span aria-hidden="true" animate={reduceMotion ? undefined : { opacity: [1, 0.35, 1] }} transition={{ duration: 1.6, repeat: Infinity }} style={{ width: 8, height: 8, borderRadius: 99, background: '#4ADE80' }} />}
+                {isToday ? 'On today' : 'Next session'}
               </div>
-            )}
-          </div>
-
-          <div style={{ display: 'flex', gap: 8, padding: '0 16px 15px' }}>
-            {next.location && (
-              <a href={`https://maps.apple.com/?q=${encodeURIComponent(next.location)}`} target="_blank" rel="noreferrer" style={quietBtn}>Directions</a>
-            )}
-            {isToday && onOpenRegister
-              ? <button onClick={() => onOpenRegister(next)} style={actionBtn}>Open register</button>
-              : <button onClick={() => onOpenSession?.(next)} style={actionBtn}>View details</button>}
-          </div>
-        </motion.div>
-      ) : (
-        <div style={{ ...CARD, padding: '26px 18px', textAlign: 'center' }}>
-          <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--text)' }}>Nothing booked yet</div>
-          <div style={{ fontSize: 13, color: 'var(--text3)', marginTop: 4 }}>
-            Sessions you can help with appear under Sessions.
-          </div>
-          <button onClick={() => onNavigate?.('sessions')} style={{ ...actionBtn, flex: 'none', marginTop: 14, padding: '0 18px' }}>Find a session</button>
+              <div style={{ fontSize: 19, fontWeight: 900, marginTop: 5, lineHeight: 1.2 }}>
+                {next.title || 'Session'}
+              </div>
+              <div style={{ fontSize: 13.5, color: '#ffffffe6', marginTop: 4 }}>{fmtWhen(next)}</div>
+              {next.location && (
+                <div style={{ fontSize: 13.5, color: '#ffffffe6', marginTop: 2 }}>
+                  <Icon name="📍" /> {next.location}
+                </div>
+              )}
+              <div style={{ display: 'flex', gap: 8, marginTop: 13 }}>
+                {next.location && (
+                  <a href={`https://maps.apple.com/?q=${encodeURIComponent(next.location)}`} target="_blank" rel="noreferrer" style={hero.quiet}>Directions</a>
+                )}
+                {isToday && onOpenRegister
+                  ? <button onClick={() => onOpenRegister(next)} style={hero.main}>Open register</button>
+                  : <button onClick={() => onOpenSession?.(next)} style={hero.main}>View details</button>}
+              </div>
+            </div>
+          ) : (
+            <div style={{ marginTop: 16, background: '#ffffff1a', border: '1px solid #ffffff33', borderRadius: 18, padding: '16px 14px', textAlign: 'center' }}>
+              <div style={{ fontSize: 15, fontWeight: 800 }}>Nothing booked yet</div>
+              <div style={{ fontSize: 13, color: '#ffffffd9', marginTop: 4 }}>
+                Sessions you can help with appear under Sessions.
+              </div>
+              <button onClick={() => onNavigate?.('sessions')} style={{ ...hero.main, flex: 'none', marginTop: 12, padding: '0 18px' }}>Find a session</button>
+            </div>
+          )}
         </div>
-      )}
+      </motion.section>
 
       {hours.live ? (
         <button onClick={() => onNavigate?.('hours')}
@@ -185,7 +214,17 @@ export default function VPToday({
           <span style={{ fontSize: 18, fontWeight: 900, color: 'var(--ok-text)', fontVariantNumeric: 'tabular-nums' }}>{formatDuration(hours.live.minutes)}</span>
         </button>
       ) : (
-        <Row icon="⏱️" title={`${formatHours(hours.totalMinutes)} hours volunteered`} detail={hours.monthMinutes ? `${formatHours(hours.monthMinutes)} this month` : 'Counted from the register at each session'} action="See all" onClick={() => onNavigate?.('hours')} />
+        <button onClick={() => onNavigate?.('hours')} aria-label={`${formatHours(hours.totalMinutes)} hours volunteered. Level ${level.level.name}. Open your hour tracker`}
+          style={{ ...CARD, width: '100%', display: 'flex', alignItems: 'center', gap: 12, padding: '12px 14px', cursor: 'pointer', textAlign: 'left', font: 'inherit' }}>
+          <MiniRing progress={level.progress} colour="var(--org-ink)"><Icon name={level.level.icon} /></MiniRing>
+          <span style={{ flex: 1, minWidth: 0 }}>
+            <span style={{ display: 'block', fontSize: 15, fontWeight: 900, color: 'var(--text)' }}>{formatHours(hours.totalMinutes)} hours volunteered</span>
+            <span style={{ display: 'block', fontSize: 12.5, color: 'var(--text3)', marginTop: 2 }}>
+              {level.level.name}{level.next ? ` · ${formatDuration(level.toGoMinutes)} to ${level.next.name}` : ''}{streak > 1 ? ` · ${streak} weeks in a row` : ''}
+            </span>
+          </span>
+          <span style={{ fontSize: 13, fontWeight: 800, color: 'var(--org-ink)', flexShrink: 0 }}>Tracker <Icon name="→" /></span>
+        </button>
       )}
 
       {/* Always here, never below the fold, and never dressed as an emergency. */}
