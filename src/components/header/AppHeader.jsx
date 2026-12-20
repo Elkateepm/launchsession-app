@@ -314,8 +314,9 @@ export default function AppHeader({ org, brand, orgName, page = null, planText, 
   // a floating panel instead (a full screen one on phones).
   const boxed = !isMobile && width >= 860
   // iPad widths (and a desktop window with the side bar open at 1024) leave
-  // the header under ~1000px: the clock and your name give way so the page's
-  // own title is never the thing cut short.
+  // the header under ~1000px: the clock and your name give way, and the
+  // search button (under 860px) drops its shortcut hint, so the page's own
+  // title is never the thing cut short.
   const showClock = !isMobile && width >= 1000
   const showName = !isMobile && width >= 860
   const terms = search.terms || NONE
@@ -420,7 +421,7 @@ export default function AppHeader({ org, brand, orgName, page = null, planText, 
           {!boxed && (
             <button type="button" className="ls-hdr-btn" aria-label="Search" onClick={() => setOverlayOpen(true)} onPointerEnter={search.onOpen}
               style={{ height: 44, minWidth: 44, padding: isMobile ? 0 : '0 14px', gap: 8, borderRadius: 14, border: '1.5px solid var(--org-a20)', background: 'var(--surface)', color: 'var(--org-ink)', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', fontFamily: 'inherit', fontSize: 13.5, fontWeight: 800 }}>
-              <Icon name="🔍" size={17} />{!isMobile && <span>Search</span>}{showName && <kbd aria-hidden="true" style={kbd}>{isMac() ? '⌘K' : 'Ctrl K'}</kbd>}
+              <Icon name="🔍" size={17} />{!isMobile && <span>Search</span>}
             </button>
           )}
           {showClock && <HeaderClock />}
