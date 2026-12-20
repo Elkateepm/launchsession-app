@@ -25,7 +25,7 @@ const SEGMENTS = [
   { key: 'documents', label: 'Documents' },
 ]
 
-export default function VPProfile({ org, user, profile, teamRows = [], sessionsById = {}, primary, initialSub, onSignOut, onProfileUpdated, onNavigate }) {
+export default function VPProfile({ org, user, profile, teamRows = [], sessionsById = {}, primary, initialSub, onSignOut, onProfileUpdated, onNavigate, wide = false }) {
   const [seg, setSeg] = useState(initialSub || 'overview')
   const tabFade = useScrollFade(seg)
   useEffect(() => { if (initialSub) setSeg(initialSub) }, [initialSub])
@@ -35,8 +35,8 @@ export default function VPProfile({ org, user, profile, teamRows = [], sessionsB
   const initials = (profile?.full_name || '?').split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2)
 
   return (
-    <div style={{ padding: '0 0 24px' }}>
-      <div style={{ background: brand.hero, padding: '22px 18px 24px', color: '#fff', textAlign: 'center' }}>
+    <div style={{ padding: wide ? '18px 0 24px' : '0 0 24px' }}>
+      <div style={{ background: brand.hero, padding: '22px 18px 24px', color: '#fff', textAlign: 'center', borderRadius: wide ? 22 : 0 }}>
         <div style={{ width: 72, height: 72, borderRadius: '50%', background: profile?.photo_url ? 'transparent' : 'rgba(255,255,255,0.2)', border: '3px solid rgba(255,255,255,0.35)', overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 10px' }}>
           {profile?.photo_url ? <SignedImg bucket="staff-photos" src={profile.photo_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : <span style={{ fontSize: 24, fontWeight: 900 }}>{initials}</span>}
         </div>

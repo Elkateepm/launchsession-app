@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { supabase } from '../../lib/supabase'
 import Icon from '../../lib/icons'
+import { useIsMobile } from '../../hooks/useIsMobile'
 import { useVetting, localiseVetting } from '../../lib/jurisdiction'
 import { todayInLondon } from '../../lib/today'
 
@@ -91,13 +92,16 @@ export default function VPQuickActionMenu({ open, onClose, org, user, profile, t
 }
 
 function Sheet({ title, onClose, children, footer }) {
+  // A bottom sheet on a phone; a centred dialog from iPad up, where a sheet
+  // pinned to the bottom of a big screen is a long way from everything else.
+  const centred = !useIsMobile()
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose}
-      style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.55)', zIndex: 700, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
+      style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.55)', zIndex: 700, display: 'flex', alignItems: centred ? 'center' : 'flex-end', justifyContent: 'center', padding: centred ? 24 : 0 }}>
       <motion.div role="dialog" aria-modal="true" aria-label={title}
-        initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%' }} transition={{ type: 'spring', stiffness: 320, damping: 32 }}
+        initial={centred ? { y: 24, opacity: 0 } : { y: '100%' }} animate={centred ? { y: 0, opacity: 1 } : { y: 0 }} exit={centred ? { y: 24, opacity: 0 } : { y: '100%' }} transition={{ type: 'spring', stiffness: 320, damping: 32 }}
         onClick={e => e.stopPropagation()}
-        style={{ width: '100%', maxWidth: 520, background: 'var(--surface2)', borderRadius: '24px 24px 0 0', maxHeight: '90dvh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+        style={{ width: '100%', maxWidth: 520, background: 'var(--surface2)', borderRadius: centred ? 24 : '24px 24px 0 0', maxHeight: centred ? '86dvh' : '90dvh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
         <div style={{ padding: '14px 16px 12px', display: 'flex', alignItems: 'center', gap: 10, borderBottom: '1px solid var(--border-soft)', background: 'var(--surface)' }}>
           <h2 style={{ margin: 0, fontSize: 17, fontWeight: 900, color: 'var(--text)', flex: 1 }}>{title}</h2>
           <button onClick={onClose} aria-label="Close" style={{ width: 44, height: 44, borderRadius: '50%', border: 'none', background: 'var(--surface2)', color: 'var(--text2)', fontSize: 18, cursor: 'pointer' }}>×</button>
