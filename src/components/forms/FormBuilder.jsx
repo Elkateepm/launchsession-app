@@ -1446,3 +1446,8 @@ function RecipientsPanel({ org, formId, form, primary, isMobile }) {
     </div>
   )
 }
+
+// Named for React DevTools. Also changes this chunk's hash: on 20 Dec 2026
+// Cloudflare cached a 404 for the old chunk URL during a deploy (as on 7 Dec,
+// see the sessionForm.css note), and a new URL is the fix that needs no purge.
+FormBuilder.displayName = 'FormBuilder'
