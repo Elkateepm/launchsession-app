@@ -660,6 +660,15 @@ a, button, .faq-q, .step-card, .feature-card, .pricing-card {
   .logo-name { font-size:17px }
   .btn-signin { font-size:12px; padding-inline:7px }
 }
+
+/* LaunchSession Connect (20 Dec 2026) */
+#pk-connect .connect-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:36px;align-items:center;margin-top:8px}
+#pk-connect .connect-steps{list-style:none;display:grid;gap:12px;padding:0;margin:0}
+#pk-connect .connect-steps li{display:grid;grid-template-columns:40px minmax(0,1fr);gap:12px;align-items:start}
+#pk-connect .connect-steps .n{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;font-weight:900;color:#fff;background:linear-gradient(135deg,#3B82F6,#1B9AAA)}
+#pk-connect .connect-steps b{display:block;font-size:15px;color:var(--text);margin-bottom:2px}
+#pk-connect .connect-steps small{display:block;font-size:13.5px;line-height:1.55;color:var(--text2)}
+@media(max-width:820px){#pk-connect .connect-grid{grid-template-columns:minmax(0,1fr)}}
 </style>
 <style>
 /* ── PACKAGES PAGE: EXTRAS (on top of the shared stylesheet) ────── */
@@ -1007,6 +1016,37 @@ a, button, .faq-q, .step-card, .feature-card, .pricing-card {
     </div>
 
     <p style="margin-top:32px;font-size:13px;color:var(--text3)">You can try all features for 14 days without a card. Registered UK charities save another 20% on monthly and annual plans. Registered charity? <a href="mailto:hello@launchsession.co.uk" style="color:#60A5FA;font-weight:600">Ask about our discount →</a></p>
+  </div>
+</section>
+
+<!-- LAUNCHSESSION CONNECT — website add-on (20 Dec 2026) -->
+<section id="pk-connect">
+  <div class="container">
+    <div class="section-tag">Add-on · LaunchSession Connect</div>
+    <div class="connect-grid">
+      <div>
+        <h2 class="section-heading">Your website, designed, connected and hosted by us.</h2>
+        <p class="section-sub" style="margin-bottom:20px">We build your organisation a website and connect it to LaunchSession. Your timetable, notices, enquiries and mailing list sign-ups all run from the app, so the site keeps itself up to date.</p>
+        <ul class="plan-features" style="margin-bottom:0">
+          <li><span class="chk">✓</span> Live timetable from the sessions you plan</li>
+          <li><span class="chk">✓</span> Site notice banner for closures and news</li>
+          <li><span class="chk">✓</span> Website enquiries inbox</li>
+          <li><span class="chk">✓</span> Mailing list sign-ups straight into Newsletter</li>
+        </ul>
+      </div>
+      <div class="pricing-card">
+        <div class="plan-name">LaunchSession Connect</div>
+        <div class="plan-price">£29.99<span>/mo</span></div>
+        <div class="plan-period">on top of any plan</div>
+        <ol class="connect-steps" style="margin:18px 0 22px">
+          <li><span class="n" aria-hidden="true">1</span><span><b>We design</b><small>A website in your logo and colours, written for parents, young people and funders.</small></span></li>
+          <li><span class="n" aria-hidden="true">2</span><span><b>We connect</b><small>Linked to your LaunchSession account, so it updates itself.</small></span></li>
+          <li><span class="n" aria-hidden="true">3</span><span><b>We host</b><small>Secure hosting on your own web address, with updates and fixes handled by us.</small></span></li>
+        </ol>
+        <button class="plan-btn plan-btn-fill" onclick="window.location.href='mailto:hello@launchsession.co.uk?subject=LaunchSession%20Connect'">Ask about Connect</button>
+        <p style="margin-top:12px;font-size:12.5px;color:var(--text3);line-height:1.5">Already using LaunchSession? Request it from the Website page in the app. Nothing is charged until your website is live.</p>
+      </div>
+    </div>
   </div>
 </section>
 

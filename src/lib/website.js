@@ -3,7 +3,10 @@
 // supabase/migrations/20261215000000_website_tab.sql for the rules the
 // database enforces; this file holds the pure parts the page shares.
 
-export const WEBSITE_ADDON_MONTHLY = 20 // pounds a month, on top of the plan
+// Sold as "LaunchSession Connect" (from 20 Dec 2026): we design, connect and
+// host the organisation's website.
+export const WEBSITE_ADDON_NAME = 'LaunchSession Connect'
+export const WEBSITE_ADDON_MONTHLY = '29.99' // pounds a month, on top of the plan
 
 export const WEBSITE_ADDON_FEATURES = [
   { icon: 'calendar', title: 'Live timetable', text: 'Sessions you plan here appear on your website, or write the timetable yourself. Hide anything you\'d rather not publish.' },

@@ -650,6 +650,19 @@ footer{color:#c7d1e9;background:var(--night);font-size:14px}
   h1 span{background:none;color:CanvasText}
   button[aria-pressed=true]{outline:2px solid Highlight;outline-offset:-3px}
 }
+
+/* LaunchSession Connect (20 Dec 2026) */
+#connect .connect-card{padding:clamp(22px,3vw,34px)}
+#connect .connect-price{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin:4px 0 18px}
+#connect .connect-price b{font-size:clamp(38px,4.4vw,52px);font-weight:900;letter-spacing:-.03em;line-height:1}
+#connect .connect-price span{font-size:15px;color:#5b6478;font-weight:600}
+#connect .connect-steps{list-style:none;padding:0;margin:0 0 22px;display:grid;gap:12px}
+#connect .connect-steps li{display:grid;grid-template-columns:44px minmax(0,1fr);gap:14px;align-items:start;padding:14px;border:1px solid #e3e8f4;border-radius:16px;background:#f7f9fe}
+#connect .connect-steps .n{width:44px;height:44px;border-radius:13px;display:grid;place-items:center;font-weight:900;font-size:17px;color:#fff;background:linear-gradient(135deg,#3b6cf6,#1b9aaa)}
+#connect .connect-steps b{display:block;font-size:16px;margin-bottom:2px}
+#connect .connect-steps small{display:block;font-size:14px;line-height:1.5;color:#5b6478}
+#connect .connect-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+#connect .connect-note{margin:12px 0 0;font-size:13px;color:#5b6478}
 </style>
 </head>
 <body>
@@ -705,6 +718,7 @@ footer{color:#c7d1e9;background:var(--night);font-size:14px}
       <a href="#trust-security">Safeguarding</a>
       <a href="#reports">Reports</a>
       <a href="#pricing">Pricing</a>
+      <a href="#connect">Websites</a>
       <a href="#faq">FAQs</a>
       <a class="btn primary mobile-trial" href="/signup">Start free trial <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
     </nav>
@@ -742,7 +756,7 @@ footer{color:#c7d1e9;background:var(--night);font-size:14px}
   <section id="hero">
     <div class="wrap hero-grid">
       <div class="hero-text">
-        <a class="news" href="#broadcast"><strong>New</strong> Try Broadcast Station <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+        <a class="news" href="#connect"><strong>New</strong> LaunchSession Connect: your website, done for you <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
         <h1>Less admin.<br/><span>More time</span> with<br/>young people.</h1>
         <p>LaunchSession helps youth clubs and charities plan sessions, take registers, manage safeguarding and show funders who they’ve reached.</p>
         <div class="buttons">
@@ -1163,6 +1177,35 @@ footer{color:#c7d1e9;background:var(--night);font-size:14px}
         </div>
         <a class="btn primary" href="/signup">Start your free 14-day trial <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
         <p>No card required. Choose your plan after trying all the features.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="connect" class="block" aria-labelledby="connectTitle">
+    <div class="wrap two">
+      <div>
+        <p class="kicker">LaunchSession Connect</p>
+        <h2 id="connectTitle">Your website, designed, connected and hosted by us.</h2>
+        <p class="lead">We build your organisation a website and connect it to LaunchSession, so it keeps itself up to date. No web designer, no hosting bills, nothing to maintain.</p>
+        <ul class="checks">
+          <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg> Your timetable on your website, updated as you plan sessions</li>
+          <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg> A site-wide notice for closures, holidays and news, set from the app</li>
+          <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg> Contact and partner enquiries land in one inbox, with who's replying</li>
+          <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg> Mailing list sign-ups go straight into your newsletters</li>
+        </ul>
+      </div>
+      <div class="paper connect-card">
+        <h3>LaunchSession Connect</h3>
+        <div class="connect-price"><b>£29.99</b><span>a month, on top of your plan</span></div>
+        <ol class="connect-steps">
+          <li><span class="n" aria-hidden="true">1</span><span><b>We design</b><small>A website in your logo and colours, written for parents, young people and funders.</small></span></li>
+          <li><span class="n" aria-hidden="true">2</span><span><b>We connect</b><small>Linked to your LaunchSession account, so your timetable, notices, enquiries and sign-ups all run from one place.</small></span></li>
+          <li><span class="n" aria-hidden="true">3</span><span><b>We host</b><small>Secure hosting on your own web address, with updates and fixes handled by us.</small></span></li>
+        </ol>
+        <div class="connect-actions">
+          <a class="btn primary" href="mailto:hello@launchsession.co.uk?subject=LaunchSession%20Connect">Ask about Connect <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+        </div>
+        <p class="connect-note">Already using LaunchSession? Request Connect from the Website page in the app. Nothing is charged until your website is live.</p>
       </div>
     </div>
   </section>

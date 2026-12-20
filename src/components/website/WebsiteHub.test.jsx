@@ -41,8 +41,9 @@ const org = { id: 'o1', name: 'Test Org' }
 test('switched off: admins see the add-on and its price', async () => {
   mockState = { enabled: false, can_manage: false, can_request: true, request: null }
   render(<WebsiteHub org={org} userRole="admin" userId="u1" />)
-  expect(await screen.findByText(/Request the Website add-on/)).toBeInTheDocument()
-  expect(screen.getByText('£20')).toBeInTheDocument()
+  expect(await screen.findByText(/Request LaunchSession Connect · £29.99\/month/)).toBeInTheDocument()
+  expect(screen.getByText('£29.99')).toBeInTheDocument()
+  expect(screen.getByText(/designed, connected and hosted by us/)).toBeInTheDocument()
 })
 
 test('switched on: managers get Enquiries, Timetable, Custom timetable and Site notice', async () => {
