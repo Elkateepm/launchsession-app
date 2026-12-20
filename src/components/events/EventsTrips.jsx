@@ -60,7 +60,7 @@ function StatusChip({ status }) {
   )
 }
 
-function KpiCard({ label, value, sub, icon, colorKey, active, onClick, delay }) {
+function KpiCard({ label, value, sub, icon, colorKey, active, onClick, delay, minWidth = 180 }) {
   const c = CARD_COLORS[colorKey]
   return (
     <motion.button
@@ -71,7 +71,7 @@ function KpiCard({ label, value, sub, icon, colorKey, active, onClick, delay }) 
       whileHover={{ y: -3, boxShadow: '0 10px 24px -8px rgba(0,0,0,0.12)' }}
       whileTap={{ scale: 0.98 }}
       style={{
-        ...cardStyle, padding: '18px 20px', textAlign: 'left', cursor: 'pointer', flex: 1, minWidth: 180,
+        ...cardStyle, padding: '18px 20px', textAlign: 'left', cursor: 'pointer', flex: 1, minWidth,
         border: active ? `2px solid ${c.icon}` : '1px solid #F1F5F9',
       }}
     >
@@ -297,6 +297,8 @@ export default function EventsTrips({ org, session, onNavigate }) {
   // the list from 1280; below that it follows the list, so the list keeps
   // the room it needs on an iPad and at 1024 with the side bar open.
   const besideList = !useIsMobile(1280)
+  // Wrapping cards need a floor on a phone; in the row of four the grid sizes them.
+  const kpiMinWidth = isMobile ? 180 : 0
   const orgId = org?.id
   const primary = org?.primary_color || '#7C3AED'
   // Realtime-backed, same as Session Planner — a group added/renamed/removed
@@ -413,7 +415,9 @@ export default function EventsTrips({ org, session, onNavigate }) {
       {/* HERO */}
       <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3 }}
         style={{ ...cardStyle, background: 'linear-gradient(135deg,var(--surface2),var(--info-bg))', padding: isMobile ? 20 : '28px 32px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 20, marginBottom: 20 }}>
-        <div style={{ maxWidth: 380 }}>
+        {/* 460 from iPad up, so the two buttons sit side by side: at 380
+            they stacked at every width, even beside a 1000px card. */}
+        <div style={{ maxWidth: isMobile ? 380 : 460 }}>
           <div style={{ fontSize: isMobile ? 22 : 27, fontWeight: 900, color: 'var(--text)', marginBottom: 6 }}>Plan amazing adventures! <Icon name="🚀" /></div>
           <div style={{ fontSize: 13.5, color: 'var(--text3)', marginBottom: 18, lineHeight: 1.5 }}>Create events and trips that inspire, engage and make a difference.</div>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
@@ -434,12 +438,16 @@ export default function EventsTrips({ org, session, onNavigate }) {
           row, which pushed the list 500px past the edge at iPad widths. */}
       <div style={{ display: 'grid', gridTemplateColumns: besideList ? 'minmax(0, 1fr) 300px' : 'minmax(0, 1fr)', gap: 20 }}>
         <div style={{ minWidth: 0 }}>
-          {/* KPI CARDS */}
-          <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', marginBottom: 18 }}>
-            <KpiCard label="Total Events" sub={`↑ ${upcomingThisMonth} this month`} value={counts.all} icon="🎫" colorKey="purple" active={filterStatus === 'all'} onClick={() => setFilterStatus('all')} delay={0.05} />
-            <KpiCard label="Upcoming" sub="Next 30 days" value={upcomingCount} icon="👥" colorKey="blue" active={false} onClick={() => setFilterStatus('planning')} delay={0.1} />
-            <KpiCard label="Live Now" sub="Happening today" value={counts.live} icon="⚡" colorKey="green" active={filterStatus === 'live'} onClick={() => setFilterStatus('live')} delay={0.15} />
-            <KpiCard label="Participants" sub="Across all events" value={totalParticipants} icon="👤" colorKey="orange" active={false} onClick={() => {}} delay={0.2} />
+          {/* KPI CARDS: on a phone they wrap as before; from iPad up they
+              share one row of four, where wrapping left the fourth card
+              alone on a full-width row (768 to 1279). */}
+          <div style={isMobile
+            ? { display: 'flex', gap: 14, flexWrap: 'wrap', marginBottom: 18 }
+            : { display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 14, marginBottom: 18 }}>
+            <KpiCard label="Total Events" sub={`↑ ${upcomingThisMonth} this month`} value={counts.all} icon="🎫" colorKey="purple" active={filterStatus === 'all'} onClick={() => setFilterStatus('all')} delay={0.05} minWidth={kpiMinWidth} />
+            <KpiCard label="Upcoming" sub="Next 30 days" value={upcomingCount} icon="👥" colorKey="blue" active={false} onClick={() => setFilterStatus('planning')} delay={0.1} minWidth={kpiMinWidth} />
+            <KpiCard label="Live Now" sub="Happening today" value={counts.live} icon="⚡" colorKey="green" active={filterStatus === 'live'} onClick={() => setFilterStatus('live')} delay={0.15} minWidth={kpiMinWidth} />
+            <KpiCard label="Participants" sub="Across all events" value={totalParticipants} icon="👤" colorKey="orange" active={false} onClick={() => {}} delay={0.2} minWidth={kpiMinWidth} />
           </div>
 
           {/* FILTER TABS + SEARCH */}
