@@ -641,10 +641,14 @@ export default function MessagesLog({ org, userProfile }) {
     border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text)',
     fontSize: 13, fontWeight: 700, fontFamily: 'inherit',
   }
+  // From 1180 (a desktop with the side bar open) the summary and filters sit
+  // in a column beside the list instead of above it, so the page uses the
+  // width rather than a 920px strip down the middle.
+  const twoPane = !useIsMobile(1180)
   const selectLabel = { display: 'block', fontSize: 11, fontWeight: 900, letterSpacing: 0.5, textTransform: 'uppercase', color: 'var(--text3)', marginBottom: 5 }
 
   return (
-    <div style={{ maxWidth: 920, margin: '0 auto', padding: isMobile ? '14px 12px 28px' : '20px 20px 36px', minWidth: 0, boxSizing: 'border-box' }}>
+    <div style={{ maxWidth: twoPane ? 1320 : 920, width: '100%', margin: '0 auto', padding: isMobile ? '14px 12px 28px' : '20px 20px 36px', minWidth: 0, boxSizing: 'border-box' }}>
       <div style={{ marginBottom: 14 }}>
         <h1 style={{ margin: 0, fontSize: isMobile ? 20 : 23, fontWeight: 900, color: 'var(--text)', fontFamily: 'var(--font-display)', letterSpacing: -0.3 }}>Messages log</h1>
         <p style={{ margin: '4px 0 0', fontSize: 13.5, color: 'var(--text3)', lineHeight: 1.55, overflowWrap: 'anywhere' }}>
@@ -669,7 +673,8 @@ export default function MessagesLog({ org, userProfile }) {
           </p>
         </div>
       ) : (
-        <>
+        <div style={twoPane ? { display: 'grid', gridTemplateColumns: '380px minmax(0, 1fr)', gap: 22, alignItems: 'start' } : { display: 'contents' }}>
+          <div style={twoPane ? { position: 'sticky', top: 16, minWidth: 0 } : { display: 'contents' }}>
           {periodEntries.length > 0 && (
             <section aria-label="Delivery summary" style={{ border: '1px solid var(--border)', borderRadius: 16, background: 'var(--surface)', padding: '14px 14px 12px', marginBottom: 10 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', alignItems: 'baseline' }}>
@@ -778,6 +783,8 @@ export default function MessagesLog({ org, userProfile }) {
             </button>
           </div>
 
+          </div>
+          <div style={twoPane ? { minWidth: 0 } : { display: 'contents' }}>
           <div style={{ fontSize: 12.5, color: 'var(--text3)', marginBottom: 10 }}>
             Showing {Math.min(visibleCount, visible.length)} of {visible.length} {visible.length === 1 ? 'message' : 'messages'} · {periodLabel.toLowerCase()}
           </div>
@@ -857,7 +864,8 @@ export default function MessagesLog({ org, userProfile }) {
               background: 'var(--surface)', color: 'var(--text)', fontSize: 14, fontWeight: 900, cursor: 'pointer', fontFamily: 'inherit',
             }}>Show more messages</button>
           )}
-        </>
+          </div>
+        </div>
       )}
 
       {detail && (
