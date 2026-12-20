@@ -30,6 +30,7 @@ function Signal() {
 export default function BroadcastStation({ org, canSend, canSeeSessions, onLog }) {
   const terms = useTerms()
   const compact = useIsMobile(960)
+  const phone = useIsMobile()
   const brand = getAuthBranding(org)
   const identity = { name: brand.name, logo_url: brand.logo, primary_color: brand.primary }
   const colours = orgBrand(identity)
@@ -70,7 +71,9 @@ export default function BroadcastStation({ org, canSend, canSeeSessions, onLog }
   const rows = (current?.rows || []).filter(s => !search || [s.title, s.location, sessionFacts(s).date].join(' ').toLowerCase().includes(search))
   const open = (session, history = false) => setOpened({ session, history, orgId })
   const note = { padding: '36px 20px', textAlign: 'center', color: 'var(--text3)', fontSize: 14, lineHeight: 1.6 }
-  return <div style={{ maxWidth: 1220, margin: '0 auto', color: 'var(--text)' }}>
+  // width 100%: the dashboard centres its pages, so without it this shrank to
+  // its content (about 660px) even on a wide desktop.
+  return <div style={{ maxWidth: 1220, margin: '0 auto', color: 'var(--text)', width: '100%', minWidth: 0, boxSizing: 'border-box', ...(phone ? null : { padding: '22px 24px 40px' }) }}>
     <section style={{ position: 'relative', overflow: 'hidden', padding: compact ? 20 : '26px 32px', borderRadius: compact ? 19 : 24, background: colours.hero, color: '#fff', boxShadow: '0 16px 36px -24px ' + colours.base, marginBottom: 22 }}>
       {!compact && <Signal />}
       <div style={{ position: 'relative', maxWidth: compact ? '100%' : '62%' }}>
