@@ -1425,7 +1425,7 @@ footer{color:#c7d1e9;background:var(--night);font-size:14px}
         </ol>
         <p class="connect-incl"><span>Live timetable</span><span>Enquiries inbox</span><span>Mailing list</span><span>Site notice</span><span>Team sign-in</span></p>
         <div class="connect-actions">
-          <a class="btn primary" href="mailto:hello@launchsession.co.uk?subject=LaunchSession%20Connect">Ask about Connect <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+          <a class="btn primary" href="mailto:hello@launchsession.co.uk?subject=LaunchSession%20Connect" data-open-help data-help-topic="connect" aria-haspopup="dialog" aria-controls="helpDialog">Ask about Connect <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
         </div>
         <p class="connect-note">Already using LaunchSession? Request Connect from the Website page in the app. Nothing is charged until your website is live.</p>
       </div>
@@ -1567,7 +1567,7 @@ footer{color:#c7d1e9;background:var(--night);font-size:14px}
       <div><small>LaunchSession support</small><h2 id="helpTitle" tabindex="-1" autofocus>How can we help?</h2></div>
     </div>
     <form id="helpForm" method="post" action="/api/send-form-email">
-      <p>Ask the LaunchSession team a question. We’ll reply by email.</p>
+      <p id="helpIntro">Ask the LaunchSession team a question. We’ll reply by email.</p>
       <label for="helpEmail">Your email address</label>
       <input id="helpEmail" name="email" type="email" autocomplete="email" placeholder="you@example.org" maxlength="254" required/>
       <div hidden aria-hidden="true"><label for="helpWebsite">Leave this blank</label><input id="helpWebsite" name="website" tabindex="-1" autocomplete="off"/></div>
@@ -1949,13 +1949,37 @@ document.getElementById('waitlistForm').addEventListener('submit', submitWaitlis
   const question = form.elements.message
   if (typeof dialog.showModal !== 'function') return
 
+  // A button can open the form about one subject: "Ask about Connect" sends a
+  // LaunchSession Connect enquiry. The server only accepts known topic names.
+  const intro = document.getElementById('helpIntro')
+  const TOPICS = {
+    general: { title: 'How can we help?', intro: intro.textContent, label: 'Your question', placeholder: question.placeholder, send: submit.textContent },
+    connect: {
+      title: 'Ask about LaunchSession Connect',
+      intro: 'We design, connect and host your website for £29.99 a month. Tell us a little about your organisation and we’ll reply by email.',
+      label: 'Your message',
+      placeholder: 'Your organisation’s name, whether you already have a website, and anything you’d like on it.',
+      send: 'Send message →',
+    },
+  }
+  let topic = 'general'
+  const questionLabel = form.querySelector('label[for="helpQuestion"]')
+  function openHelp(name) {
+    topic = Object.hasOwn(TOPICS, name) ? name : 'general'
+    const t = TOPICS[topic]
+    title.textContent = t.title; intro.textContent = t.intro
+    questionLabel.textContent = t.label; question.placeholder = t.placeholder; submit.textContent = t.send
+    dialog.showModal()
+    title.focus()
+  }
   document.querySelectorAll('[data-open-help]').forEach(link => {
     link.addEventListener('click', event => {
       event.preventDefault()
-      dialog.showModal()
-      title.focus()
+      openHelp(link.dataset.helpTopic)
     })
   })
+  // The packages page links here with ?ask=connect.
+  if (new URLSearchParams(location.search).get('ask') === 'connect') openHelp('connect')
   dialog.querySelectorAll('[data-help-close]').forEach(button => {
     button.addEventListener('click', () => dialog.close())
   })
@@ -1966,7 +1990,7 @@ document.getElementById('waitlistForm').addEventListener('submit', submitWaitlis
     if (sent.hidden) return
     sent.hidden = true
     form.hidden = false
-    title.textContent = 'How can we help?'
+    title.textContent = TOPICS[topic].title
     document.getElementById('helpReply').textContent = ''
   })
   question.addEventListener('input', () => question.setCustomValidity(''))
@@ -1978,7 +2002,7 @@ document.getElementById('waitlistForm').addEventListener('submit', submitWaitlis
       question.reportValidity()
       return
     }
-    const payload = { type: 'public_enquiry', email: email.value.trim(), message: question.value.trim(), website: form.elements.website.value }
+    const payload = { type: 'public_enquiry', topic, email: email.value.trim(), message: question.value.trim(), website: form.elements.website.value }
     error.hidden = true
     submit.disabled = email.readOnly = question.readOnly = true
     submit.textContent = 'Sending…'
@@ -1998,7 +2022,7 @@ document.getElementById('waitlistForm').addEventListener('submit', submitWaitlis
       form.reset()
       form.hidden = true
       sent.hidden = false
-      title.textContent = 'Question sent'
+      title.textContent = topic === 'connect' ? 'Message sent' : 'Question sent'
       document.getElementById('helpReply').textContent = payload.email
       if (dialog.open) title.focus()
     } catch {
@@ -2007,7 +2031,7 @@ document.getElementById('waitlistForm').addEventListener('submit', submitWaitlis
     } finally {
       clearTimeout(timer)
       submit.disabled = email.readOnly = question.readOnly = false
-      submit.textContent = 'Send question →'
+      submit.textContent = TOPICS[topic].send
     }
   })
 })()

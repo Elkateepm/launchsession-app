@@ -2,6 +2,12 @@ import { createHash } from 'crypto'
 import { cleanSupportMessage, MESSAGE_MAX, supportEmail } from '../lib/supportMessage.js'
 
 const invalid = 'Please check your email address and question.'
+// Buttons on the marketing site can say what the question is about. Only these
+// names are accepted; the subject and page line come from here, never the browser.
+const TOPICS = {
+  general: { page: 'Public website (signed out)', subject: 'New question from the LaunchSession website' },
+  connect: { page: 'Public website: LaunchSession Connect', subject: 'LaunchSession Connect enquiry from the website' },
+}
 const unavailable = 'We could not send your question. Please try again or email us directly.'
 
 export async function sendPublicEnquiry(req, res, client, inbox) {
@@ -10,12 +16,13 @@ export async function sendPublicEnquiry(req, res, client, inbox) {
     return res.status(403).json({ error: 'Please use the contact form on our website.' })
   }
   const { email, message, website } = req.body
+  const topic = TOPICS[Object.hasOwn(TOPICS, req.body.topic) ? req.body.topic : 'general']
   if (website || typeof email !== 'string' || email.length > 254 ||
       !/^[a-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(email.trim()) ||
       /[\r\n]/.test(email) || typeof message !== 'string' || message.length > MESSAGE_MAX) {
     return res.status(400).json({ error: invalid })
   }
-  const question = cleanSupportMessage({ kind: 'question', page: 'Public website (signed out)', message })
+  const question = cleanSupportMessage({ kind: 'question', page: topic.page, message })
   if (question.error) return res.status(400).json({ error: invalid })
   const reply = email.trim()
   try {
@@ -37,7 +44,7 @@ export async function sendPublicEnquiry(req, res, client, inbox) {
       body: {
         recipients: [{ email: inbox }],
         reply_to: reply,
-        subject: 'New question from the LaunchSession website',
+        subject: topic.subject,
         body_html: html,
         prerendered: true,
         org_name: 'LaunchSession',
