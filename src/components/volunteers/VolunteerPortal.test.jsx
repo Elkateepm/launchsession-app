@@ -1,6 +1,7 @@
 import React from 'react'
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
-import { VolunteerDashboard } from './VolunteerPortal'
+import VolunteerPortal, { VolunteerDashboard } from './VolunteerPortal'
+import { requestPasswordReset } from '../../lib/passwordReset'
 import VPHours from './VPHours'
 import VPQuickActionMenu from './VPQuickActionMenu'
 import { supabase } from '../../lib/supabase'
@@ -10,6 +11,7 @@ jest.mock('../../lib/supabase', () => ({ supabase: {
   from: jest.fn(), channel: jest.fn(), removeChannel: jest.fn(),
   auth: { onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }), getSession: async () => ({ data: { session: null } }) },
 } }))
+jest.mock('../../lib/passwordReset', () => ({ requestPasswordReset: jest.fn(async () => {}) }))
 jest.mock('../../lib/useRealtimeTable', () => ({ useRealtimeTable: () => {} }))
 jest.mock('./VPMessages', () => () => <p>Messages</p>)
 jest.mock('../registers/LiveRegister', () => ({ userRole }) => <p>Live register as {userRole}</p>)
@@ -107,4 +109,39 @@ test('the quick actions no longer let a volunteer type in their own hours', () =
   // Register actions need a session today.
   expect(within(dialog).queryByText('Open today’s register')).not.toBeInTheDocument()
   expect(within(dialog).getByText('Raise a concern')).toBeInTheDocument()
+})
+
+
+describe('volunteer sign in', () => {
+  const lookup = data => supabase.from.mockImplementation(() => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data }) }) }) }))
+
+  test('the staff sign-in page, written for volunteers, with a way back to staff sign-in', async () => {
+    lookup(org)
+    render(<VolunteerPortal />)
+    expect(await screen.findByRole('heading', { name: 'Volunteer sign in' })).toBeInTheDocument()
+    expect(screen.getByText(/Sign in with the email address Riverside Youth Club invited you with/)).toBeInTheDocument()
+    expect(screen.queryByRole('list', { name: 'Sign-in steps' })).toBeNull()
+    expect(screen.getByRole('link', { name: 'Sign in to the staff workspace' })).toHaveAttribute('href', '/login?org=riverside')
+    expect(screen.getByRole('checkbox', { name: /Keep me signed in/ })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Show password' }))
+    expect(screen.getByLabelText('Password')).toHaveAttribute('type', 'text')
+    expect(document.title).toBe('Volunteer sign in | Riverside Youth Club')
+  })
+
+  test('forgot password is its own step and sends the volunteer reset', async () => {
+    lookup(org)
+    render(<VolunteerPortal />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Forgot password?' }))
+    fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'priya@example.org' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send reset link' }))
+    expect(await screen.findByRole('heading', { name: 'Reset link sent' })).toBeInTheDocument()
+    expect(requestPasswordReset).toHaveBeenCalledWith('priya@example.org', org, 'volunteer')
+  })
+
+  test('an unknown portal link says so instead of showing a form that cannot work', async () => {
+    lookup(null)
+    render(<VolunteerPortal />)
+    expect(await screen.findByRole('heading', { name: /couldn’t find this volunteer portal/ })).toBeInTheDocument()
+    expect(screen.queryByLabelText('Password')).toBeNull()
+  })
 })
