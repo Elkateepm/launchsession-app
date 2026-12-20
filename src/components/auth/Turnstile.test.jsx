@@ -98,6 +98,7 @@ test('leaving the page invalidates pending checks', async () => {
 })
 
 test('volunteer sign-in also sends its own token', async () => {
+  supabase.from.mockReturnValue({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { id: 'o1', slug: 'riverside', name: 'Riverside' } }) }) }) })
   await signIn(<VolunteerPortal />)
   const first = await challenge()
   expect(first.action).toBe('volunteer_login')

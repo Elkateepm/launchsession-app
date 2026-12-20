@@ -28,6 +28,8 @@ import { useBreakpoint } from '../../hooks/useIsMobile'
 import { withAlpha } from '../../lib/withAlpha'
 import { useVetting, localiseVetting } from '../../lib/jurisdiction'
 import { SUSPENDED_MESSAGE, fetchAccessBlock, isSuspendedSignInError } from '../../lib/accessBlock'
+import AuthLayout, { AUTH, AuthError, authInput, authLabel, authLink, authButton } from '../auth/AuthLayout'
+import { getAuthBranding } from '../auth/authBranding'
 
 const SLUG = window.location.pathname.split('/volunteer/')[1]?.split('/')[0]
 
@@ -410,12 +412,19 @@ export default function VolunteerPortal() {
   const [password, setPassword] = useState('')
   const [forgotSent, setForgotSent] = useState(false)
   const [resetLoading, setResetLoading] = useState(false)
+  const [orgLoaded, setOrgLoaded] = useState(false)
+  const [forgot, setForgot] = useState(false)
+  const [showPassword, setShowPassword] = useState(false)
+  // Same rule as the staff sign-in: ticked on a phone or tablet, which is
+  // almost always the volunteer's own, unticked on a desktop that may be shared.
+  const { isDesktop } = useBreakpoint()
+  const [rememberMe, setRememberMe] = useState(() => !isDesktop)
   const brand = orgBrand(org)
   const primary = brand.ink
 
   useEffect(() => {
     supabase.from('organisations_safe').select('*').eq('slug', SLUG).maybeSingle().then(({data}) => {
-      setOrg(data)
+      setOrg(data); setOrgLoaded(true)
       // The portal sits outside the dashboard, so it applies the
       // organisation's palette and font itself.
       if (data) { applyBrandPalette(data.primary_color || '#1B9AAA'); applyBrandTheme(data) }
@@ -453,7 +462,7 @@ export default function VolunteerPortal() {
   // The same reset email as the main sign-in page, in the organisation's
   // colours, landing back on its password page.
   async function handleForgot() {
-    if (!email.trim()) { setError('Type your email address above first, then press Forgotten your password.'); return }
+    if (!email.trim()) { setError('Enter your email address first.'); return }
     if (resetLoading) return
     setError(''); setResetLoading(true)
     try {
@@ -472,8 +481,12 @@ export default function VolunteerPortal() {
     setAuthLoading(true); setError('')
     try {
       const proof = await verify()
-      const { error: err } = await supabase.auth.signInWithPassword({ email, password, ...proof })
-      if (err) setError(verificationMessage(err) || (isSuspendedSignInError(err) ? SUSPENDED_MESSAGE : err.message))
+      try { localStorage.setItem('ls_remember_me', rememberMe ? 'true' : 'false') } catch (e) { /* private mode */ }
+      const { error: err } = await supabase.auth.signInWithPassword({ email: email.trim(), password, ...proof })
+      if (err) setError(verificationMessage(err) || (isSuspendedSignInError(err) ? SUSPENDED_MESSAGE
+        : err.message === 'Invalid login credentials' ? 'Incorrect email or password. Please try again.'
+        : err.message === 'Email not confirmed' ? `Please confirm your email address using the link in your inbox, or ask ${org?.name || 'your organisation'} for a new invite.`
+        : err.message))
     } catch (err) {
       setError(verificationMessage(err) || 'We could not connect. Check your connection and try again.')
     } finally {
@@ -519,40 +532,64 @@ export default function VolunteerPortal() {
     </div>
   )
 
-  if(view==='login') return (
-    <div style={s.wrap(brand)}>
-      <AmbientOrbs color={primary} secondary={brand.secondary} />
-      <motion.div initial={{ opacity:0, y:16, scale:0.98 }} animate={{ opacity:1, y:0, scale:1 }} transition={{ duration:0.35, ease:'easeOut' }} style={s.card}>
-        <div style={{ background: brand.hero, padding:'26px 24px 22px', color:'#fff', position:'relative', overflow:'hidden' }}>
-          <div aria-hidden="true" style={{ position:'absolute', width:220, height:220, right:-90, top:-120, borderRadius:'50%', border:`2px solid ${withAlpha(brand.secondary, '99')}`, pointerEvents:'none' }} />
-          <div style={{ position:'relative', display:'flex', alignItems:'center', gap:12, marginBottom:18 }}>
-            <OrgLogo org={org} height={48} maxWidth={170} />
-            <div style={{ fontSize:15, fontWeight:900, minWidth:0 }}>{org?.name || 'Your organisation'}</div>
-          </div>
-          <h1 style={{ position:'relative', margin:0, fontSize:24, fontWeight:900 }}>Volunteer sign in</h1>
-          <div style={{ position:'relative', fontSize:14, color:'#ffffffd9', fontWeight:600, marginTop:4 }}>Your sessions, your messages and your hours.</div>
-        </div>
-        <div style={s.body}>
-          {error && <div role="alert" style={{ background: 'var(--danger-bg)', border:'1px solid var(--danger-border)', color:'var(--danger-text)', borderRadius:10, padding:'10px 14px', fontSize:13, marginBottom:16, fontWeight:600 }}>{error}</div>}
-          <form onSubmit={handleAuth}>
-            <label htmlFor="vp-email" style={s.label}>Email address</label>
-            <input id="vp-email" style={{ ...s.inp, minHeight:48, fontSize:16 }} type="email" autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@email.com" required autoFocus />
-            <label htmlFor="vp-password" style={s.label}>Password</label>
-            <input id="vp-password" style={{ ...s.inp, minHeight:48, fontSize:16 }} type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} placeholder="••••••••" required />
+  if(view==='login') {
+    // Wait for the organisation so its branding doesn't swap in after a flash.
+    if (!orgLoaded) return <div role="status" aria-label="Loading" style={{ minHeight:'100dvh', background:'#06091A' }} />
+    const name = org?.name || 'your organisation'
+    const heading = { margin: '0 0 10px', color: AUTH.ink, fontSize: isDesktop ? 28 : 25, fontWeight: 800, lineHeight: 1.25, letterSpacing: -0.8 }
+    const description = { fontSize: 13, color: AUTH.muted, lineHeight: 1.7, margin: '0 0 22px' }
+    const staffLogin = org ? '/login?org=' + encodeURIComponent(org.slug) : '/org-search'
+    const back = () => { setForgot(false); setForgotSent(false); setError('') }
+    return (
+      <AuthLayout org={org} audience="volunteer">
+        {!org ? <>
+          <h1 style={heading}>We couldn’t find this volunteer portal</h1>
+          <p style={description}>Check the link your organisation sent you, or find your organisation and sign in from there.</p>
+          <a href="/org-search" style={{ ...authButton(), display: 'grid', placeItems: 'center', textDecoration: 'none', boxSizing: 'border-box' }}>Find my organisation</a>
+        </> : forgot ? <>
+          <button type="button" disabled={resetLoading} onClick={back} style={{ ...authLink, marginBottom: 10 }}><Icon name="←" /> Back to sign in</button>
+          {forgotSent ? <div role="status">
+            <span style={{ display: 'grid', placeItems: 'center', width: 48, height: 48, borderRadius: 12, color: AUTH.mint, background: '#102D2E', marginBottom: 18 }}><Icon name="newsletter" /></span>
+            <h1 style={heading}>Reset link sent</h1>
+            <p style={{ ...description, overflowWrap: 'anywhere', marginBottom: 0 }}>If <strong>{email.trim()}</strong> has a volunteer account with {name}, a link to set a new password is on its way. Check your inbox and spam folder.</p>
+          </div> : <>
+            <h1 style={heading}>Reset your password</h1>
+            <p style={description}>Enter the email address you volunteer with. We’ll send a link if it matches an account.</p>
+            <AuthError>{error}</AuthError>
+            <form onSubmit={e => { e.preventDefault(); handleForgot() }} aria-busy={resetLoading}>
+              <label htmlFor="vp-reset-email" style={authLabel}>Email address</label>
+              <input id="vp-reset-email" name="email" type="email" inputMode="email" value={email} onChange={e => setEmail(e.target.value)} required disabled={resetLoading} autoComplete="username" autoCapitalize="none" spellCheck={false} placeholder="you@email.com" style={{ ...authInput, marginBottom: 18 }} />
+              <button type="submit" disabled={resetLoading || !email.trim()} style={authButton(resetLoading || !email.trim())}>{resetLoading ? 'Sending…' : 'Send reset link'}</button>
+            </form>
+          </>}
+        </> : <>
+          <h1 style={heading}>Volunteer sign in</h1>
+          <p style={description}>Sign in with the email address {name} invited you with.</p>
+          <AuthError>{error}</AuthError>
+          <form onSubmit={handleAuth} aria-busy={authLoading}>
+            <label htmlFor="vp-email" style={authLabel}>Email address</label>
+            <input id="vp-email" name="email" type="email" inputMode="email" value={email} onChange={e => setEmail(e.target.value)} required disabled={authLoading} autoFocus={isDesktop} autoComplete="username" autoCapitalize="none" spellCheck={false} placeholder="you@email.com" style={{ ...authInput, marginBottom: 16 }} />
+            <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
+              <label htmlFor="vp-password" style={authLabel}>Password</label>
+              <button type="button" disabled={authLoading} onClick={() => { setForgot(true); setError(''); setShowPassword(false) }} style={{ ...authLink, fontSize: 12 }}>Forgot password?</button>
+            </div>
+            <div style={{ position: 'relative', marginBottom: 12 }}>
+              <input id="vp-password" name="password" type={showPassword ? 'text' : 'password'} value={password} onChange={e => setPassword(e.target.value)} disabled={authLoading} required autoComplete="current-password" placeholder="••••••••" style={{ ...authInput, paddingRight: 70 }} />
+              <button type="button" aria-label={showPassword ? 'Hide password' : 'Show password'} aria-pressed={showPassword} onClick={() => setShowPassword(v => !v)} style={{ ...authLink, position: 'absolute', right: 6, top: 4, minWidth: 54, textDecoration: 'none', fontSize: 12 }}>{showPassword ? 'Hide' : 'Show'}</button>
+            </div>
+            <label style={{ display: 'flex', alignItems: 'flex-start', gap: 11, minHeight: 44, cursor: 'pointer', margin: '0 0 18px' }}>
+              <input type="checkbox" checked={rememberMe} disabled={authLoading} onChange={e => setRememberMe(e.target.checked)} aria-describedby="vp-remember-hint" style={{ width: 19, height: 19, margin: '2px 0 0', flexShrink: 0, accentColor: getAuthBranding(org).primary }} />
+              <span><span style={{ fontSize: 13, fontWeight: 650, color: AUTH.ink }}>Keep me signed in on this device</span><span id="vp-remember-hint" style={{ display: 'block', color: AUTH.muted, fontSize: 11, lineHeight: 1.6, marginTop: 4 }}>Only on a device you control; leave it off on shared devices.</span></span>
+            </label>
             {widget}
-            <motion.button whileTap={{ scale:0.97 }} type="submit" disabled={authLoading} style={{ ...s.btn(primary), minHeight:50 }}>{authLoading?'Signing in...':'Sign in →'}</motion.button>
+            <button type="submit" disabled={authLoading || !email.trim() || !password} style={authButton(authLoading || !email.trim() || !password)}>{authLoading ? 'Signing in…' : 'Sign in'}</button>
           </form>
-          <div style={{ textAlign:'center', marginTop:16, fontSize:13, color: 'var(--text3)', lineHeight:1.5 }}>
-            {forgotSent
-              ? <div role="status" style={{ color:'var(--text2)', fontWeight:700 }}>If {email.trim()} has a volunteer account, a link to set a new password is on its way.</div>
-              : <button type="button" onClick={handleForgot} disabled={resetLoading} style={{ minHeight:44, border:'none', background:'none', padding:'0 8px', color:'var(--org-ink)', fontWeight:800, fontSize:13, cursor:'pointer', fontFamily:'inherit', textDecoration:'underline' }}>{resetLoading ? 'Sending…' : 'Forgotten your password?'}</button>}
-            <div style={{ marginTop:8 }}>New volunteer? Ask {org?.name || 'your organisation'} to send you an invite.</div>
-          </div>
-          {!org?.branding_enabled && <div style={{ textAlign:'center', marginTop:14, fontSize:11.5, color:'var(--text-faint)' }}>Powered by LaunchSession</div>}
-        </div>
-      </motion.div>
-    </div>
-  )
+          <p style={{ margin: '16px 0 0', fontSize: 12, color: AUTH.muted, lineHeight: 1.6 }}>New volunteer? Ask {name} to send you an invite.</p>
+          <p style={{ margin: '4px 0 0', fontSize: 12, color: AUTH.muted, lineHeight: 1.6 }}>Staff? <a href={staffLogin} style={{ color: 'var(--auth-link)', fontWeight: 700 }}>Sign in to the staff workspace</a></p>
+        </>}
+      </AuthLayout>
+    )
+  }
 
   return <VolunteerDashboard user={authUser} profile={profile} org={org} onSignOut={() => supabase.auth.signOut().then(() => { setAuthUser(null); setView('login') })} />
 }
