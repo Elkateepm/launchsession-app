@@ -95,6 +95,17 @@ export default function LiveRegister({ session: initialSession, org, authUserId,
   const loadRef = useRef(null)
   const pendingAttendance = useRef(new Set())
   const isMobile = useIsMobile()
+  // From 1024 the names sit two to a row, so a name is never a whole screen's
+  // width from its Sign in button. A short screen (an iPad on its side, a
+  // laptop) scrolls the whole register as one page, as a phone does: pinned,
+  // the banner and controls left room for about two names.
+  const twoColumns = !useIsMobile(1024)
+  const [shortScreen, setShortScreen] = useState(() => typeof window !== 'undefined' && window.innerHeight < 820)
+  useEffect(() => {
+    const onResize = () => setShortScreen(window.innerHeight < 820)
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
   const { groups: orgGroups } = useOrgSettings(org?.id)
   const terms = useTerms()
   const configuredGroupLabels = useMemo(() => new Map((orgGroups || []).map(g => [(g.label || '').trim().toLowerCase(), g.label])), [orgGroups])
@@ -564,7 +575,7 @@ export default function LiveRegister({ session: initialSession, org, authUserId,
           {search || groupFilter !== 'all' ? 'No matches. Try another name or clear your filters.' : tab === 'expected' && rows.length ? 'All arrivals accounted for. Switch to Signed in to record departures.' : rows.length ? 'Nobody in this list yet.' : `No ${terms.people} on this register yet. Add a walk-in or update the plan.`}
         </div>
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <div style={!isMobile && twoColumns ? { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8, alignItems: 'start' } : { display: 'flex', flexDirection: 'column', gap: 8 }}>
           {/* Signing someone in moves them out of this list. Animating the
               exit and letting the rest slide up makes that legible: on a
               busy door the list used to just silently reshuffle under your
@@ -615,6 +626,19 @@ export default function LiveRegister({ session: initialSession, org, authUserId,
             {tab !== 'team' && <div style={{ padding: '0 12px 10px', borderBottom: '1px solid var(--border-soft)' }}>{searchBox}</div>}
           </div>
           <div style={{ padding: 12 }}>{listBody}</div>
+        </div>
+      ) : shortScreen ? (
+        <div className="ls-scroll" style={{ flex: 1, overflowY: 'auto', background: 'var(--surface2)' }}>
+          {header}
+          {intro}
+          <div style={{ position: 'sticky', top: 0, zIndex: 3, background: 'var(--surface)', boxShadow: '0 8px 16px -14px rgba(15,23,42,0.35)' }}>
+            {tabStrip}
+            <div style={{ padding: '0 14px 12px', borderBottom: '1px solid var(--border-soft)', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              {tab !== 'team' && searchBox}
+              {quickActions}
+            </div>
+          </div>
+          <div style={{ padding: 14 }}>{listBody}</div>
         </div>
       ) : (
         <>

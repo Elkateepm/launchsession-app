@@ -85,7 +85,9 @@ export default function ImpactOutcomes({ org, isAdmin, onNavigate, canSeeReports
   }
 
   return (
-    <div>
+    // The page's own gutter: rendered straight into the dashboard, it sat
+    // flush against the side bar and the window's edge at every width.
+    <div style={{ padding: isMobile ? '16px 14px 90px' : '22px 24px 40px', maxWidth: 1180, margin: '0 auto', width: '100%', minWidth: 0, boxSizing: 'border-box' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12, marginBottom: 18 }}>
         <div style={{ minWidth: 0 }}>
           <h2 style={{ margin: 0, fontSize: 24, fontWeight: 900, color: 'var(--text)', letterSpacing: -0.4 }}>Impact &amp; Outcomes</h2>
