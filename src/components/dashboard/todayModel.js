@@ -12,11 +12,20 @@ export const isSignedIn = row => row.status === 'signed_in' || (!row.status && !
 export const isSignedOut = row => row.status === 'signed_out' || (!row.status && !!row.signed_out_at)
 export const isStaffOnSite = row => !!row.signed_in_at && !row.signed_out_at
 
+// Some older sessions only store the lead on the session itself.
+export function assignedTeam(s, staff) {
+  if (!staff) return null
+  const members = staff.filter(row => row.session_id === s.id)
+  const lead = s.lead_staff_id
+  if (lead && !members.some(row => row.user_id === lead)) members.unshift({ user_id: lead })
+  return members
+}
+
 export function buildTodaySummary(sessions, attendance, staff, now = new Date()) {
   const day = londonDate(now)
   const today = sessions.filter(s => !isCancelled(s) && isOnDay(s, day)).map(s => {
     const rows = attendance?.filter(a => a.session_id === s.id)
-    const team = staff?.filter(a => a.session_id === s.id)
+    const team = assignedTeam(s, staff)
     const phase = sessionPhase(s, now)
     const marked = rows?.filter(a => isSignedIn(a) || isSignedOut(a) || a.status === 'absent').length
     return {

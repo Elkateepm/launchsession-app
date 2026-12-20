@@ -1,21 +1,19 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { dayInLondon } from '../../lib/today'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { useIsDarkTheme } from '../../hooks/useIsDarkTheme'
 import { useTerms } from '../../context/OrgContext'
 import { getAuthBranding } from '../auth/authBranding'
 import { brandPalette, hexToRgb } from '../../lib/brandColors'
-import { withAlpha } from '../../lib/withAlpha'
 import { OrgLogo, orgBrand } from '../shared/OrgPageHero'
 import Icon from '../../lib/icons'
-import { supabase } from '../../lib/supabase'
+import TodaySessionCard from './TodaySessionCard'
 import BroadcastSheet from '../sessions/broadcast/BroadcastSheet'
 import { canSendBroadcast } from '../../lib/sessionBroadcast'
 import Orbit, { orbitShown } from '../orbit/Orbit'
 import { buildTodaySummary } from './todayModel'
 import {
   buildWeek, dateLong, dateShort, dayLong, daySubLabel, defaultSelection,
-  familyMessage, hhmm, livePlanNow, planPrompts, quietSuggestions, weekChips,
+  familyMessage, hhmm, livePlanNow, latestFamilyEmail, quietSuggestions, weekChips,
 } from './weekHubModel'
 import useTodayData from './useTodayData'
 
@@ -27,24 +25,12 @@ import useTodayData from './useTodayData'
 
 const CARD = { background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 18 }
 const BUTTON = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 7, minHeight: 44, padding: '10px 15px', borderRadius: 11, border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', fontSize: 12.5, fontWeight: 750, fontFamily: 'inherit', cursor: 'pointer', outlineOffset: 3 }
-const PHASE = {
-  live: { label: 'Running now', color: 'var(--ok-text)', bg: 'var(--ok-bg)' },
-  upcoming: { label: 'Coming up', color: 'var(--today-ink)', bg: 'var(--today-tint)' },
-  completed: { label: 'Finished', color: 'var(--text3)', bg: 'var(--surface2)' },
-  scheduled: { label: 'Time to confirm', color: 'var(--warn-text)', bg: 'var(--warn-bg)' },
-  draft: { label: 'Draft', color: 'var(--text3)', bg: 'var(--surface2)' },
-}
-const MODE = {
-  before: { label: 'Before', detail: 'Prep without the panic' },
-  during: { label: 'During', detail: 'Register in one tap' },
-  after: { label: 'After', detail: 'Celebrate, note, done' },
-}
 const DAY_COLOURS = ['#0E9F6E', '#E4572E', '#7C3AED', '#2563EB', '#DB2777', '#D97706', '#0E7490']
 const show = n => (n == null ? '—' : n)
 const validColour = c => (typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c) && hexToRgb(c) ? c : null)
 
 function ReadinessBar({ checklist, colour }) {
-  const pct = checklist.total ? Math.round((checklist.done / checklist.total) * 100) : 0
+  const pct = checklist.items.length ? Math.round((checklist.done / checklist.items.length) * 100) : 0
   return <div aria-hidden="true" style={{ height: 7, borderRadius: 99, background: 'var(--surface2)', overflow: 'hidden' }}>
     <div style={{ height: '100%', width: `${pct}%`, borderRadius: 99, background: colour || 'var(--today-ink)', transition: 'width .3s ease' }} />
   </div>
@@ -68,11 +54,9 @@ export default function Today({ org, userProfile, onNavigate, access = {} }) {
   const palette = brandPalette(brand.primary, dark)
   const identity = { name: brand.name, logo_url: brand.logo, primary_color: brand.primary, secondary_color: brand.secondary, accent_color: brand.accent }
   const colours = orgBrand(identity)
-  const { data, loading, refreshing, checkedAt, refresh } = useTodayData(org?.id, access)
+  const { data, loading, refreshing, checkedAt, refresh, patchSession } = useTodayData(org?.id, access)
   const summary = useMemo(() => buildTodaySummary(data?.sessions || [], data?.attendance, data?.staff), [data])
 
-  const [tickOverrides, setTickOverrides] = useState({})
-  const [tickError, setTickError] = useState('')
   const [selection, setSelection] = useState(null)
   const [tab, setTab] = useState('ready')
   const [broadcast, setBroadcast] = useState(null)
@@ -83,18 +67,18 @@ export default function Today({ org, userProfile, onNavigate, access = {} }) {
   const messageRef = useRef(null)
 
   const week = useMemo(() => {
-    const sessions = (data?.sessions || []).map(s => (tickOverrides[s.id] ? { ...s, prep_ticks: tickOverrides[s.id] } : s))
-    return buildWeek(sessions, data?.attendance, data?.staff, data?.broadcasts, {
+    return buildWeek(data?.sessions || [], data?.attendance, data?.staff, data?.broadcasts, {
       currentUserId: userProfile?.id || null,
       staffNames: data?.staffNames || {},
+      risks: data?.risks,
       terms,
     })
-  }, [data, tickOverrides, userProfile?.id, terms])
+  }, [data, userProfile?.id, terms])
 
   const fallback = useMemo(() => defaultSelection(week), [week])
   const selectedDate = selection?.date && week.days.some(d => d.date === selection.date) ? selection.date : fallback.date
   const selectedDay = week.days.find(d => d.date === selectedDate) || week.days[0]
-  const session = (selection?.sessionId && week.byId.get(selection.sessionId)) || selectedDay?.sessions[0] || null
+  const session = selectedDay?.sessions.find(s => s.id === (selection?.sessionId || fallback.sessionId)) || selectedDay?.sessions[0] || null
   const next = week.next
   const live = week.sessions.find(s => s.mode === 'during') || null
   const errors = data?.errors || []
@@ -105,7 +89,6 @@ export default function Today({ org, userProfile, onNavigate, access = {} }) {
 
   const openRegister = id => onNavigate?.('registers', id ? { sessionId: id, returnTo: 'today' } : undefined)
   const editPlan = s => onNavigate?.('planner', access.plannerEdit ? { editSessionId: s.id } : { viewSessionId: s.id })
-  const viewSession = s => onNavigate?.('planner', { viewSessionId: s.id })
   const reflect = s => onNavigate?.('planner', { reflectSessionId: s.id })
   const createPlan = () => onNavigate?.('planner', { autoOpenWizard: true })
   const primaryButton = { ...BUTTON, background: colours.ink, color: '#fff', borderColor: 'transparent' }
@@ -122,22 +105,6 @@ export default function Today({ org, userProfile, onNavigate, access = {} }) {
     scrollToDetail()
   }
   const selectSession = (s, nextTab) => selectDay(s.session_date < week.today ? week.today : s.session_date, s.id, nextTab)
-
-  // Manual ticks save to the session and are read back from the write, so
-  // the bar never claims a tick the database refused.
-  const toggleTick = async (s, key) => {
-    if (!access.plannerEdit || !org?.id) return
-    const current = tickOverrides[s.id] || s.prep_ticks || {}
-    const nextTicks = { ...current, [key]: !current[key] }
-    setTickError('')
-    setTickOverrides(prev => ({ ...prev, [s.id]: nextTicks }))
-    const { data: saved, error } = await supabase.from('sessions')
-      .update({ prep_ticks: nextTicks }).eq('id', s.id).eq('org_id', org.id).select('id,prep_ticks')
-    if (error || !saved?.length || saved[0].prep_ticks?.[key] !== nextTicks[key]) {
-      setTickOverrides(prev => ({ ...prev, [s.id]: current }))
-      setTickError('That tick did not save. Check your connection and try again.')
-    }
-  }
 
   const copyMessage = async () => {
     const text = drafts[session.id] ?? familyMessage(session, { orgName: brand.name })
@@ -165,15 +132,6 @@ export default function Today({ org, userProfile, onNavigate, access = {} }) {
   const weekRange = week.days.length ? `${dateShort(week.days[0].date)} – ${dateShort(week.days[6].date)}` : ''
   const dayColour = (day, i) => validColour(day.sessions[0]?.colour) || DAY_COLOURS[i % DAY_COLOURS.length]
   const sessionColour = session ? validColour(session.colour) || colours.ink : colours.ink
-  const tabs = !session ? [] : session.phase === 'draft'
-    ? [{ key: 'ready', label: 'Finish planning', icon: 'edit' }]
-    : session.mode === 'during'
-      ? [{ key: 'register', label: 'Register', icon: 'registers' }, { key: 'message', label: 'Message families', icon: 'messaging' }, { key: 'plan', label: 'Session plan', icon: 'forms' }]
-      : session.mode === 'after'
-        ? [{ key: 'summary', label: 'How it went', icon: 'check' }, { key: 'plan', label: 'Session plan', icon: 'forms' }]
-        : [{ key: 'ready', label: 'Get ready', icon: 'check' }, { key: 'message', label: 'Message families', icon: 'messaging' }, { key: 'plan', label: 'Session plan', icon: 'forms' }]
-  const activeTab = tabs.some(t => t.key === tab) ? tab : tabs[0]?.key
-
   const heroTitle = loading ? 'Your week, coming up.'
     : !data?.sessions ? 'Your week, once it loads.'
     : live ? `${live.title || terms.Session} is on now.`
@@ -185,88 +143,24 @@ export default function Today({ org, userProfile, onNavigate, access = {} }) {
     : week.days[0]?.sessions.length ? `${firstName ? `${firstName}, here's` : "Here's"} today and everything it leads into — what each ${terms.session} needs, and the quiet days in between.`
     : `No ${terms.session} today${firstName ? `, ${firstName}` : ''} — so the week ahead is the page. What each ${terms.session} needs from you, and the quiet days in between. Nothing else competing for your attention.`
 
-  const renderChecklist = s => {
-    const { checklist } = s
-    const lede = checklist.ready
-      ? `That's everything. ${s.title || terms.Session} is ready when you are.`
-      : checklist.done > 0 ? `Nice — ${checklist.done} down, ${checklist.total - checklist.done} to go.`
-      : `${checklist.total} small things stand between now and a calm ${dayLong(s.session_date)}.`
-    const actionFor = item => {
-      if (item.action === 'message') return { label: 'Write it', run: () => setTab('message') }
-      if (item.action === 'register') return access.registers ? { label: 'Open register', run: () => openRegister(access.registerEdit ? s.id : null) } : null
-      if (item.action === 'team') return access.planner ? { label: 'Sort the team', run: () => viewSession(s) } : null
-      return null
-    }
-    return <div>
-      <h3 style={{ margin: '0 0 6px', fontSize: 17, fontWeight: 800, color: 'var(--text)' }}>Get ready, gently</h3>
-      <p style={{ margin: '0 0 16px', fontSize: 13, lineHeight: 1.6, color: 'var(--text3)' }}>{lede}</p>
-      <div style={{ display: 'grid', gap: 10 }}>
-        {checklist.items.map(item => {
-          const done = item.state === 'done'
-          const action = !done && !item.manual ? actionFor(item) : null
-          const box = <span aria-hidden="true" style={{ width: 26, height: 26, borderRadius: 8, flexShrink: 0, display: 'grid', placeItems: 'center', border: `2px solid ${done ? 'var(--ok-text)' : 'var(--border)'}`, background: done ? 'var(--ok-bg)' : 'var(--surface)', color: 'var(--ok-text)' }}>{done ? <Icon name="check" size={15} /> : item.state === 'unknown' ? <Icon name="clock" size={13} /> : null}</span>
-          const body = <>
-            {box}
-            <span style={{ flex: 1, minWidth: 0 }}>
-              <span style={{ display: 'block', fontSize: 13.5, fontWeight: 800, color: done ? 'var(--text3)' : 'var(--text)', textDecoration: done ? 'line-through' : 'none' }}>{item.label}</span>
-              <span style={{ display: 'block', marginTop: 3, fontSize: 12, lineHeight: 1.55, color: 'var(--text3)' }}>{item.detail}</span>
-            </span>
-          </>
-          const rowStyle = { display: 'flex', alignItems: 'center', gap: 12, width: '100%', minHeight: 56, padding: '12px 14px', borderRadius: 13, border: '1px solid var(--border)', background: done ? 'var(--surface2)' : 'var(--surface)', textAlign: 'left', fontFamily: 'inherit', boxSizing: 'border-box' }
-          if (item.manual) {
-            return <button key={item.key} type="button" aria-pressed={done} disabled={!access.plannerEdit} onClick={() => toggleTick(s, item.key)} style={{ ...rowStyle, cursor: access.plannerEdit ? 'pointer' : 'default', opacity: access.plannerEdit ? 1 : 0.75 }}>{body}</button>
-          }
-          return <div key={item.key} style={rowStyle}>{body}{action && <button type="button" onClick={action.run} style={{ ...BUTTON, flexShrink: 0, padding: '8px 12px', fontSize: 11.5 }}>{action.label}<Icon name="→" size={13} /></button>}</div>
-        })}
-      </div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 16 }}>
-        <div style={{ flex: 1 }}><ReadinessBar checklist={checklist} colour={sessionColour} /></div>
-        <span style={{ fontSize: 12, fontWeight: 800, color: 'var(--text)', whiteSpace: 'nowrap' }}>{checklist.total ? `${checklist.done} of ${checklist.total} ready` : 'Readiness unavailable'}</span>
-      </div>
-      {tickError && <p role="alert" style={{ margin: '10px 0 0', fontSize: 12.5, color: 'var(--warn-text)' }}>{tickError}</p>}
-      <p style={{ margin: '10px 0 0', fontSize: 11.5, lineHeight: 1.6, color: 'var(--text3)' }}>
-        Team, messages and the expected list tick themselves from your real records. Kit{checklist.items.some(i => i.key === 'venue') ? ' and venue' : ''} ticks save to the {terms.session} for the whole team{access.plannerEdit ? '' : ' — ask a planner to tick them'}.
-      </p>
-    </div>
-  }
-
   const renderMessage = s => {
     const draft = drafts[s.id] ?? familyMessage(s, { orgName: brand.name })
-    const sent = (data?.broadcasts || []).filter(b => b.session_id === s.id && (b.emailed_count || 0) > 0)
+    const lastEmail = latestFamilyEmail(data?.broadcasts, s.id)
     return <div>
       <h3 style={{ margin: '0 0 6px', fontSize: 17, fontWeight: 800, color: 'var(--text)' }}>Message families</h3>
-      <p style={{ margin: '0 0 14px', fontSize: 13, lineHeight: 1.6, color: 'var(--text3)' }}>Written for you from the {terms.session} details — tweak it, copy it, send it wherever your families actually are.</p>
+      <p style={{ margin: '0 0 14px', fontSize: 13, lineHeight: 1.6, color: 'var(--text3)' }}>Check the time and place, then add anything families should bring.</p>
       <label htmlFor="hub-family-message" style={{ display: 'block', fontSize: 11.5, fontWeight: 750, color: 'var(--text3)', marginBottom: 6 }}>Your message</label>
       <textarea id="hub-family-message" ref={messageRef} value={draft} rows={5}
         onChange={e => { setDrafts(prev => ({ ...prev, [s.id]: e.target.value })); setCopied(false) }}
-        style={{ width: '100%', boxSizing: 'border-box', padding: '13px 14px', borderRadius: 13, border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', fontSize: 14, lineHeight: 1.6, fontFamily: 'inherit', resize: 'vertical' }} />
+        style={{ width: '100%', boxSizing: 'border-box', padding: '13px 14px', borderRadius: 13, border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', fontSize: mobile ? 16 : 14, lineHeight: 1.6, fontFamily: 'inherit', resize: 'vertical' }} />
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
         <button type="button" onClick={copyMessage} style={canBroadcast ? BUTTON : primaryButton}><Icon name={copied ? 'check' : 'messaging'} size={15} />{copied ? 'Copied — paste it anywhere' : 'Copy message'}</button>
         <button type="button" onClick={() => { setDrafts(prev => ({ ...prev, [s.id]: familyMessage(s, { orgName: brand.name }) })); setCopied(false) }} style={BUTTON}>Start again</button>
         {canBroadcast && <button type="button" aria-haspopup="dialog" onClick={() => setBroadcast({ session: s, body: draft })} style={primaryButton}><Icon name="📣" size={15} />Send with Broadcast</button>}
       </div>
       <p style={{ margin: '12px 0 0', fontSize: 11.5, lineHeight: 1.6, color: 'var(--text3)' }}>
-        {sent.length ? `Last email for this ${terms.session} on ${dateShort(dayInLondon(sent[sent.length - 1].sent_at || sent[sent.length - 1].created_at))}. Check the history before sending again.` : canBroadcast ? 'Review recipients and choose your delivery routes in Broadcast Station.' : 'Copy your message to share it in another app.'}
+        {lastEmail ? <>Last email · {s.checklist.items.find(item => item.key === 'families').detail}. Check the history before sending again.</> : canBroadcast ? 'Review recipients and choose your delivery routes in Broadcast Station.' : 'Copy your message to share it in another app.'}
       </p>
-    </div>
-  }
-
-  const renderPlan = s => {
-    const { groups, fit: planFit, count } = planPrompts(s)
-    return <div>
-      <h3 style={{ margin: '0 0 6px', fontSize: 17, fontWeight: 800, color: 'var(--text)' }}>The plan, on one screen</h3>
-      <p style={{ margin: '0 0 16px', fontSize: 13, lineHeight: 1.6, color: 'var(--text3)' }}>{count ? `${planFit.text}. Enough for anyone on the team to run ${s.title || `this ${terms.session}`} well.` : `Four prompts, not a form. Build the plan once and anyone on the team can run ${s.title || `this ${terms.session}`} well.`}</p>
-      <div style={{ display: 'grid', gridTemplateColumns: narrow ? 'minmax(0, 1fr)' : 'repeat(2, minmax(0, 1fr))', gap: 10 }}>
-        {groups.map(g => <div key={g.key} style={{ padding: '13px 14px', borderRadius: 13, border: '1px solid var(--border)', background: 'var(--surface)' }}>
-          <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: 0.8, textTransform: 'uppercase', color: 'var(--today-ink)', marginBottom: 8 }}>{g.label}</div>
-          {g.lines.length ? g.lines.map((line, i) => <div key={i} style={{ fontSize: 13, lineHeight: 1.55, color: 'var(--text)', marginTop: i ? 6 : 0 }}>
-            {line.start && <span style={{ color: 'var(--text3)', fontWeight: 750 }}>{line.start} · </span>}{line.title}
-            {line.minutes ? <span style={{ color: 'var(--text3)' }}> ({line.minutes} min)</span> : null}
-            {line.detail ? <span style={{ display: 'block', fontSize: 11.5, color: 'var(--text3)' }}>{line.detail}</span> : null}
-          </div>) : <div style={{ fontSize: 12.5, lineHeight: 1.6, color: 'var(--text3)' }}>{g.empty}</div>}
-        </div>)}
-      </div>
-      {access.planner && <button type="button" onClick={() => viewSession(s)} style={{ ...primaryButton, marginTop: 14 }}><Icon name="forms" size={15} />{count ? 'Open the plan builder' : 'Build the plan'}<Icon name="→" size={14} /></button>}
     </div>
   }
 
@@ -274,7 +168,7 @@ export default function Today({ org, userProfile, onNavigate, access = {} }) {
     const nowPlan = livePlanNow(s)
     return <div>
       <h3 style={{ margin: '0 0 6px', fontSize: 17, fontWeight: 800, color: 'var(--text)' }}>{s.title || terms.Session} is on now</h3>
-      <p style={{ margin: '0 0 16px', fontSize: 13, lineHeight: 1.6, color: 'var(--text3)' }}>Tap a name to sign in. That's the whole job — everything else can wait.</p>
+      <p style={{ margin: '0 0 16px', fontSize: 13, lineHeight: 1.6, color: 'var(--text3)' }}>Track arrivals, sign-outs and who's on site.</p>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8, padding: '14px 0', borderTop: '1px solid var(--border)', borderBottom: '1px solid var(--border)', marginBottom: 14 }}>
         {[{ n: s.present, label: 'Signed in' }, { n: s.waiting, label: 'Awaiting arrival' }, { n: s.staffAssigned == null ? null : `${show(s.staffOnSite)}/${s.staffAssigned}`, label: 'Team on site' }].map(metric => <div key={metric.label}><div style={{ color: 'var(--text)', fontSize: 22, fontWeight: 800 }}>{show(metric.n)}</div><div style={{ marginTop: 4, color: 'var(--text3)', fontSize: 11 }}>{metric.label}</div></div>)}
       </div>
@@ -285,13 +179,13 @@ export default function Today({ org, userProfile, onNavigate, access = {} }) {
 
   const renderSummary = s => <div>
     <h3 style={{ margin: '0 0 6px', fontSize: 17, fontWeight: 800, color: 'var(--text)' }}>{s.title || terms.Session} — done</h3>
-    <p style={{ margin: '0 0 16px', fontSize: 13, lineHeight: 1.6, color: 'var(--text3)' }}>Thirty seconds, not a report: a shout-out and one line on how it went, while it's fresh.</p>
+    <p style={{ margin: '0 0 16px', fontSize: 13, lineHeight: 1.6, color: 'var(--text3)' }}>Review attendance and record how it went while it’s fresh.</p>
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 8, padding: '14px 0', borderTop: '1px solid var(--border)', borderBottom: '1px solid var(--border)', marginBottom: 14 }}>
       {[{ n: s.present != null && s.signedOut != null ? s.present + s.signedOut : null, label: 'Came' }, { n: s.signedOut, label: 'Signed out' }, { n: s.absent, label: 'Absent' }, { n: s.present, label: 'Still signed in' }].map(metric => <div key={metric.label}><div style={{ color: metric.label === 'Still signed in' && metric.n > 0 ? 'var(--warn-text)' : 'var(--text)', fontSize: 22, fontWeight: 800 }}>{show(metric.n)}</div><div style={{ marginTop: 4, color: 'var(--text3)', fontSize: 11 }}>{metric.label}</div></div>)}
     </div>
     {s.leftOpen && <p style={{ margin: '0 0 14px', fontSize: 13, lineHeight: 1.6, color: 'var(--warn-text)' }}>This register is still open with {s.present} signed in — open it to sign everyone out and close it.</p>}
     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-      {access.planner && <button type="button" onClick={() => reflect(s)} style={primaryButton}><Icon name="star" size={15} />Add a shout-out</button>}
+      {access.plannerEdit && <button type="button" onClick={() => reflect(s)} style={primaryButton}><Icon name="star" size={15} />Add a shout-out</button>}
       {access.registers && <button type="button" onClick={() => openRegister(access.registerEdit ? s.id : null)} style={BUTTON}>{s.leftOpen ? 'Open register to close it' : 'View register'}<Icon name="→" size={14} /></button>}
     </div>
   </div>
@@ -404,54 +298,22 @@ export default function Today({ org, userProfile, onNavigate, access = {} }) {
       </div>}
     </section>}
 
-    {access.schedule && data?.sessions && <section ref={detailRef} aria-label="Day detail" aria-live="polite" style={{ ...CARD, overflow: 'hidden', marginBottom: 22, scrollMarginTop: 12 }}>
-      <div style={{ display: 'grid', gridTemplateColumns: compact ? 'minmax(0, 1fr)' : 'minmax(260px, 0.85fr) minmax(0, 1.6fr)' }}>
-        <div style={{ background: session ? `linear-gradient(160deg, ${sessionColour}, ${withAlpha(sessionColour, 'cc')})` : colours.hero, color: '#fff', padding: mobile ? 20 : 24, position: 'relative', overflow: 'hidden' }}>
-          <div aria-hidden="true" style={{ position: 'absolute', width: 280, height: 280, border: '1px solid #ffffff25', borderRadius: '50%', right: -90, bottom: -140, pointerEvents: 'none' }} />
-          <div style={{ position: 'relative' }}>
-            <div style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: 1.2, textTransform: 'uppercase', color: '#ffffffcc', marginBottom: 10 }}>{dateLong(selectedDay.date)}</div>
-            <h2 style={{ margin: '0 0 10px', fontFamily: brand.font.display, fontSize: mobile ? 24 : 28, fontWeight: 800, lineHeight: 1.2 }}>{session ? session.title || terms.Session : 'A quieter day'}</h2>
-            <div style={{ fontSize: 13, lineHeight: 1.7, color: '#ffffffde' }}>
-              {session ? <>{dateShort(session.session_date)}{hhmm(session.start_time) ? ` · ${hhmm(session.start_time)}${hhmm(session.end_time) ? `–${hhmm(session.end_time)}` : ''}` : ' · Time to confirm'}<br />{session.location || 'Location to confirm'}</>
-              : week.next ? `Nothing scheduled ${selectedDay.isToday ? 'today' : `on ${selectedDay.weekdayLong}`}. ${week.next.title || terms.Session} is next, ${dateShort(week.next.session_date)}.` : `Nothing scheduled ${selectedDay.isToday ? 'today' : `on ${selectedDay.weekdayLong}`}, and nothing in the next seven days yet.`}
-            </div>
-            {session && <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7, marginTop: 14 }}>
-              <span style={{ fontSize: 11, fontWeight: 800, padding: '5px 10px', borderRadius: 99, background: '#ffffff2b', border: '1px solid #ffffff45' }}>{MODE[session.mode].label} · {MODE[session.mode].detail}</span>
-              <span style={{ fontSize: 11, fontWeight: 800, padding: '5px 10px', borderRadius: 99, background: '#ffffff2b', border: '1px solid #ffffff45' }}>{PHASE[session.phase].label}</span>
-              {session.youreOnIt && <span style={{ fontSize: 11, fontWeight: 800, padding: '5px 10px', borderRadius: 99, background: '#FFB52D', color: '#3A2A00' }}>★ You're on this one{firstName ? `, ${firstName}` : ''}</span>}
-            </div>}
-            {session && session.mode === 'before' && session.phase !== 'draft' && <span style={{ display: 'inline-block', marginTop: 12, fontSize: 11.5, fontWeight: 800, padding: '6px 11px', borderRadius: 99, background: '#FFB52D', color: '#3A2A00' }}>{session.countdown}</span>}
-            {session && <div style={{ display: 'grid', gap: 7, marginTop: 18, fontSize: 12.5, color: '#ffffffde' }}>
-              {session.expectedCount != null && <span style={{ display: 'flex', gap: 7, alignItems: 'center' }}><Icon name="children" size={14} />{session.expectedCount} expected{session.max_capacity ? ` of ${session.max_capacity} places` : ''}</span>}
-              {session.staffAssigned != null && <span style={{ display: 'flex', gap: 7, alignItems: 'center' }}><Icon name="team" size={14} />{session.staffNames.length ? session.staffNames.join(', ') : session.staffAssigned ? `${session.staffAssigned} on the team` : 'Team to confirm'}</span>}
-              {session.description && <span style={{ lineHeight: 1.6 }}>{session.description}</span>}
-            </div>}
-            {!session && orbitShown(org) && <div style={{ marginTop: 18 }}><Orbit mood="happy" size={64} /></div>}
+    {access.schedule && data?.sessions && <section ref={detailRef} aria-label="Day detail" style={{ ...CARD, overflow: 'hidden', marginBottom: 22, scrollMarginTop: 12 }}>
+      {session ? <TodaySessionCard org={org} userProfile={userProfile} session={session} sessions={selectedDay.sessions}
+        colour={sessionColour} access={access} onNavigate={onNavigate} onSelect={selectSession} onClash={id => selectSession(week.byId.get(id))}
+        tab={tab} setTab={setTab} patchSession={patchSession} staffNames={data.staffNames || {}}
+        panels={{ message: renderMessage, register: renderRegister, summary: renderSummary }} />
+      : <div style={{ display: 'grid', gridTemplateColumns: compact ? 'minmax(0, 1fr)' : 'minmax(260px, 0.85fr) minmax(0, 1.6fr)' }}>
+        <div style={{ background: colours.hero, color: '#fff', padding: mobile ? 20 : 24 }}>
+          <div style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: 1.2, textTransform: 'uppercase', color: '#ffffffcc', marginBottom: 10 }}>{dateLong(selectedDay.date)}</div>
+          <h2 style={{ margin: '0 0 10px', fontFamily: brand.font.display, fontSize: mobile ? 24 : 28, fontWeight: 800, lineHeight: 1.2 }}>A quieter day</h2>
+          <div style={{ fontSize: 13, lineHeight: 1.7, color: '#ffffffde' }}>
+            {week.next ? `Nothing scheduled ${selectedDay.isToday ? 'today' : `on ${selectedDay.weekdayLong}`}. ${week.next.title || terms.Session} is next, ${dateShort(week.next.session_date)}.` : `Nothing scheduled ${selectedDay.isToday ? 'today' : `on ${selectedDay.weekdayLong}`}, and nothing in the next seven days yet.`}
           </div>
+          {orbitShown(org) && <div style={{ marginTop: 18 }}><Orbit mood="happy" size={64} /></div>}
         </div>
-
-        <div style={{ padding: mobile ? 18 : 24, minWidth: 0 }}>
-          {selectedDay.sessions.length > 1 && <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 16 }} role="group" aria-label={`${terms.Sessions} on this day`}>
-            {selectedDay.sessions.map(s => <button key={s.id} type="button" aria-pressed={session?.id === s.id} onClick={() => selectSession(s)} style={{ ...BUTTON, padding: '8px 12px', fontSize: 11.5, background: session?.id === s.id ? 'var(--today-tint)' : 'var(--surface)', borderColor: session?.id === s.id ? 'var(--today-border)' : 'var(--border)', color: session?.id === s.id ? 'var(--today-ink)' : 'var(--text3)' }}>{hhmm(s.start_time) || ''} {s.title || terms.Session}</button>)}
-          </div>}
-          {!session ? renderQuiet(selectedDay)
-          : session.phase === 'draft' ? <div>
-              <h3 style={{ margin: '0 0 6px', fontSize: 17, fontWeight: 800, color: 'var(--text)' }}>This {terms.session} is still a draft</h3>
-              <p style={{ margin: '0 0 16px', fontSize: 13, lineHeight: 1.6, color: 'var(--text3)' }}>Finish planning it and it joins the week properly — register, messages and all.</p>
-              {access.planner && <button type="button" onClick={() => editPlan(session)} style={primaryButton}>{access.plannerEdit ? 'Continue planning' : 'View plans'}<Icon name="→" size={14} /></button>}
-            </div>
-          : <>
-            <div role="tablist" aria-label={`${session.title || terms.Session} tools`} style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 18 }}>
-              {tabs.map(t => <button key={t.key} type="button" role="tab" aria-selected={activeTab === t.key} onClick={() => setTab(t.key)} style={{ ...BUTTON, padding: '9px 14px', background: activeTab === t.key ? colours.ink : 'var(--surface)', color: activeTab === t.key ? '#fff' : 'var(--text3)', borderColor: activeTab === t.key ? 'transparent' : 'var(--border)' }}><Icon name={t.icon} size={14} />{t.label}</button>)}
-            </div>
-            {activeTab === 'ready' && renderChecklist(session)}
-            {activeTab === 'message' && renderMessage(session)}
-            {activeTab === 'plan' && renderPlan(session)}
-            {activeTab === 'register' && renderRegister(session)}
-            {activeTab === 'summary' && renderSummary(session)}
-          </>}
-        </div>
-      </div>
+        <div style={{ padding: mobile ? 18 : 24, minWidth: 0 }}>{renderQuiet(selectedDay)}</div>
+      </div>}
     </section>}
 
     {access.schedule && data?.sessions && week.sessions.filter(s => s.mode !== 'after').length > 0 && <section aria-label="Get the week ready" style={{ marginBottom: 22 }}>

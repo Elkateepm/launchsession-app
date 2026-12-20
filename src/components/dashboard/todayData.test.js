@@ -15,9 +15,9 @@ function mockTables(results) {
   })
 }
 
-beforeEach(() => mockTables({ sessions: { data: [{ id: 's1', session_date: '2026-10-09' }, { id: 's2', session_date: '2026-10-12' }, { id: 'draft', session_date: '2026-10-13', status: 'draft' }] } }))
+beforeEach(() => mockTables({ sessions: { data: [{ id: 's1', session_date: '2026-10-09' }, { id: 's2', session_date: '2026-10-12' }, { id: 'draft', session_date: '2026-10-13', status: 'draft' }, { id: 'archived', session_date: '2026-10-12', archived_at: '2026-10-10' }] } }))
 
-test('every request is scoped and week reads cover the whole week, not drafts', async () => {
+test('every request is scoped and week reads exclude drafts and archived bookings from dependent lookups', async () => {
   await loadTodayData('org-1', { schedule: true, registers: true, planner: true, broadcasts: true })
   for (const q of queries) expect(q.eq).toHaveBeenCalledWith('org_id', 'org-1')
   expect(queries.find(q => q.table === 'sessions').or).toHaveBeenCalledWith('session_date.gte.2026-10-09,end_date.gte.2026-10-09')
@@ -59,4 +59,23 @@ test('a failed schedule does not produce an empty day or trigger dependent reads
   expect(result.sessions).toBeNull()
   expect(result.errors).toEqual(['schedule'])
   expect(queries.map(q => q.table)).toEqual(['sessions'])
+})
+
+test('risk status uses one scoped weekly lookup and does not load emergency or contact fields', async () => {
+  const data = await loadTodayData('org-1', { schedule: true, risk: true })
+  expect(data.risks).toEqual([])
+  const query = queries.find(q => q.table === 'risk_assessment_sessions')
+  expect(query.in).toHaveBeenCalledWith('session_id', ['s1', 's2'])
+  expect(query.eq).toHaveBeenCalledWith('org_id', 'org-1')
+  expect(query.select.mock.calls[0][0]).not.toMatch(/emergency|contact|hospital/)
+  expect(queries.find(q => q.table === 'sessions').select.mock.calls[0][0].split(',')).not.toContain('plan')
+})
+
+test('a failure reading risk links leaves other data intact and risk status unknown', async () => {
+  mockTables({ sessions: { data: [{ id: 's1', lead_staff_id: 'p1' }] }, risk_assessment_sessions: { error: { message: 'Offline' } } })
+  const result = await loadTodayData('org-1', { schedule: true, planner: true, risk: true })
+  expect(result.risks).toBeNull()
+  expect(result.errors).toEqual(['risk assessments'])
+  expect(result.sessions).toHaveLength(1)
+  expect(queries.find(q => q.table === 'user_profiles').in).toHaveBeenCalledWith('id', ['p1'])
 })

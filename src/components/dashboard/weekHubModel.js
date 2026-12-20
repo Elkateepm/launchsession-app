@@ -11,8 +11,11 @@
 // this hub must not do.
 
 import { londonDate, londonNow, sessionPhase } from '../../lib/sessionPhase'
-import { equipmentList, fit, normalisePlan, nowInPlan, toMinutes, withTimes } from '../../lib/sessionPlan'
-import { isCancelled, isOnDay, isSignedIn, isSignedOut, isStaffOnSite, sessionEndDate } from './todayModel'
+import { equipmentList, fit, kindOf, normalisePlan, nowInPlan, toMinutes, withTimes } from '../../lib/sessionPlan'
+import { dayInLondon } from '../../lib/today'
+import { broadcastCountsLine, broadcastLastActivity, sessionFacts } from '../../lib/sessionBroadcast'
+import { riskStateLabel } from '../../lib/riskMatch'
+import { assignedTeam, isCancelled, isOnDay, isSignedIn, isSignedOut, isStaffOnSite, sessionEndDate } from './todayModel'
 
 export const WEEK_DAYS = 7
 
@@ -43,6 +46,7 @@ export function friendlyTime(value) {
 /** Before / during / after, keyed off the session's own timing. */
 export function sessionMode(s, now = new Date()) {
   const phase = sessionPhase(s, now)
+  if (!s.start_time && phase === 'live') return 'before'
   if (phase === 'live') return 'during'
   if (phase === 'completed') return 'after'
   return 'before'
@@ -69,79 +73,96 @@ export function countdownLabel(s, now = new Date()) {
   return 'Coming up'
 }
 
-const broadcastReached = b => (b.emailed_count || 0) > 0 || ['sent', 'completed'].includes(b.status)
+// A staff update or a copy-to-clipboard event isn't a family email.
+// Keep the most recent attempt visible even if it needs a retry.
+export function latestFamilyEmail(broadcasts, id) {
+  return broadcasts?.filter(b => b.session_id === id && b.audience !== 'staff' && (!b.channel || b.channel === 'email'))
+    .sort((a, b) => String(broadcastLastActivity(b) || '').localeCompare(String(broadcastLastActivity(a) || '')))[0]
+}
 
-/**
- * The prep checklist for one session. Each item: { key, label, detail,
- * state: 'done' | 'todo' | 'unknown', manual, action } where action names
- * the hub route that fixes it ('team' | 'register' | 'message' | 'plan').
- */
-export function prepChecklist(s, { attendance, staff, broadcasts, staffNames = {}, terms } = {}) {
+function riskChecks(s, risks) {
+  const links = risks?.filter(r => r.session_id === s.id)
+  const assessments = links?.map(r => r.risk_assessments).filter(a => a && !a.archived && a.status !== 'archived') || []
+  const items = assessments.map(assessment => {
+    const { state, label } = riskStateLabel(assessment)
+    return { key: 'risk-' + assessment.id, label: 'Risk assessment', detail: [assessment.name, label].filter(Boolean).join(' · '), state: state === 'ready' ? 'done' : 'todo', action: 'risk', assessment }
+  })
+  if ((!links && s.risk_assessment_required) || links?.some(r => !r.risk_assessments)) {
+    items.push({ key: 'risk', label: 'Risk assessment', detail: 'Assessment status unavailable.', state: 'unknown' })
+  } else if (s.risk_assessment_required && !items.length) {
+    items.push({ key: 'risk', label: 'Risk assessment', detail: 'Required, but none is linked.', state: 'todo', action: 'risk' })
+  }
+  return items
+}
+
+export function prepChecklist(s, { attendance, staff, broadcasts, risks, staffNames = {}, terms } = {}) {
   const rows = attendance?.filter(a => a.session_id === s.id)
-  const team = staff?.filter(a => a.session_id === s.id)
-  const sent = broadcasts?.filter(b => b.session_id === s.id && broadcastReached(b))
-  const ticks = s.prep_ticks && typeof s.prep_ticks === 'object' ? s.prep_ticks : {}
-  const plan = normalisePlan(s.plan)
-  const kit = equipmentList(plan).map(e => e.item)
+  const team = assignedTeam(s, staff)
+  const last = latestFamilyEmail(broadcasts, s.id)
+  const ticks = s.prep_ticks || {}
+  const { timing, kit } = planOverview(s)
   const names = (team || []).map(r => staffNames[r.user_id || r.volunteer_id]).filter(Boolean)
   const items = []
 
-  if (!team) {
-    items.push({ key: 'team', label: "Confirm who's leading", detail: 'Team check unavailable right now.', state: 'unknown', action: 'team' })
-  } else if (team.length === 0) {
-    items.push({ key: 'team', label: "Confirm who's leading", detail: 'Nobody is on the team yet — add who is running it.', state: 'todo', action: 'team' })
-  } else if (s.min_staff && team.length < s.min_staff) {
-    items.push({ key: 'team', label: "Confirm who's leading", detail: `${team.length} of ${s.min_staff} team members assigned${names.length ? ` — ${names.join(', ')}` : ''}.`, state: 'todo', action: 'team' })
-  } else {
-    items.push({ key: 'team', label: "Confirm who's leading", detail: names.length ? `${names.join(', ')} on the team.` : `${team.length} on the team.`, state: 'done', action: 'team' })
-  }
+  const missing = [!s.start_time && 'start time', !s.end_time && 'finish time', !s.location?.trim() && 'location'].filter(Boolean)
+  if (missing.length) items.push({ key: 'details', label: 'Time and place', detail: 'Add the ' + missing.join(' and ') + '.', state: 'todo', action: 'details' })
+  items.push(...riskChecks(s, risks))
 
-  if (!broadcasts) {
-    items.push({ key: 'families', label: 'Message families', detail: 'Messaging check unavailable right now.', state: 'unknown', action: 'message' })
-  } else if (sent.length) {
-    const last = sent[sent.length - 1]
-    const when = last.sent_at || last.created_at
-    const reached = sent.reduce((n, b) => n + (b.emailed_count || 0), 0)
-    items.push({ key: 'families', label: 'Message families', detail: `Messaged${when ? ` ${dateShort(String(when).slice(0, 10))}` : ''}${reached ? ` · ${reached} reached` : ''}.`, state: 'done', action: 'message' })
-  } else {
-    items.push({ key: 'families', label: 'Message families', detail: 'Time, place, and what to bring — a draft is ready below.', state: 'todo', action: 'message' })
-  }
+  if (timing.over) items.push({ key: 'plan', label: 'Plan runs late', detail: timing.over + ' min past the finish time.', state: 'todo', action: 'plan' })
 
-  if (!rows) {
-    items.push({ key: 'expected', label: 'Expected list started', detail: 'Register check unavailable right now.', state: 'unknown', action: 'register' })
-  } else if (rows.length) {
-    items.push({ key: 'expected', label: 'Expected list started', detail: `${rows.length} ${terms?.people || 'young people'} on the list, so the register is one tap on the day.`, state: 'done', action: 'register' })
-  } else {
-    items.push({ key: 'expected', label: 'Expected list started', detail: 'Nobody on the list yet — add who is expected.', state: 'todo', action: 'register' })
-  }
-
+  const short = team && team.length < (s.min_staff || 1)
+  const needsLead = team && !s.lead_staff_id
   items.push({
-    key: 'kit',
-    label: 'Kit & space ready',
-    detail: kit.length ? `${kit.join(', ')} — in the building and ready.` : 'Everything the session needs, in the building.',
-    state: ticks.kit ? 'done' : 'todo',
-    manual: true,
+    key: 'team', label: 'Staffing', action: needsLead ? 'details' : 'team',
+    state: !team ? 'unknown' : short || needsLead ? 'todo' : 'done',
+    detail: !team ? 'Team check unavailable.' : needsLead ? 'Choose who will lead.' :
+      short ? team.length + ' of ' + (s.min_staff || 1) + ' team members assigned.' :
+      names.length === team.length && team.length <= 2 ? names.join(' and ') : team.length + ' on the team.',
   })
 
+  const over = rows && s.max_capacity > 0 && rows.length > s.max_capacity
+  const invited = s.bubbles?.length || s.allow_walk_ins
+  items.push({
+    key: 'expected', label: over ? 'Over capacity' : 'Expected list', action: over ? 'capacity' : 'register',
+    state: !rows ? 'unknown' : over || (!rows.length && !invited) ? 'todo' : 'done',
+    detail: !rows ? 'Register check unavailable.' : over ? rows.length + ' expected for ' + s.max_capacity + ' places.' :
+      rows.length ? rows.length + ' on the register.' : s.bubbles?.length ? 'Groups invited.' :
+      s.allow_walk_ins ? 'Walk-ins welcome.' : 'Add the ' + (terms?.people || 'people') + ' you expect.',
+  })
+
+  const when = dayInLondon(broadcastLastActivity(last))
+  const delivered = last?.emailed_count > 0 && !last.failed_count && !last.skipped_count &&
+    last.emailed_count >= (last.recipient_count || 0) && !['failed', 'sending'].includes(last.status)
+  items.push({
+    key: 'families', label: 'Message families', action: 'message',
+    state: !broadcasts ? 'unknown' : delivered ? 'done' : 'todo',
+    detail: !broadcasts ? 'Email history unavailable.' : last ? [when && dateShort(when), broadcastCountsLine(last)].filter(Boolean).join(' · ') :
+      'Review the draft with the time and place.',
+  })
+
+  items.push({
+    key: 'kit', label: 'Kit & space ready', state: ticks.kit ? 'done' : 'todo', manual: true,
+    detail: kit.length ? kit.slice(0, 4).map(e => e.item).join(', ') + (kit.length > 4 ? ' + ' + (kit.length - 4) + ' more' : '') :
+      ticks.kit ? 'Confirmed by the team.' : 'Check the equipment and set up the space.',
+  })
   if (s.venue_confirmation_required) {
     items.push({
-      key: 'venue',
-      label: 'Venue confirmed',
-      detail: s.location ? `${s.location} booked and confirmed.` : 'The venue is booked and confirmed.',
-      state: ticks.venue ? 'done' : 'todo',
-      manual: true,
+      key: 'venue', label: 'Venue confirmed', state: ticks.venue ? 'done' : 'todo', manual: true,
+      detail: s.location || 'Check the venue booking.',
     })
   }
 
+  return summarisePrep(items)
+}
+
+function summarisePrep(items) {
   const known = items.filter(i => i.state !== 'unknown')
   const done = known.filter(i => i.state === 'done').length
+  const unknown = items.length - known.length
   return {
-    items,
-    done,
-    total: known.length,
-    unknown: items.length - known.length,
-    ready: known.length > 0 && done === known.length,
-    label: !known.length ? 'Readiness unavailable' : done === known.length ? 'All ready. See you there' : done === 0 ? 'Not started yet — tap to get ready' : `${done} of ${known.length} prep steps done`,
+    items, done, total: known.length, unknown, ready: done === items.length,
+    label: unknown ? done + ' of ' + items.length + ' checked · ' + unknown + ' unavailable'
+      : done === items.length ? 'All ready. See you there' : done === 0 ? 'Not started yet — tap to get ready' : done + ' of ' + known.length + ' prep steps done',
   }
 }
 
@@ -164,27 +185,33 @@ export function familyMessage(s, { orgName, now = new Date() } = {}) {
   return parts.join(' ')
 }
 
-const PLAN_GROUPS = [
-  { key: 'start', label: 'Start', kinds: ['welcome', 'warmup', 'icebreaker'], empty: 'How it opens — a warm-up everyone knows.' },
-  { key: 'main', label: 'Main event', kinds: ['skill', 'game', 'activity', 'discussion'], empty: 'The heart of the session.' },
-  { key: 'finish', label: 'Finish', kinds: ['break', 'cooldown', 'reflection', 'admin'], empty: 'How it lands — shout-outs and a calm close.' },
-]
-
-/** The four prompts, filled from the session's real plan blocks. */
-export function planPrompts(s) {
+// Preserve the actual order, including breaks between activities. A
+// residential spans calendar days, so a single day's clock gap isn't its budget.
+export function planOverview(s) {
   const blocks = withTimes(normalisePlan(s.plan), s.start_time)
-  const groups = PLAN_GROUPS.map(g => ({
-    ...g,
-    lines: blocks.filter(b => g.kinds.includes(b.kind)).map(b => ({ title: b.title || b.kind, minutes: b.minutes, start: b.start })),
-  }))
-  const kit = equipmentList(blocks)
-  groups.splice(2, 0, {
-    key: 'kit',
-    label: 'Kit & bits',
-    lines: kit.map(e => ({ title: e.item, detail: e.uses.join(', ') })),
-    empty: 'What to bring — it builds itself from the plan.',
-  })
-  return { groups, fit: fit(blocks, s), count: blocks.length }
+  const multiDay = sessionEndDate(s) > s.session_date
+  const timing = fit(blocks, multiDay ? {} : s)
+  return { blocks, kit: equipmentList(blocks), timing }
+}
+
+// A deliberate allowlist for handover. Leave out attendee names, contact
+// details, free-text notes and assessment contents.
+export function teamBrief(s, { blocks, kit }, terms) {
+  const { date, time, venue } = sessionFacts(s)
+  const end = sessionEndDate(s)
+  const team = s.team.filter(p => p.name).map(p => p.name + (p.lead ? ' (lead)' : ''))
+  const left = s.checklist.items.filter(item => item.state !== 'done')
+  return [
+    s.title || terms.Session,
+    [end === s.session_date ? date : dateShort(s.session_date) + ' – ' + dateShort(end), time, venue].filter(Boolean).join(' · '),
+    s.meeting_point && 'Meet at ' + s.meeting_point,
+    s.expectedCount != null && s.expectedCount + ' on the register',
+    team.length && 'Team · ' + team.join(', '),
+    blocks.length && '\nRunning order',
+    ...blocks.map(b => [b.start, b.title || kindOf(b.kind).label, b.minutes + ' min', s.team.find(p => p.id === b.lead_id)?.name].filter(Boolean).join(' · ')),
+    kit.length && '\nKit · ' + kit.map(k => k.item).join(', '),
+    s.mode === 'before' && left.length && '\nStill to check · ' + left.map(item => item.label).join(', '),
+  ].filter(Boolean).join('\n')
 }
 
 /** What is on right now inside a live session's plan, if it has one. */
@@ -197,14 +224,14 @@ export function livePlanNow(s, now = new Date()) {
 }
 
 function enrich(s, ctx) {
-  const { attendance, staff, broadcasts, staffNames, currentUserId, now, terms } = ctx
+  const { attendance, staff, broadcasts, risks, staffNames, currentUserId, now, terms } = ctx
   const rows = attendance?.filter(a => a.session_id === s.id)
-  const team = staff?.filter(a => a.session_id === s.id)
+  const team = assignedTeam(s, staff)
   const phase0 = sessionPhase(s, now)
   const phase = !s.start_time && !['completed', 'draft'].includes(phase0) ? 'scheduled' : phase0
   const marked = rows?.filter(a => isSignedIn(a) || isSignedOut(a) || a.status === 'absent').length
   const present = rows ? rows.filter(isSignedIn).length : null
-  const checklist = prepChecklist(s, { attendance, staff, broadcasts, staffNames, terms })
+  const checklist = prepChecklist(s, { attendance, staff, broadcasts, risks, staffNames, terms })
   return {
     ...s,
     phase,
@@ -219,9 +246,49 @@ function enrich(s, ctx) {
     staffAssigned: team ? team.length : null,
     staffOnSite: team ? team.filter(isStaffOnSite).length : null,
     staffNames: (team || []).map(r => staffNames[r.user_id || r.volunteer_id]).filter(Boolean),
+    team: (team || []).map(r => {
+      const id = r.user_id || r.volunteer_id
+      return { id, name: staffNames[id], lead: !!id && id === s.lead_staff_id, me: !!id && id === currentUserId, onSite: isStaffOnSite(r) }
+    }).sort((a, b) => Number(b.lead) - Number(a.lead)),
     youreOnIt: !!currentUserId && (s.lead_staff_id === currentUserId || (team || []).some(r => (r.user_id || r.volunteer_id) === currentUserId)),
     checklist,
     countdown: countdownLabel(s, now),
+  }
+}
+
+// Compare London wall-clock intervals only when both ends are known.
+// Two back-to-back assignments are fine. A lead may not have a staff row.
+function checkTeamClashes(sessions, terms) {
+  const assignments = new Map()
+  const conflicts = new Map()
+  for (const s of sessions) {
+    if (s.phase === 'draft' || s.mode === 'after' || !s.start_time || !s.end_time) continue
+    const start = s.session_date + 'T' + hhmm(s.start_time)
+    const end = sessionEndDate(s) + 'T' + hhmm(s.end_time)
+    if (end <= start) continue
+    for (const { id, name } of s.team) {
+      if (!id) continue
+      const previous = assignments.get(id) || []
+      for (const other of previous) {
+        if (s.id === other.session.id || start >= other.end || end <= other.start) continue
+        for (const [current, target] of [[s, other.session], [other.session, s]]) {
+          if (current.mode !== 'before') continue
+          if (!conflicts.has(current)) conflicts.set(current, new Map())
+          const matches = conflicts.get(current)
+          if (!matches.has(target)) matches.set(target, new Set())
+          matches.get(target).add(name || 'Team member')
+        }
+      }
+      previous.push({ session: s, start, end })
+      assignments.set(id, previous)
+    }
+  }
+  for (const [s, matches] of conflicts) {
+    const items = [...matches].map(([target, names]) => ({
+      key: 'clash-' + target.id, state: 'todo', action: 'clash', targetId: target.id, label: 'Staff clash',
+      detail: [...names].join(', ') + ' · ' + (target.title || terms?.Session || 'Another booking') + ' · ' + dateShort(target.session_date) + ' at ' + hhmm(target.start_time),
+    }))
+    s.checklist = summarisePrep([...items, ...s.checklist.items])
   }
 }
 
@@ -230,10 +297,10 @@ function enrich(s, ctx) {
  * one that started earlier and is still running today also sits on today,
  * so a trip mid-way never vanishes from the page.
  */
-export function buildWeek(sessions, attendance, staff, broadcasts, { now = new Date(), currentUserId = null, staffNames = {}, terms } = {}) {
+export function buildWeek(sessions, attendance, staff, broadcasts, { now = new Date(), currentUserId = null, staffNames = {}, risks, terms } = {}) {
   const today = londonDate(now)
   const live = (sessions || []).filter(s => !isCancelled(s))
-  const enriched = live.map(s => enrich(s, { attendance, staff, broadcasts, staffNames, currentUserId, now, terms }))
+  const enriched = live.map(s => enrich(s, { attendance, staff, broadcasts, risks, staffNames, currentUserId, now, terms }))
   const byId = new Map(enriched.map(s => [s.id, s]))
   const days = Array.from({ length: WEEK_DAYS }, (_, i) => {
     const date = addDays(today, i)
@@ -252,6 +319,7 @@ export function buildWeek(sessions, attendance, staff, broadcasts, { now = new D
     }
   })
   const weekSessions = [...new Map(days.flatMap(d => d.sessions).map(s => [s.id, s])).values()]
+  checkTeamClashes(weekSessions, terms)
   const upcoming = weekSessions.filter(s => s.mode !== 'after' && s.phase !== 'draft')
   const next = upcoming.find(s => s.mode === 'during') || upcoming[0] || null
   const mine = weekSessions.filter(s => s.youreOnIt && s.mode !== 'after')
