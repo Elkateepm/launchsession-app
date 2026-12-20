@@ -24,6 +24,7 @@ import { todayInLondon } from '../../lib/today'
 import { signOne } from '../../lib/storageUrl'
 import { uploadStaffPhoto } from '../../lib/staffPhoto'
 import Icon from '../../lib/icons'
+import { useBreakpoint } from '../../hooks/useIsMobile'
 import { withAlpha } from '../../lib/withAlpha'
 import { useVetting, localiseVetting } from '../../lib/jurisdiction'
 import { SUSPENDED_MESSAGE, fetchAccessBlock, isSuspendedSignInError } from '../../lib/accessBlock'
@@ -604,6 +605,11 @@ export function VolunteerDashboard({ user, profile: initialProfile, org, onSignO
   const [toast, setToast] = useState('')
 
   const today = todayInLondon()
+  // Phones keep the one-handed column with tabs at the bottom. From iPad
+  // portrait up the tabs move into a rail down the left and the page uses the
+  // room: a readable centred column, and sessions as a grid of cards.
+  const { isMobile, isDesktop } = useBreakpoint()
+  const wide = !isMobile
 
   async function loadData() {
     if (!org?.id || !user?.id) return
@@ -677,39 +683,119 @@ export function VolunteerDashboard({ user, profile: initialProfile, org, onSignO
   const goTab = (t, sub) => { setTab(t); if (sub) setProfileSub(sub) }
   const openQuickModal = (key) => { setForceModal(key); setQuickMenuOpen(true) }
 
+  const header = (
+    <header style={{ flexShrink: 0, background: brand.hero, color: '#fff', padding: wide ? 'calc(env(safe-area-inset-top, 0px) + 12px) 22px 12px' : 'calc(env(safe-area-inset-top, 0px) + 10px) 14px 10px', display: 'flex', alignItems: 'center', gap: wide ? 14 : 10 }}>
+      <OrgLogo org={org} height={wide ? 40 : 36} maxWidth={wide ? 140 : 120} />
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{ fontSize: wide ? 17 : 15, fontWeight: 900, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{org?.name}</div>
+        <div style={{ fontSize: 12, fontWeight: 700, color: '#ffffffd9' }}>Volunteer</div>
+      </div>
+      <button onClick={() => { setForceModal(null); setQuickMenuOpen(true) }} aria-label="Quick actions"
+        style={wide
+          ? { minHeight: 44, padding: '0 16px', borderRadius: 14, border: '1px solid #ffffff40', background: '#ffffff1f', color: '#fff', fontSize: 14, fontWeight: 800, cursor: 'pointer', flexShrink: 0, fontFamily: 'inherit', display: 'inline-flex', alignItems: 'center', gap: 8 }
+          : { width: 44, height: 44, borderRadius: 14, border: '1px solid #ffffff40', background: '#ffffff1f', color: '#fff', fontSize: 22, fontWeight: 700, cursor: 'pointer', flexShrink: 0 }}>
+        {wide ? <><span aria-hidden="true" style={{ fontSize: 20, lineHeight: 1 }}>+</span> Quick actions</> : '+'}
+      </button>
+    </header>
+  )
+
+  const pages = (
+    <>
+      {tab === 'today' && (
+        <VPToday
+          org={org} user={user} profile={profile} todaySessions={myToday} futureSessions={futureSessions.filter(x => myBookings[x.id])}
+          announcements={announcements} primary={primary} teamRows={teamRows} sessionsById={sessionsById}
+          onOpenSession={setViewingSession} onNavigate={goTab} onRaiseConcern={() => openQuickModal('concern')}
+          onOpenRegister={setRegisterSession}
+        />
+      )}
+      {tab === 'sessions' && (
+        <VPSessions sessions={sessions} myBookings={myBookings} myRequests={myRequests} volunteerCounts={volunteerCounts} todayStr={today} onOpenSession={setViewingSession} onBook={handleBook} saving={saving} wide={wide} />
+      )}
+      {tab === 'hours' && <VPHours org={org} profile={profile} teamRows={teamRows} sessionsById={sessionsById} onNavigate={goTab} wide={wide} />}
+      {tab === 'messages' && <VPMessages org={org} user={user} primary={primary} />}
+      {tab === 'profile' && (
+        <VPProfile org={org} user={user} profile={profile} teamRows={teamRows} sessionsById={sessionsById} primary={primary} initialSub={profileSub}
+          onSignOut={onSignOut} onProfileUpdated={setProfile} onNavigate={goTab} wide={wide} />
+      )}
+      {!org?.branding_enabled && <div style={{ textAlign: 'center', padding: '0 0 20px', fontSize: 11.5, color: 'var(--text-faint)' }}>Powered by LaunchSession</div>}
+    </>
+  )
+
+  const detail = (
+    <AnimatePresence>
+      {viewingSession && (
+        <VPSessionDetail session={viewingSession} org={org} user={user} booking={myBookings[viewingSession.id]} request={myRequests[viewingSession.id]} volunteerCount={volunteerCounts[viewingSession.id] || 0}
+          saving={saving === viewingSession.id} onBook={() => handleBook(viewingSession)} wide={wide}
+          onClose={() => setViewingSession(null)} onNavigateTab={t => { setViewingSession(null); goTab(t) }}
+          onOpenRegister={() => { setRegisterSession(viewingSession); setViewingSession(null) }} />
+      )}
+    </AnimatePresence>
+  )
+
+  const overlays = (
+    <>
+      {toast && (
+        <div role="status" style={wide
+          ? { position: 'absolute', left: '50%', transform: 'translateX(-50%)', width: 'min(440px, calc(100% - 32px))', bottom: 'calc(env(safe-area-inset-bottom, 0px) + 24px)', background: '#111827', color: '#fff', borderRadius: 12, padding: '12px 14px', fontSize: 13.5, fontWeight: 600, zIndex: 400, boxShadow: '0 12px 30px -12px rgba(0,0,0,0.5)', boxSizing: 'border-box' }
+          : { position: 'absolute', left: 16, right: 16, bottom: 'calc(env(safe-area-inset-bottom, 0px) + 84px)', background: '#111827', color: '#fff', borderRadius: 12, padding: '12px 14px', fontSize: 13.5, fontWeight: 600, zIndex: 400, boxShadow: '0 12px 30px -12px rgba(0,0,0,0.5)' }}>{toast}</div>
+      )}
+
+      {registerSession && (
+        <LiveRegister session={registerSession} org={org} authUserId={user.id} userRole="volunteer"
+          backLabel="Back to the portal" onClose={() => { setRegisterSession(null); loadData() }} />
+      )}
+
+      <VPQuickActionMenu
+        open={quickMenuOpen} onClose={() => { setQuickMenuOpen(false); setForceModal(null) }} forceModal={forceModal}
+        org={org} user={user} profile={profile} todaySession={myToday[0] || null} onNavigate={goTab}
+        onGoRegister={myToday[0] ? () => setRegisterSession(myToday[0]) : null} onGoMessage={() => setTab('messages')}
+      />
+    </>
+  )
+
+  if (wide) {
+    // The rail: icon over label on iPad portrait, icon beside label from 1024.
+    const railWidth = isDesktop ? 232 : 96
+    return (
+      <div style={{ height: '100dvh', background: 'var(--surface2)', display: 'flex', flexDirection: 'column', fontFamily: 'inherit', overflow: 'hidden', position: 'relative' }}>
+        {header}
+        <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
+          <nav aria-label="Volunteer portal" style={{ width: railWidth, flexShrink: 0, background: 'var(--surface)', borderRight: '1px solid var(--border)', padding: isDesktop ? '18px 12px calc(env(safe-area-inset-bottom, 0px) + 18px)' : '14px 8px calc(env(safe-area-inset-bottom, 0px) + 14px)', display: 'flex', flexDirection: 'column', gap: 4, overflowY: 'auto' }}>
+            {TABS.map(t => {
+              const active = tab === t.key
+              return (
+                <button key={t.key} onClick={() => setTab(t.key)} aria-current={active ? 'page' : undefined}
+                  style={{ position: 'relative', minHeight: isDesktop ? 48 : 64, display: 'flex', flexDirection: isDesktop ? 'row' : 'column', alignItems: 'center', justifyContent: isDesktop ? 'flex-start' : 'center', gap: isDesktop ? 12 : 4, padding: isDesktop ? '0 14px' : '6px 4px', border: 'none', borderRadius: 14, background: 'none', cursor: 'pointer', color: active ? 'var(--org-ink)' : 'var(--text3)', fontFamily: 'inherit', textAlign: 'left' }}>
+                  {active && <motion.span layoutId="vpRailPill" aria-hidden="true" style={{ position: 'absolute', inset: 0, borderRadius: 14, background: 'var(--org-a10, #1B9AAA1a)' }} />}
+                  <span aria-hidden="true" style={{ position: 'relative', fontSize: 20, lineHeight: 1 }}><Icon name={t.icon} /></span>
+                  <span style={{ position: 'relative', fontSize: isDesktop ? 14.5 : 12, fontWeight: 800 }}>{t.label}</span>
+                </button>
+              )
+            })}
+          </nav>
+          <div style={{ flex: 1, minWidth: 0, position: 'relative', display: 'flex', flexDirection: 'column' }}>
+            <main ref={scrollRef} className="ls-scroll" style={{ flex: 1, overflowY: 'auto', overflowX: 'hidden', paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}>
+              <div style={{ maxWidth: tab === 'sessions' ? 1040 : 760, margin: '0 auto', padding: isDesktop ? '12px 24px 0' : '6px 12px 0', height: tab === 'messages' ? '100%' : undefined, boxSizing: 'border-box' }}>
+                {pages}
+              </div>
+            </main>
+            {detail}
+          </div>
+        </div>
+        {overlays}
+      </div>
+    )
+  }
+
   return (
     <div style={{ minHeight: '100dvh', background: 'var(--surface-hover)', display: 'flex', justifyContent: 'center' }}>
     <div style={{ width: '100%', maxWidth: 520, height: '100dvh', background: 'var(--surface2)', display: 'flex', flexDirection: 'column', fontFamily: 'inherit', overflow: 'hidden', position: 'relative', boxShadow: '0 0 70px rgba(15,23,42,0.10)' }}>
       {/* Org bar: the organisation's logo and name, in its colour. */}
-      <header style={{ flexShrink: 0, background: brand.hero, color: '#fff', padding: 'calc(env(safe-area-inset-top, 0px) + 10px) 14px 10px', display: 'flex', alignItems: 'center', gap: 10 }}>
-        <OrgLogo org={org} height={36} maxWidth={120} />
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: 15, fontWeight: 900, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{org?.name}</div>
-          <div style={{ fontSize: 12, fontWeight: 700, color: '#ffffffd9' }}>Volunteer</div>
-        </div>
-        <button onClick={() => { setForceModal(null); setQuickMenuOpen(true) }} aria-label="Quick actions"
-          style={{ width: 44, height: 44, borderRadius: 14, border: '1px solid #ffffff40', background: '#ffffff1f', color: '#fff', fontSize: 22, fontWeight: 700, cursor: 'pointer', flexShrink: 0 }}>+</button>
-      </header>
+      {header}
 
       <main ref={scrollRef} className="ls-scroll" style={{ flex: 1, overflowY: 'auto', overflowX: 'hidden' }}>
-        {tab === 'today' && (
-          <VPToday
-            org={org} user={user} profile={profile} todaySessions={myToday} futureSessions={futureSessions.filter(x => myBookings[x.id])}
-            announcements={announcements} primary={primary} teamRows={teamRows} sessionsById={sessionsById}
-            onOpenSession={setViewingSession} onNavigate={goTab} onRaiseConcern={() => openQuickModal('concern')}
-            onOpenRegister={setRegisterSession}
-          />
-        )}
-        {tab === 'sessions' && (
-          <VPSessions sessions={sessions} myBookings={myBookings} myRequests={myRequests} volunteerCounts={volunteerCounts} todayStr={today} onOpenSession={setViewingSession} onBook={handleBook} saving={saving} />
-        )}
-        {tab === 'hours' && <VPHours org={org} profile={profile} teamRows={teamRows} sessionsById={sessionsById} onNavigate={goTab} />}
-        {tab === 'messages' && <VPMessages org={org} user={user} primary={primary} />}
-        {tab === 'profile' && (
-          <VPProfile org={org} user={user} profile={profile} teamRows={teamRows} sessionsById={sessionsById} primary={primary} initialSub={profileSub}
-            onSignOut={onSignOut} onProfileUpdated={setProfile} onNavigate={goTab} />
-        )}
-        {!org?.branding_enabled && <div style={{ textAlign: 'center', padding: '0 0 20px', fontSize: 11.5, color: 'var(--text-faint)' }}>Powered by LaunchSession</div>}
+        {pages}
       </main>
 
       {/* Tab bar */}
@@ -727,29 +813,8 @@ export function VolunteerDashboard({ user, profile: initialProfile, org, onSignO
         })}
       </nav>
 
-      {toast && (
-        <div role="status" style={{ position: 'absolute', left: 16, right: 16, bottom: 'calc(env(safe-area-inset-bottom, 0px) + 84px)', background: '#111827', color: '#fff', borderRadius: 12, padding: '12px 14px', fontSize: 13.5, fontWeight: 600, zIndex: 400, boxShadow: '0 12px 30px -12px rgba(0,0,0,0.5)' }}>{toast}</div>
-      )}
-
-      <AnimatePresence>
-        {viewingSession && (
-          <VPSessionDetail session={viewingSession} org={org} user={user} booking={myBookings[viewingSession.id]} request={myRequests[viewingSession.id]} volunteerCount={volunteerCounts[viewingSession.id] || 0}
-            saving={saving === viewingSession.id} onBook={() => handleBook(viewingSession)}
-            onClose={() => setViewingSession(null)} onNavigateTab={t => { setViewingSession(null); goTab(t) }}
-            onOpenRegister={() => { setRegisterSession(viewingSession); setViewingSession(null) }} />
-        )}
-      </AnimatePresence>
-
-      {registerSession && (
-        <LiveRegister session={registerSession} org={org} authUserId={user.id} userRole="volunteer"
-          backLabel="Back to the portal" onClose={() => { setRegisterSession(null); loadData() }} />
-      )}
-
-      <VPQuickActionMenu
-        open={quickMenuOpen} onClose={() => { setQuickMenuOpen(false); setForceModal(null) }} forceModal={forceModal}
-        org={org} user={user} profile={profile} todaySession={myToday[0] || null} onNavigate={goTab}
-        onGoRegister={myToday[0] ? () => setRegisterSession(myToday[0]) : null} onGoMessage={() => setTab('messages')}
-      />
+      {detail}
+      {overlays}
     </div>
     </div>
   )

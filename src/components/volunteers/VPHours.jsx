@@ -93,7 +93,7 @@ function Confetti({ colours }) {
   )
 }
 
-export default function VPHours({ org, profile, teamRows = [], sessionsById = {}, onNavigate }) {
+export default function VPHours({ org, profile, teamRows = [], sessionsById = {}, onNavigate, wide = false }) {
   const brand = orgBrand(org)
   const reduceMotion = useReducedMotion()
   const live = teamRows.some(row => row.signed_in_at && !row.signed_out_at)
@@ -217,8 +217,8 @@ export default function VPHours({ org, profile, teamRows = [], sessionsById = {}
         )}
       </section>
 
-      {/* Quick numbers */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
+      {/* Quick numbers: one row of four when there is room */}
+      <div style={{ display: 'grid', gridTemplateColumns: `repeat(${wide ? 4 : 2}, minmax(0, 1fr))`, gap: 8 }}>
         {[
           ['📅', 'This month', `${formatHours(summary.monthMinutes)}h`],
           ['📈', 'This year', `${formatHours(summary.yearMinutes)}h`],

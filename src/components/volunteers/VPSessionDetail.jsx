@@ -19,7 +19,7 @@ import { todayInLondon } from '../../lib/today'
 
 const hhmm = t => String(t || '').slice(0, 5)
 
-export default function VPSessionDetail({ session, org, booking, request, volunteerCount = 0, saving, onBook, onClose, onNavigateTab, onOpenRegister }) {
+export default function VPSessionDetail({ session, org, booking, request, volunteerCount = 0, saving, onBook, onClose, onNavigateTab, onOpenRegister, wide = false }) {
   const st = bookingState(booking, request)
   const brand = orgBrand(org)
   const theme = activityTheme(session.session_type)
@@ -57,12 +57,14 @@ export default function VPSessionDetail({ session, org, booking, request, volunt
 
   const btn = { minHeight: 48, borderRadius: 13, fontWeight: 800, fontSize: 14.5, cursor: 'pointer', fontFamily: 'inherit', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6, textDecoration: 'none', boxSizing: 'border-box' }
 
-  return (
+  // On iPad and desktop the session opens as a drawer from the right over a
+  // dimmed page, so the list stays in view; on a phone it fills the screen.
+  const panel = (
     <motion.div role="dialog" aria-modal="true" aria-label={session.title}
       initial={{ x: '100%' }} animate={{ x: 0 }} exit={{ x: '100%' }} transition={{ type: 'spring', stiffness: 300, damping: 32 }}
-      style={{ position: 'absolute', inset: 0, background: 'var(--surface2)', zIndex: 600, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+      style={{ position: 'absolute', inset: 0, ...(wide ? { left: 'auto', width: 'min(520px, 100%)', boxShadow: '-24px 0 60px -30px rgba(15,23,42,0.45)' } : null), background: 'var(--surface2)', zIndex: 600, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
 
-      <div style={{ background: brand.hero, padding: 'calc(env(safe-area-inset-top, 0px) + 10px) 16px 20px', color: '#fff', position: 'relative', flexShrink: 0, overflow: 'hidden' }}>
+      <div style={{ background: brand.hero, padding: wide ? '14px 16px 20px' : 'calc(env(safe-area-inset-top, 0px) + 10px) 16px 20px', color: '#fff', position: 'relative', flexShrink: 0, overflow: 'hidden' }}>
         <div aria-hidden="true" style={{ position: 'absolute', width: 240, height: 240, right: -100, top: -120, borderRadius: '50%', border: `2px solid ${withAlpha(brand.secondary, '99')}` }} />
         <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <button onClick={onClose} style={{ minHeight: 44, padding: '0 14px 0 10px', borderRadius: 12, background: '#ffffff1f', border: '1px solid #ffffff40', color: '#fff', fontSize: 14, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit' }}>
@@ -125,5 +127,13 @@ export default function VPSessionDetail({ session, org, booking, request, volunt
         </div>
       </div>
     </motion.div>
+  )
+  if (!wide) return panel
+  return (
+    <>
+      <motion.div aria-hidden="true" onClick={onClose} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+        style={{ position: 'absolute', inset: 0, background: 'rgba(15,23,42,0.35)', zIndex: 599 }} />
+      {panel}
+    </>
   )
 }

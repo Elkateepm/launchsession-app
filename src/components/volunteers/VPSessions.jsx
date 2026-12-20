@@ -23,7 +23,7 @@ function dayLabel(date, todayStr) {
   return d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short' })
 }
 
-export default function VPSessions({ sessions, myBookings = {}, myRequests = {}, volunteerCounts = {}, todayStr, onOpenSession, onBook, saving }) {
+export default function VPSessions({ sessions, myBookings = {}, myRequests = {}, volunteerCounts = {}, todayStr, onOpenSession, onBook, saving, wide = false }) {
   const [filter, setFilter] = useState('all')
   const upcoming = sessions.filter(s => s.session_date >= todayStr && s.status !== 'cancelled' && s.status !== 'draft')
   const mineCount = upcoming.filter(s => myBookings[s.id] || myRequests[s.id]?.status === 'requested').length
@@ -65,7 +65,7 @@ export default function VPSessions({ sessions, myBookings = {}, myRequests = {},
           <h2 style={{ margin: '0 0 8px', fontSize: 12.5, fontWeight: 900, color: group.date === todayStr ? 'var(--org-ink)' : 'var(--text3)', textTransform: 'uppercase', letterSpacing: 0.6 }}>
             {dayLabel(group.date, todayStr)}
           </h2>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div style={wide ? { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 12, alignItems: 'start' } : { display: 'flex', flexDirection: 'column', gap: 10 }}>
             {group.items.map(s => {
               const theme = activityTheme(s.session_type)
               const booking = myBookings[s.id]
