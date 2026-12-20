@@ -76,3 +76,15 @@ test.each([{}, { error: 'internal' }, { data: { success: true, results: [{ ok: f
   expect(res.status).toHaveBeenCalledWith(502)
   expect(res.json).toHaveBeenCalledWith({ error: expect.any(String) })
 })
+
+test('Ask about Connect is labelled as a Connect enquiry; unknown topics are ignored', async () => {
+  const a = setup()
+  a.req.body.topic = 'connect'
+  await a.run()
+  expect(a.invoke.mock.calls[0][1].body.subject).toBe('LaunchSession Connect enquiry from the website')
+  expect(a.invoke.mock.calls[0][1].body.body_html).toContain('LaunchSession Connect')
+  const b = setup()
+  b.req.body.topic = '__proto__'
+  await b.run()
+  expect(b.invoke.mock.calls[0][1].body.subject).toBe('New question from the LaunchSession website')
+})
