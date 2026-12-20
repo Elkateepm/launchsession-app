@@ -142,19 +142,6 @@ button,a,summary,select{-webkit-tap-highlight-color:transparent;touch-action:man
 .signin{justify-content:center;font-weight:750;padding-inline:17px;color:white;border:1px solid #ffffff26;background:#ffffff09}
 .nav-trial{min-height:44px;padding:9px 18px;font-size:13px;border-radius:10px;gap:9px}
 .nav-trial .icon{width:18px;height:18px}
-.orbit-signin-wrap{position:relative}
-.orbit-signin-peek{position:absolute;bottom:calc(100% - 5px);left:0;right:0;display:flex;justify-content:center;height:23px;overflow:hidden;pointer-events:none}
-.orbit-signin-art{display:block;overflow:hidden;transform:rotate(8deg);transform-origin:50% 88%;transition:transform .24s ease}
-.orbit-signin-wrap:hover .orbit-signin-art,.orbit-signin-wrap:focus-within .orbit-signin-art{transform:translateY(1px) rotate(12deg)}
-@media(prefers-reduced-motion:no-preference){
-  .orbit-signin-eyes{transition:transform .22s ease-out}
-  .orbit-signin-wrap:is(:hover,:focus-within) .orbit-signin-eyes{transform:translate(-5px,11px)}
-  .orbit-signin-eyes > g{transform-box:fill-box;transform-origin:center;animation:orbit-signin-blink 7s ease-in-out infinite}
-}
-@keyframes orbit-signin-blink{
-  0%,22%,25%,76%,79%,81%,84%,100%{transform:scale(1)}
-  23.5%,77.5%,82.5%{transform:scale(1.18,.1)}
-}
 
 .mobile-trial,#menuButton{display:none}
 @media(max-width:1120px){
@@ -166,7 +153,6 @@ button,a,summary,select{-webkit-tap-highlight-color:transparent;touch-action:man
   #menu.open{display:block}
   #menu a:not(.btn){height:50px;border-top:1px solid var(--line);font-size:16px}
   .actions{gap:12px;margin-right:-9px}
-  .orbit-signin-peek{display:none}
 }
 @media(max-width:640px){
   :root{--nav:76px}
@@ -853,30 +839,7 @@ footer{color:#c7d1e9;background:var(--night);font-size:14px}
       <a class="btn primary mobile-trial" href="/signup">Start free trial <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
     </nav>
     <div class="actions">
-      <div class="orbit-signin-wrap">
-        <a class="signin" href="https://app.launchsession.co.uk/members">Sign in</a>
-        <span class="orbit-signin-peek" aria-hidden="true">
-          <svg class="orbit-signin-art" viewBox="20 0 365 274" width="38" height="29" focusable="false">
-            <defs>
-              <linearGradient id="orbit-nav-visor" x1="0" y1="0" x2="0.2" y2="1"><stop stop-color="#181123"/><stop offset=".55" stop-color="#100b19"/><stop offset="1" stop-color="#1e102b"/></linearGradient>
-              <filter id="orbit-nav-eye-glow" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="5"/></filter>
-            </defs>
-            <use href="#orbit-marketing-character"/>
-            <path d="M165 148 Q185 127 221 130 Q252 134 265 130 Q293 123 323 139 Q338 152 334 177 Q331 196 310 202 L194 222 Q165 220 159 199 Q152 172 165 148Z" fill="url(#orbit-nav-visor)"/>
-            <g class="orbit-signin-eyes" fill="#c16bff">
-              <g>
-                <ellipse cx="206" cy="188" rx="15" ry="17" filter="url(#orbit-nav-eye-glow)"/>
-                <ellipse cx="206" cy="188" rx="10" ry="13" fill="#f7e8ff"/>
-              </g>
-              <g>
-                <ellipse cx="298" cy="174" rx="15" ry="17" filter="url(#orbit-nav-eye-glow)"/>
-                <ellipse cx="298" cy="174" rx="10" ry="13" fill="#f7e8ff"/>
-              </g>
-            </g>
-            <path d="M246 207q9 5 17-2" fill="none" stroke="#bb87ee" stroke-width="3.5" stroke-linecap="round"/>
-          </svg>
-        </span>
-      </div>
+      <a class="signin" href="https://app.launchsession.co.uk/members">Sign in</a>
       <a class="btn primary nav-trial" href="/signup">Start free trial <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
       <button id="menuButton" aria-label="Open navigation" aria-controls="menu" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#i-menu"/></svg><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
     </div>
