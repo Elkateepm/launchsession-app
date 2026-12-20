@@ -27,7 +27,7 @@ function Signal() {
   </div>
 }
 
-export default function BroadcastStation({ org, canSend, canSeeSessions, onLog }) {
+export default function BroadcastStation({ org, canSend, canSeeSessions, onLog, mailingList = false, onNavigate }) {
   const terms = useTerms()
   const compact = useIsMobile(960)
   const phone = useIsMobile()
@@ -86,6 +86,7 @@ export default function BroadcastStation({ org, canSend, canSeeSessions, onLog }
         {onLog && <button type="button" onClick={onLog} style={{ ...button, marginTop: 18, background: '#fff', color: colours.ink, border: 0 }}><History size={17} /> Messages log <ChevronRight size={16} /></button>}
       </div>
     </section>
+    {mailingList && orgId && <MailingListCard orgId={orgId} session={terms.session} compact={compact} canSend={canSend} onNavigate={onNavigate} />}
     <section style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 20, overflow: 'hidden' }}>
       {!enabled ? <p style={note}>{!canSend ? 'You need permission to send messages to start a broadcast.' : 'You need schedule access to choose a ' + terms.session + '.'}</p> : <>
         <div style={{ padding: compact ? 15 : '22px 24px', display: 'grid', gap: 16 }}>
@@ -142,4 +143,55 @@ export default function BroadcastStation({ org, canSend, canSeeSessions, onLog }
       initialTemplate={isCancelled(opened.session) ? 'cancelled' : sessionEndDate(opened.session) < today || opened.session.status === 'completed' ? 'custom' : 'reminder'}
       onClose={() => setOpened(null)} />}
   </div>
+}
+
+// For organisations with the Website add-on: the people who joined the
+// mailing list (on the website or the sign-up page) aren't tied to a session,
+// so they never appear in a session broadcast. This card shows the list and
+// hands off to Newsletter, which is where the list is written to.
+function MailingListCard({ orgId, session, compact, canSend, onNavigate }) {
+  const [counts, setCounts] = useState(null)
+  useEffect(() => {
+    let active = true
+    const mine = () => supabase.from('newsletter_subscribers')
+    Promise.all([
+      supabase.rpc('resolve_newsletter_audience', {
+        p_org_id: orgId, p_roles: ['subscriber'], p_group_names: [], p_project_ids: [], p_manual_emails: [], p_excluded_emails: [],
+      }),
+      mine().select('id', { count: 'exact', head: true }).eq('org_id', orgId).eq('source', 'website_form'),
+      mine().select('id', { count: 'exact', head: true }).eq('org_id', orgId).is('confirmed_at', null),
+    ]).then(([audience, site, waiting]) => {
+      if (!active) return
+      setCounts(audience.error ? { error: true } : { onList: (audience.data || []).length, site: site.count ?? 0, waiting: waiting.count ?? 0 })
+    }).catch(() => { if (active) setCounts({ error: true }) })
+    return () => { active = false }
+  }, [orgId])
+
+  const stat = (label, value) => <div style={{ minWidth: 0, padding: '9px 12px', borderRadius: 12, background: 'var(--surface2)', border: '1px solid var(--border)' }}>
+    <div style={{ fontSize: 20, fontWeight: 900, color: 'var(--org-ink)', lineHeight: 1.1 }}>{value == null ? '…' : value}</div>
+    <div style={{ fontSize: 11.5, fontWeight: 750, color: 'var(--text3)', marginTop: 2 }}>{label}</div>
+  </div>
+  const n = counts?.onList
+  return <section aria-label="Mailing list" style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 20, padding: compact ? 15 : '20px 24px', marginBottom: 22, display: 'grid', gap: 14, gridTemplateColumns: compact ? 'minmax(0, 1fr)' : 'minmax(0, 1.2fr) minmax(0, 1fr) auto', alignItems: 'center' }}>
+    <div style={{ minWidth: 0 }}>
+      <h2 style={{ ...line, fontSize: 18, margin: 0, fontWeight: 800 }}><Mail color="var(--org-ink)" size={20} /> Your mailing list</h2>
+      <p style={{ margin: '5px 0 0', fontSize: 13, color: 'var(--text3)', lineHeight: 1.5 }}>
+        {counts?.error ? 'Your mailing list couldn’t load. Refresh to try again.'
+          : n === 0 ? 'Nobody has joined yet. People who sign up on your website land here once they confirm.'
+          : `People who joined on your website aren’t on any ${session}, so ${session} broadcasts don’t reach them. Write to them with a newsletter.`}
+      </p>
+    </div>
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8, minWidth: 0 }}>
+      {stat('On the list', counts?.error ? '–' : n)}
+      {stat('From website', counts?.error ? '–' : counts?.site)}
+      {stat('To confirm', counts?.error ? '–' : counts?.waiting)}
+    </div>
+    <div style={{ ...line, flexWrap: 'wrap', gap: 8, justifyContent: compact ? 'stretch' : 'flex-end' }}>
+      {canSend && <button type="button" disabled={!n} onClick={() => onNavigate?.('newsletter', { view: 'compose_subscribers' })}
+        style={{ ...button, background: 'var(--org-solid)', color: 'var(--org-on-solid)', borderColor: 'transparent', flex: compact ? 1 : 'none', opacity: n ? 1 : 0.55, cursor: n ? 'pointer' : 'default' }}>
+        <Send size={16} /> Write to your mailing list
+      </button>}
+      <button type="button" onClick={() => onNavigate?.('newsletter', { view: 'list' })} style={{ ...button, flex: compact ? 1 : 'none' }}>See who’s on it</button>
+    </div>
+  </section>
 }

@@ -91,16 +91,22 @@ export default function NewsletterStudio({ org, session, openView = null }) {
   const goHome = () => { setView({ name: 'home' }); load() }
   const compose = (initial) => { setComposeKey(k => k + 1); setView({ name: 'compose', initial }) }
 
+  const startTemplate = (t, roles = t.roles) => compose({
+    subject: t.subject, preheader: t.preheader, blocks: t.blocks(), design: { theme: t.theme },
+    audience_roles: roles, template_key: t.key, fromTemplate: true,
+  })
+
   // Another page can open the mailing list directly: the Website tab's
-  // "See your mailing list" does. A new token opens it again.
+  // "See your mailing list" does. Broadcast Station's "Write to your mailing
+  // list" opens a blank newsletter addressed only to the mailing list. A new
+  // token opens it again.
   useEffect(() => {
     if (openView?.name === 'list') setView({ name: 'list' })
-  }, [openView?.name, openView?.token])
-
-  const startTemplate = (t) => compose({
-    subject: t.subject, preheader: t.preheader, blocks: t.blocks(), design: { theme: t.theme },
-    audience_roles: t.roles, template_key: t.key, fromTemplate: true,
-  })
+    if (openView?.name === 'compose_subscribers') {
+      const blank = templates(terms).find(t => t.key === 'blank')
+      if (blank) startTemplate(blank, ['subscriber'])
+    }
+  }, [openView?.name, openView?.token]) // eslint-disable-line react-hooks/exhaustive-deps
   const copyOf = (n) => compose({
     ...n, id: undefined, status: 'draft', scheduled_at: null,
     notice: 'This is a copy. Change what you like — sending it creates a new newsletter.',
