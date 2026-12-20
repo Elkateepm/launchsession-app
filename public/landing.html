@@ -662,7 +662,136 @@ footer{color:#c7d1e9;background:var(--night);font-size:14px}
 #connect .connect-steps b{display:block;font-size:16px;margin-bottom:2px}
 #connect .connect-steps small{display:block;font-size:14px;line-height:1.5;color:#5b6478}
 #connect .connect-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+#connect .connect-incl{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 18px}
+#connect .connect-incl span{font-size:12.5px;font-weight:700;padding:5px 10px;border-radius:99px;background:#eef3ff;color:#2d4fb8}
+#connect .checks b{color:var(--ink)}
 #connect .connect-note{margin:12px 0 0;font-size:13px;color:#5b6478}
+
+/* Connected websites: animated demo (20 Dec 2026) */
+#connected{background:radial-gradient(1200px 500px at 50% 0,#1a2a6c33,transparent 70%),var(--night)}
+#connected .cx-head{text-align:center;max-width:760px;margin:0 auto clamp(30px,4vw,48px)}
+#connected .cx-head .kicker{justify-content:center}
+#connected .cx-head .lead{margin:16px auto 0}
+.cx-stage{display:grid;grid-template-columns:minmax(0,1fr) clamp(56px,8vw,110px) minmax(0,1fr);align-items:stretch}
+.cx-pane{--ink:#111b33;--muted:#5b6478;background:#fff;color:var(--ink);border-radius:20px;box-shadow:var(--elevation);overflow:hidden;min-height:430px;display:flex;flex-direction:column;font-size:13px;line-height:1.45;border:1px solid #dbe1f0}
+.cx-label{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--blue);margin:0 0 10px 4px}
+.cx-col{min-width:0;display:flex;flex-direction:column}
+.cx-col .cx-pane{flex:1}
+/* website */
+.cx-bar{display:flex;align-items:center;gap:6px;padding:10px 12px;background:#eef1f7;border-bottom:1px solid #dde3ef}
+.cx-bar i{width:10px;height:10px;border-radius:50%;background:#d4d9e4}
+.cx-url{margin-left:8px;flex:1;min-width:0;background:#fff;border-radius:8px;padding:3px 10px;font-size:12px;color:#5b6478;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cx-site-nav{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px;border-bottom:1px solid #eef1f6}
+.cx-logo{display:flex;align-items:center;gap:8px;font-weight:850;font-size:14px;color:#0b4f55}
+.cx-logo b{width:26px;height:26px;border-radius:8px;background:linear-gradient(135deg,#0e7c86,#f6b44b)}
+.cx-site-nav span{font-size:11.5px;color:#5b6478;font-weight:650}
+.cx-notice{max-height:0;overflow:hidden;background:#fff4d6;color:#7a4b00;font-weight:750;font-size:12.5px;padding:0 16px;transition:max-height .5s ease,padding .5s ease}
+.cx-site-body{padding:14px 16px;display:grid;gap:12px;flex:1}
+.cx-h{font-size:12px;font-weight:850;letter-spacing:.06em;text-transform:uppercase;color:#0b4f55;margin-bottom:6px}
+.cx-tt{display:grid;gap:6px}
+.cx-row{display:grid;grid-template-columns:52px minmax(0,1fr) auto;gap:10px;align-items:center;padding:7px 10px;border:1px solid #e6eaf2;border-radius:10px;background:#fafbfe}
+.cx-row .d{font-weight:850;font-size:11.5px;color:#0e7c86;text-transform:uppercase}
+.cx-row .t{font-weight:750;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cx-row .h{font-size:11.5px;color:#5b6478}
+.cx-tt .cx-new{max-height:0;opacity:0;padding-block:0;border-width:0;margin-top:-6px;transition:max-height .5s ease,opacity .5s ease,padding .5s ease,margin .5s ease,background-color 1.6s ease}
+.cx-form{border:1px solid #e6eaf2;border-radius:12px;padding:10px 12px;display:grid;gap:7px;background:#fff}
+.cx-field{border:1px solid #dfe4ee;border-radius:8px;padding:6px 9px;min-height:30px;color:#111b33;font-size:12.5px;background:#fbfcfe;overflow:hidden;white-space:nowrap}
+.cx-field .ph{color:#9aa3b5}
+.cx-type{display:inline-block;overflow:hidden;white-space:nowrap;vertical-align:bottom;max-width:0}
+.cx-send{justify-self:start;border-radius:8px;padding:6px 14px;font-weight:800;font-size:12px;color:#fff;background:#0e7c86;transition:transform .15s,box-shadow .3s}
+.cx-ok{font-size:12px;font-weight:750;color:#086856;opacity:0;transition:opacity .4s}
+.cx-contact,.cx-join{display:none}
+/* app */
+.cx-app{flex-direction:row}
+.cx-rail{width:54px;flex-shrink:0;background:linear-gradient(180deg,#0b3b46,#0a2a33);display:flex;flex-direction:column;align-items:center;gap:10px;padding:14px 0}
+.cx-rail i{width:26px;height:26px;border-radius:8px;background:#ffffff1f}
+.cx-rail i.on{background:#51dfbe}
+.cx-main{flex:1;min-width:0;display:flex;flex-direction:column}
+.cx-app-top{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 14px;border-bottom:1px solid #eef1f6}
+.cx-app-top b{font-size:14px;font-weight:850}
+.cx-live{font-size:10.5px;font-weight:850;color:#fff;background:#e5484d;border-radius:99px;padding:2px 8px}
+.cx-tabs{display:flex;gap:4px;padding:10px 12px 0;flex-wrap:wrap}
+.cx-tabs span{font-size:11.5px;font-weight:750;padding:5px 9px;border-radius:8px;color:#5b6478;background:#f1f4fa;transition:background .3s,color .3s}
+.cx-views{position:relative;flex:1;padding:12px 14px}
+.cx-view{position:absolute;inset:12px 14px;opacity:0;transform:translateY(8px);transition:opacity .35s,transform .35s;pointer-events:none;display:grid;gap:8px;align-content:start}
+.cx-card{border:1px solid #e6eaf2;border-radius:12px;padding:10px 12px;background:#fafbfe}
+.cx-chip{display:inline-block;font-size:11px;font-weight:800;padding:2px 8px;border-radius:99px;background:#e0f8ef;color:#086856;opacity:0;transform:scale(.8);transition:opacity .35s,transform .35s}
+.cx-toggle{display:flex;align-items:center;justify-content:space-between;gap:10px;font-weight:750}
+.cx-sw{width:38px;height:22px;border-radius:99px;background:#d4d9e4;position:relative;transition:background .3s;flex-shrink:0}
+.cx-sw:after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 3px #0003;transition:transform .3s}
+.cx-in{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:9px;align-items:center;padding:8px 10px;border:1px solid #e6eaf2;border-radius:10px;background:#fff}
+.cx-in .a{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-weight:850;font-size:12px;background:#e8f0ff;color:#2353bc}
+.cx-in .m{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cx-in .m b{display:block;font-size:12.5px}
+.cx-in .m small{font-size:11.5px;color:#5b6478}
+.cx-in.cx-new{max-height:0;opacity:0;padding-block:0;border-width:0;margin-bottom:-8px;transition:max-height .5s,opacity .5s,padding .5s,margin .5s}
+.cx-count{font-size:44px;font-weight:900;letter-spacing:-.03em;color:#0b4f55;line-height:1}
+.cx-count .n2{display:none}
+.cx-plus{font-size:12px;font-weight:800;color:#086856;opacity:0;transition:opacity .4s}
+/* link */
+.cx-link{position:relative;margin-top:28px}
+.cx-wire{position:absolute;left:0;right:0;top:50%;height:3px;margin-top:-1.5px;background:repeating-linear-gradient(90deg,#86bdff66 0 7px,transparent 7px 14px)}
+.cx-dot{position:absolute;top:50%;left:0;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;background:#51dfbe;box-shadow:0 0 0 6px #51dfbe33,0 0 24px #51dfbe;opacity:0}
+.cx-link small{position:absolute;top:calc(50% + 18px);left:50%;transform:translateX(-50%);font-size:11px;font-weight:800;color:#86bdff;white-space:nowrap;letter-spacing:.04em}
+/* steps */
+.cx-steps{display:flex;justify-content:center;flex-wrap:wrap;gap:8px;margin-top:clamp(24px,3vw,36px)}
+.cx-steps button{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:8px 16px;border-radius:12px;font-weight:750;font-size:14px;color:var(--muted);background:#ffffff0d;border:1px solid var(--line);transition:background .25s,color .25s,border-color .25s}
+.cx-steps button[aria-pressed=true]{color:#fff;background:#2265d8;border-color:#2265d8}
+.cx-steps .cx-pause{background:none}
+.cx-caption{text-align:center;color:var(--muted);margin:14px auto 0;max-width:620px;min-height:3.3em}
+.cx-caption b{color:var(--ink)}
+.cx-cta{display:flex;justify-content:center;margin-top:18px}
+
+/* scene states: data-scene 1 timetable · 2 notice · 3 enquiry · 4 mailing list; data-phase 0..3 */
+#connected[data-scene="3"] .cx-contact,#connected[data-scene="1"] .cx-join,#connected[data-scene="2"] .cx-join,#connected[data-scene="4"] .cx-join{display:grid}
+#connected[data-scene="1"] .cx-tabs span:nth-child(1),#connected[data-scene="2"] .cx-tabs span:nth-child(2),#connected[data-scene="3"] .cx-tabs span:nth-child(3),#connected[data-scene="4"] .cx-tabs span:nth-child(4){background:#0e7c86;color:#fff}
+#connected[data-scene="1"] .cx-v1,#connected[data-scene="2"] .cx-v2,#connected[data-scene="3"] .cx-v3,#connected[data-scene="4"] .cx-v4{opacity:1;transform:none;pointer-events:auto}
+/* 1: plan a session, it appears on the website */
+#connected[data-scene="1"]:not([data-phase="0"]) .cx-v1 .cx-chip{opacity:1;transform:none}
+#connected[data-scene="1"][data-phase="3"] .cx-tt .cx-new,#connected[data-scene="2"] .cx-tt .cx-new,#connected[data-scene="3"] .cx-tt .cx-new,#connected[data-scene="4"] .cx-tt .cx-new{max-height:60px;opacity:1;padding-block:7px;border-width:1px;margin-top:0}
+#connected[data-scene="1"][data-phase="3"] .cx-tt .cx-new{background:#e0f8ef}
+/* 2: switch on a notice, a banner appears */
+#connected[data-scene="2"]:not([data-phase="0"]) .cx-v2 .cx-sw,#connected[data-scene="3"] .cx-v2 .cx-sw{background:#0e7c86}
+#connected[data-scene="2"]:not([data-phase="0"]) .cx-v2 .cx-sw:after{transform:translateX(16px)}
+#connected[data-scene="2"][data-phase="3"] .cx-notice{max-height:60px;padding:8px 16px}
+/* 3: an enquiry on the website lands in the inbox */
+#connected[data-scene="3"]:not([data-phase="0"]) .cx-contact .cx-type{max-width:100%;transition:max-width 1.1s steps(28)}
+#connected[data-scene="3"][data-phase="2"] .cx-contact .cx-send,#connected[data-scene="4"][data-phase="2"] .cx-join .cx-send{transform:scale(.94);box-shadow:0 0 0 5px #0e7c8633}
+#connected[data-scene="3"]:not([data-phase="0"]) .cx-contact .ph,#connected[data-scene="4"]:not([data-phase="0"]) .cx-join .ph{display:none}
+#connected[data-scene="3"][data-phase="3"] .cx-contact .cx-ok,#connected[data-scene="4"][data-phase="3"] .cx-join .cx-ok{opacity:1}
+#connected[data-scene="3"][data-phase="3"] .cx-in.cx-new{max-height:60px;opacity:1;padding-block:8px;border-width:1px;margin-bottom:0;background:#eef5ff}
+#connected[data-scene="3"][data-phase="3"] .cx-v3 .cx-chip{opacity:1;transform:none}
+/* 4: a mailing list sign-up joins the list */
+#connected[data-scene="4"]:not([data-phase="0"]) .cx-join .cx-type{max-width:100%;transition:max-width .9s steps(20)}
+#connected[data-scene="4"][data-phase="3"] .cx-count .n1{display:none}
+#connected[data-scene="4"][data-phase="3"] .cx-count .n2{display:inline;animation:cxPop .5s ease}
+#connected[data-scene="4"][data-phase="3"] .cx-plus{opacity:1}
+/* the link: app to website for 1 and 2, website to app for 3 and 4 */
+#connected[data-phase="2"] .cx-dot{opacity:1;animation:cxToSite .8s ease-in-out forwards}
+#connected[data-scene="3"][data-phase="2"] .cx-dot,#connected[data-scene="4"][data-phase="2"] .cx-dot{animation-name:cxToApp}
+#connected[data-phase="2"] .cx-wire{animation:cxFlow .5s linear infinite}
+@keyframes cxToSite{from{left:100%}to{left:0}}
+@keyframes cxToApp{from{left:0}to{left:100%}}
+@keyframes cxFlow{to{background-position:28px 0}}
+@keyframes cxFlowV{to{background-position:0 28px}}
+@keyframes cxPop{0%{transform:scale(.7);opacity:0}60%{transform:scale(1.12)}100%{transform:none;opacity:1}}
+@media(max-width:860px){
+  .cx-stage{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 72px auto;max-width:560px;margin-inline:auto}
+  .cx-link{margin-top:0}
+  .cx-wire{left:50%;right:auto;top:0;bottom:0;width:3px;height:auto;margin:0 0 0 -1.5px;background:repeating-linear-gradient(180deg,#86bdff66 0 7px,transparent 7px 14px)}
+  #connected[data-phase="2"] .cx-wire{animation-name:cxFlowV}
+  .cx-dot{top:0;left:50%;margin:-7px 0 0 -7px}
+  #connected[data-phase="2"] .cx-dot{animation-name:cxDown}
+  #connected[data-scene="3"][data-phase="2"] .cx-dot,#connected[data-scene="4"][data-phase="2"] .cx-dot{animation-name:cxUp}
+  .cx-link small{top:50%;left:calc(50% + 22px);transform:translateY(-50%)}
+  .cx-pane{min-height:380px}
+}
+@keyframes cxDown{from{top:100%}to{top:0}}
+@keyframes cxUp{from{top:0}to{top:100%}}
+@media(prefers-reduced-motion:reduce){
+  #connected *,#connected *:before,#connected *:after{transition:none!important;animation:none!important}
+  #connected .cx-dot{display:none}
+}
 </style>
 </head>
 <body>
@@ -718,7 +847,7 @@ footer{color:#c7d1e9;background:var(--night);font-size:14px}
       <a href="#trust-security">Safeguarding</a>
       <a href="#reports">Reports</a>
       <a href="#pricing">Pricing</a>
-      <a href="#connect">Websites</a>
+      <a href="#connected">Websites</a>
       <a href="#faq">FAQs</a>
       <a class="btn primary mobile-trial" href="/signup">Start free trial <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
     </nav>
@@ -756,7 +885,7 @@ footer{color:#c7d1e9;background:var(--night);font-size:14px}
   <section id="hero">
     <div class="wrap hero-grid">
       <div class="hero-text">
-        <a class="news" href="#connect"><strong>New</strong> LaunchSession Connect: your website, done for you <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+        <a class="news" href="#connected"><strong>New</strong> LaunchSession Connect: your website, done for you <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
         <h1>Less admin.<br/><span>More time</span> with<br/>young people.</h1>
         <p>LaunchSession helps youth clubs and charities plan sessions, take registers, manage safeguarding and show funders who they’ve reached.</p>
         <div class="buttons">
@@ -1181,6 +1310,96 @@ footer{color:#c7d1e9;background:var(--night);font-size:14px}
     </div>
   </section>
 
+  <section id="connected" class="block" aria-labelledby="connectedTitle" data-scene="1" data-phase="3">
+    <div class="wrap">
+      <div class="cx-head">
+        <p class="kicker">LaunchSession Connect</p>
+        <h2 id="connectedTitle">Your website and LaunchSession, working as one.</h2>
+        <p class="lead">Plan a session and it's on your website. Someone gets in touch and it's in your inbox. Nobody copies anything across, and nothing goes out of date.</p>
+      </div>
+
+      <div class="cx-stage">
+        <div class="cx-col">
+          <p class="cx-label">Your website</p>
+          <div class="cx-pane" aria-hidden="true">
+            <div class="cx-bar"><i></i><i></i><i></i><span class="cx-url">riversideyouthclub.org.uk</span></div>
+            <div class="cx-site-nav"><span class="cx-logo"><b></b>Riverside Youth Club</span><span>What's on · Join · Contact</span></div>
+            <div class="cx-notice">Closed Monday 28 December. Back on Tuesday!</div>
+            <div class="cx-site-body">
+              <div>
+                <div class="cx-h">This week</div>
+                <div class="cx-tt">
+                  <div class="cx-row"><span class="d">Tue</span><span class="t">Youth club</span><span class="h">17:00</span></div>
+                  <div class="cx-row"><span class="d">Thu</span><span class="t">Arts &amp; crafts</span><span class="h">16:30</span></div>
+                  <div class="cx-row cx-new"><span class="d">Sat</span><span class="t">Saturday football</span><span class="h">10:00</span></div>
+                </div>
+              </div>
+              <div class="cx-form cx-contact">
+                <div class="cx-h" style="margin:0">Get in touch</div>
+                <div class="cx-field"><span class="ph">Your name</span><span class="cx-type">Amira Khan</span></div>
+                <div class="cx-field"><span class="ph">Message</span><span class="cx-type">Can my son join on Saturdays?</span></div>
+                <span class="cx-send">Send</span><span class="cx-ok">Thanks, we'll be in touch.</span>
+              </div>
+              <div class="cx-form cx-join">
+                <div class="cx-h" style="margin:0">Join our mailing list</div>
+                <div class="cx-field"><span class="ph">Email address</span><span class="cx-type">jordan@example.com</span></div>
+                <span class="cx-send">Join</span><span class="cx-ok">Check your inbox to confirm.</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="cx-link" aria-hidden="true">
+          <span class="cx-wire"></span>
+          <span class="cx-dot"></span>
+          <small>Live link</small>
+        </div>
+
+        <div class="cx-col">
+          <p class="cx-label">Your LaunchSession</p>
+          <div class="cx-pane cx-app" aria-hidden="true">
+            <div class="cx-rail"><i></i><i></i><i class="on"></i><i></i><i></i></div>
+            <div class="cx-main">
+              <div class="cx-app-top"><b>Website</b><span class="cx-live">LIVE</span></div>
+              <div class="cx-tabs"><span>Timetable</span><span>Site notice</span><span>Enquiries</span><span>Mailing list</span></div>
+              <div class="cx-views">
+                <div class="cx-view cx-v1">
+                  <div class="cx-card"><b>Saturday football</b><br><small style="color:#5b6478">Sat · 10:00–12:00 · Riverside Park</small><br><span class="cx-chip">On your website</span></div>
+                  <div class="cx-card" style="opacity:.6"><b>Youth club</b><br><small style="color:#5b6478">Tue · 17:00–19:00</small></div>
+                  <div class="cx-card" style="opacity:.6"><b>Arts &amp; crafts</b><br><small style="color:#5b6478">Thu · 16:30–18:00</small></div>
+                </div>
+                <div class="cx-view cx-v2">
+                  <div class="cx-card"><small style="color:#5b6478;font-weight:750">Notice</small><br><b>Closed Monday 28 December. Back on Tuesday!</b></div>
+                  <div class="cx-card cx-toggle">Show on your website <span class="cx-sw"></span></div>
+                  <div class="cx-card"><small style="color:#5b6478">Shows from 24 Dec to 29 Dec, then takes itself down.</small></div>
+                </div>
+                <div class="cx-view cx-v3">
+                  <div class="cx-in cx-new"><span class="a">A</span><span class="m"><b>Amira Khan</b><small>Can my son join on Saturdays?</small></span><span class="cx-chip" style="background:#e8f0ff;color:#2353bc">New</span></div>
+                  <div class="cx-in"><span class="a">P</span><span class="m"><b>Parkside Trust</b><small>Partnership for spring term</small></span><small style="color:#5b6478">Replying</small></div>
+                  <div class="cx-in"><span class="a">S</span><span class="m"><b>Sam O.</b><small>Do you need volunteers?</small></span><small style="color:#5b6478">Done</small></div>
+                </div>
+                <div class="cx-view cx-v4">
+                  <div class="cx-card"><small style="color:#5b6478;font-weight:750">On your mailing list</small><div class="cx-count"><span class="n1">128</span><span class="n2">129</span></div><span class="cx-plus">+1 joined on your website</span></div>
+                  <div class="cx-card"><b>Write a newsletter</b><br><small style="color:#5b6478">Goes to everyone on the list, in your colours.</small></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="cx-steps" role="group" aria-label="What's connected">
+        <button type="button" data-go="1" aria-pressed="true">Live timetable</button>
+        <button type="button" data-go="2" aria-pressed="false">Site notice</button>
+        <button type="button" data-go="3" aria-pressed="false">Enquiries</button>
+        <button type="button" data-go="4" aria-pressed="false">Mailing list</button>
+        <button type="button" class="cx-pause" aria-pressed="false">Pause</button>
+      </div>
+      <p class="cx-caption" aria-live="polite"></p>
+      <div class="cx-cta"><a class="btn primary" href="#connect">See what Connect costs <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a></div>
+    </div>
+  </section>
+
   <section id="connect" class="block" aria-labelledby="connectTitle">
     <div class="wrap two">
       <div>
@@ -1188,10 +1407,10 @@ footer{color:#c7d1e9;background:var(--night);font-size:14px}
         <h2 id="connectTitle">Your website, designed, connected and hosted by us.</h2>
         <p class="lead">We build your organisation a website and connect it to LaunchSession, so it keeps itself up to date. No web designer, no hosting bills, nothing to maintain.</p>
         <ul class="checks">
-          <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg> Your timetable on your website, updated as you plan sessions</li>
-          <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg> A site-wide notice for closures, holidays and news, set from the app</li>
-          <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg> Contact and partner enquiries land in one inbox, with who's replying</li>
-          <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg> Mailing list sign-ups go straight into your newsletters</li>
+          <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg> <span><b>Live timetable</b>: your website shows the sessions you plan, updated by itself</span></li>
+          <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg> <span><b>Enquiries inbox</b>: contact and partner forms land in the app, with who's replying to each one</span></li>
+          <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg> <span><b>Mailing list</b>: a sign-up form on your site that feeds straight into your newsletters</span></li>
+          <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg> <span><b>Site notice</b>: a banner for closures, holidays and news, set from the app</span></li>
         </ul>
       </div>
       <div class="paper connect-card">
@@ -1202,6 +1421,7 @@ footer{color:#c7d1e9;background:var(--night);font-size:14px}
           <li><span class="n" aria-hidden="true">2</span><span><b>We connect</b><small>Linked to your LaunchSession account, so your timetable, notices, enquiries and sign-ups all run from one place.</small></span></li>
           <li><span class="n" aria-hidden="true">3</span><span><b>We host</b><small>Secure hosting on your own web address, with updates and fixes handled by us.</small></span></li>
         </ol>
+        <p class="connect-incl"><span>Live timetable</span><span>Enquiries inbox</span><span>Mailing list</span><span>Site notice</span></p>
         <div class="connect-actions">
           <a class="btn primary" href="mailto:hello@launchsession.co.uk?subject=LaunchSession%20Connect">Ask about Connect <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
         </div>
@@ -1788,6 +2008,50 @@ document.getElementById('waitlistForm').addEventListener('submit', submitWaitlis
       submit.textContent = 'Send question →'
     }
   })
+})()
+</script>
+<script>
+// Connected websites demo: four scenes, each in phases (0 ready, 1 act,
+// 2 travel along the live link, 3 result). Plays while on screen; with
+// reduced motion it doesn't play, and each step shows its result.
+(function () {
+  var el = document.getElementById('connected'); if (!el) return
+  var captions = {
+    1: '<b>Plan a session</b> in LaunchSession and it appears on your website’s timetable.',
+    2: '<b>Switch on a notice</b> for closures or news and a banner goes across your website.',
+    3: '<b>Someone gets in touch</b> on your website and it lands in your enquiries inbox.',
+    4: '<b>Someone joins your mailing list</b> on your website and they’re ready for your next newsletter.'
+  }
+  var cap = el.querySelector('.cx-caption'), steps = el.querySelectorAll('[data-go]'), pauseBtn = el.querySelector('.cx-pause')
+  var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches
+  var scene = 1, timers = [], paused = reduce, visible = false
+  if (reduce) pauseBtn.hidden = true
+  function clear() { timers.forEach(clearTimeout); timers = [] }
+  function show(n, play) {
+    clear(); scene = n
+    el.dataset.scene = n
+    steps.forEach(function (b) { b.setAttribute('aria-pressed', String(+b.dataset.go === n)) })
+    cap.innerHTML = captions[n]
+    if (!play) { el.dataset.phase = 3; return }
+    el.dataset.phase = 0
+    timers.push(setTimeout(function () { el.dataset.phase = 1 }, 500))
+    timers.push(setTimeout(function () { el.dataset.phase = 2 }, 1900))
+    timers.push(setTimeout(function () { el.dataset.phase = 3 }, 2750))
+    timers.push(setTimeout(function () { if (!paused && visible) show(n % 4 + 1, true) }, 6200))
+  }
+  steps.forEach(function (b) { b.addEventListener('click', function () { show(+b.dataset.go, !paused) }) })
+  pauseBtn.addEventListener('click', function () {
+    paused = !paused
+    pauseBtn.setAttribute('aria-pressed', String(paused)); pauseBtn.textContent = paused ? 'Play' : 'Pause'
+    if (paused) { clear(); el.dataset.phase = 3 } else show(scene % 4 + 1, true)
+  })
+  show(1, false)
+  if (reduce || !('IntersectionObserver' in window)) return
+  new IntersectionObserver(function (entries) {
+    var was = visible; visible = entries[0].isIntersecting
+    if (visible && !was && !paused) show(scene, true)
+    if (!visible) clear()
+  }, { threshold: 0.35 }).observe(el)
 })()
 </script>
 </body>
