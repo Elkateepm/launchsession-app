@@ -5,7 +5,7 @@ import OrgPageHero, { orgBrand, heroButtons } from '../shared/OrgPageHero'
 import Icon from '../../lib/icons'
 import { isDbError, readableDbError } from '../../lib/dbErrors'
 import {
-  WEBSITE_ADDON_MONTHLY, WEBSITE_ADDON_FEATURES, PUBLIC_SESSION_TYPES, PUBLIC_TIMETABLE_DAYS, ENQUIRY_STATUSES,
+  WEBSITE_ADDON_MONTHLY, WEBSITE_ADDON_NAME, WEBSITE_ADDON_FEATURES, PUBLIC_SESSION_TYPES, PUBLIC_TIMETABLE_DAYS, ENQUIRY_STATUSES,
   enquiryStatusLabel, filterEnquiries, ukToday, addDays, noticeState, currentNotice,
   validateNotice, ukDate, shortTime, replyLink, isVolunteerEnquiry,
   TIMETABLE_SOURCES, timetableSource, WEEKDAYS, PUBLIC_TYPE_OPTIONS, publicTypeLabel, blankEntry,
@@ -164,10 +164,10 @@ function RequestAddon({ state, mobile, isAdmin, orgWebsite, onDone }) {
     <section aria-labelledby="web-addon" style={{ ...card, padding: mobile ? 18 : 26, background: 'linear-gradient(135deg, var(--org-a10), var(--surface) 65%)' }}>
       <div style={{ display: 'flex', flexDirection: mobile ? 'column' : 'row', gap: mobile ? 10 : 24, alignItems: mobile ? 'flex-start' : 'flex-end', justifyContent: 'space-between', marginBottom: 20 }}>
         <div>
-          <div style={eyebrow}>Add-on</div>
-          <h2 id="web-addon" style={{ margin: '4px 0 6px', fontSize: mobile ? 21 : 25, fontWeight: 850, color: 'var(--text)' }}>Run your website from LaunchSession</h2>
+          <div style={eyebrow}>Add-on · {WEBSITE_ADDON_NAME}</div>
+          <h2 id="web-addon" style={{ margin: '4px 0 6px', fontSize: mobile ? 21 : 25, fontWeight: 850, color: 'var(--text)' }}>Your website, designed, connected and hosted by us</h2>
           <p style={{ margin: 0, maxWidth: 560, fontSize: 14.5, lineHeight: 1.55, color: 'var(--text2)' }}>
-            We connect your website to your LaunchSession account. Your timetable stays up to date by itself, and you change the rest from here.
+            We design your website, connect it to your LaunchSession account and host it for you. Your timetable stays up to date by itself, and you change the rest from here. Already have a website? We can connect that instead.
           </p>
         </div>
         <div style={{ flexShrink: 0, textAlign: mobile ? 'left' : 'right' }}>
@@ -176,7 +176,7 @@ function RequestAddon({ state, mobile, isAdmin, orgWebsite, onDone }) {
         </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: mobile ? '1fr' : 'repeat(3, 1fr)', gap: 12, marginBottom: 22 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: mobile ? 'minmax(0, 1fr)' : 'repeat(auto-fit, minmax(210px, 1fr))', gap: 12, marginBottom: 22 }}>
         {WEBSITE_ADDON_FEATURES.map(f => (
           <div key={f.title} style={{ ...card, padding: 16 }}>
             <span aria-hidden="true" style={{ width: 38, height: 38, borderRadius: 12, display: 'grid', placeItems: 'center', background: 'var(--org-a10)', color: 'var(--org-ink)', marginBottom: 10 }}><Icon name={f.icon} /></span>
@@ -197,17 +197,17 @@ function RequestAddon({ state, mobile, isAdmin, orgWebsite, onDone }) {
       ) : isAdmin ? (
         <div style={{ display: 'grid', gap: 12, maxWidth: 560 }}>
           <label>
-            <span style={labelText}>Your website address</span>
+            <span style={labelText}>Your website address <span style={{ fontWeight: 600, color: 'var(--text3)' }}>(if you have one)</span></span>
             <input type="url" inputMode="url" placeholder="https://" value={url} maxLength={300} onChange={e => setUrl(e.target.value)} style={field} />
           </label>
           <label>
             <span style={labelText}>Anything we should know? <span style={{ fontWeight: 600, color: 'var(--text3)' }}>(optional)</span></span>
-            <textarea rows={3} value={message} maxLength={1000} onChange={e => setMessage(e.target.value)} style={{ ...field, resize: 'vertical' }} placeholder="Who built it, where it's hosted, what you'd like to change from here" />
+            <textarea rows={3} value={message} maxLength={1000} onChange={e => setMessage(e.target.value)} style={{ ...field, resize: 'vertical' }} placeholder="What you'd like on your website, or who built your current one and where it's hosted" />
           </label>
           {err && <div role="alert" style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--danger-text)' }}>{err}</div>}
           <div>
             <button type="button" style={{ ...solidBtn, padding: '0 20px' }} disabled={busy} onClick={request}>
-              {busy ? 'Sending…' : `Request the Website add-on · £${WEBSITE_ADDON_MONTHLY}/month`}
+              {busy ? 'Sending…' : `Request ${WEBSITE_ADDON_NAME} · £${WEBSITE_ADDON_MONTHLY}/month`}
             </button>
             <p style={{ margin: '8px 0 0', fontSize: 12.5, color: 'var(--text3)' }}>Nothing is charged until LaunchSession has connected your website and switched it on.</p>
           </div>

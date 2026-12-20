@@ -3,12 +3,16 @@
 // supabase/migrations/20261215000000_website_tab.sql for the rules the
 // database enforces; this file holds the pure parts the page shares.
 
-export const WEBSITE_ADDON_MONTHLY = 20 // pounds a month, on top of the plan
+// Sold as "LaunchSession Connect" (from 20 Dec 2026): we design, connect and
+// host the organisation's website.
+export const WEBSITE_ADDON_NAME = 'LaunchSession Connect'
+export const WEBSITE_ADDON_MONTHLY = '29.99' // pounds a month, on top of the plan
 
 export const WEBSITE_ADDON_FEATURES = [
   { icon: 'calendar', title: 'Live timetable', text: 'Sessions you plan here appear on your website, or write the timetable yourself. Hide anything you\'d rather not publish.' },
   { icon: 'megaphone', title: 'Site notice', text: 'Put a banner across your website for closures, holidays or news, with start and end dates.' },
   { icon: 'mail', title: 'Website enquiries', text: 'Messages from your contact and partner forms arrive here, with who\'s dealing with each one.' },
+  { icon: 'messaging', title: 'Mailing list', text: 'A sign-up form on your website. People confirm by email, then they\'re on the list your newsletters go to.' },
 ]
 
 // Session types the public timetable lists (public_timetable() in the database).
