@@ -64,7 +64,7 @@ export default function VPSessionDetail({ session, org, booking, request, volunt
       initial={{ x: '100%' }} animate={{ x: 0 }} exit={{ x: '100%' }} transition={{ type: 'spring', stiffness: 300, damping: 32 }}
       style={{ position: 'absolute', inset: 0, ...(wide ? { left: 'auto', width: 'min(520px, 100%)', boxShadow: '-24px 0 60px -30px rgba(15,23,42,0.45)' } : null), background: 'var(--surface2)', zIndex: 600, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
 
-      <div style={{ background: brand.hero, padding: 'calc(env(safe-area-inset-top, 0px) + 10px) 16px 20px', color: '#fff', position: 'relative', flexShrink: 0, overflow: 'hidden' }}>
+      <div style={{ background: brand.hero, padding: wide ? '14px 16px 20px' : 'calc(env(safe-area-inset-top, 0px) + 10px) 16px 20px', color: '#fff', position: 'relative', flexShrink: 0, overflow: 'hidden' }}>
         <div aria-hidden="true" style={{ position: 'absolute', width: 240, height: 240, right: -100, top: -120, borderRadius: '50%', border: `2px solid ${withAlpha(brand.secondary, '99')}` }} />
         <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <button onClick={onClose} style={{ minHeight: 44, padding: '0 14px 0 10px', borderRadius: 12, background: '#ffffff1f', border: '1px solid #ffffff40', color: '#fff', fontSize: 14, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit' }}>

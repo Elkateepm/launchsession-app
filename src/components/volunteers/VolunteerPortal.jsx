@@ -684,7 +684,7 @@ export function VolunteerDashboard({ user, profile: initialProfile, org, onSignO
   const openQuickModal = (key) => { setForceModal(key); setQuickMenuOpen(true) }
 
   const header = (
-    <header style={{ flexShrink: 0, background: brand.hero, color: '#fff', padding: wide ? '12px 22px' : 'calc(env(safe-area-inset-top, 0px) + 10px) 14px 10px', display: 'flex', alignItems: 'center', gap: wide ? 14 : 10 }}>
+    <header style={{ flexShrink: 0, background: brand.hero, color: '#fff', padding: wide ? 'calc(env(safe-area-inset-top, 0px) + 12px) 22px 12px' : 'calc(env(safe-area-inset-top, 0px) + 10px) 14px 10px', display: 'flex', alignItems: 'center', gap: wide ? 14 : 10 }}>
       <OrgLogo org={org} height={wide ? 40 : 36} maxWidth={wide ? 140 : 120} />
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ fontSize: wide ? 17 : 15, fontWeight: 900, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{org?.name}</div>
@@ -737,7 +737,7 @@ export function VolunteerDashboard({ user, profile: initialProfile, org, onSignO
     <>
       {toast && (
         <div role="status" style={wide
-          ? { position: 'absolute', left: '50%', transform: 'translateX(-50%)', width: 'min(440px, calc(100% - 32px))', bottom: 24, background: '#111827', color: '#fff', borderRadius: 12, padding: '12px 14px', fontSize: 13.5, fontWeight: 600, zIndex: 400, boxShadow: '0 12px 30px -12px rgba(0,0,0,0.5)', boxSizing: 'border-box' }
+          ? { position: 'absolute', left: '50%', transform: 'translateX(-50%)', width: 'min(440px, calc(100% - 32px))', bottom: 'calc(env(safe-area-inset-bottom, 0px) + 24px)', background: '#111827', color: '#fff', borderRadius: 12, padding: '12px 14px', fontSize: 13.5, fontWeight: 600, zIndex: 400, boxShadow: '0 12px 30px -12px rgba(0,0,0,0.5)', boxSizing: 'border-box' }
           : { position: 'absolute', left: 16, right: 16, bottom: 'calc(env(safe-area-inset-bottom, 0px) + 84px)', background: '#111827', color: '#fff', borderRadius: 12, padding: '12px 14px', fontSize: 13.5, fontWeight: 600, zIndex: 400, boxShadow: '0 12px 30px -12px rgba(0,0,0,0.5)' }}>{toast}</div>
       )}
 
@@ -761,7 +761,7 @@ export function VolunteerDashboard({ user, profile: initialProfile, org, onSignO
       <div style={{ height: '100dvh', background: 'var(--surface2)', display: 'flex', flexDirection: 'column', fontFamily: 'inherit', overflow: 'hidden', position: 'relative' }}>
         {header}
         <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
-          <nav aria-label="Volunteer portal" style={{ width: railWidth, flexShrink: 0, background: 'var(--surface)', borderRight: '1px solid var(--border)', padding: isDesktop ? '18px 12px' : '14px 8px', display: 'flex', flexDirection: 'column', gap: 4, overflowY: 'auto' }}>
+          <nav aria-label="Volunteer portal" style={{ width: railWidth, flexShrink: 0, background: 'var(--surface)', borderRight: '1px solid var(--border)', padding: isDesktop ? '18px 12px calc(env(safe-area-inset-bottom, 0px) + 18px)' : '14px 8px calc(env(safe-area-inset-bottom, 0px) + 14px)', display: 'flex', flexDirection: 'column', gap: 4, overflowY: 'auto' }}>
             {TABS.map(t => {
               const active = tab === t.key
               return (
@@ -775,7 +775,7 @@ export function VolunteerDashboard({ user, profile: initialProfile, org, onSignO
             })}
           </nav>
           <div style={{ flex: 1, minWidth: 0, position: 'relative', display: 'flex', flexDirection: 'column' }}>
-            <main ref={scrollRef} className="ls-scroll" style={{ flex: 1, overflowY: 'auto', overflowX: 'hidden' }}>
+            <main ref={scrollRef} className="ls-scroll" style={{ flex: 1, overflowY: 'auto', overflowX: 'hidden', paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}>
               <div style={{ maxWidth: tab === 'sessions' ? 1040 : 760, margin: '0 auto', padding: isDesktop ? '12px 24px 0' : '6px 12px 0', height: tab === 'messages' ? '100%' : undefined, boxSizing: 'border-box' }}>
                 {pages}
               </div>
