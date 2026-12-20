@@ -83,21 +83,39 @@ describe('mailing list card (Website add-on)', () => {
 
   test('shows the list and opens Newsletter addressed to it', async () => {
     const onNavigate = jest.fn()
-    render(<BroadcastStation org={org} canSend canSeeSessions mailingList onNavigate={onNavigate} />)
+    render(<BroadcastStation org={org} canSend canSeeSessions mailingList website onNavigate={onNavigate} />)
+    expect(screen.queryByRole('region', { name: 'Mailing list' })).toBeNull()
+    expect(screen.getByRole('button', { name: /A session/ }).getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(screen.getByRole('button', { name: /^Mailing list/ }))
     const card = await screen.findByRole('region', { name: 'Mailing list' })
+    expect(screen.queryByText('Football')).toBeNull()
+    expect(card.textContent).toMatch(/From website/)
     expect(await screen.findByText('2')).toBeTruthy()
     expect(supabase.rpc).toHaveBeenCalledWith('resolve_newsletter_audience', expect.objectContaining({ p_org_id: 'o1', p_roles: ['subscriber'] }))
     expect(card.textContent).toMatch(/aren’t on any session/)
+    fireEvent.click(screen.getByRole('button', { name: /A session/ }))
+    expect(await screen.findByText('Football')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /^Mailing list/ }))
+    await screen.findByRole('region', { name: 'Mailing list' })
+    await screen.findByText('2')
     fireEvent.click(screen.getByRole('button', { name: /Write to your mailing list/ }))
     expect(onNavigate).toHaveBeenCalledWith('newsletter', { view: 'compose_subscribers' })
     fireEvent.click(screen.getByRole('button', { name: /See who’s on it/ }))
     expect(onNavigate).toHaveBeenLastCalledWith('newsletter', { view: 'list' })
   })
 
-  test('not shown, and nothing read, without the Website add-on', async () => {
+  test('an option without the Website add-on, with no website figures', async () => {
+    render(<BroadcastStation org={org} canSend canSeeSessions mailingList onNavigate={jest.fn()} />)
+    fireEvent.click(screen.getByRole('button', { name: /^Mailing list/ }))
+    const card = await screen.findByRole('region', { name: 'Mailing list' })
+    await screen.findByText('2')
+    expect(card.textContent).not.toMatch(/From website/)
+  })
+
+  test('no option, and nothing read, when Newsletter is off', async () => {
     render(<BroadcastStation org={org} canSend canSeeSessions onNavigate={jest.fn()} />)
     await screen.findByText('Football')
-    expect(screen.queryByRole('region', { name: 'Mailing list' })).toBeNull()
+    expect(screen.queryByRole('group', { name: 'Send to' })).toBeNull()
     expect(supabase.rpc).not.toHaveBeenCalled()
   })
 })

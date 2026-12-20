@@ -27,7 +27,7 @@ function Signal() {
   </div>
 }
 
-export default function BroadcastStation({ org, canSend, canSeeSessions, onLog, mailingList = false, onNavigate }) {
+export default function BroadcastStation({ org, canSend, canSeeSessions, onLog, mailingList = false, website = false, onNavigate }) {
   const terms = useTerms()
   const compact = useIsMobile(960)
   const phone = useIsMobile()
@@ -39,6 +39,9 @@ export default function BroadcastStation({ org, canSend, canSeeSessions, onLog, 
   const [snapshot, setSnapshot] = useState(null)
   const [attempt, setAttempt] = useState(0)
   const [opened, setOpened] = useState(null)
+  // Who the broadcast is for: the people on a session, or the mailing list.
+  const [sendTo, setSendTo] = useState('session')
+  const toList = mailingList && sendTo === 'list'
   const today = todayInLondon()
   const start = londonDayOffset(offset)
   const end = londonDayOffset(offset + 13)
@@ -82,12 +85,21 @@ export default function BroadcastStation({ org, canSend, canSeeSessions, onLog, 
           <span style={{ fontSize: 11, fontWeight: 800, letterSpacing: 1.2, textTransform: 'uppercase', overflowWrap: 'anywhere' }}>{brand.name}</span>
         </div>
         <h1 style={{ fontFamily: 'var(--font-display, inherit)', fontSize: compact ? 28 : 38, lineHeight: 1.1, margin: '16px 0 8px', letterSpacing: '-.04em', fontWeight: 850 }}>Broadcast Station</h1>
-        <p style={{ margin: 0, fontSize: 14, lineHeight: 1.55, color: '#ffffffea' }}>Choose a {terms.session} to email families and staff, or share the same update by WhatsApp and text.</p>
+        <p style={{ margin: 0, fontSize: 14, lineHeight: 1.55, color: '#ffffffea' }}>Choose a {terms.session} to email families and staff, or share the same update by WhatsApp and text.{mailingList ? ' Or write to everyone on your mailing list.' : ''}</p>
         {onLog && <button type="button" onClick={onLog} style={{ ...button, marginTop: 18, background: '#fff', color: colours.ink, border: 0 }}><History size={17} /> Messages log <ChevronRight size={16} /></button>}
       </div>
     </section>
-    {mailingList && orgId && <MailingListCard orgId={orgId} session={terms.session} compact={compact} canSend={canSend} onNavigate={onNavigate} />}
-    <section style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 20, overflow: 'hidden' }}>
+    {mailingList && orgId && <div role="group" aria-label="Send to" style={{ ...line, gap: 6, padding: 5, marginBottom: 16, borderRadius: 16, background: 'var(--surface2)', border: '1px solid var(--border)', width: compact ? '100%' : 'fit-content', boxSizing: 'border-box' }}>
+      {[['session', CalendarDays, 'A ' + terms.session], ['list', Mail, 'Mailing list']].map(([value, Glyph, label]) => {
+        const on = sendTo === value
+        return <button key={value} type="button" aria-pressed={on} onClick={() => setSendTo(value)}
+          style={{ ...button, flex: compact ? 1 : 'none', border: 0, padding: '10px 18px', fontWeight: 800, background: on ? 'var(--surface)' : 'transparent', color: on ? 'var(--org-ink)' : 'var(--text3)', boxShadow: on ? '0 2px 8px #0000001a' : 'none' }}>
+          <Glyph size={17} /> {label}
+        </button>
+      })}
+    </div>}
+    {toList ? <MailingListCard orgId={orgId} session={terms.session} compact={compact} canSend={canSend} website={website} onNavigate={onNavigate} />
+    : <section style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 20, overflow: 'hidden' }}>
       {!enabled ? <p style={note}>{!canSend ? 'You need permission to send messages to start a broadcast.' : 'You need schedule access to choose a ' + terms.session + '.'}</p> : <>
         <div style={{ padding: compact ? 15 : '22px 24px', display: 'grid', gap: 16 }}>
           <div style={{ ...line, flexWrap: 'wrap', justifyContent: 'space-between', gap: 12 }}>
@@ -137,7 +149,7 @@ export default function BroadcastStation({ org, canSend, canSeeSessions, onLog, 
             </div>
           })}
       </>}
-    </section>
+    </section>}
     {enabled && opened?.orgId === orgId && <BroadcastSheet key={opened.session.id} org={org} session={opened.session}
       initialTab={opened.history ? 'history' : 'compose'} initialAudience="expected"
       initialTemplate={isCancelled(opened.session) ? 'cancelled' : sessionEndDate(opened.session) < today || opened.session.status === 'completed' ? 'custom' : 'reminder'}
@@ -145,11 +157,11 @@ export default function BroadcastStation({ org, canSend, canSeeSessions, onLog, 
   </div>
 }
 
-// For organisations with the Website add-on: the people who joined the
-// mailing list (on the website or the sign-up page) aren't tied to a session,
+// The people who joined the mailing list (on the sign-up page, or the
+// website for organisations with LaunchSession Connect) aren't tied to a session,
 // so they never appear in a session broadcast. This card shows the list and
 // hands off to Newsletter, which is where the list is written to.
-function MailingListCard({ orgId, session, compact, canSend, onNavigate }) {
+function MailingListCard({ orgId, session, compact, canSend, website, onNavigate }) {
   const [counts, setCounts] = useState(null)
   useEffect(() => {
     let active = true
@@ -172,18 +184,18 @@ function MailingListCard({ orgId, session, compact, canSend, onNavigate }) {
     <div style={{ fontSize: 11.5, fontWeight: 750, color: 'var(--text3)', marginTop: 2 }}>{label}</div>
   </div>
   const n = counts?.onList
-  return <section aria-label="Mailing list" style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 20, padding: compact ? 15 : '20px 24px', marginBottom: 22, display: 'grid', gap: 14, gridTemplateColumns: compact ? 'minmax(0, 1fr)' : 'minmax(0, 1.2fr) minmax(0, 1fr) auto', alignItems: 'center' }}>
+  return <section aria-label="Mailing list" style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 20, padding: compact ? 15 : '20px 24px', display: 'grid', gap: 14, gridTemplateColumns: compact ? 'minmax(0, 1fr)' : 'minmax(0, 1.2fr) minmax(0, 1fr) auto', alignItems: 'center' }}>
     <div style={{ minWidth: 0 }}>
       <h2 style={{ ...line, fontSize: 18, margin: 0, fontWeight: 800 }}><Mail color="var(--org-ink)" size={20} /> Your mailing list</h2>
       <p style={{ margin: '5px 0 0', fontSize: 13, color: 'var(--text3)', lineHeight: 1.5 }}>
         {counts?.error ? 'Your mailing list couldn’t load. Refresh to try again.'
-          : n === 0 ? 'Nobody has joined yet. People who sign up on your website land here once they confirm.'
-          : `People who joined on your website aren’t on any ${session}, so ${session} broadcasts don’t reach them. Write to them with a newsletter.`}
+          : n === 0 ? (website ? 'Nobody has joined yet. People who sign up on your website land here once they confirm.' : 'Nobody has joined yet. Share your mailing list sign-up link and people land here once they confirm.')
+          : `People on your mailing list aren’t on any ${session}, so ${session} broadcasts don’t reach them. Write to them all with a newsletter.`}
       </p>
     </div>
-    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8, minWidth: 0 }}>
+    <div style={{ display: 'grid', gridTemplateColumns: `repeat(${website ? 3 : 2}, minmax(0, 1fr))`, gap: 8, minWidth: 0 }}>
       {stat('On the list', counts?.error ? '–' : n)}
-      {stat('From website', counts?.error ? '–' : counts?.site)}
+      {website && stat('From website', counts?.error ? '–' : counts?.site)}
       {stat('To confirm', counts?.error ? '–' : counts?.waiting)}
     </div>
     <div style={{ ...line, flexWrap: 'wrap', gap: 8, justifyContent: compact ? 'stretch' : 'flex-end' }}>
