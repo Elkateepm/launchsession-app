@@ -176,7 +176,7 @@ function RequestAddon({ state, mobile, isAdmin, orgWebsite, onDone }) {
         </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: mobile ? 'minmax(0, 1fr)' : 'repeat(auto-fit, minmax(210px, 1fr))', gap: 12, marginBottom: 22 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: mobile ? 'minmax(0, 1fr)' : 'repeat(auto-fit, minmax(175px, 1fr))', gap: 12, marginBottom: 22 }}>
         {WEBSITE_ADDON_FEATURES.map(f => (
           <div key={f.title} style={{ ...card, padding: 16 }}>
             <span aria-hidden="true" style={{ width: 38, height: 38, borderRadius: 12, display: 'grid', placeItems: 'center', background: 'var(--org-a10)', color: 'var(--org-ink)', marginBottom: 10 }}><Icon name={f.icon} /></span>
