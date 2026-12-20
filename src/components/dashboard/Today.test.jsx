@@ -21,7 +21,7 @@ beforeEach(() => {
 afterEach(() => { jest.useRealTimers(); jest.clearAllMocks() })
 
 test('a quiet today puts the week ahead front and centre', () => {
-  useTodayData.mockReturnValue({ data: { ...baseData, sessions: [saturday], staff: [{ id: 't1', session_id: 'next', user_id: 'me' }], staffNames: { me: 'Mohammed' } }, loading: false, refreshing: false, refresh })
+  useTodayData.mockReturnValue({ data: { ...baseData, sessions: [{ ...saturday, lead_staff_id: 'me' }], staff: [{ id: 't1', session_id: 'next', user_id: 'me' }], staffNames: { me: 'Mohammed' } }, loading: false, refreshing: false, refresh })
   const onNavigate = jest.fn()
   render(<Today org={org} userProfile={{ id: 'me', full_name: 'Mohammed Elkateep', role: 'admin' }} access={access} onNavigate={onNavigate} />)
   expect(screen.getByRole('heading', { name: 'Your next 7 days, front & centre.' })).toBeInTheDocument()
@@ -29,7 +29,7 @@ test('a quiet today puts the week ahead front and centre', () => {
   expect(within(week).getByText('Saturday sport')).toBeInTheDocument()
   expect(within(week).getByText('★ You\'re on this one')).toBeInTheDocument()
   // The detail opens on the next session, not the quiet day.
-  expect(screen.getByRole('heading', { name: 'Get ready, gently' })).toBeInTheDocument()
+  expect(screen.getByRole('tab', { name: 'Prep checks', selected: true })).toBeInTheDocument()
   // Mohammed is already on the team, so that step ticks itself.
   expect(screen.getByText('1 of 4 ready')).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: 'Plan a training session' }))
@@ -52,7 +52,7 @@ test('tapping a quiet day offers honest options, never invented jobs', () => {
   expect(screen.getByRole('heading', { name: 'Useful, if you want it' })).toBeInTheDocument()
   expect(screen.getByText(/no invented jobs/)).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: /Get Saturday ready/ }))
-  expect(screen.getByRole('heading', { name: 'Get ready, gently' })).toBeInTheDocument()
+  expect(screen.getByRole('tab', { name: 'Prep checks', selected: true })).toBeInTheDocument()
 })
 
 test('the family message is written from the session and can be copied', async () => {
@@ -63,24 +63,30 @@ test('the family message is written from the session and can be copied', async (
   const box = screen.getByLabelText('Your message')
   expect(box.value).toContain('Saturday sport is tomorrow (Saturday) at 10am at Community Hall')
   fireEvent.click(screen.getByRole('button', { name: 'Copy message' }))
-  await waitFor(() => expect(screen.getByRole('button', { name: /Copied/ })).toBeInTheDocument())
+  expect(await screen.findByRole('button', { name: /Copied/ })).toBeInTheDocument()
   expect(navigator.clipboard.writeText).toHaveBeenCalledWith(expect.stringContaining('Saturday sport'))
 })
 
 test('a manual kit tick saves to the session and is read back', async () => {
   const update = jest.fn(() => updateQuery)
-  const updateQuery = { eq: jest.fn(() => updateQuery), select: jest.fn(() => Promise.resolve({ data: [{ id: 'next', prep_ticks: { kit: true } }], error: null })) }
+  const updateQuery = { eq: jest.fn(() => updateQuery), is: jest.fn(() => updateQuery), select: jest.fn(() => Promise.resolve({ data: [{ id: 'next', prep_ticks: { kit: true } }], error: null })) }
   supabase.from.mockReturnValue({ update })
-  useTodayData.mockReturnValue({ data: { ...baseData, sessions: [saturday] }, loading: false, refreshing: false, refresh })
-  render(<Today org={org} access={access} />)
+  const patchSession = jest.fn()
+  useTodayData.mockReturnValue({ data: { ...baseData, sessions: [saturday] }, patchSession, refresh })
+  const { rerender } = render(<Today org={org} access={access} />)
   fireEvent.click(screen.getByRole('button', { name: /Kit & space ready/ }))
-  await waitFor(() => expect(screen.getByText('1 of 4 ready')).toBeInTheDocument())
+  expect(screen.getByText('0 of 4 ready')).toBeInTheDocument()
+  await waitFor(() => expect(patchSession).toHaveBeenCalledWith(saturday.id, { prep_ticks: { kit: true } }))
+  expect(updateQuery.eq).toHaveBeenCalledWith('org_id', org.id)
+  useTodayData.mockReturnValue({ data: { ...baseData, sessions: [{ ...saturday, ...patchSession.mock.calls[0][1] }] }, patchSession, refresh })
+  rerender(<Today org={org} access={access} />)
+  expect(screen.getByText('1 of 4 ready')).toBeInTheDocument()
   expect(supabase.from).toHaveBeenCalledWith('sessions')
   expect(update).toHaveBeenCalledWith({ prep_ticks: { kit: true } })
 })
 
 test('a refused tick reverts and says so', async () => {
-  const updateQuery = { eq: jest.fn(() => updateQuery), select: jest.fn(() => Promise.resolve({ data: null, error: { message: 'denied' } })) }
+  const updateQuery = { eq: jest.fn(() => updateQuery), is: jest.fn(() => updateQuery), select: jest.fn(() => Promise.resolve({ data: null, error: { message: 'denied' } })) }
   supabase.from.mockReturnValue({ update: jest.fn(() => updateQuery) })
   useTodayData.mockReturnValue({ data: { ...baseData, sessions: [saturday] }, loading: false, refreshing: false, refresh })
   render(<Today org={org} access={access} />)
@@ -90,10 +96,10 @@ test('a refused tick reverts and says so', async () => {
 })
 
 test('saved org assets do not appear without the branding entitlement', () => {
-  const { container } = render(<Today org={{ ...org, branding_enabled: false }} access={access} />)
+  render(<Today org={{ ...org, branding_enabled: false }} access={access} />)
   expect(screen.getByText('LaunchSession')).toBeInTheDocument()
   expect(screen.queryByText('Community Club')).not.toBeInTheDocument()
-  expect(container.querySelector('img')).toHaveAttribute('src', '/logo.png')
+  expect(within(screen.getByRole('region', { name: 'Your week at a glance' })).getAllByAltText('')[0]).toHaveAttribute('src', '/logo.png')
 })
 
 test('unavailable data does not look like an empty week or an all-clear', () => {
@@ -135,4 +141,81 @@ test('read-only messaging keeps the family draft available without a send action
   fireEvent.click(screen.getByRole('tab', { name: /Message families/ }))
   expect(screen.queryByRole('button', { name: 'Send with Broadcast' })).toBeNull()
   expect(screen.getByRole('button', { name: 'Copy message' })).toBeTruthy()
+})
+
+test('prep actions open the selected session, staffing step, risk link and register', () => {
+  const onNavigate = jest.fn()
+  const other = { ...saturday, id: 'other', title: 'Workshop', start_time: '10:15', lead_staff_id: 'me', min_staff: 2, risk_assessment_required: true }
+  useTodayData.mockReturnValue({ data: { ...baseData, sessions: [{ ...saturday, lead_staff_id: 'me' }, other], risks: [] }, refresh })
+  render(<Today org={org} access={{ ...access, risk: true }} onNavigate={onNavigate} />)
+  const card = within(screen.getByRole('region', { name: 'Day detail' }))
+  fireEvent.click(card.getByRole('button', { name: /View · Staff clash/ }))
+  expect(card.getByRole('heading', { name: 'Workshop' })).toBeInTheDocument()
+  fireEvent.click(card.getByRole('button', { name: 'Add staff · Staffing' }))
+  expect(onNavigate).toHaveBeenLastCalledWith('planner', { editSessionId: 'other', editStep: 'people' })
+  fireEvent.click(card.getByRole('button', { name: 'Link · Risk assessment' }))
+  expect(onNavigate).toHaveBeenLastCalledWith('planner', { editSessionId: 'other', editStep: 'risk' })
+  fireEvent.click(card.getByRole('button', { name: 'Open register' }))
+  expect(onNavigate).toHaveBeenLastCalledWith('registers', { sessionId: 'other', returnTo: 'today' })
+  fireEvent.click(card.getByRole('button', { name: 'Draft · Message families' }))
+  expect(card.getByLabelText('Your message').value).toContain('Workshop')
+})
+
+test('running order opens a real builder, saves back to the right card and leaves attendance untouched', async () => {
+  const patchSession = jest.fn()
+  const query = { eq: jest.fn(() => query), select: jest.fn().mockResolvedValue({ data: [{ id: 'next' }] }) }
+  const update = jest.fn(() => query)
+  supabase.from.mockReturnValue({ update })
+  useTodayData.mockReturnValue({ data: { ...baseData, sessions: [saturday] }, patchSession, refresh })
+  render(<Today org={org} userProfile={{ role: 'admin' }} access={access} />)
+  fireEvent.keyDown(screen.getByRole('tab', { name: 'Prep checks' }), { key: 'ArrowRight' })
+  expect(screen.getByRole('tab', { name: 'Running order' })).toHaveFocus()
+  fireEvent.click(screen.getByRole('button', { name: 'Build plan' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Start with a shape' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Save plan' }))
+  await waitFor(() => expect(patchSession).toHaveBeenCalledWith(saturday.id, { plan: expect.any(Array) }))
+  expect(update).toHaveBeenCalledWith({ plan: expect.any(Array) })
+  expect(query.eq).toHaveBeenCalledWith('id', saturday.id)
+  expect(query.eq).toHaveBeenCalledWith('org_id', org.id)
+  expect(supabase.from).not.toHaveBeenCalledWith('attendance')
+})
+
+test('briefing copies the running order and kit without attendee or private record details', async () => {
+  const plan = [{ id: 'a1', title: 'Warm up', minutes: 10, equipment: ['Bibs'], details: 'Internal instructions' }]
+  const session = { ...saturday, plan, lead_staff_id: 'u1', description: 'Private notes' }
+  useTodayData.mockReturnValue({ data: { ...baseData, sessions: [session], staffNames: { u1: 'Sam' }, attendance: [{ session_id: 'next', child_id: 'excluded-id' }] }, refresh })
+  Object.assign(navigator, { clipboard: { writeText: jest.fn().mockResolvedValue() } })
+  render(<Today org={org} access={access} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Copy team brief' }))
+  await screen.findByText('Team brief copied')
+  const brief = navigator.clipboard.writeText.mock.calls[0][0]
+  expect(brief).toContain('Sam (lead)')
+  expect(brief).toContain('10:00 · Warm up · 10 min')
+  expect(brief).toContain('Kit · Bibs')
+  expect(brief).not.toMatch(/excluded-id|Private notes|Internal instructions/)
+})
+
+test('read-only access does not expose editing or manual checks and risk review targets the linked assessment', () => {
+  const onNavigate = jest.fn()
+  const risks = [{ session_id: 'next', risk_assessments: { id: 'ra', status: 'draft' } }]
+  useTodayData.mockReturnValue({ data: { ...baseData, sessions: [saturday], risks }, refresh })
+  render(<Today org={org} userProfile={{ role: 'admin' }} access={{ ...access, plannerEdit: false, risk: true }} onNavigate={onNavigate} />)
+  expect(screen.queryByRole('button', { name: /Confirm|Manage team|Edit details/ })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: /Review · Risk assessment/ }))
+  expect(onNavigate).toHaveBeenCalledWith('risk_assessments', { openAssessmentId: 'ra' })
+  fireEvent.click(screen.getByRole('tab', { name: 'Running order' }))
+  expect(screen.queryByRole('button', { name: 'Build plan' })).toBeNull()
+})
+
+test('a concurrent kit change cannot be overwritten by a stale venue save', async () => {
+  const patchSession = jest.fn()
+  const query = { eq: jest.fn(() => query), select: jest.fn().mockResolvedValue({ data: [] }) }
+  supabase.from.mockReturnValue({ update: jest.fn(() => query) })
+  const session = { ...saturday, prep_ticks: { kit: false }, venue_confirmation_required: true }
+  useTodayData.mockReturnValue({ data: { ...baseData, sessions: [session] }, patchSession, refresh })
+  render(<Today org={org} access={access} />)
+  fireEvent.click(screen.getByRole('button', { name: /Confirm · Venue confirmed/ }))
+  expect(query.eq).toHaveBeenCalledWith('prep_ticks', JSON.stringify({ kit: false }))
+  expect(await screen.findByRole('alert')).toHaveTextContent(/did not save/)
+  expect(patchSession).not.toHaveBeenCalled()
 })

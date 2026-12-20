@@ -1,6 +1,6 @@
 import {
   addDays, buildWeek, countdownLabel, daySubLabel, defaultSelection,
-  familyMessage, friendlyTime, planPrompts, prepChecklist, quietSuggestions,
+  familyMessage, friendlyTime, planOverview, prepChecklist, quietSuggestions,
   sessionMode, weekChips,
 } from './weekHubModel'
 
@@ -78,23 +78,24 @@ describe('sessionMode and countdown', () => {
 })
 
 describe('prepChecklist derivation', () => {
+  const led = { ...tue, lead_staff_id: 'u2' }
   const attendance = [{ id: 'a1', session_id: 'tue', status: 'expected' }, { id: 'a2', session_id: 'tue', status: 'expected' }]
   const broadcasts = [{ id: 'b1', session_id: 'tue', status: 'sent', emailed_count: 24, sent_at: '2026-12-11T18:00:00Z' }]
 
   test('real signals tick themselves; only kit is manual', () => {
-    const list = prepChecklist(tue, { attendance, staff, broadcasts, staffNames: names, terms })
+    const list = prepChecklist(led, { attendance, staff, broadcasts, staffNames: names, terms })
     const byKey = Object.fromEntries(list.items.map(i => [i.key, i]))
     expect(byKey.team).toMatchObject({ state: 'done' })
     expect(byKey.team.detail).toContain('Priya')
     expect(byKey.families).toMatchObject({ state: 'done' })
-    expect(byKey.families.detail).toContain('24 reached')
+    expect(byKey.families.detail).toContain('24 emailed')
     expect(byKey.expected).toMatchObject({ state: 'done' })
     expect(byKey.kit).toMatchObject({ state: 'todo', manual: true })
     expect(list).toMatchObject({ done: 3, total: 4, ready: false, label: '3 of 4 prep steps done' })
   })
 
   test('a stored kit tick completes the list; venue tick appears only when required', () => {
-    const list = prepChecklist({ ...tue, prep_ticks: { kit: true } }, { attendance, staff, broadcasts, staffNames: names, terms })
+    const list = prepChecklist({ ...led, prep_ticks: { kit: true } }, { attendance, staff, broadcasts, staffNames: names, terms })
     expect(list.ready).toBe(true)
     expect(list.label).toBe('All ready. See you there')
     const withVenue = prepChecklist({ ...tue, venue_confirmation_required: true }, { attendance, staff, broadcasts, terms })
@@ -111,13 +112,13 @@ describe('prepChecklist derivation', () => {
   })
 
   test('min_staff shortfall stays todo with the count', () => {
-    const list = prepChecklist({ ...tue, min_staff: 3 }, { attendance, staff, broadcasts, terms })
+    const list = prepChecklist({ ...led, min_staff: 3 }, { attendance, staff, broadcasts, terms })
     expect(list.items.find(i => i.key === 'team')).toMatchObject({ state: 'todo' })
     expect(list.items.find(i => i.key === 'team').detail).toContain('1 of 3')
   })
 })
 
-describe('familyMessage and planPrompts', () => {
+describe('familyMessage and planOverview', () => {
   test('message is written from real details', () => {
     const msg = familyMessage(tue, { orgName: 'Solidarity Sports', now })
     expect(msg).toContain('After-School Football is on Tuesday 15 December at 4pm at Fulham Hub')
@@ -130,18 +131,21 @@ describe('familyMessage and planPrompts', () => {
     expect(bare).toContain('confirm the start time shortly')
   })
 
-  test('four prompts fill from real plan blocks and kit', () => {
+  test('the running order preserves activity order, spare time and combined equipment', () => {
     const plan = [
       { id: '1', kind: 'warmup', title: 'Warm-up game', minutes: 10 },
       { id: '2', kind: 'game', title: 'Small-sided matches', minutes: 40, equipment: ['Balls', 'Bibs'] },
       { id: '3', kind: 'cooldown', title: 'Shout-outs', minutes: 10, equipment: ['Balls'] },
     ]
-    const { groups, count } = planPrompts({ ...tue, plan })
-    expect(count).toBe(3)
-    expect(groups.map(g => g.label)).toEqual(['Start', 'Main event', 'Kit & bits', 'Finish'])
-    expect(groups[0].lines[0]).toMatchObject({ title: 'Warm-up game', start: '16:00' })
-    expect(groups[2].lines.map(l => l.title)).toEqual(['Balls', 'Bibs'])
-    expect(planPrompts(tue).groups[1].lines).toHaveLength(0)
+    const { blocks, timing, kit } = planOverview({ ...tue, plan })
+    expect(blocks.map(b => b.start)).toEqual(['16:00', '16:10', '16:50'])
+    expect(blocks[0].title).toBe('Warm-up game')
+    expect(kit.map(k => k.item)).toEqual(['Balls', 'Bibs'])
+    expect(kit[0].uses).toEqual(['Small-sided matches', 'Shout-outs'])
+    expect(timing).toMatchObject({ total: 60, length: 90, spare: 30 })
+    expect(planOverview(tue).blocks).toHaveLength(0)
+    expect(planOverview({ ...tue, plan, end_time: '16:45' }).timing.over).toBe(15)
+    expect(planOverview({ ...tue, plan, session_type: 'trip', end_date: '2026-12-16' }).timing.length).toBeNull()
   })
 })
 
@@ -172,5 +176,65 @@ describe('quiet days and chips stay honest', () => {
 
   test('addDays steps calendar days', () => {
     expect(addDays('2026-12-31', 1)).toBe('2027-01-01')
+  })
+})
+
+describe('planning checks', () => {
+  test('only overlapping assignments clash, including leads without duplicate team rows', () => {
+    const first = { ...tue, lead_staff_id: 'u2' }
+    const second = { ...first, id: 'also', start_time: '17:15', end_time: '18:15' }
+    const edge = { ...first, id: 'before', start_time: '15:00', end_time: '16:00' }
+    const week = buildWeek([first, second, edge, { ...first, id: 'draft', status: 'draft' },
+      { ...second, id: 'gone', status: 'cancelled' }, { ...first, id: 'tbc', start_time: null }],
+    [], staff, [], { now, staffNames: names, terms })
+    const clashes = id => week.byId.get(id).checklist.items.filter(i => i.action === 'clash')
+    expect(week.byId.get('tue').staffAssigned).toBe(1)
+    expect(clashes('tue')).toHaveLength(1)
+    expect(clashes('tue')[0]).toMatchObject({ targetId: 'also', state: 'todo', detail: expect.stringContaining('Priya') })
+    expect(clashes('also')[0].targetId).toBe('tue')
+    expect(clashes('before')).toEqual([])
+    expect(clashes('draft')).toEqual([])
+    expect(clashes('tbc')).toEqual([])
+  })
+
+  test('an unconfirmed start is not a live register, even on the day', () => {
+    const week = buildWeek([{ ...tue, session_date: '2026-12-12', start_time: null }], [], [], [], { now })
+    expect(week.next).toMatchObject({ mode: 'before', phase: 'scheduled' })
+    expect(week.next.checklist.items[0].action).toBe('details')
+  })
+
+  test('unknown evidence never becomes a complete checklist', () => {
+    const list = prepChecklist({ ...tue, prep_ticks: { kit: true }, risk_assessment_required: true })
+    expect(list).toMatchObject({ done: 1, unknown: 4, ready: false })
+    expect(list.label).toContain('4 unavailable')
+  })
+
+  test('an unlinked, inaccessible or draft risk assessment is distinguished from a current one', () => {
+    const required = { ...tue, risk_assessment_required: true }
+    const risk = risks => prepChecklist(required, { risks }).items.find(i => i.key.startsWith('risk'))
+    const linked = a => [{ session_id: tue.id, risk_assessments: a }]
+    expect(risk([])).toMatchObject({ state: 'todo', action: 'risk' })
+    expect(risk(linked(null)).state).toBe('unknown')
+    expect(risk(linked({ id: 'r', status: 'draft' }))).toMatchObject({ state: 'todo', detail: 'Still a draft' })
+    expect(risk(linked({ id: 'r', status: 'active', approval_required: false })).state).toBe('done')
+    expect(risk(linked({ id: 'r', archived: true })).state).toBe('todo')
+  })
+
+  test('staff email, shared drafts, skipped and failed recipients do not complete the family check', () => {
+    const family = b => prepChecklist(tue, { broadcasts: [{ session_id: tue.id, status: 'sent', emailed_count: 2, ...b }] }).items.find(i => i.key === 'families')
+    expect(family({ audience: 'staff' }).state).toBe('todo')
+    expect(family({ channel: 'copy' }).state).toBe('todo')
+    expect(family({ audience: 'expected', failed_count: 1 }).detail).toContain('1 failed')
+    expect(family({ skipped_count: 1 }).state).toBe('todo')
+    expect(family({ emailed_count: 0 }).state).toBe('todo')
+    expect(family({ audience: 'expected', sent_at: '2026-07-05T23:15:00Z' })).toMatchObject({ state: 'done', detail: 'Mon 6 Jul · 2 emailed' })
+  })
+
+  test('over-capacity and over-running plans are flagged without penalising open walk-ins', () => {
+    const list = prepChecklist({ ...tue, max_capacity: 1, plan: [{ minutes: 100 }] },
+      { attendance: [{ session_id: tue.id }, { session_id: tue.id }] })
+    expect(list.items.find(i => i.key === 'expected')).toMatchObject({ state: 'todo', action: 'capacity' })
+    expect(list.items.find(i => i.key === 'plan')).toMatchObject({ state: 'todo', detail: '10 min past the finish time.' })
+    expect(prepChecklist({ ...tue, allow_walk_ins: true }, { attendance: [] }).items.find(i => i.key === 'expected').state).toBe('done')
   })
 })

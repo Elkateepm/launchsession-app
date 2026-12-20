@@ -35,8 +35,8 @@ test('polling pauses when hidden, refreshes on return, and is cleaned up', async
   let visible = 'visible'
   jest.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visible)
   loadTodayData.mockResolvedValue(result(0))
-  const { unmount } = renderHook(() => useTodayData('org', access))
-  await act(async () => {})
+  const { unmount, result: hook } = renderHook(() => useTodayData('org', access))
+  await waitFor(() => expect(hook.current.loading).toBe(false))
   expect(loadTodayData).toHaveBeenCalledTimes(1)
   visible = 'hidden'
   await act(async () => jest.advanceTimersByTime(60000))
@@ -47,4 +47,18 @@ test('polling pauses when hidden, refreshes on return, and is cleaned up', async
   unmount()
   await act(async () => jest.advanceTimersByTime(60000))
   expect(loadTodayData).toHaveBeenCalledTimes(2)
+})
+
+test('a late poll cannot undo a saved plan and the next poll can pick up another planner’s changes', async () => {
+  let finish
+  const day = plan => ({ ...result(1), sessions: [{ id: 's1', plan }] })
+  loadTodayData.mockResolvedValueOnce(day('first')).mockImplementationOnce(() => new Promise(resolve => { finish = resolve })).mockResolvedValueOnce(day('third'))
+  const { result: hook } = renderHook(() => useTodayData('org', access))
+  await waitFor(() => expect(hook.current.data?.sessions[0].plan).toBe('first'))
+  act(() => { hook.current.refresh() })
+  act(() => hook.current.patchSession('s1', { plan: 'second' }))
+  await act(async () => finish(day('first')))
+  expect(hook.current.data.sessions[0].plan).toBe('second')
+  await act(async () => hook.current.refresh())
+  expect(hook.current.data.sessions[0].plan).toBe('third')
 })
