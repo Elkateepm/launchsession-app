@@ -293,6 +293,10 @@ function InfoRow({ label, value }) { return <div style={{ display: 'flex', justi
 // ─── MAIN PAGE ──────────────────────────────────────────────────
 export default function EventsTrips({ org, session, onNavigate }) {
   const isMobile = useIsMobile()
+  // The 300px side column (today at a glance, quick actions) only sits beside
+  // the list from 1280; below that it follows the list, so the list keeps
+  // the room it needs on an iPad and at 1024 with the side bar open.
+  const besideList = !useIsMobile(1280)
   const orgId = org?.id
   const primary = org?.primary_color || '#7C3AED'
   // Realtime-backed, same as Session Planner — a group added/renamed/removed
@@ -401,7 +405,9 @@ export default function EventsTrips({ org, session, onNavigate }) {
   }
 
   return (
-    <div style={{ paddingBottom: 40 }}>
+    // The page's own gutter: rendered straight into the dashboard, it sat
+    // flush against the side bar and the window's edge.
+    <div style={{ padding: isMobile ? '16px 14px 40px' : '22px 24px 40px', maxWidth: 1400, margin: '0 auto', width: '100%', minWidth: 0, boxSizing: 'border-box' }}>
       <style>{`@keyframes lsPulse { 0%,100% { opacity: 1; transform: scale(1);} 50% { opacity: 0.4; transform: scale(1.4);} }`}</style>
 
       {/* HERO */}
@@ -420,11 +426,14 @@ export default function EventsTrips({ org, session, onNavigate }) {
             </button>
           </div>
         </div>
-        {!isMobile && <HeroIllustration />}
+        {/* Beside the words only: under 1280 it fell onto a line of its own. */}
+        {besideList && <HeroIllustration />}
       </motion.div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 300px', gap: 20 }}>
-        <div>
+      {/* minmax(0, 1fr): a bare 1fr column cannot shrink below its widest
+          row, which pushed the list 500px past the edge at iPad widths. */}
+      <div style={{ display: 'grid', gridTemplateColumns: besideList ? 'minmax(0, 1fr) 300px' : 'minmax(0, 1fr)', gap: 20 }}>
+        <div style={{ minWidth: 0 }}>
           {/* KPI CARDS */}
           <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', marginBottom: 18 }}>
             <KpiCard label="Total Events" sub={`↑ ${upcomingThisMonth} this month`} value={counts.all} icon="🎫" colorKey="purple" active={filterStatus === 'all'} onClick={() => setFilterStatus('all')} delay={0.05} />
@@ -470,7 +479,7 @@ export default function EventsTrips({ org, session, onNavigate }) {
                 return (
                   <motion.div key={e.id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25, delay: i * 0.04 }}
                     whileHover={{ boxShadow: '0 8px 22px -8px rgba(0,0,0,0.1)' }}
-                    style={{ ...cardStyle, padding: '14px 18px', display: 'flex', alignItems: 'center', gap: 16, flexWrap: isMobile ? 'wrap' : 'nowrap', cursor: 'pointer' }}
+                    style={{ ...cardStyle, padding: '14px 18px', display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap', cursor: 'pointer' }}
                     onClick={() => setDrawerEvent(e)}
                   >
                     <div style={{ textAlign: 'center', width: 46, flexShrink: 0 }}>
@@ -483,6 +492,11 @@ export default function EventsTrips({ org, session, onNavigate }) {
                       <div style={{ fontSize: 12, color: 'var(--text-faint)' }}>{dateObj?.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })} • {e.start_time?.slice(0, 5)}–{e.end_time?.slice(0, 5)}</div>
                       <div style={{ fontSize: 11.5, color: 'var(--text-faint)' }}>📍 {e.location || 'No location set'}</div>
                     </div>
+                    {/* Status, numbers and actions move as one group: beside the
+                        title when the row has room, on a line of their own
+                        under it when it does not (an iPad, a narrow window).
+                        On a phone the group dissolves and they wrap as before. */}
+                    <div style={isMobile ? { display: 'contents' } : { display: 'flex', alignItems: 'center', gap: 16, marginLeft: 'auto', flexShrink: 0 }}>
                     <div onClick={ev => ev.stopPropagation()}><StatusChip status={e._status} /></div>
                     <div style={{ fontSize: 12, color: 'var(--text2)', textAlign: 'center', minWidth: 70 }}>
                       <div>👤 {e._attendanceCount}{e.max_capacity ? ` / ${e.max_capacity}` : ''}</div>
@@ -505,6 +519,7 @@ export default function EventsTrips({ org, session, onNavigate }) {
                     )}
                     <button onClick={ev => { ev.stopPropagation(); act.action() }} style={{ padding: '9px 16px', borderRadius: 10, border: `1.5px solid ${primary}`, background: 'var(--surface)', color: 'var(--org-ink)', fontWeight: 800, fontSize: 12, cursor: 'pointer', whiteSpace: 'nowrap' }}>{act.label}</button>
                     <button onClick={ev => { ev.stopPropagation(); setDrawerEvent(e) }} style={{ border: 'none', background: 'var(--surface2)', borderRadius: 8, width: 30, height: 30, cursor: 'pointer', fontSize: 14, color: 'var(--text-faint)' }}>⋯</button>
+                    </div>
                   </motion.div>
                 )
               })}
@@ -521,7 +536,7 @@ export default function EventsTrips({ org, session, onNavigate }) {
           )}
 
           {/* FEATURE STRIP */}
-          <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(4,1fr)', gap: 12, marginTop: 28 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12, marginTop: 28 }}>
             {[
               ['🔗', 'Seamless integration', 'Events connect with Registers, Volunteers, Messaging, Reports and more.'],
               ['🔄', 'Auto-population', 'Populate registers, tasks and requirements automatically.'],
