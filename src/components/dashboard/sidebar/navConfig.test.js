@@ -1,5 +1,5 @@
 import {
-  isItemVisible, visibleItems, HIDEABLE_ITEMS, NAV_SECTIONS, NAV_GROUPS, CREATE_ACTIONS, OFFICE_TABS,
+  isItemVisible, visibleItems, HIDEABLE_ITEMS, NAV_SECTIONS, SIDEBAR_BLOCKS, NAV_GROUPS, CREATE_ACTIONS, OFFICE_TABS,
   groupContainingTab,
 } from './navConfig'
 
@@ -276,4 +276,16 @@ test('Communication keeps saved group state and gates Broadcast Station with Mes
   expect(isItemVisible(station, ctx(['broadcast_station']))).toBe(false)
   expect(isItemVisible(station, { ...ctx(), hasModule: name => name !== 'messaging' })).toBe(false)
   expect(isItemVisible(station, { ...ctx(), moduleLevel: name => name === 'messaging' ? 'none' : 'edit' })).toBe(false)
+})
+
+describe('side bar blocks', () => {
+  test('show every section exactly once', () => {
+    const shown = SIDEBAR_BLOCKS.flatMap(b => b.sections)
+    expect([...shown].sort()).toEqual(NAV_SECTIONS.map(s => s.id).sort())
+    expect(new Set(shown).size).toBe(shown.length)
+  })
+
+  test('have fewer headings than sections, so one-row sections share one', () => {
+    expect(SIDEBAR_BLOCKS.length).toBeLessThan(NAV_SECTIONS.length)
+  })
 })
