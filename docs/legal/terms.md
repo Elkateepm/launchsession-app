@@ -64,7 +64,7 @@ These Terms of Service ("**Terms**") are an agreement between **LaunchNexus Ltd*
 
 ## 6. Plans, fees and billing
 
-6.1 The current plans and prices are shown at [launchsession.co.uk](/landing.html#pricing) and in Settings → Billing. Prices are in pounds sterling. [VAT is charged in addition where it applies.] Registered charities may be eligible for a discount; we may ask for your charity number (for example from the Charity Commission for England and Wales, the Office of the Scottish Charity Regulator, or the Charity Commission for Northern Ireland) and may withdraw the discount if the organisation is not eligible.
+6.1 The current plans and prices are shown at [launchsession.co.uk](https://www.launchsession.co.uk/#pricing) and in Settings → Billing. Prices are in pounds sterling. [VAT is charged in addition where it applies.] Registered charities may be eligible for a discount; we may ask for your charity number (for example from the Charity Commission for England and Wales, the Office of the Scottish Charity Regulator, or the Charity Commission for Northern Ireland) and may withdraw the discount if the organisation is not eligible.
 
 6.2 Plans are billed in advance, monthly or yearly, by our payment provider **Stripe**. You authorise Stripe to charge your chosen payment method at the start of each billing period until you cancel. Card details are handled by Stripe and never reach us.
 

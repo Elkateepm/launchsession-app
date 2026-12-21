@@ -19,49 +19,197 @@
 <meta name="twitter:image" content="https://www.launchsession.co.uk/og-image.png" />
   <meta name="twitter:card" content="summary_large_image" />
   <script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@graph": [
   {
-    "@context": "https://schema.org",
-    "@graph": [
-      {
-        "@type": "Organization",
-        "@id": "https://www.launchsession.co.uk/#organisation",
-        "name": "LaunchSession",
-        "url": "https://www.launchsession.co.uk/",
-        "logo": "https://www.launchsession.co.uk/logo.png",
-        "image": "https://www.launchsession.co.uk/og-image.png",
-        "email": "hello@launchsession.co.uk",
-        "areaServed": "GB",
-        "description": "Software for youth and community organisations to plan sessions, run registers, manage volunteers, support safeguarding and measure impact."
-      },
-      {
-        "@type": "WebSite",
-        "@id": "https://www.launchsession.co.uk/#website",
-        "url": "https://www.launchsession.co.uk/",
-        "name": "LaunchSession",
-        "inLanguage": "en-GB",
-        "publisher": { "@id": "https://www.launchsession.co.uk/#organisation" }
-      },
-      {
-        "@type": "SoftwareApplication",
-        "name": "LaunchSession",
-        "applicationCategory": "BusinessApplication",
-        "operatingSystem": "Web browser, iOS, Android",
-        "url": "https://www.launchsession.co.uk/",
-        "image": "https://www.launchsession.co.uk/og-image.png",
-        "description": "One platform for youth and community organisations: session planning, attendance registers, volunteer management, safeguarding records and impact reporting.",
-        "publisher": { "@id": "https://www.launchsession.co.uk/#organisation" },
-        "offers": {
-          "@type": "Offer",
-          "priceCurrency": "GBP",
-          "url": "https://www.launchsession.co.uk/packages.html",
-          "category": "Free 14-day trial"
-        }
-      }
-    ]
+   "@type": "Organization",
+   "@id": "https://www.launchsession.co.uk/#organisation",
+   "name": "LaunchSession",
+   "alternateName": "Launch Session",
+   "url": "https://www.launchsession.co.uk/",
+   "logo": {
+    "@type": "ImageObject",
+    "url": "https://www.launchsession.co.uk/logo512.png",
+    "width": 512,
+    "height": 512
+   },
+   "image": "https://www.launchsession.co.uk/og-image.png",
+   "email": "hello@launchsession.co.uk",
+   "areaServed": "GB",
+   "description": "Software for youth and community organisations to plan sessions, run registers, manage volunteers, support safeguarding and measure impact.",
+   "address": {
+    "@type": "PostalAddress",
+    "streetAddress": "Souldern Street",
+    "addressLocality": "Watford",
+    "postalCode": "WD18 0EU",
+    "addressCountry": "GB"
+   },
+   "contactPoint": {
+    "@type": "ContactPoint",
+    "contactType": "customer support",
+    "email": "hello@launchsession.co.uk",
+    "areaServed": "GB",
+    "availableLanguage": "en-GB"
+   },
+   "parentOrganization": {
+    "@type": "Organization",
+    "name": "LaunchNexus Ltd",
+    "legalName": "LaunchNexus Ltd",
+    "url": "https://launchnexus.co.uk/",
+    "identifier": {
+     "@type": "PropertyValue",
+     "propertyID": "Companies House company number",
+     "value": "17333693"
+    }
+   }
+  },
+  {
+   "@type": "WebSite",
+   "@id": "https://www.launchsession.co.uk/#website",
+   "url": "https://www.launchsession.co.uk/",
+   "name": "LaunchSession",
+   "alternateName": "Launch Session",
+   "inLanguage": "en-GB",
+   "publisher": {
+    "@id": "https://www.launchsession.co.uk/#organisation"
+   }
+  },
+  {
+   "@type": "WebPage",
+   "@id": "https://www.launchsession.co.uk/#webpage",
+   "url": "https://www.launchsession.co.uk/",
+   "name": "LaunchSession | Youth club and charity management software",
+   "isPartOf": {
+    "@id": "https://www.launchsession.co.uk/#website"
+   },
+   "about": {
+    "@id": "https://www.launchsession.co.uk/#software"
+   },
+   "inLanguage": "en-GB",
+   "primaryImageOfPage": {
+    "@type": "ImageObject",
+    "url": "https://www.launchsession.co.uk/assets/hero/dance.jpg",
+    "width": 960,
+    "height": 720
+   }
+  },
+  {
+   "@type": "SoftwareApplication",
+   "@id": "https://www.launchsession.co.uk/#software",
+   "name": "LaunchSession",
+   "applicationCategory": "BusinessApplication",
+   "operatingSystem": "Web browser, iOS, Android",
+   "url": "https://www.launchsession.co.uk/",
+   "image": "https://www.launchsession.co.uk/og-image.png",
+   "description": "One platform for youth and community organisations: session planning, attendance registers, volunteer management, safeguarding records and impact reporting.",
+   "featureList": [
+    "Session planning",
+    "Live attendance registers",
+    "Volunteer management and hours",
+    "Safeguarding concern records",
+    "Medical alerts",
+    "Risk assessments",
+    "Forms and newsletters",
+    "Impact and outcomes reporting"
+   ],
+   "publisher": {
+    "@id": "https://www.launchsession.co.uk/#organisation"
+   },
+   "offers": {
+    "@type": "AggregateOffer",
+    "priceCurrency": "GBP",
+    "lowPrice": "49.99",
+    "highPrice": "69.99",
+    "offerCount": 3,
+    "url": "https://www.launchsession.co.uk/packages.html",
+    "description": "Monthly plans after a free 14-day trial. Registered UK charities get 20% off."
+   }
+  },
+  {
+   "@type": "FAQPage",
+   "@id": "https://www.launchsession.co.uk/#faq",
+   "mainEntity": [
+    {
+     "@type": "Question",
+     "name": "How do we get started?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "Request a free trial. Once approved, follow the email link to set your password. Invite your team, add your members and create a session to open your first register."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Can we move over from spreadsheets?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "Yes. Import your records from CSV or Excel, match the headings and check the rows before saving. For new registrations, share a link or QR code with families."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Can staff and volunteers use their own phones?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "Yes. LaunchSession runs in a browser. Team members sign in to their organisation and volunteers have a portal for their shifts. You can compare access by role."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Can we enter a register taken on paper?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "Yes. Open the past session and enter the attendance from your paper register. Your team can also review previous records and correct mistakes."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Can we run sessions at different venues?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "Yes. Choose a venue for each session and group related sessions into a project. Your team can see the dates and venues in one calendar."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "How does the charity discount work?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "Registered UK charities get 20% off every plan, including annual billing. Enter your registration number in Settings under Billing. The discount applies at checkout and we check the number against the relevant charity register."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "What happens after the 14-day trial?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "No card is required and there’s no automatic charge. If you haven’t chosen a plan when the trial ends, your workspace becomes read-only. You can still view your records and choose a plan to resume editing."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Can we change our plan later?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "Yes. You can add or remove Office and Branding in Billing. Branding requires Office. See what’s in each plan."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Where is our data stored?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "Our main database is in Frankfurt, Germany. Some suppliers process data elsewhere. See our privacy policy, data processing agreement and list of subprocessors for details."
+     }
+    }
+   ]
   }
+ ]
+}
   </script>
 <meta name="twitter:title" content="LaunchSession | Less admin, more time for young people" />
 <meta name="twitter:description" content="Plan sessions, take live registers, manage safeguarding, message families and report on impact. Built for UK youth and community teams. Try free for 14 days." />
+<meta name="robots" content="index, follow, max-image-preview:large" />
 <meta name="theme-color" content="#06091A" />
 <link rel="icon" href="/logo.png" />
 <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
@@ -86,7 +234,7 @@
   })()
 </script>
 <link rel="preload" as="font" href="/assets/fonts/plus-jakarta-latin.woff2" type="font/woff2" crossorigin />
-<link rel="preload" as="image" href="/assets/hero/dance.jpg" />
+<link rel="preload" as="image" href="/assets/hero/dance.jpg" fetchpriority="high" />
 <style>
 @font-face{font-family:"Plus Jakarta Sans";src:url("/assets/fonts/plus-jakarta-latin.woff2") format("woff2");font-style:normal;font-weight:200 800;font-display:swap}
 :root{
@@ -196,7 +344,11 @@ h1 span{color:#8abaff}
 .scene:before{content:"";position:absolute;inset:-6px;border-radius:36px;background:linear-gradient(130deg,#499effaa,#1b315e 32%,#151d40 66%,#8776ecb0);box-shadow:0 32px 65px -20px #000a,0 0 75px -10px #4169df36}
 .club-photo{position:absolute;inset:0;width:100%;height:100%;border-radius:31px;object-fit:cover;object-position:50% 31%}
 .hero-reel{position:absolute;inset:0;border-radius:31px;overflow:hidden;background:#0b132c}
-.hero-reel video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity 1.1s ease}
+/* The still underneath is the LCP image. A video that paints even slightly
+   larger becomes a new, later LCP entry each time a clip fades in, so the
+   videos sit a hair smaller, and the first one shows the still as its poster. */
+.hero-reel video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity 1.1s ease;transform:scale(.995)}
+.hero-reel.playing .club-photo{opacity:0}
 .hero-reel video.on{opacity:1}
 .reel-tag{position:absolute;z-index:2;left:4.5cqw;top:4.5cqw;display:flex;align-items:center;gap:8px;padding:7px 13px 7px 10px;border-radius:99px;background:#0b132cd9;backdrop-filter:blur(10px);border:1px solid #a2c4ff40;color:white;font-weight:750;font-size:clamp(12px,2.3cqw,15px);letter-spacing:-.01em;transition:opacity .35s}
 .reel-tag i{width:8px;height:8px;border-radius:50%;background:var(--mint);box-shadow:0 0 0 4px #34d39930;font-style:normal}
@@ -880,7 +1032,7 @@ footer{color:#c7d1e9;background:var(--night);font-size:14px}
              dance 6224480, football 8938334, art 8157566, drums 9647935, basketball 7236481, filming 4498120, cooking 6481467 -->
         <div class="hero-reel" id="heroReel">
           <img src="/assets/hero/dance.jpg" width="960" height="720" alt="Young people at sessions a club could run: dance, football, art, music, basketball, filming and cooking" class="club-photo" fetchpriority="high"/>
-          <video muted playsinline preload="none" aria-hidden="true" tabindex="-1"></video>
+          <video muted playsinline preload="none" aria-hidden="true" tabindex="-1" class="on" poster="/assets/hero/dance.jpg"></video>
           <video muted playsinline preload="none" aria-hidden="true" tabindex="-1"></video>
           <span class="reel-tag" id="reelTag" aria-hidden="true"><i></i><span>Dance <small>session</small></span></span>
           <button type="button" class="reel-pause" id="reelPause" aria-label="Pause the session videos" hidden>
@@ -2092,6 +2244,7 @@ document.getElementById('waitlistForm').addEventListener('submit', submitWaitlis
   label(0)
   var conn = navigator.connection || {}
   var still = (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) || conn.saveData
+    || /(^|-)2g$/.test(conn.effectiveType || '')
   if (still) return
   function src(i) { return '/assets/hero/' + clips[i][0] + '.mp4' }
   function load(v, i) { v.src = src(i); v.poster = '/assets/hero/' + clips[i][0] + '.jpg'; v.load() }
@@ -2111,9 +2264,12 @@ document.getElementById('waitlistForm').addEventListener('submit', submitWaitlis
       run(); show(cur)
     })
   })
-  load(vids[0], 0)
-  vids[0].addEventListener('playing', function once() { vids[0].removeEventListener('playing', once); btn.hidden = false; show(0) })
-  run()
+  vids[0].addEventListener('playing', function once() { vids[0].removeEventListener('playing', once); btn.hidden = false; reel.classList.add('playing'); show(0) })
+  // The still is the LCP image. Start the first clip only after the page has
+  // loaded, so video bytes never compete with it, the fonts or the CSS.
+  function start() { load(vids[0], 0); run() }
+  if (document.readyState === 'complete') start()
+  else window.addEventListener('load', start, { once: true })
   btn.addEventListener('click', function () {
     paused = !paused
     btn.setAttribute('aria-label', paused ? 'Play the session videos' : 'Pause the session videos')

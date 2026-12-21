@@ -18,13 +18,15 @@ Only a small Markdown subset is understood (no dependencies): front matter,
 ## / ### headings, paragraphs, - and 1. lists, | tables |, > notes,
 **bold**, *italic*, `code` and [links](url).
 """
-import html, os, re, sys
+import html
+import json, os, re, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, 'docs', 'legal')
 OUT = os.path.join(ROOT, 'public')
 SHELL = os.path.join(SRC, '_shell.html')
 CONTACT = 'info@launchnexus.co.uk'
+SITE = 'https://www.launchsession.co.uk'
 
 
 def inline(t):
@@ -121,7 +123,27 @@ def main():
         version_line = 'Version %s &middot; published %s' % (meta['version'], human(meta['version']))
         if meta.get('previous'):
             version_line += ' &middot; <a href="/legal.html">earlier versions</a>'
+        # Legal documents stay out of search unless their front matter says
+        # `index: yes` (the safeguarding commitment is a page buyers look for).
+        if meta.get('index') == 'yes':
+            robots = '<meta name="robots" content="index, follow, max-image-preview:large" />'
+        else:
+            robots = '<meta name="robots" content="noindex" />'
+        crumbs = [('LaunchSession', SITE + '/')]
+        if meta['slug'] != 'legal':
+            crumbs.append(('Legal documents', SITE + '/legal.html'))
+        crumbs.append((title, '%s/%s.html' % (SITE, meta['slug'])))
+        breadcrumbs = json.dumps({
+            '@context': 'https://schema.org',
+            '@type': 'BreadcrumbList',
+            'itemListElement': [
+                {'@type': 'ListItem', 'position': i + 1, 'name': n, 'item': u}
+                for i, (n, u) in enumerate(crumbs)
+            ],
+        }, ensure_ascii=False).replace('</', '<\\/')
         page = (shell
+                .replace('{{ROBOTS}}', robots)
+                .replace('{{BREADCRUMBS}}', breadcrumbs)
                 .replace('{{TITLE}}', html.escape(title))
                 .replace('{{DESCRIPTION}}', html.escape(meta.get('description', '')))
                 .replace('{{SLUG}}', meta['slug'])
