@@ -61,6 +61,23 @@ export default function Today({ org, userProfile, onNavigate, access = {} }) {
   const [tab, setTab] = useState('ready')
   const [broadcast, setBroadcast] = useState(null)
   const [drafts, setDrafts] = useState({})
+  // Keep drafts local to this Today page, including when a different day has no sessions.
+  const [planDrafts, setPlanDrafts] = useState({})
+  const hasPlanDraft = Object.keys(planDrafts).length > 0
+  useEffect(() => {
+    if (!hasPlanDraft) return
+    const warn = event => { event.preventDefault(); event.returnValue = '' }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [hasPlanDraft])
+  const changePlanDraft = (id, next, previous) => setPlanDrafts(current => {
+    // An earlier save can complete after a planner returned and made another change.
+    if (previous && current[id] !== previous) return current
+    const result = { ...current }
+    if (next) result[id] = next
+    else delete result[id]
+    return result
+  })
   const [copied, setCopied] = useState(false)
   const [restNote, setRestNote] = useState(false)
   const detailRef = useRef(null)
@@ -298,10 +315,11 @@ export default function Today({ org, userProfile, onNavigate, access = {} }) {
       </div>}
     </section>}
 
-    {access.schedule && data?.sessions && <section ref={detailRef} aria-label="Day detail" style={{ ...CARD, overflow: 'hidden', marginBottom: 22, scrollMarginTop: 12 }}>
+    {access.schedule && data?.sessions && <section ref={detailRef} aria-label="Day detail" style={{ ...CARD, overflow: 'clip', marginBottom: 22, scrollMarginTop: 12 }}>
       {session ? <TodaySessionCard org={org} userProfile={userProfile} session={session} sessions={selectedDay.sessions}
         colour={sessionColour} access={access} onNavigate={onNavigate} onSelect={selectSession} onClash={id => selectSession(week.byId.get(id))}
         tab={tab} setTab={setTab} patchSession={patchSession} staffNames={data.staffNames || {}}
+        planDraft={planDrafts[session.id]} changePlanDraft={changePlanDraft}
         panels={{ message: renderMessage, register: renderRegister, summary: renderSummary }} />
       : <div style={{ display: 'grid', gridTemplateColumns: compact ? 'minmax(0, 1fr)' : 'minmax(260px, 0.85fr) minmax(0, 1.6fr)' }}>
         <div style={{ background: colours.hero, color: '#fff', padding: mobile ? 20 : 24 }}>
