@@ -10,6 +10,7 @@ import { areaByKey } from '../../impact/impact_shared'
 import BlockFields, { toneOf } from './BlockFields'
 import ActivityLibrary, { saveToLibrary } from './ActivityLibrary'
 import RunningOrder from './RunningOrder'
+import InlinePlanEditor from './InlinePlanEditor'
 import { printPlan } from './printPlan'
 import Icon from '../../../lib/icons'
 
@@ -47,7 +48,8 @@ function TemplatePicker({ org, hasPlan, onApply, onClose }) {
   const mobile = useIsMobile()
   const [list, setList] = useState(null)
   useEffect(() => {
-    supabase.from('templates').select('id, title, description, content, is_global').eq('type', 'session_plan').eq('is_active', true).order('is_global').order('title')
+    supabase.from('templates').select('id, title, description, content, is_global').eq('type', 'session_plan')
+      .or('is_global.eq.true,org_id.eq.' + org.id).eq('is_active', true).order('is_global').order('title')
       .then(({ data }) => setList((data || []).map(t => {
         const blocks = Array.isArray(t.content?.blocks) ? normalisePlan(t.content.blocks) : blocksFromHtml(t.content?.body || '')
         return { ...t, blocks, minutes: blocks.reduce((s, b) => s + b.minutes, 0) }
@@ -82,13 +84,18 @@ function TemplatePicker({ org, hasPlan, onApply, onClose }) {
   )
 }
 
-export default function SessionBuilder({ org, session, staff = [], userRole, onClose, onSaved }) {
+export default function SessionBuilder({ org, session, staff = [], userRole, onClose, onSaved, inline }) {
   const mobile = useIsMobile()
   const canWrite = ['owner', 'admin', 'manager', 'staff'].includes(userRole)
   const isAdmin = ['owner', 'admin'].includes(userRole)
-  const [blocks, setBlocks] = useState(() => normalisePlan(session.plan))
-  const [saved, setSaved] = useState(() => JSON.stringify(toStored(normalisePlan(session.plan))))
-  const [mode, setMode] = useState('build')
+  const source = useMemo(() => normalisePlan(session.plan), [session.plan])
+  const [localBlocks, setLocalBlocks] = useState(source)
+  const [saved, setSaved] = useState(() => JSON.stringify(toStored(source)))
+  const draft = inline?.draft
+  const blocks = inline ? draft?.blocks || source : localBlocks
+  const [mode, setMode] = useState(inline && session.mode === 'during' && blocks.length && !draft ? 'run' : 'build')
+  const showingPreview = mode === 'run' && blocks.length > 0
+  const [reordering, setReordering] = useState(false)
   const [openId, setOpenId] = useState(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -99,11 +106,32 @@ export default function SessionBuilder({ org, session, staff = [], userRole, onC
 
   const calc = useMemo(() => blocks.map(b => ({ ...b, minutes: Number(b.minutes) || 0 })), [blocks])
   const timed = withTimes(calc, session.start_time)
-  const result = fit(calc, session)
+  const result = fit(calc, inline && inline.length == null ? {} : session)
   const kit = equipmentList(calc)
   const outcomes = outcomesCovered(calc)
   const names = useMemo(() => Object.fromEntries(staff.map(p => [p.id, p.full_name])), [staff])
-  const dirty = JSON.stringify(toStored(blocks)) !== saved
+  const dirty = inline ? !!draft : JSON.stringify(toStored(blocks)) !== saved
+  const currentPlan = inline && JSON.stringify(session.plan ?? null)
+  const conflict = !!draft && draft.original !== currentPlan
+
+  // The full-screen builder owns its edits. Today owns its drafts so changing
+  // tabs never drops work or attaches it to a different booking.
+  const setBlocks = change => {
+    if (!inline) return setLocalBlocks(change)
+    const next = typeof change === 'function' ? change(blocks) : change
+    const stored = toStored(next)
+    if (stored.length !== next.length) {
+      setError('Too many activities. Remove some before adding more.')
+      return
+    }
+    setError('')
+    setNotice('')
+    const initial = draft?.initial || JSON.stringify(toStored(source))
+    inline.onChange(!next.some(b => b.minutes === '') && JSON.stringify(stored) === initial ? null : {
+      blocks: next, original: draft?.original ?? currentPlan, initial,
+      history: [...(draft?.history || []).slice(-19), { blocks, initial: !draft }],
+    })
+  }
 
   const flash = m => { setNotice(m); setTimeout(() => setNotice(''), 3200) }
   const update = (i, next) => setBlocks(list => list.map((b, j) => (j === i ? next : b)))
@@ -114,26 +142,36 @@ export default function SessionBuilder({ org, session, staff = [], userRole, onC
     onClose()
   }
   useEffect(() => {
+    if (inline) return
     const onKey = e => { if (e.key === 'Escape' && !library && !templates) close() }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   })
 
   const save = async () => {
+    if (saving || !dirty || conflict) return
     setSaving(true); setError('')
     const plan = toStored(blocks)
-    const { data, error: e } = await supabase.from('sessions').update({ plan: plan.length ? plan : null }).eq('id', session.id).eq('org_id', org.id).select('id')
-    setSaving(false)
-    if (e || !data?.length) { setError(e?.message?.includes('ORG_BILLING_LOCKED') ? 'Your plan has ended, so changes cannot be saved.' : 'The plan did not save. You may not have permission to edit this session.'); return }
-    setSaved(JSON.stringify(plan))
-    flash('Plan saved.')
-    onSaved?.({ ...session, plan: plan.length ? plan : null })
+    try {
+      const { data, error: e } = await supabase.from('sessions').update({ plan: plan.length ? plan : null }).eq('id', session.id).eq('org_id', org.id).select('id')
+      if (e || data?.[0]?.id !== session.id) {
+        setError(e?.message?.includes('ORG_BILLING_LOCKED') ? 'Your plan has ended, so changes cannot be saved.' : 'The plan did not save. Check your connection and editing permissions.')
+        return
+      }
+      setSaved(JSON.stringify(plan))
+      flash('Plan saved.')
+      onSaved?.({ ...session, plan: plan.length ? plan : null })
+    } catch {
+      setError('Could not save your plan. Check your connection and try again.')
+    } finally {
+      setSaving(false)
+    }
   }
 
   const applyTemplate = (tplBlocks, how) => {
     const fresh = tplBlocks.map(b => newBlock({ ...b, id: undefined }))
     setBlocks(list => (how === 'append' ? [...list, ...fresh] : fresh))
-    setTemplates(false); setOpenId(null)
+    setTemplates(false); setOpenId(null); setReordering(false)
     flash(how === 'append' ? 'Added to the end of the plan.' : 'Plan filled in. Change anything you like.')
   }
 
@@ -161,7 +199,8 @@ export default function SessionBuilder({ org, session, staff = [], userRole, onC
   const timeLabel = session.start_time ? `${session.start_time.slice(0, 5)}${session.end_time ? `–${session.end_time.slice(0, 5)}` : ''}` : ''
 
   const side = (
-    <aside style={{ display: 'grid', gap: 14, alignContent: 'start' }}>
+    <aside style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 14, alignContent: 'start' }}>
+      {!inline && <>
       <section style={{ ...card, padding: 16 }}>
         <h3 style={{ margin: '0 0 10px', fontSize: 14, fontWeight: 800, color: 'var(--text)' }}><Icon name="📦" size={15} /> What to bring</h3>
         {kit.length === 0 ? <div style={{ fontSize: 13, color: 'var(--text3)' }}>Add equipment to an activity and it collects here.</div>
@@ -174,14 +213,15 @@ export default function SessionBuilder({ org, session, staff = [], userRole, onC
         {outcomes.length === 0 ? <div style={{ fontSize: 13, color: 'var(--text3)' }}>Tag activities with an outcome to see what this session works on.</div>
           : <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>{outcomes.map(o => <span key={o.key} style={{ fontSize: 12.5, fontWeight: 800, padding: '5px 10px', borderRadius: 99, background: 'var(--org-a10)', color: 'var(--org-ink)' }}>{areaByKey(o.key).label} · {o.minutes} min</span>)}</div>}
       </section>
+      </>}
       {isAdmin && blocks.length > 0 && (
-        <section style={{ ...card, padding: 16 }}>
-          <h3 style={{ margin: '0 0 6px', fontSize: 14, fontWeight: 800, color: 'var(--text)' }}>Reuse this plan</h3>
+        <section style={inline ? { minWidth: 0 } : { ...card, padding: 16 }}>
+          {!inline && <h3 style={{ margin: '0 0 6px', fontSize: 14, fontWeight: 800, color: 'var(--text)' }}>Reuse this plan</h3>}
           {templateName === null
             ? <button type="button" onClick={() => setTemplateName(session.title || '')} style={{ ...ghost, width: '100%' }}>Save as a plan template</button>
-            : <div style={{ display: 'grid', gap: 8 }}>
+            : <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8 }}>
               <input aria-label="Template name" value={templateName} onChange={e => setTemplateName(e.target.value)} maxLength={120} style={{ minHeight: 44, padding: '0 12px', borderRadius: 10, border: '1.5px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', fontSize: 14, fontFamily: 'inherit' }} />
-              <div style={{ display: 'flex', gap: 8 }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                 <button type="button" onClick={() => setTemplateName(null)} style={{ ...ghost, flex: 1 }}>Cancel</button>
                 <button type="button" onClick={saveTemplate} disabled={saving || !templateName.trim()} style={{ ...solid, flex: 1 }}>Save template</button>
               </div>
@@ -190,6 +230,91 @@ export default function SessionBuilder({ org, session, staff = [], userRole, onC
       )}
     </aside>
   )
+
+  const moving = reordering && blocks.length > 1
+  const activities = (
+    <ol style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: inline ? 7 : 10 }} aria-label="Running order">
+      {timed.map((b, i) => {
+        const tone = toneOf(b.kind)
+        const open = !moving && openId === b.id
+        const raw = blocks[i]
+        return (
+          <li key={b.id} style={{ ...card, borderColor: open ? 'var(--org-solid)' : 'var(--border)', overflow: 'hidden' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: inline ? 7 : 10, padding: inline ? '6px 9px' : mobile ? '10px 10px 10px 12px' : '12px 14px' }}>
+              <span style={{ width: inline ? 44 : 48, flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>
+                <span style={{ display: 'block', fontSize: 14.5, fontWeight: 900, color: 'var(--text)' }}>{b.start || (inline ? i + 1 : '—')}</span>
+                <span style={{ display: 'block', fontSize: 11, color: 'var(--text3)' }}>{inline ? b.end : b.end ? `to ${b.end}` : ''}</span>
+              </span>
+              <button type="button" onClick={() => { setReordering(false); setOpenId(open ? null : b.id) }} aria-expanded={open} aria-label={`${b.title || kindOf(b.kind).label}, ${b.minutes} minutes. ${open ? 'Close' : 'Edit'}`}
+                style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 10, border: 'none', background: 'none', padding: 0, cursor: 'pointer', textAlign: 'left', fontFamily: 'inherit', minHeight: 44 }}>
+                <span aria-hidden="true" style={{ width: 36, height: 36, borderRadius: 10, display: inline && mobile ? 'none' : 'grid', placeItems: 'center', background: tone.bg, color: tone.ink, flexShrink: 0 }}><Icon name={kindOf(b.kind).icon} size={18} /></span>
+                <span style={{ minWidth: 0 }}>
+                  <span style={{ display: 'block', fontSize: 14.5, fontWeight: 800, color: b.title ? 'var(--text)' : 'var(--text3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: inline ? 'normal' : 'nowrap', overflowWrap: 'anywhere' }}>{b.title || `Untitled ${kindOf(b.kind).label.toLowerCase()}`}</span>
+                  <span style={{ display: 'block', fontSize: 12, color: 'var(--text3)', marginTop: inline ? 3 : 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: inline ? 'normal' : 'nowrap', overflowWrap: 'anywhere' }}>
+                    {[(!inline || kindOf(b.kind).label !== b.title) && kindOf(b.kind).label, b.lead_id && names[b.lead_id], b.equipment.length && `${b.equipment.length} item${b.equipment.length === 1 ? '' : 's'}`, b.outcome && areaByKey(b.outcome).label, b.safety && 'Safety note'].filter(Boolean).join(' · ')}
+                  </span>
+                </span>
+                {inline && !mobile && <Icon name={open ? '▾' : 'edit'} size={14} style={{ color: 'var(--org-ink)', flexShrink: 0, marginLeft: 'auto' }} />}
+              </button>
+              {moving ? <div style={{ display: 'flex', gap: 6 }}>
+                {[-1, 1].map(dir => {
+                  const disabled = i + dir < 0 || i + dir >= blocks.length
+                  return <button key={dir} type="button" disabled={disabled} onClick={() => setBlocks(list => moveBlock(list, i, dir))}
+                    aria-label={'Move ' + (b.title || 'activity ' + (i + 1)) + (dir < 0 ? ' up' : ' down')}
+                    style={{ ...ghost, padding: 0, width: 44, opacity: disabled ? 0.4 : 1, color: 'var(--org-ink)' }}>
+                    <Icon name={dir < 0 ? '↑' : '↓'} size={17} />
+                  </button>
+                })}
+              </div> : <span style={{ display: 'inline-flex', alignItems: 'center', border: '1px solid var(--border)', borderRadius: 10, flexShrink: 0 }}>
+                <button type="button" aria-label={`Five minutes less for ${b.title || 'this activity'}`} onClick={() => update(i, { ...raw, minutes: Math.max(1, (Number(raw.minutes) || 0) - 5) })} style={{ width: inline ? 44 : 36, height: inline ? 44 : 40, border: 'none', background: 'none', color: 'var(--text2)', cursor: 'pointer', fontSize: 16, fontWeight: 800 }}>−</button>
+                <span style={{ minWidth: inline ? 30 : 38, textAlign: 'center', fontSize: 13, fontWeight: 900, color: 'var(--text)' }}>{b.minutes}′</span>
+                <button type="button" aria-label={`Five minutes more for ${b.title || 'this activity'}`} onClick={() => update(i, { ...raw, minutes: Math.min(600, (Number(raw.minutes) || 0) + 5) })} style={{ width: inline ? 44 : 36, height: inline ? 44 : 40, border: 'none', background: 'none', color: 'var(--text2)', cursor: 'pointer', fontSize: 16, fontWeight: 800 }}>+</button>
+              </span>}
+            </div>
+            {open && (
+              <div style={{ padding: mobile ? '4px 12px 14px' : '4px 16px 16px', borderTop: '1px solid var(--border-soft)' }}>
+                <div style={{ paddingTop: 12 }}>
+                  <BlockFields value={raw} onChange={next => update(i, next)} mobile={mobile} compact={!!inline} staff={staff} groups={session.bubbles || []} showPeople />
+                </div>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 14 }}>
+                  <button type="button" onClick={() => setBlocks(list => moveBlock(list, i, -1))} disabled={i === 0} style={{ ...ghost, padding: inline ? '0 9px' : ghost.padding, minWidth: 44, opacity: i === 0 ? 0.45 : 1 }} aria-label="Move up"><Icon name="↑" size={15} /> {!mobile && 'Up'}</button>
+                  <button type="button" onClick={() => setBlocks(list => moveBlock(list, i, 1))} disabled={i === blocks.length - 1} style={{ ...ghost, padding: inline ? '0 9px' : ghost.padding, minWidth: 44, opacity: i === blocks.length - 1 ? 0.45 : 1 }} aria-label="Move down"><Icon name="↓" size={15} /> {!mobile && 'Down'}</button>
+                  <button type="button" onClick={() => setBlocks(list => duplicateBlock(list, i))} style={ghost}>Duplicate</button>
+                  {canWrite && <button type="button" onClick={() => toLibrary(raw)} disabled={!raw.title?.trim()} style={{ ...ghost, opacity: raw.title?.trim() ? 1 : 0.45 }}>Save to library</button>}
+                  <button type="button" onClick={() => { setBlocks(list => removeBlock(list, i)); setOpenId(null) }} style={{ ...ghost, color: 'var(--danger-text)' }}>Remove</button>
+                  <button type="button" onClick={() => setOpenId(null)} style={{ ...solid, marginLeft: 'auto' }}>Done</button>
+                </div>
+              </div>
+            )}
+          </li>
+        )
+      })}
+    </ol>
+  )
+
+  const alerts = <>
+    {error && <div role="alert" style={{ marginBottom: 12, fontSize: 13, color: 'var(--danger-text)', background: 'var(--danger-bg)', border: '1px solid var(--danger-border)', borderRadius: 12, padding: '10px 12px' }}>{error}</div>}
+    {notice && <div role="status" style={{ marginBottom: 12, fontSize: 13, fontWeight: 700, color: 'var(--ok-text)', background: 'var(--ok-bg)', borderRadius: 12, padding: '10px 12px' }}>{notice}</div>}
+  </>
+  const pickers = <>
+      {library && <ActivityLibrary org={org} mode="pick" canWrite={canWrite} onClose={() => setLibrary(false)}
+        onPick={b => { add(b, false); setLibrary(false); flash(`"${b.title}" added to the plan.`) }} />}
+      {templates && <TemplatePicker org={org} hasPlan={blocks.length > 0} onApply={applyTemplate} onClose={() => setTemplates(false)} />}
+  </>
+
+  if (inline) return <>
+    <InlinePlanEditor session={session} blocks={calc} result={result} kit={kit} outcomes={outcomes}
+      draft={draft} saving={saving} conflict={conflict} onSave={save} onChange={setBlocks}
+      onRestore={next => { if (!next || !next.blocks.length) setMode('build'); setError(''); setNotice(''); setOpenId(null); inline.onChange(next) }}
+      onLibrary={() => setLibrary(true)} onTemplates={() => setTemplates(true)}
+      onPrint={() => printPlan({ org, session, blocks: calc, names })}
+      reordering={moving} onReorder={() => { setOpenId(null); setReordering(!moving) }}
+      onTogglePreview={() => { setReordering(false); setMode(showingPreview ? 'build' : 'run') }}
+      preview={showingPreview} alerts={alerts} template={isAdmin ? side : null}>
+      {showingPreview ? <RunningOrder session={session} blocks={calc} names={names} /> : activities}
+    </InlinePlanEditor>
+    {pickers}
+  </>
 
   return createPortal(
     <div role="dialog" aria-modal="true" aria-labelledby="builder-title" style={{ position: 'fixed', inset: 0, zIndex: 10700, background: 'var(--bg, var(--surface2))', display: 'flex', flexDirection: 'column' }}>
@@ -212,8 +337,7 @@ export default function SessionBuilder({ org, session, staff = [], userRole, onC
 
       <div style={{ flex: 1, overflowY: 'auto', padding: mobile ? '14px 12px 40px' : '20px 22px 48px' }}>
         <div style={{ maxWidth: 1180, margin: '0 auto' }}>
-          {error && <div role="alert" style={{ marginBottom: 12, fontSize: 13, color: 'var(--danger-text)', background: 'var(--danger-bg)', border: '1px solid var(--danger-border)', borderRadius: 12, padding: '10px 12px' }}>{error}</div>}
-          {notice && <div role="status" style={{ marginBottom: 12, fontSize: 13, fontWeight: 700, color: 'var(--ok-text)', background: 'var(--ok-bg)', borderRadius: 12, padding: '10px 12px' }}>{notice}</div>}
+          {alerts}
 
           {mode === 'run' ? (
             <div style={{ maxWidth: 760, margin: '0 auto' }}>
@@ -238,53 +362,7 @@ export default function SessionBuilder({ org, session, staff = [], userRole, onC
                     </div>
                   </section>
                 ) : (
-                  <ol style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 10 }} aria-label="Running order">
-                    {timed.map((b, i) => {
-                      const tone = toneOf(b.kind)
-                      const open = openId === b.id
-                      const raw = blocks[i]
-                      return (
-                        <li key={b.id} style={{ ...card, borderColor: open ? 'var(--org-solid)' : 'var(--border)', overflow: 'hidden' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: mobile ? '10px 10px 10px 12px' : '12px 14px' }}>
-                            <span style={{ width: 48, flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>
-                              <span style={{ display: 'block', fontSize: 14.5, fontWeight: 900, color: 'var(--text)' }}>{b.start || '—'}</span>
-                              <span style={{ display: 'block', fontSize: 11, color: 'var(--text3)' }}>{b.end ? `to ${b.end}` : ''}</span>
-                            </span>
-                            <button type="button" onClick={() => setOpenId(open ? null : b.id)} aria-expanded={open} aria-label={`${b.title || kindOf(b.kind).label}, ${b.minutes} minutes. ${open ? 'Close' : 'Edit'}`}
-                              style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 10, border: 'none', background: 'none', padding: 0, cursor: 'pointer', textAlign: 'left', fontFamily: 'inherit', minHeight: 44 }}>
-                              <span aria-hidden="true" style={{ width: 36, height: 36, borderRadius: 10, display: 'grid', placeItems: 'center', background: tone.bg, color: tone.ink, flexShrink: 0 }}><Icon name={kindOf(b.kind).icon} size={18} /></span>
-                              <span style={{ minWidth: 0 }}>
-                                <span style={{ display: 'block', fontSize: 14.5, fontWeight: 800, color: b.title ? 'var(--text)' : 'var(--text3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{b.title || `Untitled ${kindOf(b.kind).label.toLowerCase()}`}</span>
-                                <span style={{ display: 'block', fontSize: 12, color: 'var(--text3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                  {[kindOf(b.kind).label, b.lead_id && names[b.lead_id], b.equipment.length && `${b.equipment.length} item${b.equipment.length === 1 ? '' : 's'}`, b.outcome && areaByKey(b.outcome).label, b.safety && 'Safety note'].filter(Boolean).join(' · ')}
-                                </span>
-                              </span>
-                            </button>
-                            <span style={{ display: 'inline-flex', alignItems: 'center', border: '1px solid var(--border)', borderRadius: 10, flexShrink: 0 }}>
-                              <button type="button" aria-label={`Five minutes less for ${b.title || 'this activity'}`} onClick={() => update(i, { ...raw, minutes: Math.max(1, (Number(raw.minutes) || 0) - 5) })} style={{ width: 36, height: 40, border: 'none', background: 'none', color: 'var(--text2)', cursor: 'pointer', fontSize: 16, fontWeight: 800 }}>−</button>
-                              <span style={{ minWidth: 38, textAlign: 'center', fontSize: 13, fontWeight: 900, color: 'var(--text)' }}>{b.minutes}′</span>
-                              <button type="button" aria-label={`Five minutes more for ${b.title || 'this activity'}`} onClick={() => update(i, { ...raw, minutes: Math.min(600, (Number(raw.minutes) || 0) + 5) })} style={{ width: 36, height: 40, border: 'none', background: 'none', color: 'var(--text2)', cursor: 'pointer', fontSize: 16, fontWeight: 800 }}>+</button>
-                            </span>
-                          </div>
-                          {open && (
-                            <div style={{ padding: mobile ? '4px 12px 14px' : '4px 16px 16px', borderTop: '1px solid var(--border-soft)' }}>
-                              <div style={{ paddingTop: 12 }}>
-                                <BlockFields value={raw} onChange={next => update(i, next)} mobile={mobile} staff={staff} groups={session.bubbles || []} showPeople />
-                              </div>
-                              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 14 }}>
-                                <button type="button" onClick={() => setBlocks(list => moveBlock(list, i, -1))} disabled={i === 0} style={{ ...ghost, opacity: i === 0 ? 0.45 : 1 }} aria-label="Move up"><Icon name="↑" size={15} /> {!mobile && 'Up'}</button>
-                                <button type="button" onClick={() => setBlocks(list => moveBlock(list, i, 1))} disabled={i === blocks.length - 1} style={{ ...ghost, opacity: i === blocks.length - 1 ? 0.45 : 1 }} aria-label="Move down"><Icon name="↓" size={15} /> {!mobile && 'Down'}</button>
-                                <button type="button" onClick={() => setBlocks(list => duplicateBlock(list, i))} style={ghost}>Duplicate</button>
-                                {canWrite && <button type="button" onClick={() => toLibrary(raw)} disabled={!raw.title?.trim()} style={{ ...ghost, opacity: raw.title?.trim() ? 1 : 0.45 }}>Save to library</button>}
-                                <button type="button" onClick={() => { setBlocks(list => removeBlock(list, i)); setOpenId(null) }} style={{ ...ghost, color: 'var(--danger-text)' }}>Remove</button>
-                                <button type="button" onClick={() => setOpenId(null)} style={{ ...solid, marginLeft: 'auto' }}>Done</button>
-                              </div>
-                            </div>
-                          )}
-                        </li>
-                      )
-                    })}
-                  </ol>
+                  activities
                 )}
 
                 {blocks.length > 0 && (
@@ -313,9 +391,7 @@ export default function SessionBuilder({ org, session, staff = [], userRole, onC
         </div>
       </div>
 
-      {library && <ActivityLibrary org={org} mode="pick" canWrite={canWrite} onClose={() => setLibrary(false)}
-        onPick={b => { add(b, false); setLibrary(false); flash(`"${b.title}" added to the plan.`) }} />}
-      {templates && <TemplatePicker org={org} hasPlan={blocks.length > 0} onApply={applyTemplate} onClose={() => setTemplates(false)} />}
+      {pickers}
     </div>,
     document.body
   )

@@ -122,9 +122,9 @@ function CopyBrief({ s, plan }) {
   </div>
 }
 
-function Brief({ s, plan, small, access, edit, selectPlan }) {
+function Brief({ s, plan, workingPlan, small, access, edit, selectPlan }) {
   const [expanded, setExpanded] = useState(false)
-  const { timing, blocks } = plan
+  const { timing, blocks } = workingPlan || plan
   const cap = s.max_capacity > 0 ? s.max_capacity : null
   const places = cap && s.expectedCount != null ? cap - s.expectedCount : null
   const needed = s.staffAssigned == null ? 0 : Math.max(0, (s.min_staff || 0) - s.staffAssigned)
@@ -146,8 +146,8 @@ function Brief({ s, plan, small, access, edit, selectPlan }) {
       </Stat>}
       {!draft && access.planner && <Stat small={small} icon="team" label="Team" value={s.staffAssigned ?? '—'} warning={needed > 0}
         hint={s.staffAssigned == null ? 'Unavailable' : needed ? needed + ' more needed' : s.min_staff ? 'Minimum ' + s.min_staff : 'Assigned'} />}
-      {access.planner && <Stat small={small} icon="clock" label="Planned" value={timing.total + ' min'} hint={hint} warning={timeLeft < 0}>
-        {!small && !draft && <button type="button" style={link} onClick={selectPlan}>{blocks.length ? 'See running order' : 'Plan activities'}<Icon name="→" size={14} /></button>}
+      {access.planner && <Stat small={small} icon="clock" label={workingPlan ? 'Draft plan' : 'Planned'} value={timing.total + ' min'} hint={hint} warning={timeLeft < 0}>
+        {!small && !draft && <button type="button" style={link} onClick={selectPlan}>{workingPlan ? 'Resume editing' : blocks.length ? 'See running order' : 'Plan activities'}<Icon name="→" size={14} /></button>}
       </Stat>}
     </div>
     {small && hasDetails && <button type="button" style={{ ...link, width: '100%' }} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
@@ -175,7 +175,8 @@ function Brief({ s, plan, small, access, edit, selectPlan }) {
         {s.meeting_point && <span>Meet at {s.meeting_point}</span>}
         {s.description && <span>{s.description}</span>}
       </div>
-      {access.planner && !draft && s.mode !== 'after' && <CopyBrief s={s} plan={plan} />}
+      {workingPlan && <div style={{ ...detail, marginTop: 10, color: 'var(--warn-text)' }}>Save your changes to update the team brief.</div>}
+      {access.planner && !draft && s.mode !== 'after' && !workingPlan && <CopyBrief s={s} plan={plan} />}
     </>}
   </aside>
 }
@@ -245,7 +246,7 @@ function Preparation({ s, access, onNavigate, edit, openRegister, selectTab, onC
   </div>
 }
 
-function RunningOrder({ s, plan, staffNames, onBuild }) {
+function RunningOrder({ s, plan, staffNames }) {
   const { blocks, kit, timing } = plan
   const live = s.mode === 'during' && livePlanNow(s)
   const progress = timing.length ? Math.max(timing.total, timing.length) : timing.total
@@ -259,9 +260,6 @@ function RunningOrder({ s, plan, staffNames, onBuild }) {
           {blocks.length ? plural(blocks.length, 'activity', 'activities') + ' · ' + timing.total + ' min' : 'No activities yet'}{meta && ' · ' + meta}
         </div>
       </div>
-      {onBuild && <button type="button" onClick={onBuild} aria-haspopup="dialog" style={primary}>
-        <Icon name={blocks.length ? 'edit' : 'add'} size={15} />{blocks.length ? 'Edit plan' : 'Build plan'}
-      </button>}
     </div>
     {blocks.length ? <>
       <div aria-hidden="true" style={{ ...row, height: 8, gap: 0, background: 'var(--surface3)', borderRadius: 8, overflow: 'hidden', marginBottom: 12 }}>
@@ -298,21 +296,21 @@ function RunningOrder({ s, plan, staffNames, onBuild }) {
     </> : <div style={{ padding: '26px 20px', textAlign: 'center', borderRadius: 15, border: '1px dashed var(--today-border)', background: 'var(--today-tint)' }}>
       <Icon name="clock" size={25} style={{ color: 'var(--today-ink)' }} />
       <h4 style={{ ...title, fontSize: 15, margin: '10px 0 6px' }}>{timing.length ? timing.length + ' minutes available' : 'No running order saved'}</h4>
-      <p style={{ ...detail, maxWidth: 340, margin: 'auto' }}>{onBuild ? 'Start with a template or add activities one at a time. Timings and equipment update as you go.' : 'Activities and equipment will appear here when a planner saves the plan.'}</p>
+      <p style={{ ...detail, maxWidth: 340, margin: 'auto' }}>Activities and equipment will appear here when a planner saves the plan.</p>
     </div>}
   </>
 }
 
-export default function TodaySessionCard({ org, userProfile, session: s, sessions, colour, access, onNavigate, onSelect, onClash, tab, setTab, patchSession, staffNames, panels }) {
+export default function TodaySessionCard({ org, userProfile, session: s, sessions, colour, access, onNavigate, onSelect, onClash, tab, setTab, patchSession, staffNames, panels, planDraft, changePlanDraft }) {
   const terms = useTerms()
   const small = useIsMobile(950)
   const phone = useIsMobile(640)
-  const [building, setBuilding] = useState(null)
   const [saves, setSaves] = useState({})
   const save = saves[s.id]
   const plan = planOverview(s)
   const canEdit = access.planner && access.plannerEdit && ['owner', 'admin', 'manager', 'staff'].includes(userProfile?.role)
-  const canBuild = canEdit && s.mode !== 'after'
+  const canBuild = canEdit && s.mode !== 'after' && s.phase !== 'draft'
+  const workingPlan = canBuild && planDraft ? planOverview({ ...s, plan: planDraft.blocks }) : null
   const openRegister = () => onNavigate?.('registers', access.registerEdit ? { sessionId: s.id, returnTo: 'today' } : undefined)
   const edit = editStep => onNavigate?.('planner', access.plannerEdit ? { editSessionId: s.id, editStep } : { viewSessionId: s.id })
   const tabs = [
@@ -357,7 +355,7 @@ export default function TodaySessionCard({ org, userProfile, session: s, session
     <DayPicker sessions={sessions} current={s} small={small} terms={terms} onSelect={onSelect} />
     <Banner s={s} colour={colour} terms={terms} small={small} access={access} edit={edit} openRegister={openRegister} duration={plan.timing.length} />
     <div style={{ display: 'grid', gridTemplateColumns: small || !showBrief ? 'minmax(0, 1fr)' : 'minmax(270px, 35%) minmax(0, 1fr)' }}>
-      {showBrief && <Brief key={s.id} s={s} plan={plan} small={small} access={access} edit={edit} selectPlan={() => selectTab('plan')} />}
+      {showBrief && <Brief key={s.id} s={s} plan={plan} workingPlan={workingPlan} small={small} access={access} edit={edit} selectPlan={() => selectTab('plan')} />}
       <div style={{ padding: phone ? '0 15px 18px' : '0 24px 22px', minWidth: 0 }}>
         {s.phase === 'draft' ? <div style={{ padding: '24px 0' }}>
           <h3 style={title}>This {terms.session} is still a draft</h3>
@@ -374,14 +372,18 @@ export default function TodaySessionCard({ org, userProfile, session: s, session
           <div role="tabpanel" id="today-tools" aria-labelledby={'today-tab-' + active} tabIndex={0} key={s.id}>
             {active === 'ready' ? <Preparation s={s} access={access} onNavigate={onNavigate} edit={edit} openRegister={openRegister} selectTab={selectTab} onClash={onClash}
               toggle={toggle} saving={save?.key} error={save?.error} />
-            : active === 'plan' ? <RunningOrder s={s} plan={plan} staffNames={staffNames} onBuild={canBuild ? () => setBuilding(s) : null} />
+            : active === 'plan' && canBuild ? <SessionBuilder org={org} session={s} userRole={userProfile.role}
+              staff={s.team.filter(p => p.id && p.name).map(p => ({ id: p.id, full_name: p.name }))}
+              inline={{ draft: planDraft, onChange: next => changePlanDraft(s.id, next), length: plan.timing.length }}
+              onSaved={saved => {
+                patchSession(saved.id, { plan: saved.plan })
+                changePlanDraft(saved.id, null, planDraft)
+              }} />
+            : active === 'plan' ? <RunningOrder s={s} plan={plan} staffNames={staffNames} />
             : panels[active](s)}
           </div>
         </>}
       </div>
     </div>
-    {building && canEdit && <SessionBuilder key={building.id} org={org} session={building} userRole={userProfile.role}
-      staff={building.team.filter(p => p.id && p.name).map(p => ({ id: p.id, full_name: p.name }))}
-      onClose={() => setBuilding(null)} onSaved={saved => patchSession(saved.id, { plan: saved.plan })} />}
   </div>
 }

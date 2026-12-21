@@ -1,6 +1,7 @@
 import React from 'react'
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import SessionBuilder from './SessionBuilder'
+import { fitToTime } from './InlinePlanEditor'
 
 const mockWrites = []
 const mockRows = {
@@ -11,7 +12,7 @@ jest.mock('../../../lib/supabase', () => ({
   supabase: {
     from: t => {
       const q = {
-        select: () => q, eq: () => q, order: () => q, single: () => Promise.resolve({ data: { id: 'x' }, error: null }),
+        select: () => q, eq: () => q, or: () => q, order: () => q, single: () => Promise.resolve({ data: { id: 'x' }, error: null }),
         update: v => { mockWrites.push([t, 'update', v]); return { eq: () => ({ eq: () => ({ select: () => Promise.resolve({ data: [{ id: 's1' }], error: null }) }) }) } },
         insert: v => { mockWrites.push([t, 'insert', v]); return { select: () => ({ single: () => Promise.resolve({ data: { id: 'n' }, error: null }) }), then: (r, j) => Promise.resolve({ error: null }).then(r, j) } },
         then: (r, j) => Promise.resolve({ data: mockRows[t] || [], error: null }).then(r, j),
@@ -95,4 +96,21 @@ test('Run it shows the running order', () => {
   render(<SessionBuilder org={org} session={{ ...session, plan: [{ id: 'b1', kind: 'game', title: 'Game', minutes: 20, safety: 'Agree boundaries' }] }} staff={staff} userRole="admin" onClose={jest.fn()} />)
   fireEvent.click(screen.getByRole('tab', { name: 'Run it' }))
   expect(screen.getByText('Agree boundaries')).toBeInTheDocument()
+})
+
+
+test.each([[5, 5], [5, 19], [5, 90], [5, 1440], [3, 1800], [60, 63]])('fit keeps %i activities and fills exactly %i minutes', (size, duration) => {
+  const original = Array.from({ length: size }, (_, i) => ({ id: String(i), minutes: i === 0 ? 600 : 1, lead_id: 'lead' }))
+  const fitted = fitToTime(original, duration)
+  expect(fitted.map(b => b.id)).toEqual(original.map(b => b.id))
+  expect(fitted.reduce((sum, b) => sum + b.minutes, 0)).toBe(duration)
+  expect(fitted.every(b => Number.isInteger(b.minutes) && b.minutes >= 1 && b.minutes <= 600 && b.lead_id === 'lead')).toBe(true)
+  expect(original[0].minutes).toBe(600)
+})
+
+test('fitting keeps five-minute intervals when possible and refuses impossible durations', () => {
+  const source = [10, 20, 50, 35, 10].map(minutes => ({ minutes }))
+  expect(fitToTime(source, 120).every(b => b.minutes % 5 === 0)).toBe(true)
+  expect(fitToTime(source, 3)).toBe(source)
+  expect(fitToTime(source, 3001)).toBe(source)
 })
