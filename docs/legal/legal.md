@@ -13,9 +13,9 @@ Organisations accept the **Terms of Service** and the **Data Processing Agreemen
 |---|---|---|
 | [Terms of Service](/terms.html) | 16 December 2026 | Yes |
 | [Data Processing Agreement](/data-processing-agreement.html) | 16 December 2026 | Yes |
-| [Privacy Policy](/privacy.html) | 7 December 2026 | No (information) |
-| [Cookie Policy](/cookies.html) | 7 December 2026 | No (information) |
-| [Sub-processors](/subprocessors.html) | 7 December 2026 | Part of the DPA |
+| [Privacy Policy](/privacy.html) | 21 December 2026 | No (information) |
+| [Cookie Policy](/cookies.html) | 21 December 2026 | No (information) |
+| [Sub-processors](/subprocessors.html) | 21 December 2026 | Part of the DPA |
 | [Acceptable Use Policy](/acceptable-use.html) | 27 November 2026 | Part of the Terms |
 | [Our safeguarding commitment](/safeguarding.html) | 7 December 2026 | No (information) |
 
@@ -23,6 +23,9 @@ Organisations accept the **Terms of Service** and the **Data Processing Agreemen
 
 | Document | Version | Replaced on |
 |---|---|---|
+| [Privacy Policy](/legal/archive/privacy-2026-12-07.html) | 7 December 2026 | 21 December 2026 |
+| [Cookie Policy](/legal/archive/cookies-2026-12-07.html) | 7 December 2026 | 21 December 2026 |
+| [Sub-processors](/legal/archive/subprocessors-2026-12-07.html) | 7 December 2026 | 21 December 2026 |
 | [Terms of Service](/legal/archive/terms-2026-12-07.html) | 7 December 2026 | 16 December 2026 |
 | [Data Processing Agreement](/legal/archive/data-processing-agreement-2026-12-07.html) | 7 December 2026 | 16 December 2026 |
 | [Terms of Service](/legal/archive/terms-2026-11-27.html) | 27 November 2026 | 7 December 2026 |

@@ -1,14 +1,14 @@
 ---
 title: Cookie Policy
 slug: cookies
-version: 2026-12-07
-previous: 2026-11-27
+version: 2026-12-21
+previous: 2026-12-07
 status: final
-description: What LaunchSession stores on your device and which outside services your browser contacts, and why no consent banner is needed.
+description: What LaunchSession stores on your device, which outside services your browser contacts, how we count visits without cookies, and why no consent banner is needed.
 ---
 This policy covers launchsession.co.uk and the LaunchSession app (app.launchsession.co.uk and the installed app). It is provided by LaunchNexus Ltd.
 
-> **In short:** we only store what is needed to sign you in, keep you secure and remember choices you make. We use no analytics, advertising or tracking. Under the Privacy and Electronic Communications Regulations (PECR) storage that is strictly necessary for a service you asked for does not need consent, which is why we do not show a cookie banner. If that ever changes, we will ask first.
+> **In short:** we only store what is needed to sign you in, keep you secure and remember choices you make. We count visits with Vercel Web Analytics, which sets no cookies and stores nothing on your device, and we use the same cookie-free analytics across the websites and services LaunchNexus runs. We use no advertising or cross-site tracking. Under the Privacy and Electronic Communications Regulations (PECR) storage that is strictly necessary for a service you asked for does not need consent, which is why we do not show a cookie banner. If that ever changes, we will ask first.
 
 ## What we store on your device
 
@@ -28,10 +28,11 @@ We do not set our own cookies. The app uses your browser's *local storage* and *
 
 ## Outside services your browser contacts
 
-Some screens load content from other services. They receive your IP address and the request, but we do not let them set tracking cookies and they are not used for analytics.
+Some screens load content from other services. They receive your IP address and the request, but we do not let them set tracking cookies. The only one used for analytics is Vercel Web Analytics, in the first row.
 
 | Service | When | What it receives |
 |---|---|---|
+| Vercel Web Analytics | Every page of our website and the app (not the installed app), loaded from our own address | The page address with personal codes, record IDs, search terms and #links removed; the site you came from; your browser, device type, operating system and country. Your IP address is used to tell visits apart for 24 hours and is not stored. Nothing is written to your device |
 | Google Fonts | Our website, and the app when an organisation uses a custom brand font | Your IP address and browser details [we plan to host fonts ourselves] |
 | Cloudflare (cdnjs) | Showing a QR code | Your IP address |
 | OpenStreetMap | Viewing a map | Your IP address and the map area |

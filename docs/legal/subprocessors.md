@@ -1,7 +1,8 @@
 ---
 title: Sub-processors
 slug: subprocessors
-version: 2026-12-07
+version: 2026-12-21
+previous: 2026-12-07
 status: final
 description: The suppliers LaunchSession uses to process organisations' data, what each does and where.
 ---
@@ -32,6 +33,7 @@ These act for the organisation under the organisation's own agreement with them,
 |---|---|
 | Stripe | Taking LaunchSession subscription payments |
 | [Email provider for info@launchnexus.co.uk: to confirm] | Our support and business email |
+| Vercel Inc. (Web Analytics) | Counting visits to our website and app, without cookies and with personal codes and record IDs removed from links. Used the same way across LaunchNexus websites and services |
 
 ## Public services that receive limited data
 
@@ -41,4 +43,5 @@ postcodes.io (postcodes only, to place them on maps), OpenStreetMap (map tiles),
 
 | Date | Change |
 |---|---|
+| 21 December 2026 | Vercel Web Analytics added to our own suppliers. |
 | 7 December 2026 | List published as its own page; Cloudflare added; organisation-connected services separated out. |
