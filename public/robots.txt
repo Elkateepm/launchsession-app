@@ -1,4 +1,5 @@
 # https://www.robotstxt.org/robotstxt.html
+# One file serves www.launchsession.co.uk and app.launchsession.co.uk.
 User-agent: *
 Allow: /
 
@@ -7,11 +8,22 @@ Allow: /
 # customer org names into search results.
 Disallow: /login
 Disallow: /signup
+Disallow: /members
+Disallow: /dashboard
+Disallow: /org-search
 Disallow: /invite
 Disallow: /reset-password
 Disallow: /create-password
+Disallow: /volunteer
 
-# Pay links for one family's charge. Private by being unguessable; never index them.
+# Links that carry a personal token: one family's charge, one person's
+# details check, unsubscribe or team invite. Private by being unguessable;
+# never index them. Public sign-up forms (/forms/, /register-child/,
+# /register-volunteer/, /subscribe/) stay crawlable on purpose.
 Disallow: /fees/
+Disallow: /update-details/
+Disallow: /unsubscribe/
+Disallow: /join-team/
+Disallow: /verify-volunteer
 
 Sitemap: https://www.launchsession.co.uk/sitemap.xml
