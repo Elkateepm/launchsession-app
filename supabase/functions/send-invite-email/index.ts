@@ -1,3 +1,4 @@
+import { renderWorkspaceEmail } from './workspace.mjs'
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 
 const RESEND_API_KEY = Deno.env.get('RESEND_API_KEY')
@@ -111,41 +112,10 @@ function logoMark(size) {
   `
 }
 
-serve(async (req) => {
-  const corsHeaders = {
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-  }
-
-  if (req.method === 'OPTIONS') {
-    return new Response('ok', { headers: corsHeaders })
-  }
-
-  if (callerRole(req) !== 'service_role') {
-    return new Response(JSON.stringify({ error: 'Forbidden' }), {
-      status: 403,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    })
-  }
-
-  try {
-    const {
-      email,
-      full_name,
-      org_name,
-      org_slug,
-      org_logo,
-      org_color,
-      token,
-      role,
-      redirect_to,
-      existing_user,
-    } = await req.json()
-
+function renderNewInvite({ email, full_name, org_name, org_slug, org_logo, org_color, token, role, redirect_to }) {
     const firstName = esc(full_name?.split(' ')[0] || full_name || 'there')
     const lastName  = esc(full_name?.split(' ').slice(1).join(' ') || '')
     const isVolunteer = role === 'volunteer'
-    const isExisting  = !!existing_user
     const roleLabel = role ? role.charAt(0).toUpperCase() + role.slice(1) : 'Member'
     const orgNameRaw = org_name || 'your organisation'
     const orgName = esc(orgNameRaw)
@@ -159,21 +129,15 @@ serve(async (req) => {
     const brandCtaText = isLight(brand) ? '#0F172A' : '#ffffff'
     const hasOrgLogo = !!org_logo
 
-    const inviteUrl = token
+    const actionUrl = token
       ? `https://app.launchsession.co.uk/create-password?token=${token}`
       : (redirect_to || `https://app.launchsession.co.uk/?org=${org_slug}`)
 
-    const actionUrl = isExisting
-      ? `https://app.launchsession.co.uk/?org=${org_slug}`
-      : inviteUrl
+    const subject = isVolunteer
+      ? `You've been invited to volunteer with ${orgNameRaw} 🚀`
+      : `Welcome to ${orgNameRaw} on LaunchSession 🚀`
 
-    const subject = isExisting
-      ? `You've been added to ${orgNameRaw} on LaunchSession`
-      : isVolunteer
-        ? `You've been invited to volunteer with ${orgNameRaw} 🚀`
-        : `Welcome to ${orgNameRaw} on LaunchSession 🚀`
-
-    const ctaLabel = isExisting ? 'Go to workspace' : 'Set password'
+    const ctaLabel = 'Set password'
 
     const featureChips = roleContent.chips.map((label, i) => `
       <span class="chip-pop" style="animation-delay: ${0.15 + i * 0.12}s; display:inline-block; margin: 3px; padding: 7px 14px; background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.22); border-radius: 99px; font-family: ${FONT}; font-size: 12px; font-weight: 600; color: rgba(255,255,255,0.9);">✓ ${label}</span>
@@ -303,15 +267,11 @@ serve(async (req) => {
       </table>
     `
 
-    const heroHeadline = isExisting ? `You're in, ${firstName}!` : `Welcome aboard, ${firstName}!`
-    const heroSub = isExisting
-      ? `<strong style="color:#ffffff; font-weight:600;">${orgName}</strong> has added you to their team on LaunchSession. Your existing login still works — just sign in to access this workspace.`
-      : `You're now part of <strong style="color:#ffffff; font-weight:600;">${orgName}</strong> on LaunchSession. ${roleContent.emphasis}`
+    const heroHeadline = `Welcome aboard, ${firstName}!`
+    const heroSub = `You're now part of <strong style="color:#ffffff; font-weight:600;">${orgName}</strong> on LaunchSession. ${roleContent.emphasis}`
 
-    const welcomeCardTitle = isExisting ? 'Added to a new workspace 👋' : 'Welcome to the team 👋'
-    const welcomeCardBody = isExisting
-      ? `Your account has been added to ${orgName}. LaunchSession has been designed to make delivering youth sessions easier, safer and more enjoyable — everything you need is just a few clicks away.`
-      : `We're excited to have you join ${orgName}. LaunchSession has been designed to make delivering youth sessions easier, safer and more enjoyable. Whether you're signing young people in, recording safeguarding concerns or planning your next session, everything you need is just a few clicks away.`
+    const welcomeCardTitle = 'Welcome to the team 👋'
+    const welcomeCardBody = `We're excited to have you join ${orgName}. LaunchSession has been designed to make delivering youth sessions easier, safer and more enjoyable. Whether you're signing young people in, recording safeguarding concerns or planning your next session, everything you need is just a few clicks away.`
 
     const html = `<!DOCTYPE html>
 <html lang="en" xmlns="http://www.w3.org/1999/xhtml" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office">
@@ -361,7 +321,7 @@ serve(async (req) => {
 <body class="bg-body" style="margin:0; padding:0; background-color:#070B16; width:100%;">
 
 <div style="display:none; max-height:0; overflow:hidden; mso-hide:all; font-size:1px; line-height:1px; color:#070B16;">
-  ${isExisting ? `You've been added to ${orgName} on LaunchSession.` : `Welcome to LaunchSession — set your password to get started.`} &nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;
+  Welcome to LaunchSession — set your password to get started. &nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;
 </div>
 
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="bg-body" style="background-color:#070B16;">
@@ -411,12 +371,12 @@ serve(async (req) => {
         ${ctaLabel}
       </a>
       <!--<![endif]-->
-      ${isExisting ? '' : `<p style="margin: 14px 0 0; font-family: ${FONT}; font-size: 12px; color: rgba(255,255,255,0.4);">This secure link expires in 24 hours.</p>`}
+      <p style="margin: 14px 0 0; font-family: ${FONT}; font-size: 12px; color: rgba(255,255,255,0.4);">This secure link expires in 24 hours.</p>
     </td></tr>
 
     <tr><td class="px-mobile" style="padding: 36px 12px 0;">${whatYouCanDoBlock}</td></tr>
 
-    ${isExisting ? '' : `<tr><td class="px-mobile" style="padding: 36px 12px 0;">${quickStartBlock}</td></tr>`}
+    <tr><td class="px-mobile" style="padding: 36px 12px 0;">${quickStartBlock}</td></tr>
 
     <tr><td class="px-mobile" style="padding: 36px 12px 0;">${testimonialBlock}</td></tr>
 
@@ -456,12 +416,37 @@ serve(async (req) => {
 </body>
 </html>`
 
-    const text = `Hi ${full_name?.split(' ')[0] || full_name || 'there'},\n\n${isExisting
-      ? `${orgNameRaw} has added you to their team on LaunchSession. Your existing login still works.`
-      : isVolunteer
+    const text = `Hi ${full_name?.split(' ')[0] || full_name || 'there'},\n\n${isVolunteer
         ? `${orgNameRaw} has invited you to join their volunteer team on LaunchSession.`
         : `Welcome to ${orgNameRaw} on LaunchSession! Your account is ready.`
     }\n\n${ctaLabel}\n${actionUrl}\n\n---\nLaunchSession · Organisation OS for charities\nIf you did not request this, please ignore this email.`
+
+    return { subject, html, text }
+}
+
+serve(async (req) => {
+  const corsHeaders = {
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  }
+
+  if (req.method === 'OPTIONS') {
+    return new Response('ok', { headers: corsHeaders })
+  }
+
+  if (callerRole(req) !== 'service_role') {
+    return new Response(JSON.stringify({ error: 'Forbidden' }), {
+      status: 403,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    })
+  }
+
+  try {
+    const payload = await req.json()
+    const { email } = payload
+    const { subject, html, text } = payload.existing_user
+      ? renderWorkspaceEmail(payload)
+      : renderNewInvite(payload)
 
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',
