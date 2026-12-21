@@ -8,6 +8,7 @@ import { initAppUpdates, installChunkRecovery } from './services/appUpdate';
 // Listen for Android's one-shot install offer from the first moment, before
 // anyone has signed in; the prompt card asks for it later.
 import './lib/installPrompt';
+import { initWebAnalytics } from './lib/webAnalytics';
 
 const root = ReactDOM.createRoot(document.getElementById('root'));
 root.render(
@@ -42,6 +43,10 @@ if (typeof document !== 'undefined') {
 // this tab was built against) with a guarded one-time reload instead of a
 // blank screen. Installed immediately so it also covers lazy chunks.
 installChunkRecovery();
+
+// Page-view counts (Vercel Web Analytics, no cookies). Links are stripped of
+// tokens and ids before anything is sent; see src/lib/webAnalytics.js.
+initWebAnalytics();
 
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {

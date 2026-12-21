@@ -1,8 +1,8 @@
 ---
 title: Privacy Policy
 slug: privacy
-version: 2026-12-07
-previous: 2026-11-27
+version: 2026-12-21
+previous: 2026-12-07
 status: final
 description: How LaunchSession (LaunchNexus Ltd) uses personal data, who is responsible for the records organisations keep about young people, and your rights.
 ---
@@ -25,10 +25,13 @@ Owners, administrators and other users of organisations' LaunchSession accounts 
 | Billing contact and subscription history (card details are held by Stripe, never by us) | Taking payment, invoices, accounting | Contract; legal obligation (tax and accounting records) |
 | Messages you send us and notes of support sessions | Helping you | Contract; legitimate interests |
 | Technical logs: IP address, browser, errors, pages requested | Running, securing and fixing the Service | Legitimate interests (security and reliability) |
+| Usage statistics: which pages are viewed (with any personal code or record ID removed from the link first), the site you came from, your country, and your browser, device type and operating system | Seeing which parts of the website and app people use, so we can improve them | Legitimate interests (improving the Service) |
 | Service emails (trial reminders, billing, changes to terms, security notices) | Telling you what you need to know about your account | Contract; legitimate interests |
 | Occasional product news by email | Telling customers about new features | Legitimate interests (existing customers, with an unsubscribe link in every email, under PECR's "soft opt-in"); otherwise consent |
 
-We do not use analytics or advertising tools on our website or in the app, and we do not sell personal data.
+**Analytics.** We collect usage statistics on our website and in the app with Vercel Web Analytics, and LaunchNexus Ltd collects the same kind of statistics across the other websites and services it runs. It sets no cookies and stores nothing on your device. Your IP address is not stored: visits are told apart by a code made from it that changes every 24 hours and cannot be traced back to you. Before anything is sent, links are cut short so that personal codes and record IDs never leave your browser, so the statistics show that a page was viewed, never whose record it was about. The figures are only ever looked at in total.
+
+We do not use advertising tools and we do not sell personal data.
 
 ### Who we share it with
 
@@ -47,6 +50,7 @@ Our main database is in Frankfurt, Germany. Some suppliers are in the United Sta
 | Billing and invoices | 6 years after the end of the financial year they relate to (HMRC) |
 | Support messages | 2 years after the conversation ends |
 | Technical logs | Up to 90 days |
+| Usage statistics | Kept only as totals, for no more than 24 months |
 | Trial sign-ups that never become active | 12 months |
 
 The full schedule is in our retention schedule, available on request.
@@ -80,17 +84,18 @@ If your club, youth group or charity uses LaunchSession:
 - **Your club is in charge of your information.** It decides what is written down about you and who at the club can see it. We just keep it safe for them, like a locked filing cabinet.
 - **Only the right people can see it.** Leaders see what they need to keep you safe, like your emergency contact and any medical needs.
 - **We never sell it, show you adverts, or use it to train AI.**
+- **We count visits, not people.** We can see how many times a page was opened, but never who opened it or what they typed.
 - **You can ask to see what is kept about you**, or ask for something wrong to be fixed. Ask a leader at your club. If you are 12 or older in Scotland, or old enough to understand what you are asking for in England, Wales or Northern Ireland, you can usually ask yourself.
 - **If someone is worried you might not be safe**, some information has to be kept and shared with people whose job is to help, even if you would rather it was not. That is to protect you.
 - **If something does not feel right**, talk to a leader or a trusted adult. You can also contact Childline on 0800 1111 or at [childline.org.uk](https://www.childline.org.uk), any time, for free.
 
 ## Children and our website
 
-Our website is for organisations, not children, and we do not knowingly collect children's data through it. Public forms that organisations share (for example registration or feedback forms) collect data for that organisation, under Part B.
+Our website is for organisations, not children, and we do not knowingly collect children's data through it. Public forms that organisations share (for example registration or feedback forms) collect data for that organisation, under Part B. Visits to those forms are counted in our usage statistics like any other page, with the organisation and form removed from the link, and no answers are ever included.
 
 ## Cookies
 
-See our [Cookie Policy](/cookies.html). We use only what is needed to keep you signed in and remember your settings.
+See our [Cookie Policy](/cookies.html). We use only what is needed to keep you signed in and remember your settings. Our analytics sets no cookies.
 
 ## Changes
 
