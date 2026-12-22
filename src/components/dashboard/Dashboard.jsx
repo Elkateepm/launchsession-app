@@ -1481,7 +1481,7 @@ export default function Dashboard({ session, org }) {
                 canOpenSafeguarding={hasModule('safeguarding') && moduleLevel('safeguarding') !== 'none' && !hiddenItems.includes('safeguarding')} /></ChildrenGate>}
           {effectiveTab === 'medical_alerts' && <MedicalAlerts org={org} session={session} onNavigate={handleSetTab} />}
           {/* Rendered inside Office below. */}
-          {effectiveTab === 'settings'   && (isAdmin ? <Settings key={settingsSection || 'default'} org={org} session={session} userProfile={userProfile} initialSection={settingsSection || undefined} onOpenHelp={() => handleSetTab('help')} onOpenPolicies={() => handleSetTab('policies')} /> : <RestrictedModule label="Settings" icon="⚙️" onNavigate={handleSetTab} onTrial={onTrial} />)}
+          {effectiveTab === 'settings'   && (isAdmin ? <Settings key={settingsSection || 'default'} org={org} session={session} userProfile={userProfile} initialSection={settingsSection || undefined} onOpenHelp={() => handleSetTab('help')} onOpenPolicies={() => handleSetTab('policies')} onOpenWebsite={() => handleSetTab('website')} /> : <RestrictedModule label="Settings" icon="⚙️" onNavigate={handleSetTab} onTrial={onTrial} />)}
           {effectiveTab === 'help' && (
             <Suspense fallback={null}>
               <HelpCentre key={helpKey} access={helpAccess} email={userEmail} fromPage={helpFrom ? pageLabel(helpFrom, ALL_MODULES) : ''}

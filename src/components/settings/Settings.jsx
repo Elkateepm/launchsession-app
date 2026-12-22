@@ -24,6 +24,7 @@ import Icon from '../../lib/icons'
 import BrandingCentre from './branding/BrandingCentre'
 import { withAlpha } from '../../lib/withAlpha'
 import WhatsAppConnection from './WhatsAppConnection'
+import ConnectSection from './ConnectSection'
 import SettingsWorkspace, { SETTINGS_NAV as NAV } from './SettingsWorkspace'
 import { CHARITY_DISCOUNT_PERCENT, REGULATORS, regulatorFor, normaliseCharityNumber, guessRegulator, charityNumberError, hasCharityDiscount, discountedPence } from '../../lib/charityDiscount'
 import InviteAccessChoice from './access/InviteAccessChoice'
@@ -2436,7 +2437,7 @@ function InviteUserModal({ org, session, onClose, onInvited }) {
   )
 }
 
-export default function Settings({ org, session, userProfile, initialSection, onOpenHelp, onOpenPolicies }) {
+export default function Settings({ org, session, userProfile, initialSection, onOpenHelp, onOpenPolicies, onOpenWebsite }) {
   const { refreshOrg } = useOrg()
   const brandingEnabled = org?.branding_enabled !== false
   const isAdmin = userProfile?.role === 'admin' || userProfile?.role === 'owner'
@@ -2479,6 +2480,7 @@ export default function Settings({ org, session, userProfile, initialSection, on
           <div style={{ fontSize: 14, color: 'var(--text3)' }}>The sidebar is shared by everyone in the organisation, so only an admin can change what appears in it.</div>
         </div>
       )
+      case 'connect':        return isAdmin ? <ConnectSection org={org} onOpenWebsite={onOpenWebsite} /> : null
       case 'appearance':     return <AppearanceSection />
       case 'users':           return <UsersSection org={org} session={session} isAdmin={isAdmin} currentUserId={session?.user?.id} />
       case 'access':         return <AccessSection org={org} isAdmin={isAdmin} />
