@@ -101,6 +101,12 @@ describe('register search', () => {
     expect(rows.map(r => rowAction(r.att))).toEqual([null, 'sign_out', 'sign_in', null])
   })
 
+  test('Enter never chooses between people with the same name based on attendance', () => {
+    const namesakes = [row('Jo', 'Smith', 'signed_out'), row('Jo', 'Smith', 'expected')]
+    expect(enterTarget(namesakes, 'Jo')).toBeNull()
+    expect(enterTarget(namesakes, 'Jo Smith')).toBeNull()
+  })
+
   test('Enter acts on a single actionable match or an exact full name', () => {
     expect(enterTarget(rows, 'sam').child.first_name).toBe('Sam')
     expect(enterTarget(rows, 'amir ali').child.first_name).toBe('Amir')

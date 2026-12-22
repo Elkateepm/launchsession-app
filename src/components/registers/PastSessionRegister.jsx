@@ -303,7 +303,7 @@ export default function PastSessionRegister({
             the times they were actually there instead. */}
         <div style={{ marginTop: 20 }}>
           {teamError && <div role="alert" style={{ marginBottom: 8, fontSize: 12.5, fontWeight: 700, color: 'var(--danger-text)' }}>{teamError}</div>}
-          <RegisterTeam session={session} staffRows={staffRows} people={people} authUserId={authUserId} closed
+          <RegisterTeam session={session} orgId={org.id} staffRows={staffRows} people={people} authUserId={authUserId} closed
             canManage={canCorrect} onChanged={() => { setTeamError(''); onReload() }} onError={setTeamError} />
         </div>
       </div>
