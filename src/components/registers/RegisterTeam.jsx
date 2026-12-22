@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useRef, useState } from 'react'
 import { motion, useReducedMotion } from 'framer-motion'
 import { supabase } from '../../lib/supabase'
 import { useNow } from '../../hooks/useNow'
@@ -24,10 +24,11 @@ const btn = {
 }
 const primaryBtn = { ...btn, border: 'none', background: 'var(--org-primary, #1B9AAA)', color: 'var(--org-on-primary, #fff)' }
 
-export default function RegisterTeam({ session, staffRows = [], people = {}, authUserId, canManage, closed = false, onChanged, onError }) {
+export default function RegisterTeam({ session, orgId = session?.org_id, staffRows = [], people = {}, authUserId, canManage, closed = false, onChanged, onError }) {
   const counting = !closed && staffRows.some(row => isCounting(row, session))
   const now = useNow(counting, 1000)
-  const [busy, setBusy] = useState(null)
+  const [busy, setBusy] = useState(() => new Set())
+  const pending = useRef(new Set())
   const [editing, setEditing] = useState(null)
 
   const here = staffRows.filter(row => row.signed_in_at && (closed || !row.signed_out_at)).length
@@ -36,12 +37,26 @@ export default function RegisterTeam({ session, staffRows = [], people = {}, aut
     .reduce((sum, row) => sum + teamMinutes(row, session, now), 0)
 
   const save = async (row, patch) => {
-    setBusy(row.id)
-    const { error } = await supabase.from('session_staff').update(patch).eq('id', row.id).eq('session_id', session.id)
-    setBusy(null)
-    if (error) { onError?.('That did not save. Check your connection and try again.'); return false }
-    onChanged?.()
-    return true
+    if (!canManage || !orgId || pending.current.has(row.id)) return false
+    pending.current.add(row.id)
+    setBusy(new Set(pending.current))
+    try {
+      let query = supabase.from('session_staff').update(patch)
+        .eq('org_id', orgId).eq('session_id', session.id).eq('id', row.id)
+      for (const key of ['signed_in_at', 'signed_out_at']) {
+        query = row[key] ? query.eq(key, row[key]) : query.is(key, null)
+      }
+      const { data, error } = await query.select('*').single()
+      if (error || !data) throw error || new Error()
+      onChanged?.(data)
+      return true
+    } catch {
+      onError?.('Could not save the team change. Check the latest times and try again.')
+      return false
+    } finally {
+      pending.current.delete(row.id)
+      setBusy(new Set(pending.current))
+    }
   }
 
   // Back from a break: carry on from the first sign-in rather than starting
@@ -81,7 +96,7 @@ export default function RegisterTeam({ session, staffRows = [], people = {}, aut
             const name = person?.full_name || (row.volunteer_id ? 'Volunteer' : 'Team member')
             return (
               <TeamRow key={row.id} row={row} name={name} volunteer={isVolunteer(row, person)} you={!!authUserId && row.user_id === authUserId}
-                session={session} now={now} closed={closed} canManage={canManage} busy={busy === row.id}
+                session={session} now={now} closed={closed} canManage={canManage} busy={busy.has(row.id)}
                 editing={editing === row.id} onEdit={() => setEditing(row.id)} onCancelEdit={() => setEditing(null)}
                 onSaveTimes={async patch => { if (await save(row, patch)) setEditing(null) }}
                 onSignIn={() => signIn(row)} onSignOut={() => signOut(row)} />

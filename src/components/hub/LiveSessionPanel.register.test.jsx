@@ -12,6 +12,9 @@ const children = [
 ]
 let mockAttendance
 let mockRequests = []
+let mockPeople
+let mockTeam
+let mockReadError
 jest.mock('../../lib/supabase', () => ({
   supabase: {
     auth: {
@@ -42,14 +45,24 @@ jest.mock('../../lib/supabase', () => ({
           if (table === 'attendance' && q.op === 'insert') {
             return Promise.resolve({ data: { id: 'added-' + q.payload.child_id, ...q.payload }, error: null })
           }
+          if (table === 'session_staff') return Promise.resolve({ data: mockTeam })
+          if (table === 'children') {
+            const ids = q.filters.find(f => f[0] === 'in')?.[2]
+            return Promise.resolve({ data: mockPeople.filter(person => !ids || ids.includes(person.id)) })
+          }
           if (table === 'attendance' && q.op === 'update') {
             const ids = (q.filters.find(f => f[0] === 'in') || [])[2] || [(q.filters.find(f => f[1] === 'id') || [])[2]]
-            const rows = mockAttendance.filter(a => ids.includes(a.id)).map(a => ({ ...a, ...q.payload }))
+            const rows = mockAttendance.filter(a => ids.includes(a.id) && q.filters.every(([op, field, value]) =>
+              op === 'in' || (a[field] ?? null) === value)).map(a => ({ ...a, ...q.payload }))
+            mockAttendance = mockAttendance.map(a => rows.find(saved => saved.id === a.id) || a)
             return Promise.resolve({ data: one ? rows[0] : rows, error: null })
           }
           if (table === 'sessions' && q.op === 'update') return Promise.resolve({ data: { ...mockSession, ...q.payload }, error: null })
           if (table === 'sessions') return Promise.resolve({ data: mockSession, error: null })
-          if (table === 'attendance') return Promise.resolve({ data: mockAttendance, error: null })
+          if (table === 'attendance') {
+            const matching = mockAttendance.filter(a => q.filters.every(([, field, value]) => a[field] === value))
+            return Promise.resolve({ data: mockReadError ? null : matching, error: mockReadError })
+          }
           if (table === 'child_registration_requests' && q.op === 'select') return Promise.resolve({ data: mockRequests, error: null })
           return Promise.resolve({ data: one ? null : [], error: null })
         },
@@ -74,6 +87,10 @@ function renderPanel(role = 'volunteer', org = { id: 'o1' }, people = children) 
 
 beforeEach(() => {
   mockCalls.length = 0
+  mockPeople = children
+  mockTeam = []
+  mockReadError = null
+  localStorage.clear()
   mockRequests = []
   mockSession = { id: 's1', org_id: 'o1', title: 'Tomorrow club', session_date: tomorrow, start_time: '18:00', end_time: '20:00', opened_at: null, closed_at: null }
   mockAttendance = children.map((c, i) => ({ id: `a${i + 1}`, org_id: 'o1', session_id: 's1', child_id: c.id, status: 'expected' }))
@@ -425,4 +442,154 @@ test('notes and close sit quietly at the foot of the register', async () => {
   renderPanel('staff', { id: 'o1', slug: 'club' })
   expect(screen.getByRole('button', { name: /Notes \(0\)/ })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: /Close register/ })).toBeInTheDocument()
+})
+
+test('a second device cannot overwrite a later arrival or departure with a stale mark or Undo', async () => {
+  const org = { id: 'o1', collection_recording_required: false }
+  mockSession.opened_at = '2026-12-22T10:00:00Z'
+  renderPanel('staff', org)
+  fireEvent.click(screen.getAllByRole('button', { name: 'Sign in' })[0])
+  const undo = await screen.findByRole('button', { name: 'Undo' })
+  const first = mockCalls.find(q => q.op === 'update')
+  expect(first.filters).toEqual(expect.arrayContaining([
+    ['eq', 'org_id', 'o1'], ['eq', 'session_id', 's1'], ['eq', 'child_id', 'c1'], ['eq', 'status', 'expected'],
+  ]))
+  mockAttendance[0] = { ...mockAttendance[0], status: 'signed_out', signed_out_by: 'u2' }
+  fireEvent.click(undo)
+  expect(await screen.findByText(/changed on another device/)).toBeInTheDocument()
+  expect(mockAttendance[0]).toMatchObject({ status: 'signed_out', signed_out_by: 'u2' })
+  await waitFor(() => expect(screen.getByRole('tab', { name: /Signed out/ })).toHaveTextContent('1'), { timeout: 3000 })
+  expect(mockCalls.filter(q => q.op === 'update')[1].filters)
+    .toContainEqual(['eq', 'signed_in_at', first.payload.signed_in_at])
+})
+
+test('refresh picks up remote walk-ins and team attendance, and freezes a closed register', async () => {
+  jest.useFakeTimers()
+  try {
+    renderPanel('staff')
+    await act(async () => {})
+    mockPeople = children.concat({ id: 'c4', first_name: 'New', last_name: 'Arrival' })
+    mockAttendance = mockAttendance.concat({ id: 'a4', org_id: 'o1', session_id: 's1', child_id: 'c4', status: 'signed_in' })
+    mockTeam = [{ id: 't1', org_id: 'o1', session_id: 's1', user_id: 'u2', signed_in_at: '2026-12-22T12:00:00Z' }]
+    await act(async () => jest.advanceTimersByTime(5000))
+    expect(screen.getByRole('tab', { name: /Signed in/ })).toHaveTextContent('1')
+    expect(screen.getByRole('button', { name: /Team 1\/1 in/ })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('tab', { name: /Signed in/ }))
+    expect(screen.getByText('New Arrival')).toBeInTheDocument()
+    expect(mockCalls.find(q => q.table === 'children').filters).toEqual([['eq','org_id','o1'],['in','id',['c4']]])
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+    expect(screen.getByText('Who is New leaving with?')).toBeInTheDocument()
+    mockSession = { ...mockSession, closed_at: '2026-12-22T12:35:00Z' }
+    await act(async () => jest.advanceTimersByTime(5000))
+    expect(screen.queryByText('Who is New leaving with?')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Sign out' })).not.toBeInTheDocument()
+    expect(mockCalls.some(q => q.op !== 'select')).toBe(false)
+  } finally { jest.useRealTimers() }
+})
+
+test('a failed read keeps the last list and a retry restores actions', async () => {
+  jest.useFakeTimers()
+  try {
+    renderPanel('staff')
+    mockReadError = { message: 'offline' }
+    await act(async () => jest.advanceTimersByTime(5000))
+    expect(screen.getByText(/Updates paused/)).toBeInTheDocument()
+    expect(screen.getByText('Ada Lovelace')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Sign in' })).not.toBeInTheDocument()
+    mockReadError = null
+    fireEvent.click(screen.getByRole('button', { name: 'Retry register sync' }))
+    await act(async () => jest.advanceTimersByTime(1600))
+    expect(screen.getAllByRole('button', { name: 'Sign in' })).toHaveLength(3)
+  } finally { jest.useRealTimers() }
+})
+
+test('a kiosk shares the register without exposing collection details, absence or Undo', async () => {
+  localStorage.setItem('ls_kiosk_pin_o1', '4321')
+  renderPanel('staff', { id: 'o1' }, children.map(c => ({ ...c, collection_contacts: [{ name: 'Private contact' }] })))
+  fireEvent.click(screen.getByRole('button', { name: 'More actions' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Kiosk mode' }))
+  const kiosk = within(screen.getByRole('dialog', { name: 'Self-service register' }))
+  const search = kiosk.getByLabelText('Find your name')
+  expect(kiosk.queryByText('Ada Lovelace')).not.toBeInTheDocument()
+  fireEvent.change(search, { target: { value: 'Ada' } })
+  await act(async () => { fireEvent.click(kiosk.getByRole('button', { name: 'Sign in' })) })
+  expect(search).toHaveValue('')
+  expect(kiosk.getByText('1 on site')).toBeInTheDocument()
+  expect(kiosk.queryByText('Undo')).not.toBeInTheDocument()
+  fireEvent.change(search, { target: { value: 'Ada' } })
+  expect(kiosk.getByText('Ask staff to sign you out')).toBeInTheDocument()
+  expect(kiosk.queryByText('Private contact')).not.toBeInTheDocument()
+  expect(kiosk.queryByText('Absent')).not.toBeInTheDocument()
+  expect(mockCalls.filter(q => q.table === 'attendance' && q.op === 'update')).toHaveLength(1)
+})
+
+test('a restricted departure cannot be included in one-tap or bulk sign-outs', async () => {
+  mockAttendance.forEach(a => { a.status = 'signed_in' })
+  const restricted = { ...children[0], collection_restricted: true, collection_restriction_note: 'Ask the lead' }
+  renderPanel('staff', { id: 'o1', collection_recording_required: false }, [restricted, ...children.slice(1)])
+  fireEvent.click(screen.getByRole('tab', { name: /Signed in/ }))
+  fireEvent.click(screen.getAllByRole('button', { name: 'Sign out' })[0])
+  expect(screen.getByRole('alert')).toHaveTextContent('Ask the lead')
+  fireEvent.click(screen.getByRole('button', { name: 'Close panel' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Sign out several at once' }))
+  expect(screen.getByRole('button', { name: 'All 2' })).toBeInTheDocument()
+  expect(screen.queryByLabelText('Select Ada Lovelace')).not.toBeInTheDocument()
+  expect(mockCalls.some(q => q.op === 'update')).toBe(false)
+})
+
+test('hidden registers pause and a wake-up checks only their own organisation and session', async () => {
+  jest.useFakeTimers()
+  const state = jest.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+  const original = window.BroadcastChannel
+  const channel = { close: jest.fn(), postMessage: jest.fn() }
+  window.BroadcastChannel = jest.fn(() => channel)
+  const reads = () => mockCalls.filter(call => call.table === 'attendance' && call.op === 'select')
+  try {
+    const panel = renderPanel('staff')
+    expect(window.BroadcastChannel).toHaveBeenCalledWith('register:o1:s1')
+    await act(async () => {
+      jest.advanceTimersByTime(12000)
+      channel.onmessage({ data: 'refresh' })
+    })
+    expect(reads()).toHaveLength(0)
+    state.mockReturnValue('visible')
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+    expect(reads()).toHaveLength(1)
+    expect(reads()[0].filters).toEqual([['eq', 'org_id', 'o1'], ['eq', 'session_id', 's1']])
+    await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: 'Sign in' })[0]) })
+    expect(channel.postMessage.mock.calls).toEqual([['refresh']])
+    await act(async () => {
+      channel.onmessage({ data: 'refresh' })
+      channel.onmessage({ data: 'refresh' })
+      jest.advanceTimersByTime(1600)
+    })
+    expect(reads()).toHaveLength(2)
+    panel.unmount()
+    expect(channel.close).toHaveBeenCalledTimes(1)
+    await act(async () => { jest.advanceTimersByTime(10000) })
+    expect(reads()).toHaveLength(2)
+  } finally {
+    state.mockRestore()
+    window.BroadcastChannel = original
+    jest.useRealTimers()
+  }
+})
+
+test('a kiosk offers one-tap sign-out only for permitted departures', async () => {
+  localStorage.setItem('ls_kiosk_pin_o1', '4321')
+  mockAttendance.forEach(a => { a.status = 'signed_in' })
+  const people = [{ ...children[0], collection_restricted: true }, ...children.slice(1)]
+  renderPanel('staff', { id: 'o1', collection_recording_required: false }, people)
+  fireEvent.click(screen.getByRole('button', { name: 'More actions' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Kiosk mode' }))
+  const kiosk = within(screen.getByRole('dialog', { name: 'Self-service register' }))
+  const search = kiosk.getByLabelText('Find your name')
+  fireEvent.change(search, { target: { value: 'Ada' } })
+  expect(kiosk.getByText('Ask staff to sign you out')).toBeInTheDocument()
+  expect(kiosk.queryByRole('button', { name: 'Sign out' })).not.toBeInTheDocument()
+  fireEvent.change(search, { target: { value: 'Ben' } })
+  await act(async () => { fireEvent.click(kiosk.getByRole('button', { name: 'Sign out' })) })
+  expect(search).toHaveValue('')
+  expect(kiosk.getByText('2 on site')).toBeInTheDocument()
+  expect(mockAttendance[1]).toMatchObject({ status: 'signed_out', signed_out_by: 'u1' })
 })

@@ -30,9 +30,14 @@ beforeEach(() => {
       session_staff: team,
       user_profiles: [{ id: 'u1', full_name: 'Aisha Rahman', role: 'admin' }, { id: 'v1', full_name: 'Priya Shah', role: 'volunteer' }],
     }[table] || []
-    const query = { then: resolve => Promise.resolve({ data, error: null }).then(resolve) }
-    for (const method of ['select', 'eq', 'order', 'in', 'single']) query[method] = () => query
-    query.update = patch => { updates.push({ table, patch }); return query }
+    let patch, id
+    const query = { then: resolve => {
+      const saved = patch ? { ...data.find(r => r.id === id), ...patch } : data
+      return Promise.resolve({ data: saved, error: null }).then(resolve)
+    } }
+    for (const method of ['select', 'is', 'order', 'in', 'single']) query[method] = () => query
+    query.eq = (column, value) => { if (column === 'id') id = value; return query }
+    query.update = values => { patch = values; updates.push({ table, patch }); return query }
     return query
   })
 })
@@ -150,4 +155,30 @@ test('a refresh that started before a sign-in does not paint the old status back
   // The stale read lands afterwards; Alex must stay signed in.
   await act(async () => { release(); await new Promise(r => setTimeout(r, 50)) })
   expect(screen.queryByRole('button', { name: 'Sign in' })).not.toBeInTheDocument()
+})
+
+test('volunteer search finds someone already on site and enforces collection and identity checks', async () => {
+  render(<LiveRegister session={session} org={{ id: 'o1', identity_check_required: true }} userRole="volunteer" authUserId="v1" />)
+  const box = await screen.findByRole('combobox', { name: 'Find someone to sign in or out' })
+  fireEvent.change(box, { target: { value: 'Sam' } })
+  fireEvent.click(screen.getByRole('option', { name: /Sam Example.*Sign out/ }))
+  const panel = within(screen.getByRole('dialog', { name: 'Who is Sam leaving with?' }))
+  const save = panel.getByRole('button', { name: 'Confirm Sign Out' })
+  fireEvent.click(panel.getByText('Parent or guardian'))
+  expect(save).toBeDisabled()
+  fireEvent.change(panel.getByLabelText('Name of person collecting'), { target: { value: '  Pat Example  ' } })
+  expect(save).toBeDisabled()
+  fireEvent.click(panel.getByRole('checkbox', { name: /Identity checked/ }))
+  expect(save).toBeEnabled()
+  fireEvent.click(panel.getByText('Leaving independently'))
+  expect(panel.queryByLabelText('Name of person collecting')).not.toBeInTheDocument()
+  expect(save).toBeDisabled()
+  fireEvent.click(panel.getByRole('checkbox', { name: /Identity checked/ }))
+  await act(async () => { fireEvent.click(save) })
+  expect(updates).toHaveLength(1)
+  expect(screen.getByRole('button', { name: /^Signed out 1$/ })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: /0 currently on site/ })).toBeInTheDocument()
+  expect(updates[0].patch).toMatchObject({
+    status: 'signed_out', signed_out_by: 'v1', collection_type: 'independent', collected_by_name: null, identity_checked: true,
+  })
 })

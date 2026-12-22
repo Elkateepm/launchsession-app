@@ -89,14 +89,13 @@ export function rowAction(att) {
 }
 
 // Enter in the search box acts on the person when the search has narrowed to
-// one person who can be signed in or out, or the query is someone's full name.
+// one person or a unique full name. Count absent and departed names too.
 export function enterTarget(rows, query) {
   const q = String(query || '').trim().toLowerCase().replace(/\s+/g, ' ')
   if (!q) return null
-  const matches = searchRegister(rows, q).filter(r => rowAction(r.att))
-  if (matches.length === 1) return matches[0]
-  const exact = matches.filter(r => nameOf(r.child) === q)
-  return exact.length === 1 ? exact[0] : null
+  const matches = searchRegister(rows, q)
+  const choices = matches.length === 1 ? matches : matches.filter(r => nameOf(r.child) === q)
+  return choices.length === 1 && rowAction(choices[0].att) ? choices[0] : null
 }
 
 // The attendance fields an undo puts back.

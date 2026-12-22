@@ -10,14 +10,15 @@ beforeEach(() => {
   updates = []
   supabase.from.mockImplementation(table => {
     const q = { then: (res, rej) => Promise.resolve({ data: null, error: null }).then(res, rej) }
-    q.eq = () => q
+    q.eq = q.is = q.select = () => q
+    q.single = () => Promise.resolve({ data: { id: 'a', ...updates[updates.length - 1].patch }, error: null })
     q.update = patch => { updates.push({ table, patch }); return q }
     return q
   })
 })
 
 // Closed in summer: London times are an hour ahead of UTC.
-const session = { id: 's1', session_date: '2026-07-01', start_time: '18:00:00', end_time: '20:00:00', closed_at: '2026-07-01T19:30:00Z' }
+const session = { id: 's1', org_id: 'o1', session_date: '2026-07-01', start_time: '18:00:00', end_time: '20:00:00', closed_at: '2026-07-01T19:30:00Z' }
 const people = { v1: { full_name: 'Priya Shah', role: 'volunteer' }, u1: { full_name: 'Sam Taylor', role: 'staff' } }
 
 test('a closed register shows what each person counted, and the volunteer time', () => {

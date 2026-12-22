@@ -51,15 +51,15 @@ export const GUIDES = {
     title: 'Run a register at the door',
     open: { tab: 'registers', label: 'Open Registers' },
     steps: [
-      { title: 'Open the register', body: 'Press Open register on the session’s card, on Home or in Sessions. Before anyone arrives, press Start session.' },
-      { title: 'Sign people in', body: 'Press Sign in beside each name. Or type part of a name in the search box and press Enter: when only one person matches, they are signed in. Undo appears for a few seconds if you tap the wrong one.' },
+      { title: 'Open the register', body: 'Press Open register on Home or in Sessions. The first sign-in starts the session.' },
+      { title: 'Sign people in', body: 'Press Sign in beside a name, or search for someone and check their action before selecting them. Staff, volunteer and kiosk screens update automatically.' },
       { title: 'Record absences', body: 'Press Absent and pick a reason, such as Ill, Cancelled or Parent notified.' },
       { title: 'Walk-ins and notes', body: '+ Walk-in adds someone who was not expected. Notes records anything that happened, and can raise a safeguarding concern from the register.' },
       { title: 'Sign people out', body: 'Press Sign out. If your organisation records collections, choose who they are leaving with, or Leaving independently. Allergy and medical flags stay on every name.' },
       { title: 'Put mistakes right', body: '✎ Correct changes a record after the fact. Every correction is logged with who made it and why.' },
       { title: 'Finish the session', body: 'Press Finish session, check departures and absences (Mark remaining absent does the rest in one go), then close the register. A short reflection comes next.' },
     ],
-    tip: 'On a tablet, Kiosk on the session’s card on Home turns it into a self sign-in screen. It needs a PIN to leave.',
+    tip: 'On a supervised tablet, open the register and choose ••• then Kiosk mode. Use Staff exit and your PIN to leave.',
   },
   people: {
     title: 'Add and look after your young people',

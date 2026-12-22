@@ -3,6 +3,7 @@ import { supabase } from '../../lib/supabase'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { LiveSessionPanel } from '../hub/Hub'
 import RegisterFrame from './RegisterFrame'
+import { readAttendance } from './useRegisterSync'
 
 // The register. Every "Open register" in the dashboard opens this: the same
 // register that Home's session cards open, over whatever page you are
@@ -28,13 +29,13 @@ export default function RegisterSheet({ sessionId, org, authUserId, userRole, on
     Promise.all([
       supabase.from('sessions').select('*').eq('org_id', org.id).eq('id', sessionId).single(),
       supabase.from('children').select('*').eq('org_id', org.id).eq('active', true).order('first_name', { ascending: true }),
-      supabase.from('attendance').select('*').eq('org_id', org.id).eq('session_id', sessionId),
+      readAttendance(org.id, sessionId),
       supabase.from('session_reflections').select('*').eq('org_id', org.id).eq('session_id', sessionId),
     ]).then(([s, c, a, r]) => {
       if (!live) return
-      if (s.error || !s.data) { setState({ error: true }); return }
+      if (s.error || !s.data || c.error) { setState({ error: true }); return }
       if (s.data.closed_at && toPage.current) { toPage.current(sessionId); return }
-      setState({ session: s.data, children: c.data || [], attendance: a.data || [], reflections: r.data || [] })
+      setState({ session: s.data, children: c.data || [], attendance: a, reflections: r.data || [] })
     }).catch(() => { if (live) setState({ error: true }) })
     return () => { live = false }
   }, [org.id, sessionId, retry])
