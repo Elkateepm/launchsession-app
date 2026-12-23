@@ -477,92 +477,88 @@ function AnnouncementsPanel({ orgId, primary, userId }) {
 
   const visible = expanded ? announcements : announcements.slice(0, 3)
 
-  // A card like every other Home section, so its link is not sitting on the
-  // grey page (where the brand ink fell just short of contrast).
+  // Styled like the other Coming up widgets (badge, title, one-line summary,
+  // link on the right) because it now sits in the right-hand column beside
+  // them, under Arrivals, instead of alone at the bottom of Home.
+  const pinnedCount = announcements.filter(a => a.pinned).length
+  const summary = announcements.length
+    ? `${announcements.length} ${announcements.length === 1 ? 'post' : 'posts'}${pinnedCount ? ` · ${pinnedCount} pinned` : ''}`
+    : 'News, shout-outs and reminders for the team'
   return (
-    <section aria-label="Announcements" style={railPanel}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-        <h2 style={{ fontSize: 17, fontWeight: 800, color: 'var(--text,#111)', margin: 0, fontFamily: 'var(--font-display)', letterSpacing: -0.3 }}>Announcements</h2>
-        <button onClick={() => setComposing(c => !c)} style={{ ...sectionLinkBtn('var(--org-ink)'), minHeight: 44, padding: '0 4px' }}>
-          {composing ? 'Cancel' : '+ Post announcement'}
+    <section aria-label="Announcements" style={announceCard}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
+        <span aria-hidden="true" style={{ width: 36, height: 36, borderRadius: 11, display: 'grid', placeItems: 'center', fontSize: 17, color: '#fff', background: 'linear-gradient(135deg, #F59E0B, #EC4899)', boxShadow: '0 6px 14px -6px rgba(236,72,153,.6)', flexShrink: 0 }}><Icon name="📣" /></span>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <h2 style={{ margin: 0, fontSize: 16, fontWeight: 850, color: 'var(--text)', letterSpacing: -0.2, fontFamily: 'var(--font-display, inherit)' }}>Announcements</h2>
+          <div style={{ fontSize: 12.5, color: 'var(--text3)', marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{summary}</div>
+        </div>
+        <button type="button" onClick={() => { setComposing(c => !c); setError('') }} aria-expanded={composing}
+          style={{ minHeight: 44, padding: '0 4px', border: 'none', background: 'none', color: 'var(--org-ink)', fontSize: 13, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit', whiteSpace: 'nowrap' }}>
+          {composing ? 'Cancel' : '+ Post'}
         </button>
       </div>
 
       {composing && (
-        <div style={{ background: 'var(--surface2)', border: '1.5px solid var(--border-soft)', borderRadius: 16, padding: 16, marginBottom: 14 }}>
+        <div style={{ background: 'var(--surface2)', border: '1px solid var(--border-soft)', borderRadius: 14, padding: 12, marginBottom: 12 }}>
           {error && (
-            <div style={{ background: 'var(--danger-bg)', border: '1px solid var(--danger-border)', color: '#C00', borderRadius: 8, padding: '8px 12px', fontSize: 12, marginBottom: 10, fontWeight: 600 }}>
+            <div role="alert" style={{ background: 'var(--danger-bg)', border: '1px solid var(--danger-border)', color: 'var(--danger-text, #C00)', borderRadius: 8, padding: '8px 12px', fontSize: 12, marginBottom: 10, fontWeight: 600 }}>
               {error}
             </div>
           )}
-
-          <div style={{ display: 'flex', gap: 6, marginBottom: 10, flexWrap: 'wrap' }}>
-            {ANNOUNCEMENT_EMOJIS.map(e => (
-              <button key={e} onClick={() => setEmoji(e)}
-                style={{ fontSize: 18, width: 34, height: 34, borderRadius: 9, border: `1.5px solid ${emoji === e ? primary : 'var(--border)'}`, background: emoji === e ? primary + '15' : 'var(--surface)', cursor: 'pointer' }}>
-                {e}
-              </button>
-            ))}
+          <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
+            <select value={emoji} onChange={e => setEmoji(e.target.value)} aria-label="Emoji"
+              style={{ width: 52, flexShrink: 0, fontSize: 18, padding: '0 4px', borderRadius: 10, border: '1px solid var(--border)', background: 'var(--surface)', cursor: 'pointer', textAlign: 'center' }}>
+              {ANNOUNCEMENT_EMOJIS.map(e => <option key={e} value={e}>{e}</option>)}
+            </select>
+            <input value={title} onChange={e => setTitle(e.target.value)} placeholder="Headline" aria-label="Headline" autoFocus
+              style={{ flex: 1, minWidth: 0, boxSizing: 'border-box', padding: '10px 12px', borderRadius: 10, border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', fontSize: 14, fontWeight: 700, outline: 'none' }} />
           </div>
-
-          <input
-            value={title} onChange={e => setTitle(e.target.value)} placeholder="Give it a headline..."
-            style={{ width: '100%', boxSizing: 'border-box', padding: '10px 12px', borderRadius: 10, border: '1.5px solid var(--border)', fontSize: 14, fontWeight: 700, outline: 'none', marginBottom: 8 }}
-          />
-          <textarea
-            value={content} onChange={e => setContent(e.target.value)} placeholder="What's the news? Keep it short and sweet 🎉"
-            rows={3}
-            style={{ width: '100%', boxSizing: 'border-box', padding: '10px 12px', borderRadius: 10, border: '1.5px solid var(--border)', fontSize: 13, outline: 'none', marginBottom: 10, fontFamily: 'inherit', resize: 'vertical' }}
-          />
-
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <textarea value={content} onChange={e => setContent(e.target.value)} placeholder="What's the news?" aria-label="Message" rows={2}
+            style={{ width: '100%', boxSizing: 'border-box', padding: '10px 12px', borderRadius: 10, border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', fontSize: 13, outline: 'none', marginBottom: 8, fontFamily: 'inherit', resize: 'vertical' }} />
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
             <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 700, color: 'var(--text3)', cursor: 'pointer' }}>
               <input type="checkbox" checked={pinned} onChange={e => setPinned(e.target.checked)} />
-              📌 Pin to top
+              Pin to top
             </label>
-            <button onClick={post} disabled={posting} style={{ padding: '9px 20px', borderRadius: 10, border: 'none', background: posting ? 'var(--border)' : primary, color: posting ? 'var(--text-faint)' : 'var(--surface)', fontSize: 13, fontWeight: 800, cursor: posting ? 'default' : 'pointer' }}>
-              {posting ? 'Posting...' : 'Post →'}
+            <button type="button" onClick={post} disabled={posting} style={{ minHeight: 38, padding: '0 18px', borderRadius: 10, border: 'none', background: posting ? 'var(--border)' : primary, color: posting ? 'var(--text-faint)' : '#fff', fontSize: 13, fontWeight: 800, cursor: posting ? 'default' : 'pointer' }}>
+              {posting ? 'Posting…' : 'Post'}
             </button>
           </div>
         </div>
       )}
 
       {announcements.length === 0 && !composing ? (
-        // One line, not a large empty card: the "+ Post announcement" link
-        // above is the action, this only says why the space is empty.
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, border: '1px dashed var(--border)', borderRadius: 16, padding: '12px 16px', background: 'var(--surface)' }}>
-          <span aria-hidden="true" style={{ width: 34, height: 34, borderRadius: 10, display: 'grid', placeItems: 'center', background: 'var(--org-a10)', color: 'var(--org-ink)', fontSize: 16, flexShrink: 0 }}><Icon name="📣" /></span>
-          <div style={{ minWidth: 0 }}>
-            <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text, #111)' }}>No announcements yet</div>
-            <div style={{ fontSize: 12, color: 'var(--text3)', marginTop: 1 }}>Share news, shout-outs or reminders with your team.</div>
+        // The whole row opens the composer, so the empty state is also the action.
+        <button type="button" onClick={() => setComposing(true)}
+          style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, border: '1px dashed var(--border)', borderRadius: 14, padding: '12px 14px', background: 'transparent', cursor: 'pointer', textAlign: 'left', fontFamily: 'inherit' }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text)' }}>Nothing posted yet</div>
+            <div style={{ fontSize: 12, color: 'var(--text3)', marginTop: 1 }}>Kit reminders, cover, a shout-out for someone.</div>
           </div>
-        </div>
-      ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <span aria-hidden="true" style={{ fontSize: 13, fontWeight: 800, color: 'var(--org-ink)', whiteSpace: 'nowrap' }}>Write one →</span>
+        </button>
+      ) : announcements.length > 0 && (
+        <div role="list" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           {visible.map(a => (
-            <div key={a.id} style={{ background: 'var(--surface)', border: '1.5px solid var(--border-soft)', borderRadius: 16, padding: '14px 16px', position: 'relative' }}>
-              {a.pinned && (
-                <div style={{ position: 'absolute', top: 12, right: 12, fontSize: 11 }}><Icon name="📌" /></div>
-              )}
-              <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
-                <div style={{ fontSize: 22, flexShrink: 0, lineHeight: 1 }}>{a.emoji || '📣'}</div>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontSize: 14, fontWeight: 900, color: 'var(--text)', marginBottom: 3, paddingRight: a.pinned ? 20 : 0 }}>{a.title}</div>
-                  <div style={{ fontSize: 13, color: 'var(--text2)', lineHeight: 1.5, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{a.content}</div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8 }}>
-                    <span style={{ fontSize: 11, color: 'var(--text-faint)', fontWeight: 600 }}>{timeAgo(a.created_at)}</span>
-                    {a.created_by === userId && (
-                      <button onClick={() => remove(a.id)} style={{ fontSize: 11, color: 'var(--danger-text)', background: 'none', border: 'none', cursor: 'pointer', fontWeight: 600, padding: 0 }}>
-                        Delete
-                      </button>
-                    )}
-                  </div>
+            <div key={a.id} role="listitem" style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '10px 12px', borderRadius: 14, background: a.pinned ? 'var(--org-a10)' : 'var(--surface2)', border: `1px solid ${a.pinned ? 'var(--org-border)' : 'var(--border-soft)'}` }}>
+              <span aria-hidden="true" style={{ width: 32, height: 32, borderRadius: 10, display: 'grid', placeItems: 'center', fontSize: 17, background: 'var(--surface)', flexShrink: 0 }}>{a.emoji || '📣'}</span>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
+                  <div style={{ flex: 1, minWidth: 0, fontSize: 13.5, fontWeight: 850, color: 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{a.title}</div>
+                  {a.pinned && <span style={{ fontSize: 10.5, fontWeight: 850, color: 'var(--org-ink)', letterSpacing: 0.3, textTransform: 'uppercase' }}>Pinned</span>}
+                  <span style={{ fontSize: 11, color: 'var(--text-faint)', fontWeight: 600, whiteSpace: 'nowrap' }}>{timeAgo(a.created_at)}</span>
                 </div>
+                <div style={{ fontSize: 12.5, color: 'var(--text2)', lineHeight: 1.45, marginTop: 2, whiteSpace: 'pre-wrap', wordBreak: 'break-word', display: '-webkit-box', WebkitLineClamp: expanded ? 'unset' : 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{a.content}</div>
+                {a.created_by === userId && (
+                  <button type="button" onClick={() => remove(a.id)} style={{ fontSize: 11.5, color: 'var(--danger-text)', background: 'none', border: 'none', cursor: 'pointer', fontWeight: 700, padding: '4px 0 0', fontFamily: 'inherit' }}>
+                    Delete
+                  </button>
+                )}
               </div>
             </div>
           ))}
           {announcements.length > 3 && (
-            <button onClick={() => setExpanded(e => !e)} style={{ fontSize: 12, fontWeight: 700, color: 'var(--org-ink)', background: 'none', border: 'none', cursor: 'pointer', padding: '4px 0', textAlign: 'left' }}>
+            <button type="button" onClick={() => setExpanded(e => !e)} style={{ minHeight: 36, fontSize: 12.5, fontWeight: 800, color: 'var(--org-ink)', background: 'none', border: 'none', cursor: 'pointer', padding: 0, textAlign: 'left', fontFamily: 'inherit' }}>
               {expanded ? 'Show less ↑' : `Show ${announcements.length - 3} more →`}
             </button>
           )}
@@ -571,6 +567,8 @@ function AnnouncementsPanel({ orgId, primary, userId }) {
     </section>
   )
 }
+
+const announceCard = { background: 'var(--surface, #fff)', border: '1px solid var(--border, #E6EAF4)', borderRadius: 20, padding: 18, minWidth: 0, boxShadow: '0 1px 2px rgba(20,26,46,.04), 0 8px 24px -14px rgba(20,26,46,.2)' }
 
 // ── LIVE SESSION PANEL ─────────────────────────────────────────
 const NOTE_TYPES_HUB = [
@@ -3094,6 +3092,7 @@ export default function Hub({ org, session, setTab, onNavigate, onDeepLink, user
     }
   }
 
+  const showAnnouncements = hasModule('messaging') && ['admin', 'owner', 'manager', 'staff'].includes(userProfile?.role)
   if (loading) return <div style={styles.page}><div style={styles.loading}>Loading...</div></div>;
 
   const pad = isMobile ? 16 : 22;
@@ -3699,7 +3698,13 @@ export default function Hub({ org, session, setTab, onNavigate, onDeepLink, user
         <Reveal enabled={isMobile}>
         <div id="home-coming" {...rise(2)} style={{ ...rise(2).style, minWidth: 0, ...(isMobile ? { scrollMarginTop: 80 } : null), ...(isDesktop ? { gridColumn: '1 / -1', gridRow: 4 } : null) }}>
           <h2 style={sectionLabel}>Coming up</h2>
-          <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'minmax(0,1fr)' : 'repeat(2,minmax(0,1fr))', alignItems: 'start', gap: 16 }}>
+          {/* Two columns that stack independently, so a short card on one
+              side never leaves a gap beside a tall one on the other. Left:
+              what is next (next up, birthdays, week ahead). Right: what to
+              plan for, arrivals and team announcements. A phone gets one
+              column in the same reading order. */}
+          {isMobile ? (
+          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr)', gap: 16 }}>
         <Reveal enabled={isMobile} delay={0}><div {...rise(2)} style={{ ...rise(2).style, minWidth: 0 }}>
           <NextUpCard org={org} sessions={sessions} attendance={attendance} terms={terms}
             after={strictlyTodaySessions.length ? today : undefined}
@@ -3724,7 +3729,45 @@ export default function Hub({ org, session, setTab, onNavigate, onDeepLink, user
             onOpenSession={setInfoModalSession} onPlan={canEdit('planner') ? () => go('planner', { autoOpenWizard: true }) : null}
             onCalendar={() => go('calendar')} onRegisters={hasModule('registers') ? () => go('registers') : null} />
         </div></Reveal>
+        {showAnnouncements && <Reveal enabled={isMobile} delay={300}><div {...rise(4)} style={{ ...rise(4).style, minWidth: 0 }}>
+          <AnnouncementsPanel orgId={orgId} primary={primary} userId={session?.user?.id} />
+        </div></Reveal>}
           </div>
+          ) : (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2,minmax(0,1fr))', alignItems: 'start', gap: 16 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 16, minWidth: 0 }}>
+          <Reveal enabled={isMobile} delay={0}><div {...rise(2)} style={{ ...rise(2).style, minWidth: 0 }}>
+            <NextUpCard org={org} sessions={sessions} attendance={attendance} terms={terms}
+              after={strictlyTodaySessions.length ? today : undefined}
+              canPlan={canEdit('planner')} hasRegisters={hasModule('registers')}
+              onViewPlan={s => go('planner', { viewSessionId: s.id })}
+              onOpenRegister={s => openRegisterForSession(s.id)}
+              onPlan={() => go('planner', { autoOpenWizard: true })}
+              onAttachRisk={canEdit('planner') ? s => go('planner', { editSessionId: s.id }) : null} />
+          </div></Reveal>
+          {widgetBirthdays.length > 0 && <Reveal enabled={isMobile} delay={120}><div {...rise(4)} style={{ ...rise(4).style, minWidth: 0 }}>
+            <BirthdaysCard items={widgetBirthdays} terms={terms} onOpen={() => go('children')} org={org}
+              canEmail={['owner', 'admin', 'manager', 'staff'].includes(userProfile?.role)} senderName={userProfile?.full_name} />
+          </div></Reveal>}
+          <Reveal enabled={isMobile} delay={240}><div {...rise(2)} style={{ ...rise(2).style, minWidth: 0 }}>
+            <WeekAheadCard sessions={upcomingSessions.filter(s => s.session_date > today)} today={today} primary={primary} terms={terms}
+              onOpenSession={setInfoModalSession} onPlan={canEdit('planner') ? () => go('planner', { autoOpenWizard: true }) : null}
+              onCalendar={() => go('calendar')} onRegisters={hasModule('registers') ? () => go('registers') : null} />
+          </div></Reveal>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 16, minWidth: 0 }}>
+          <Reveal enabled={isMobile} delay={60}><div {...rise(3)} style={{ ...rise(3).style, minWidth: 0 }}>
+            <ComingUpCard data={widgetComingUp} terms={terms} today={today} canPlan={canEdit('planner')} onPlan={date => go('planner', { autoOpenWizard: true, planDate: date })} />
+          </div></Reveal>
+          {widgetArrivals.some(w => w.count) && <Reveal enabled={isMobile} delay={180}><div {...rise(4)} style={{ ...rise(4).style, minWidth: 0 }}>
+            <ArrivalsCard weeks={widgetArrivals} terms={terms} onOpen={hasModule('reports') ? () => go('reports') : null} />
+          </div></Reveal>}
+          {showAnnouncements && <Reveal enabled={isMobile} delay={300}><div {...rise(4)} style={{ ...rise(4).style, minWidth: 0 }}>
+            <AnnouncementsPanel orgId={orgId} primary={primary} userId={session?.user?.id} />
+          </div></Reveal>}
+            </div>
+          </div>
+          )}
         </div>
         </Reveal>
         {/* Explore: useful, but never urgent, so it lives at the bottom. */}
@@ -3778,7 +3821,6 @@ export default function Hub({ org, session, setTab, onNavigate, onDeepLink, user
 
 
         </div></Reveal>}
-        {hasModule('messaging') && ['admin', 'owner', 'manager', 'staff'].includes(userProfile?.role) && <Reveal enabled={isMobile} delay={180}><div {...rise(4)} style={{ ...rise(4).style, gridColumn: '1 / -1' }}><AnnouncementsPanel orgId={orgId} primary={primary} userId={session?.user?.id} /></div></Reveal>}
           </div>
         </div>
         </Reveal>
