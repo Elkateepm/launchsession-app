@@ -138,7 +138,9 @@ export default function WebsiteHub({ org, userRole, userId, onStateChange, onNav
 }
 
 // ── Not switched on: what it is, and asking for it ─────────────────────────
-function RequestAddon({ state, mobile, isAdmin, orgWebsite, onDone }) {
+// Also shown in Settings > LaunchSession Connect, so an organisation without
+// the add-on can ask for it from where people look for account options.
+export function RequestAddon({ state, mobile, isAdmin, orgWebsite, onDone }) {
   const [url, setUrl] = useState(orgWebsite || '')
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
