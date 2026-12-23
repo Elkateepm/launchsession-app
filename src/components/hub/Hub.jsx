@@ -2932,13 +2932,16 @@ export default function Hub({ org, session, setTab, onNavigate, onDeepLink, user
         const newest = completedWithoutReflection[0]
         const oldest = completedWithoutReflection[n - 1]
         const days = oldest ? Math.floor((Date.now() - new Date(oldest.session_date).getTime()) / 86400000) : 0
+        // Queue ages, newest first: the one people still remember leads.
+        const ageLabel = (date) => {
+          const d = Math.max(0, Math.floor((new Date(today + 'T00:00:00Z') - new Date(String(date).slice(0, 10) + 'T00:00:00Z')) / 86400000))
+          return d === 0 ? 'Today' : d === 1 ? 'Yesterday' : `${d} days ago`
+        }
         items.push({
           key: 'reflections', icon: 'edit', urgency: days > 14 ? 'soon' : 'later',
           title: `${plural(n, 'reflection', 'reflections')} to write`,
-          // The most recent first: it is the one people still remember.
-          detail: n === 1
-            ? `For "${newest.title || terms.Session}" on ${formatDate(newest.session_date)}. A few lines while it's fresh.`
-            : `Start with the latest, "${newest.title || terms.Session}" on ${formatDate(newest.session_date)}, while it's fresh.${days > 0 ? ` The oldest is ${days} day${days === 1 ? '' : 's'} old.` : ''}`,
+          detail: `Start with "${newest.title || terms.Session}" (${formatDate(newest.session_date)}) while it's fresh.`,
+          queue: completedWithoutReflection.slice(0, 4).map(r => ageLabel(r.session_date)),
           action: 'Write this one', onAction: () => go('planner', { reflectSessionId: newest.id }),
           secondary: n > 1 ? { label: 'See all', onClick: () => setShowReflectionsModal(true) } : null,
         })
@@ -2979,12 +2982,33 @@ export default function Hub({ org, session, setTab, onNavigate, onDeepLink, user
         })
       }
       if (hrAttention.show) {
+        // Headline what is due now, not the whole backlog: "100 HR tasks"
+        // tells nobody where to start. The total stays in the detail and
+        // breakdown, so nothing is hidden -- just not the first thing read.
+        const overdue = hrAttention.urgent
+        const dueWeek = hrAttention.dueThisWeek
+        const headline = overdue > 0
+          ? `${plural(overdue, 'HR task', 'HR tasks')} overdue`
+          : dueWeek > 0
+            ? `${plural(dueWeek, 'HR task', 'HR tasks')} due this week`
+            : plural(hrAttention.count, 'HR task', 'HR tasks')
+        const detail = overdue > 0
+          ? `${dueWeek > 0 ? `Plus ${dueWeek} due this week. ` : ''}${hrAttention.count} in total — compliance checks, supervisions and case actions.`
+          : dueWeek > 0
+            ? `${hrAttention.count} in total — compliance checks, supervisions and case actions.`
+            : dueWeek === 0
+              ? 'Nothing due this week. Compliance checks, supervisions and case actions.'
+              : 'Compliance checks, supervisions and case actions.'
+        const breakdown = dueWeek === null ? null : [
+          overdue > 0 && `${overdue} overdue`,
+          dueWeek > 0 && `${dueWeek} due this week`,
+          hrAttention.later > 0 && `${hrAttention.later} later or no date yet`,
+        ].filter(Boolean)
         items.push({
-          key: 'hr', icon: 'hr', urgency: hrAttention.urgent > 0 ? 'soon' : 'later',
-          title: plural(hrAttention.count, 'HR task', 'HR tasks'),
-          detail: hrAttention.urgent > 0
-            ? `${hrAttention.urgent} overdue. Compliance checks, supervisions or case actions.`
-            : 'Compliance checks, supervisions and case actions.',
+          key: 'hr', icon: 'hr', urgency: overdue > 0 || dueWeek > 0 ? 'soon' : 'later',
+          title: headline,
+          detail,
+          breakdown: breakdown && breakdown.length > 1 ? breakdown : null,
           action: 'Open HR', onAction: () => go('hr'),
         })
       }
