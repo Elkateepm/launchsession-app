@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
-import { safeError, secretEquals } from '../src/server/apiGuards.js'
+import { safeError, secretEquals, memberAccessOk, MEMBER_ACCESS_REFUSED } from '../src/server/apiGuards.js'
 import webpush from 'web-push'
 import { refuseIfReadOnly } from '../src/server/orgLock.js'
 import { birthdayEmail, cleanNote, londonToday } from '../src/lib/birthdayEmail.js'
@@ -791,6 +791,7 @@ export default async function handler(req, res) {
     const token = authHeader.replace('Bearer ', '')
     const { data: { user }, error: userErr } = await anonClient.auth.getUser(token)
     if (userErr || !user) return res.status(401).json({ error: 'Invalid session' })
+    if (!await memberAccessOk(token)) return res.status(403).json(MEMBER_ACCESS_REFUSED)
 
     const adminClient = createClient(REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_SERVICE_KEY)
     const { data: profile, error: profileErr } = await adminClient.from('user_profiles').select('org_id, full_name').eq('id', user.id).maybeSingle()

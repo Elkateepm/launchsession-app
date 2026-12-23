@@ -32,6 +32,29 @@ export function userScopedClient(url, anonKey, authHeader) {
   })
 }
 
+/**
+ * The database's own gate for a member: two-step (aal2) where it is
+ * required, approval, and an unexpired support grant. Every RLS policy
+ * applies it through the RESTRICTIVE member_access policy, but the routes
+ * here use the service key, which skips RLS -- so without this a
+ * password-only owner (two-step required since 14 Dec 2026) or a pending
+ * invitee could still import children, email parents or open billing
+ * through the API. Asked with the caller's own JWT, so the aal claim in
+ * that token is what counts. Fails closed: any error means no.
+ */
+export async function memberAccessOk(token) {
+  const url = process.env.REACT_APP_SUPABASE_URL
+  const anonKey = process.env.REACT_APP_SUPABASE_ANON_KEY
+  if (!url || !anonKey || !token) return false
+  const { data, error } = await userScopedClient(url, anonKey, `Bearer ${token}`).rpc('member_access_ok')
+  return !error && data === true
+}
+
+export const MEMBER_ACCESS_REFUSED = {
+  error: 'Please finish signing in with your two-step code (or wait for your account to be approved), then try again.',
+  code: 'MEMBER_ACCESS',
+}
+
 /** Only an active profile may act. A pending_invite or suspended profile
  * can hold a valid JWT (invites create the auth row early), so role
  * alone is not enough. */

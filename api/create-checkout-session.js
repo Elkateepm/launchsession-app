@@ -1,6 +1,6 @@
 import Stripe from 'stripe'
 import { createClient } from '@supabase/supabase-js'
-import { safeError, allowedReturnUrl } from '../src/server/apiGuards.js'
+import { safeError, allowedReturnUrl, memberAccessOk, MEMBER_ACCESS_REFUSED } from '../src/server/apiGuards.js'
 import { FEE_ACTIONS, handleFeeAction, keyMode } from '../src/server/feePayments.js'
 import { DONATION_ACTIONS, handleDonationAction } from '../src/server/donationPayments.js'
 
@@ -95,6 +95,7 @@ export default async function handler(req, res) {
     const token = authHeader.replace('Bearer ', '')
     const { data: { user }, error: userErr } = await anonClient.auth.getUser(token)
     if (userErr || !user) return res.status(401).json({ error: 'Invalid session' })
+    if (!await memberAccessOk(token)) return res.status(403).json(MEMBER_ACCESS_REFUSED)
 
     const { org_id, plan, cycle = 'monthly', success_url, cancel_url } = req.body || {}
     if (!org_id || !plan) return res.status(400).json({ error: 'Missing org_id or plan' })

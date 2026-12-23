@@ -89,10 +89,28 @@ export default async function handler(req, res) {
     const { error: updateErr } = await adminClient.auth.admin.updateUserById(matchedUser.id, { password })
     if (updateErr) return safeError(res, 500, 'Could not set the password', updateErr, 'complete-invite-account')
 
-    await adminClient.from('user_profiles').upsert({
+    // Same approval rule as claim_invite_profile(): an invitee waits for an
+    // approver, unless they are the organisation's first owner/admin. The
+    // column defaults to 'approved', so leaving it out here skipped the
+    // approval step for anyone who arrived by this route. The role falls
+    // back to 'staff' for the same reason claim_invite_profile's does.
+    const role = invite.role || 'staff'
+    let approval = 'pending'
+    if (['owner', 'admin'].includes(role)) {
+      const { count, error: approverErr } = await adminClient.from('user_profiles')
+        .select('id', { count: 'exact', head: true })
+        .eq('org_id', invite.org_id).neq('id', matchedUser.id)
+        .in('role', ['owner', 'admin', 'manager']).eq('approval_status', 'approved')
+      if (approverErr) return safeError(res, 500, 'Could not check the organisation', approverErr, 'complete-invite-account')
+      if (!count) approval = 'approved'
+    }
+
+    const { error: profileErr } = await adminClient.from('user_profiles').upsert({
       id: matchedUser.id, org_id: invite.org_id, email: cleanEmail,
-      full_name: invite.full_name, role: invite.role || 'admin',
+      full_name: invite.full_name, role,
+      approval_status: approval, approved_at: approval === 'approved' ? new Date().toISOString() : null, approved_by: null,
     }, { onConflict: 'id' })
+    if (profileErr) return safeError(res, 500, 'Could not set up the account', profileErr, 'complete-invite-account')
 
     // The access an admin chose while inviting them, as claim_invite_profile()
     // applies it on the usual path.

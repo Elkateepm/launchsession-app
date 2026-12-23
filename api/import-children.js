@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
-import { safeError } from '../src/server/apiGuards.js'
+import { safeError, memberAccessOk, MEMBER_ACCESS_REFUSED } from '../src/server/apiGuards.js'
 import { refuseIfReadOnly } from '../src/server/orgLock.js'
 import { newChildRows } from '../src/server/childImportRows.js'
 
@@ -41,6 +41,7 @@ export default async function handler(req, res) {
   const anonClient = createClient(REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_ANON_KEY)
   const { data: { user }, error: authError } = await anonClient.auth.getUser(token)
   if (authError || !user) return res.status(401).json({ error: 'Invalid session' })
+  if (!await memberAccessOk(token)) return res.status(403).json(MEMBER_ACCESS_REFUSED)
 
   const { org_id, records } = req.body
   if (!org_id || !records?.length) return res.status(400).json({ error: 'org_id and records required' })

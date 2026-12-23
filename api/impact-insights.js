@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
-import { userScopedClient, isActiveProfile, moduleCanView, moduleCanEdit, myModuleLevels, canSeePersonalDetails, safeError } from '../src/server/apiGuards.js'
+import { userScopedClient, isActiveProfile, moduleCanView, moduleCanEdit, myModuleLevels, canSeePersonalDetails, safeError, memberAccessOk, MEMBER_ACCESS_REFUSED } from '../src/server/apiGuards.js'
 
 const DAY_MS = 1000 * 60 * 60 * 24
 const RISK_THRESHOLD = 4.5
@@ -149,6 +149,7 @@ export default async function handler(req, res) {
     const token = authHeader.replace('Bearer ', '')
     const { data: { user }, error: userErr } = await anonClient.auth.getUser(token)
     if (userErr || !user) return res.status(401).json({ error: 'Invalid session' })
+    if (!await memberAccessOk(token)) return res.status(403).json(MEMBER_ACCESS_REFUSED)
 
     const { force } = req.body || {}
     const adminClient = createClient(REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_SERVICE_KEY)
