@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
-import { isActiveProfile, safeError } from '../src/server/apiGuards.js'
+import { isActiveProfile, safeError, memberAccessOk, MEMBER_ACCESS_REFUSED } from '../src/server/apiGuards.js'
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
@@ -27,6 +27,7 @@ export default async function handler(req, res) {
   const anonClient = createClient(REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_ANON_KEY)
   const { data: { user }, error: authError } = await anonClient.auth.getUser(token)
   if (authError || !user) return res.status(401).json({ error: 'Invalid session' })
+  if (!await memberAccessOk(token)) return res.status(403).json(MEMBER_ACCESS_REFUSED)
 
   // All subsequent reads use the service-role client, since RLS would block
   // an unauthenticated client from reading user_profiles at all.

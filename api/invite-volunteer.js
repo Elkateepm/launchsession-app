@@ -1,6 +1,6 @@
 import { deliverInvite, sendInviteEmail, InviteReceiptError } from '../src/server/inviteDelivery.js'
 import { createClient } from '@supabase/supabase-js'
-import { safeError } from '../src/server/apiGuards.js'
+import { safeError, memberAccessOk, MEMBER_ACCESS_REFUSED } from '../src/server/apiGuards.js'
 import { canChooseInviteAccess, cleanInviteAccess, cleanPresetLabel, applyInviteAccess } from '../src/server/inviteAccess.js'
 import { refuseIfReadOnly } from '../src/server/orgLock.js'
 
@@ -87,6 +87,7 @@ export default async function handler(req, res) {
     const token = authHeader.replace(/^Bearer\s+/, '').trim()
     const { data: { user }, error: userErr } = await anonClient.auth.getUser(token)
     if (userErr || !user) return res.status(401).json({ error: 'Invalid session' })
+    if (!await memberAccessOk(token)) return res.status(403).json(MEMBER_ACCESS_REFUSED)
 
     const { email, name, org_id, org_slug, redirect_to, role, resend_invite_id, action, user_id: targetUserId, application_id, access, access_preset } = req.body || {}
 

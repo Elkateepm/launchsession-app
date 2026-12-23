@@ -1,6 +1,6 @@
 import { createClient } from '@supabase/supabase-js'
 import { refuseIfReadOnly, orgIsReadOnly } from '../src/server/orgLock.js'
-import { secretEquals, userScopedClient, isActiveProfile, moduleCanEdit, safeError } from '../src/server/apiGuards.js'
+import { secretEquals, userScopedClient, isActiveProfile, moduleCanEdit, safeError, memberAccessOk, MEMBER_ACCESS_REFUSED } from '../src/server/apiGuards.js'
 import { renderBlocks } from '../src/lib/newsletterRender.js'
 import { sendSessionBroadcast, retrySessionBroadcast } from '../src/server/sessionBroadcast.js'
 import { sendVolunteerApplication } from '../src/server/volunteerApplication.js'
@@ -332,6 +332,7 @@ export default async function handler(req, res) {
     const token = authHeader.replace('Bearer ', '')
     const { data: { user }, error: userErr } = await anonClient.auth.getUser(token)
     if (userErr || !user) return res.status(401).json({ error: 'Invalid session' })
+    if (!await memberAccessOk(token)) return res.status(403).json(MEMBER_ACCESS_REFUSED)
 
     // Newsletter branch. Auth is resolved below in exactly the same way, so
     // this is dispatched after the profile lookup rather than here.

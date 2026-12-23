@@ -4,6 +4,7 @@
 let mockRole = 'staff'
 let mockStatus = 'active'
 let mockCanEdit = true
+let mockMemberAccess = true
 jest.mock('@supabase/supabase-js', () => ({
   createClient: () => {
     const q = {
@@ -16,7 +17,7 @@ jest.mock('@supabase/supabase-js', () => ({
       auth: { getUser: () => Promise.resolve({ data: { user: { id: 'u1' } }, error: null }) },
       from: () => q,
       // The messaging edit predicate, asked with the caller's JWT.
-      rpc: (name) => Promise.resolve({ data: name === 'module_can_edit' ? mockCanEdit : null, error: null }),
+      rpc: (name) => Promise.resolve({ data: name === 'module_can_edit' ? mockCanEdit : name === 'member_access_ok' ? mockMemberAccess : null, error: null }),
     }
   },
 }))
@@ -67,4 +68,16 @@ test('a sender without messaging edit level is refused', async () => {
   expect(out.code).toBe(403)
   expect(out.body.error).toMatch(/permission to send messages/)
   mockCanEdit = true
+})
+
+// The service key skips the member_access policy, so the route asks
+// member_access_ok itself: a password-only owner or a pending invitee is refused.
+test('a sender who has not passed two-step (or approval) is refused', async () => {
+  mockRole = 'owner'
+  mockStatus = 'active'
+  mockMemberAccess = false
+  const out = await call()
+  expect(out.code).toBe(403)
+  expect(out.body.code).toBe('MEMBER_ACCESS')
+  mockMemberAccess = true
 })
