@@ -468,7 +468,17 @@ serve(async (req) => {
       }),
     })
 
-    const data = await res.json()
+    const data = await res.json().catch(() => ({}))
+
+    // Resend answers 4xx/5xx with a JSON body, so reading it is not proof the
+    // email went. This used to report success either way, so the app marked
+    // the invite "sent" and showed no Resend button for an email that never left.
+    if (!res.ok || !data?.id) {
+      return new Response(JSON.stringify({ error: data?.message || `Email service refused the message (${res.status})` }), {
+        status: 502,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      })
+    }
 
     return new Response(JSON.stringify({ success: true, data }), {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
