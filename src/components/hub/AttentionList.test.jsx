@@ -20,7 +20,7 @@ test('each item has one button that does the next step', () => {
   const list = items()
   render(<AttentionList items={list} today="2026-11-20" storageKey="k" />)
   const reflections = screen.getByRole('article', { name: '61 reflections to write' })
-  fireEvent.click(within(reflections).getByRole('button', { name: /Write this one/ }))
+  fireEvent.click(within(reflections).getByRole('button', { name: /Write this one: 61 reflections/ }))
   expect(list[0].onAction).toHaveBeenCalled()
   fireEvent.click(within(reflections).getByRole('button', { name: 'See all' }))
   expect(list[0].secondary.onClick).toHaveBeenCalled()
@@ -44,6 +44,28 @@ test('items can be hidden until tomorrow, but never a safeguarding concern', () 
 
 test('nothing to do reads as all caught up', () => {
   render(<AttentionList items={[]} today="2026-11-20" storageKey="k" />)
-  expect(screen.getByText('Nothing needs you right now.')).toBeInTheDocument()
+  expect(screen.getByText('All clear — nothing needs you.')).toBeInTheDocument()
   expect(document.querySelector('[data-orbit="happy"]')).not.toBeNull()
+})
+
+
+test('hiding offers an undo that brings the row back', () => {
+  render(<AttentionList items={items()} today="2026-11-20" storageKey="k" />)
+  fireEvent.click(screen.getByRole('button', { name: /Hide "90 HR tasks" until tomorrow/ }))
+  expect(screen.queryByRole('article', { name: '90 HR tasks' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+  expect(screen.getByRole('article', { name: '90 HR tasks' })).toBeInTheDocument()
+  expect(screen.queryByText(/hidden until tomorrow/)).toBeNull()
+})
+
+test('breakdown and queue chips render, and breakdown expands without firing the row action', () => {
+  const onAction = jest.fn()
+  const list = [{ key: 'hr', icon: 'hr', urgency: 'soon', title: '3 HR tasks due this week', detail: '100 in total.', action: 'Open HR', onAction, breakdown: ['1 overdue', '3 due this week', '96 later or no date yet'] },
+    { key: 'reflections', icon: 'edit', urgency: 'later', title: '4 reflections to write', detail: 'Start with the latest.', action: 'Write this one', onAction: jest.fn(), queue: ['Today', 'Yesterday', '2 days ago'] }]
+  render(<AttentionList items={list} today="2026-11-20" storageKey="k" />)
+  expect(screen.getByText('Yesterday')).toBeInTheDocument()
+  expect(screen.queryByText('96 later or no date yet')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Breakdown' }))
+  expect(screen.getByText('96 later or no date yet')).toBeInTheDocument()
+  expect(onAction).not.toHaveBeenCalled()
 })

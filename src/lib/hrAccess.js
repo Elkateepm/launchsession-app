@@ -117,21 +117,52 @@ export function daysUntil(value) {
  * resolved and for anyone without HR, so the caller renders nothing at all
  * rather than a card that says zero and then changes its mind.
  */
+/**
+ * Split HR attention rows into overdue / due this week / the rest.
+ *
+ * Severity 1 is HR's own "Overdue" label, so overdue comes from the view,
+ * not from re-deriving it. Due this week is a real due_date inside the
+ * next seven London days. Rows with no date, or dated further out, are
+ * "later" -- counted, never hidden, just not the headline.
+ */
+export function hrAttentionBreakdown(rows, today) {
+  const list = rows || []
+  const start = new Date(today + 'T00:00:00Z')
+  let overdue = 0, dueThisWeek = 0
+  for (const r of list) {
+    if (r.severity === 1) { overdue++; continue }
+    if (!r.due_date) continue
+    const due = new Date(String(r.due_date).slice(0, 10) + 'T00:00:00Z')
+    if (isNaN(due)) continue
+    const days = Math.round((due - start) / 86400000)
+    if (days >= 0 && days <= 7) dueThisWeek++
+  }
+  return { overdue, dueThisWeek, later: list.length - overdue - dueThisWeek }
+}
+
 export function useHrAttention(orgId, role) {
   const access = useHrAccess(role)
-  const [state, setState] = useState({ count: null, urgent: 0 })
+  const [state, setState] = useState({ count: null, urgent: 0, dueThisWeek: null, later: null })
 
   useEffect(() => {
     if (!orgId || access.loading || !access.canView) return
     let cancelled = false
     supabase.from('hr_needs_attention')
-      .select('severity', { count: 'exact' })
+      .select('severity, due_date', { count: 'exact' })
       .eq('org_id', orgId)
       .then(({ data, count, error }) => {
         if (cancelled || error) return
+        const rows = data || []
+        const total = count ?? rows.length
+        // The row read is capped by PostgREST; if the exact count says
+        // there are more rows than came back, the split would undercount,
+        // so report it as unknown rather than inventing a breakdown.
+        const split = total === rows.length ? hrAttentionBreakdown(rows, todayLondon()) : null
         setState({
-          count: count ?? (data || []).length,
-          urgent: (data || []).filter(r => r.severity === 1).length,
+          count: total,
+          urgent: split ? split.overdue : rows.filter(r => r.severity === 1).length,
+          dueThisWeek: split ? split.dueThisWeek : null,
+          later: split ? split.later : null,
         })
       })
     return () => { cancelled = true }
@@ -141,6 +172,8 @@ export function useHrAttention(orgId, role) {
     show: !access.loading && access.canView && state.count !== null && state.count > 0,
     count: state.count,
     urgent: state.urgent,
+    dueThisWeek: state.dueThisWeek,
+    later: state.later,
     canView: access.canView,
   }
 }
