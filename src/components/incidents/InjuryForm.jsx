@@ -57,7 +57,7 @@ function Chips({ options, value, onChange, accent = ALERT }) {
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
       {options.map(o => (
         <button key={o} type="button" onClick={() => onChange(value === o ? '' : o)} style={{
-          minHeight: 36, padding: '7px 12px', borderRadius: 99, cursor: 'pointer', fontFamily: 'inherit',
+          minHeight: 44, padding: '10px 14px', borderRadius: 99, cursor: 'pointer', fontFamily: 'inherit',
           border: `1.5px solid ${value === o ? accent : 'var(--border)'}`,
           background: value === o ? `${withAlpha(accent, '12')}` : '#fff',
           color: value === o ? 'var(--org-ink)' : 'var(--text3)',
@@ -165,6 +165,7 @@ export default function InjuryForm({ org, userProfile, session, people: provided
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [done, setDone] = useState(false)
+  const [step, setStep] = useState(0)
   const set = (k, v) => setF(prev => ({ ...prev, [k]: v }))
 
   const loadPeople = useCallback(async () => {
@@ -180,6 +181,18 @@ export default function InjuryForm({ org, userProfile, session, people: provided
 
   const active = (people || []).filter(c => c.active !== false)
     .sort((a, b) => `${a.first_name} ${a.last_name}`.localeCompare(`${b.first_name} ${b.last_name}`))
+
+  // Compact guided steps: same questions, same order, one screen at a time.
+  // Only person + what happened are required, exactly as before.
+  const STEPS = ['Who and when', 'What happened', 'The injury', 'Parent or carer', 'Follow-up', 'Review']
+  const canContinue = step === 0 ? !!f.child_id : step === 1 ? !!f.what_happened.trim() : true
+  const next = () => {
+    if (step === 0 && !f.child_id) { setError(`Choose the ${terms.person} this happened to.`); return }
+    if (step === 1 && !f.what_happened.trim()) { setError('Describe what happened.'); return }
+    setError(''); setStep(Math.min(step + 1, STEPS.length - 1))
+  }
+  const back = () => { setError(''); setStep(Math.max(step - 1, 0)) }
+  const selectedPerson = active.find(c => c.id === f.child_id)
 
   const submit = async () => {
     if (!f.child_id) { setError(`Choose the ${terms.person} this happened to.`); return }
@@ -260,12 +273,23 @@ export default function InjuryForm({ org, userProfile, session, people: provided
       <div style={{ fontSize: 12.5, color: 'var(--text3)', fontWeight: 600, lineHeight: 1.55, marginBottom: 14 }}>
         Record it while it is fresh. Only you and an administrator can see what you write here.
       </div>
+      <div aria-label={`Step ${step + 1} of ${STEPS.length}: ${STEPS[step]}`} style={{ marginBottom: 12 }}>
+        <div style={{ display: 'flex', gap: 5, marginBottom: 6 }}>
+          {STEPS.map((t, i) => (
+            <button key={t} type="button" aria-label={t} onClick={() => { if (i < step) { setError(''); setStep(i) } }} style={{
+              flex: 1, minHeight: 24, border: 'none', borderRadius: 99, padding: 0,
+              background: i <= step ? accent : 'var(--border)', cursor: i < step ? 'pointer' : 'default',
+            }} />
+          ))}
+        </div>
+        <div style={{ fontSize: 12, fontWeight: 800, color: 'var(--text3)' }}>Step {step + 1} of {STEPS.length} · {STEPS[step]}</div>
+      </div>
 
       {error && (
         <div style={{ background: '#FDEEEC', border: '1.5px solid #F3C2C2', color: '#8C2A20', borderRadius: 10, padding: '10px 12px', fontSize: 12.5, fontWeight: 700, marginBottom: 12 }}>{error}</div>
       )}
 
-      <div style={section}>
+      {step === 0 && (<div style={section}>
         <div style={sectionTitle}>Who and when</div>
         <label style={label}>{terms.Person}</label>
         <PersonPicker options={active} value={f.child_id} onChange={v => set('child_id', v)} terms={terms} accent={accent} />
@@ -284,16 +308,16 @@ export default function InjuryForm({ org, userProfile, session, people: provided
             <Icon name="🔗" />Recorded against {session.title}
           </div>
         )}
-      </div>
+      </div>)}
 
-      <div style={section}>
+      {step === 1 && (<div style={section}>
         <div style={sectionTitle}>What happened</div>
         <textarea rows={4} style={{ ...input, resize: 'vertical' }} value={f.what_happened}
           onChange={e => set('what_happened', e.target.value)}
           placeholder="In your own words: what led up to it, what happened, and what you saw." />
-      </div>
+      </div>)}
 
-      <div style={section}>
+      {step === 2 && (<div style={section}>
         <div style={sectionTitle}>The injury</div>
         <label style={label}>Type</label>
         <div style={{ marginBottom: 12 }}><Chips options={INJURY_TYPES} value={f.injury_type} onChange={v => set('injury_type', v)} /></div>
@@ -323,9 +347,9 @@ export default function InjuryForm({ org, userProfile, session, people: provided
             Went to hospital or needed a doctor
           </Toggle>
         </div>
-      </div>
+      </div>)}
 
-      <div style={section}>
+      {step === 3 && (<div style={section}>
         <div style={sectionTitle}>Parent or carer</div>
         <Toggle on={f.parent_notified} colour={GOOD} onClick={() => set('parent_notified', !f.parent_notified)}>
           They have been told
@@ -340,9 +364,9 @@ export default function InjuryForm({ org, userProfile, session, people: provided
             You can save this now and tell them at collection — the record will show they have not been told yet.
           </div>
         )}
-      </div>
+      </div>)}
 
-      <div style={section}>
+      {step === 4 && (<div style={section}>
         <div style={sectionTitle}>Follow-up</div>
         <Toggle on={f.follow_up_needed} colour={WARN} onClick={() => set('follow_up_needed', !f.follow_up_needed)}>
           Something still needs doing
@@ -351,13 +375,56 @@ export default function InjuryForm({ org, userProfile, session, people: provided
           <textarea rows={2} style={{ ...input, resize: 'vertical', marginTop: 10 }} value={f.follow_up_notes}
             onChange={e => set('follow_up_notes', e.target.value)} placeholder="What needs to happen, and who by" />
         )}
-      </div>
+      </div>)}
 
-      <div style={{ display: 'flex', gap: 10 }}>
-        <button onClick={onClose} style={{ flex: 1, minHeight: 48, borderRadius: 12, border: '1.5px solid var(--border)', background: 'var(--surface)', color: 'var(--text3)', fontWeight: 800, fontSize: 14, cursor: 'pointer', fontFamily: 'inherit' }}>Cancel</button>
-        <button onClick={submit} disabled={saving} style={{ flex: 2, minHeight: 48, borderRadius: 12, border: 'none', background: saving ? 'var(--text-faint)' : ALERT, color: '#fff', fontWeight: 800, fontSize: 14, cursor: saving ? 'default' : 'pointer', fontFamily: 'inherit' }}>
-          {saving ? 'Saving…' : 'Save to accident book'}
-        </button>
+      {step === 5 && (
+        <div style={section}>
+          <div style={sectionTitle}>Review</div>
+          {[
+            [terms.Person, selectedPerson ? `${selectedPerson.first_name} ${selectedPerson.last_name}` : '—', 0],
+            ['When', f.occurred_at ? new Date(f.occurred_at).toLocaleString('en-GB') : '—', 0],
+            ['Where', f.location || '—', 0],
+            ['What happened', f.what_happened || '—', 1],
+            ['Type', f.injury_type || '—', 2],
+            ['Where on the body', f.body_part || '—', 2],
+            ['First aid given', f.first_aid_given || '—', 2],
+            ['Treated by', f.treated_by || '—', 2],
+            ['Anyone who saw it', f.witnesses || '—', 2],
+            ['Went to hospital or needed a doctor', f.sent_to_hospital ? 'Yes' : 'No', 2],
+            ['Parent or carer told', f.parent_notified ? (f.parent_notified_method || 'Yes') : 'Not yet', 3],
+            ['Something still needs doing', f.follow_up_needed ? (f.follow_up_notes || 'Yes') : 'No', 4],
+          ].map(([k, v, go]) => (
+            <button key={k} type="button" onClick={() => setStep(go)} style={{
+              display: 'flex', width: '100%', textAlign: 'left', gap: 10, minHeight: 44, alignItems: 'center',
+              padding: '9px 0', border: 'none', borderBottom: '1px solid var(--border-soft)',
+              background: 'none', cursor: 'pointer', fontFamily: 'inherit',
+            }}>
+              <span style={{ flex: '0 0 38%', fontSize: 11, fontWeight: 800, color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: 0.4 }}>{k}</span>
+              <span style={{ flex: 1, fontSize: 13.5, fontWeight: 700, color: (k === 'Parent or carer told' && !f.parent_notified) ? WARN : 'var(--text)', overflowWrap: 'anywhere' }}>{v}</span>
+              <span style={{ fontSize: 12, fontWeight: 800, color: accent }}>Edit</span>
+            </button>
+          ))}
+          {!f.parent_notified && (
+            <div style={{ fontSize: 12, color: WARN, fontWeight: 700, lineHeight: 1.5, marginTop: 10 }}>
+              You can save this now and tell them at collection — the record will show they have not been told yet.
+            </div>
+          )}
+        </div>
+      )}
+
+      <div style={{ display: 'flex', gap: 10, position: 'sticky', bottom: 0, paddingTop: 10, paddingBottom: 'env(safe-area-inset-bottom)', background: 'var(--surface)' }}>
+        {step === 0 ? (
+          <button onClick={onClose} style={{ flex: 1, minHeight: 52, borderRadius: 12, border: '1.5px solid var(--border)', background: 'var(--surface)', color: 'var(--text3)', fontWeight: 800, fontSize: 14, cursor: 'pointer', fontFamily: 'inherit' }}>Cancel</button>
+        ) : (
+          <button onClick={back} style={{ flex: 1, minHeight: 52, borderRadius: 12, border: '1.5px solid var(--border)', background: 'var(--surface)', color: 'var(--text3)', fontWeight: 800, fontSize: 14, cursor: 'pointer', fontFamily: 'inherit' }}>Back</button>
+        )}
+        {step < STEPS.length - 1 ? (
+          <button onClick={next} disabled={!canContinue} style={{ flex: 2, minHeight: 52, borderRadius: 12, border: 'none', background: canContinue ? accent : 'var(--text-faint)', color: '#fff', fontWeight: 800, fontSize: 14, cursor: canContinue ? 'pointer' : 'default', fontFamily: 'inherit' }}>Continue</button>
+        ) : (
+          <button onClick={submit} disabled={saving} style={{ flex: 2, minHeight: 52, borderRadius: 12, border: 'none', background: saving ? 'var(--text-faint)' : ALERT, color: '#fff', fontWeight: 800, fontSize: 14, cursor: saving ? 'default' : 'pointer', fontFamily: 'inherit' }}>
+            {saving ? 'Saving…' : 'Save to accident book'}
+          </button>
+        )}
       </div>
     </div>
   )
