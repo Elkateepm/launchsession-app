@@ -11,8 +11,6 @@ jest.mock('@supabase/supabase-js', () => ({
 const { memberAccessOk, MEMBER_ACCESS_REFUSED } = require('./apiGuards.js')
 
 beforeEach(() => {
-  process.env.REACT_APP_SUPABASE_URL = 'http://x'
-  process.env.REACT_APP_SUPABASE_ANON_KEY = 'anon'
   mockRpcCalls = []
 })
 
@@ -31,10 +29,8 @@ test.each([
   expect(await memberAccessOk('tok')).toBe(false)
 })
 
-test('refuses with no token or no config, without asking', async () => {
+test('refuses with no token, without asking', async () => {
   expect(await memberAccessOk('')).toBe(false)
-  delete process.env.REACT_APP_SUPABASE_ANON_KEY
-  expect(await memberAccessOk('tok')).toBe(false)
   expect(mockRpcCalls).toHaveLength(0)
 })
 

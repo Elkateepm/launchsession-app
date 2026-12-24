@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js'
 import { safeError, allowedReturnUrl, memberAccessOk, MEMBER_ACCESS_REFUSED } from '../src/server/apiGuards.js'
 import { FEE_ACTIONS, handleFeeAction, keyMode } from '../src/server/feePayments.js'
 import { DONATION_ACTIONS, handleDonationAction } from '../src/server/donationPayments.js'
+import { supabaseEnv } from '../src/server/supabaseEnv.js'
 
 // Price IDs are found by convention rather than a lookup table, so that
 // stripe-webhook.js can invert the same rule to turn a price back into a plan
@@ -47,7 +48,8 @@ export default async function handler(req, res) {
   // Pay links and card payments for charges (Office -> Payments) share this
   // function: api/ is at Vercel's 12-function limit. See src/server/feePayments.js.
   if (FEE_ACTIONS.has(req.body?.action)) {
-    const { REACT_APP_SUPABASE_URL: url, REACT_APP_SUPABASE_ANON_KEY: anonKey, REACT_APP_SUPABASE_SERVICE_KEY: serviceKey, STRIPE_SECRET_KEY: key } = process.env
+    const { supabaseUrl: url, publicKey: anonKey, secretKey: serviceKey } = supabaseEnv()
+    const { STRIPE_SECRET_KEY: key } = process.env
     if (!url || !anonKey || !serviceKey) return res.status(500).json({ error: 'Server misconfiguration: missing required credentials' })
     const mode = keyMode(key)
     return handleFeeAction(req, res, {
@@ -59,7 +61,8 @@ export default async function handler(req, res) {
   // Online giving (Fundraising) shares this function the same way. See
   // src/server/donationPayments.js.
   if (DONATION_ACTIONS.has(req.body?.action)) {
-    const { REACT_APP_SUPABASE_URL: url, REACT_APP_SUPABASE_ANON_KEY: anonKey, REACT_APP_SUPABASE_SERVICE_KEY: serviceKey, STRIPE_SECRET_KEY: key } = process.env
+    const { supabaseUrl: url, publicKey: anonKey, secretKey: serviceKey } = supabaseEnv()
+    const { STRIPE_SECRET_KEY: key } = process.env
     if (!url || !anonKey || !serviceKey) return res.status(500).json({ error: 'Server misconfiguration: missing required credentials' })
     const mode = keyMode(key)
     return handleDonationAction(req, res, {
@@ -71,18 +74,14 @@ export default async function handler(req, res) {
   try {
     if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
 
-    const {
-      REACT_APP_SUPABASE_URL,
-      REACT_APP_SUPABASE_ANON_KEY,
-      REACT_APP_SUPABASE_SERVICE_KEY,
-      STRIPE_SECRET_KEY,
-    } = process.env
+    const { supabaseUrl, publicKey, secretKey } = supabaseEnv()
+    const { STRIPE_SECRET_KEY } = process.env
 
-    if (!REACT_APP_SUPABASE_URL || !REACT_APP_SUPABASE_ANON_KEY || !REACT_APP_SUPABASE_SERVICE_KEY || !STRIPE_SECRET_KEY) {
+    if (!supabaseUrl || !publicKey || !secretKey || !STRIPE_SECRET_KEY) {
       console.error('create-checkout-session: missing required env vars', {
-        hasUrl: !!REACT_APP_SUPABASE_URL,
-        hasAnonKey: !!REACT_APP_SUPABASE_ANON_KEY,
-        hasServiceKey: !!REACT_APP_SUPABASE_SERVICE_KEY,
+        hasUrl: !!supabaseUrl,
+        hasAnonKey: !!publicKey,
+        hasServiceKey: !!secretKey,
         hasStripeKey: !!STRIPE_SECRET_KEY,
       })
       return res.status(500).json({ error: 'Server misconfiguration: missing required credentials' })
@@ -91,7 +90,7 @@ export default async function handler(req, res) {
     const authHeader = req.headers.authorization
     if (!authHeader) return res.status(401).json({ error: 'Unauthorized' })
 
-    const anonClient = createClient(REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_ANON_KEY)
+    const anonClient = createClient(supabaseUrl, publicKey)
     const token = authHeader.replace('Bearer ', '')
     const { data: { user }, error: userErr } = await anonClient.auth.getUser(token)
     if (userErr || !user) return res.status(401).json({ error: 'Invalid session' })
@@ -101,7 +100,7 @@ export default async function handler(req, res) {
     if (!org_id || !plan) return res.status(400).json({ error: 'Missing org_id or plan' })
     if (!CYCLES.includes(cycle)) return res.status(400).json({ error: `Unknown billing cycle: ${cycle}` })
 
-    const adminClient = createClient(REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_SERVICE_KEY)
+    const adminClient = createClient(supabaseUrl, secretKey)
 
     // The catalogue is the authority on what may be bought, so a plan that is
     // not self-serve (trial, expired) can't be reached by posting its key.

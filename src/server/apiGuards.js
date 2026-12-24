@@ -1,5 +1,6 @@
 import { timingSafeEqual } from 'crypto'
 import { createClient } from '@supabase/supabase-js'
+import { supabaseEnv } from './supabaseEnv.js'
 
 // Shared guards for the api/ routes.
 //
@@ -43,10 +44,9 @@ export function userScopedClient(url, anonKey, authHeader) {
  * that token is what counts. Fails closed: any error means no.
  */
 export async function memberAccessOk(token) {
-  const url = process.env.REACT_APP_SUPABASE_URL
-  const anonKey = process.env.REACT_APP_SUPABASE_ANON_KEY
-  if (!url || !anonKey || !token) return false
-  const { data, error } = await userScopedClient(url, anonKey, `Bearer ${token}`).rpc('member_access_ok')
+  if (!token) return false
+  const { supabaseUrl, publicKey } = supabaseEnv()
+  const { data, error } = await userScopedClient(supabaseUrl, publicKey, `Bearer ${token}`).rpc('member_access_ok')
   return !error && data === true
 }
 

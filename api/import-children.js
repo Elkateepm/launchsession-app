@@ -2,6 +2,7 @@ import { createClient } from '@supabase/supabase-js'
 import { safeError, memberAccessOk, MEMBER_ACCESS_REFUSED } from '../src/server/apiGuards.js'
 import { refuseIfReadOnly } from '../src/server/orgLock.js'
 import { newChildRows } from '../src/server/childImportRows.js'
+import { supabaseEnv } from '../src/server/supabaseEnv.js'
 
 // Columns a CSV import is allowed to write.
 //
@@ -30,15 +31,15 @@ const truthy = (v) => ['yes', 'y', 'true', '1', 'x'].includes(String(v).trim().t
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
 
-  const { REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_ANON_KEY, REACT_APP_SUPABASE_SERVICE_KEY } = process.env
-  if (!REACT_APP_SUPABASE_URL || !REACT_APP_SUPABASE_SERVICE_KEY) {
+  const { supabaseUrl, publicKey, secretKey } = supabaseEnv()
+  if (!supabaseUrl || !secretKey) {
     return res.status(500).json({ error: 'Server is not configured for imports.' })
   }
 
   const token = req.headers.authorization?.replace('Bearer ', '')
   if (!token) return res.status(401).json({ error: 'No token' })
 
-  const anonClient = createClient(REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_ANON_KEY)
+  const anonClient = createClient(supabaseUrl, publicKey)
   const { data: { user }, error: authError } = await anonClient.auth.getUser(token)
   if (authError || !user) return res.status(401).json({ error: 'Invalid session' })
   if (!await memberAccessOk(token)) return res.status(403).json(MEMBER_ACCESS_REFUSED)
@@ -47,7 +48,7 @@ export default async function handler(req, res) {
   if (!org_id || !records?.length) return res.status(400).json({ error: 'org_id and records required' })
   if (records.length > 2000) return res.status(400).json({ error: 'Too many rows in one import — split the file.' })
 
-  const adminClient = createClient(REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_SERVICE_KEY)
+  const adminClient = createClient(supabaseUrl, secretKey)
 
   // Membership check. Previously the route authenticated the caller but never
   // checked they belonged to org_id, so any signed-in user of any organisation

@@ -1,6 +1,7 @@
 import Stripe from 'stripe'
 import { createClient } from '@supabase/supabase-js'
 import { handleDonationWebhook } from '../src/server/donationPayments.js'
+import { supabaseEnv } from '../src/server/supabaseEnv.js'
 
 // Raw body is required to verify the Stripe signature — don't let Vercel parse it as JSON.
 export const config = {
@@ -106,11 +107,12 @@ async function subscriptionUpdate(adminClient, subscription) {
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
 
-  const { REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_SERVICE_KEY, STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET } = process.env
-  if (!REACT_APP_SUPABASE_URL || !REACT_APP_SUPABASE_SERVICE_KEY || !STRIPE_SECRET_KEY || !STRIPE_WEBHOOK_SECRET) {
+  const { supabaseUrl, secretKey } = supabaseEnv()
+  const { STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET } = process.env
+  if (!supabaseUrl || !secretKey || !STRIPE_SECRET_KEY || !STRIPE_WEBHOOK_SECRET) {
     console.error('stripe-webhook: missing required env vars', {
-      hasUrl: !!REACT_APP_SUPABASE_URL,
-      hasServiceKey: !!REACT_APP_SUPABASE_SERVICE_KEY,
+      hasUrl: !!supabaseUrl,
+      hasServiceKey: !!secretKey,
       hasStripeKey: !!STRIPE_SECRET_KEY,
       hasWebhookSecret: !!STRIPE_WEBHOOK_SECRET,
     })
@@ -118,7 +120,7 @@ export default async function handler(req, res) {
   }
 
   const stripe = new Stripe(STRIPE_SECRET_KEY)
-  const adminClient = createClient(REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_SERVICE_KEY)
+  const adminClient = createClient(supabaseUrl, secretKey)
 
   let event
   try {

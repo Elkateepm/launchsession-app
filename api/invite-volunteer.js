@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js'
 import { safeError, memberAccessOk, MEMBER_ACCESS_REFUSED } from '../src/server/apiGuards.js'
 import { canChooseInviteAccess, cleanInviteAccess, cleanPresetLabel, applyInviteAccess } from '../src/server/inviteAccess.js'
 import { refuseIfReadOnly } from '../src/server/orgLock.js'
+import { supabaseEnv } from '../src/server/supabaseEnv.js'
 
 // Where an invited volunteer lands to choose a password. Only this app's own
 // page: the live site, or the preview the invite was sent from.
@@ -72,18 +73,18 @@ export default async function handler(req, res) {
     if (!authHeader) return res.status(401).json({ error: 'Unauthorized' })
 
     // Fail fast and clearly if required env vars are missing
-    const { REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_ANON_KEY, REACT_APP_SUPABASE_SERVICE_KEY } = process.env
-    if (!REACT_APP_SUPABASE_URL || !REACT_APP_SUPABASE_ANON_KEY || !REACT_APP_SUPABASE_SERVICE_KEY) {
+    const { supabaseUrl, publicKey, secretKey } = supabaseEnv()
+    if (!supabaseUrl || !publicKey || !secretKey) {
       console.error('invite-volunteer: missing required env vars', {
-        hasUrl: !!REACT_APP_SUPABASE_URL,
-        hasAnonKey: !!REACT_APP_SUPABASE_ANON_KEY,
-        hasServiceKey: !!REACT_APP_SUPABASE_SERVICE_KEY,
+        hasUrl: !!supabaseUrl,
+        hasAnonKey: !!publicKey,
+        hasServiceKey: !!secretKey,
       })
       return res.status(500).json({ error: 'Server misconfiguration: missing Supabase credentials' })
     }
 
     // Verify the calling user is authenticated
-    const anonClient = createClient(REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_ANON_KEY)
+    const anonClient = createClient(supabaseUrl, publicKey)
     const token = authHeader.replace(/^Bearer\s+/, '').trim()
     const { data: { user }, error: userErr } = await anonClient.auth.getUser(token)
     if (userErr || !user) return res.status(401).json({ error: 'Invalid session' })
@@ -92,7 +93,7 @@ export default async function handler(req, res) {
     const { email, name, org_id, org_slug, redirect_to, role, resend_invite_id, action, user_id: targetUserId, application_id, access, access_preset } = req.body || {}
 
     // Use service role for all admin operations
-    const adminClient = createClient(REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_SERVICE_KEY)
+    const adminClient = createClient(supabaseUrl, secretKey)
 
     // ── An invited volunteer has set their password: let them in. ──
     // Staff chose to invite them, so there is no second approval. Done here,
