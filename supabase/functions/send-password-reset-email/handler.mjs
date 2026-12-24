@@ -1,3 +1,5 @@
+import { databaseKey } from '../_shared/serverCaller.mjs'
+
 const escapeHtml = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]))
 
 const FONT = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
@@ -66,10 +68,10 @@ export function createPasswordResetHandler({ createClient, env, fetch: sendEmail
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) return respond({ error: 'A valid email is required' }, 400)
     const RESEND_API_KEY = env('RESEND_API_KEY')
     const SUPABASE_URL = env('SUPABASE_URL')
-    const SERVICE_ROLE_KEY = env('SUPABASE_SERVICE_ROLE_KEY')
-    if (!RESEND_API_KEY || !SUPABASE_URL || !SERVICE_ROLE_KEY) return respond({ error: 'Password reset is temporarily unavailable' }, 503)
+    const DATABASE_KEY = databaseKey(env)
+    if (!RESEND_API_KEY || !SUPABASE_URL || !DATABASE_KEY) return respond({ error: 'Password reset is temporarily unavailable' }, 503)
 
-    const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } })
+    const admin = createClient(SUPABASE_URL, DATABASE_KEY, { auth: { persistSession: false, autoRefreshToken: false } })
 
     // Checked before anything else happens, and the same for every address,
     // so a refusal says nothing about whether an account exists. If the

@@ -1,4 +1,5 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
+import { isServer } from '../_shared/serverCaller.mjs'
 
 const RESEND_API_KEY = Deno.env.get('RESEND_API_KEY')
 
@@ -40,23 +41,6 @@ function fromHeader(displayName, branded) {
     : `${safeName} via LaunchSession <hello@launchsession.co.uk>`
 }
 
-// Only LaunchSession's own server may send through this function. Its API
-// routes call with the service role key; the gateway (verify_jwt) has already
-// checked the token's signature, so its role claim can be trusted. Without
-// this, the public anon key -- shipped in every browser -- could send any
-// email, to anyone, from hello@launchsession.co.uk under any display name.
-function calledByServer(req) {
-  const token = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '')
-  const part = token.split('.')[1]
-  if (!part) return false
-  try {
-    const b64 = part.replace(/-/g, '+').replace(/_/g, '/')
-    return JSON.parse(atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4))).role === 'service_role'
-  } catch {
-    return false
-  }
-}
-
 serve(async (req) => {
   const corsHeaders = {
     'Access-Control-Allow-Origin': '*',
@@ -67,7 +51,9 @@ serve(async (req) => {
     return new Response('ok', { headers: corsHeaders })
   }
 
-  if (!calledByServer(req)) {
+  // Only our own server may send: with the public key alone, anyone could send
+  // any email, to anyone, from hello@launchsession.co.uk under any name.
+  if (!await isServer(req)) {
     return new Response(JSON.stringify({ error: 'Not allowed' }), { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
   }
 

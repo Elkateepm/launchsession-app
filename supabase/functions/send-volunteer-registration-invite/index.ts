@@ -1,4 +1,5 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
+import { isServer } from '../_shared/serverCaller.mjs'
 
 // "Volunteer with <org>" invitation email.
 //
@@ -9,16 +10,7 @@ import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 // The email itself is unchanged.
 
 const RESEND_API_KEY = Deno.env.get('RESEND_API_KEY')
-const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
 const LAUNCHSESSION_FALLBACK_LOGO_URL = 'https://ssahcqeqrxawmwtjpwvh.supabase.co/storage/v1/object/public/org-logos/email-assets/launchsession-fallback-badge.png'
-
-function isServiceRole(req) {
-  const given = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '').trim()
-  if (!SERVICE_ROLE_KEY || given.length !== SERVICE_ROLE_KEY.length) return false
-  let diff = 0
-  for (let i = 0; i < given.length; i++) diff |= given.charCodeAt(i) ^ SERVICE_ROLE_KEY.charCodeAt(i)
-  return diff === 0
-}
 
 function esc(str) {
   return String(str ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
@@ -39,7 +31,7 @@ serve(async (req) => {
   }
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
 
-  if (!isServiceRole(req)) {
+  if (!await isServer(req)) {
     return new Response(JSON.stringify({ error: 'Not allowed' }), { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
   }
 

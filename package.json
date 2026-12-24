@@ -37,6 +37,7 @@
     "prebuild": "node scripts/sync-marketing.cjs",
     "build": "node scripts/build.cjs",
     "test": "react-scripts test",
+    "test:functions": "node --test \"supabase/functions/**/*.test.mjs\"",
     "eject": "react-scripts eject",
     "build:native": "CI=true PUBLIC_URL=. node scripts/build.cjs && cap sync",
     "ios": "cap open ios",
