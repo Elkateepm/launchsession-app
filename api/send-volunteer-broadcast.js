@@ -5,6 +5,7 @@ import { renderBlocks } from '../src/lib/newsletterRender.js'
 import { sendSessionBroadcast, retrySessionBroadcast } from '../src/server/sessionBroadcast.js'
 import { sendVolunteerApplication } from '../src/server/volunteerApplication.js'
 import { attachUnsubscribeTokens } from '../src/server/unsubscribeTokens.js'
+import { supabaseEnv } from '../src/server/supabaseEnv.js'
 
 // This route serves two senders, not one.
 //
@@ -310,8 +311,8 @@ export default async function handler(req, res) {
   try {
     if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
 
-    const { REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_ANON_KEY, REACT_APP_SUPABASE_SERVICE_KEY } = process.env
-    if (!REACT_APP_SUPABASE_URL || !REACT_APP_SUPABASE_ANON_KEY || !REACT_APP_SUPABASE_SERVICE_KEY) {
+    const { supabaseUrl, publicKey, secretKey } = supabaseEnv()
+    if (!supabaseUrl || !publicKey || !secretKey) {
       console.error('send-volunteer-broadcast: missing required env vars')
       return res.status(500).json({ error: 'Server misconfiguration' })
     }
@@ -321,14 +322,14 @@ export default async function handler(req, res) {
     if ((req.body || {}).type === 'scheduled_newsletters') {
       const { DB_EVENT_SECRET } = process.env
       if (!DB_EVENT_SECRET || !secretEquals(req.headers['x-db-event-secret'], DB_EVENT_SECRET)) return res.status(401).json({ error: 'Unauthorized' })
-      const adminClient = createClient(REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_SERVICE_KEY)
+      const adminClient = createClient(supabaseUrl, secretKey)
       return res.status(200).json(await handleScheduled(adminClient))
     }
 
     const authHeader = req.headers.authorization
     if (!authHeader) return res.status(401).json({ error: 'Unauthorized' })
 
-    const anonClient = createClient(REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_ANON_KEY)
+    const anonClient = createClient(supabaseUrl, publicKey)
     const token = authHeader.replace('Bearer ', '')
     const { data: { user }, error: userErr } = await anonClient.auth.getUser(token)
     if (userErr || !user) return res.status(401).json({ error: 'Invalid session' })
@@ -358,7 +359,7 @@ export default async function handler(req, res) {
       }
     }
 
-    const adminClient = createClient(REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_SERVICE_KEY)
+    const adminClient = createClient(supabaseUrl, secretKey)
 
     const { data: profile, error: profileErr } = await adminClient
       .from('user_profiles').select('org_id, role, status, full_name, email, first_name').eq('id', user.id).single()
@@ -369,7 +370,7 @@ export default async function handler(req, res) {
     if (isVolunteerApplication) {
       if (!['owner', 'admin', 'manager', 'staff'].includes(profile.role)) return res.status(403).json({ error: 'Only your team can send the application' })
       if (await refuseIfReadOnly(res, adminClient, profile.org_id, user.id)) return
-      const userClient = userScopedClient(REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_ANON_KEY, authHeader)
+      const userClient = userScopedClient(supabaseUrl, publicKey, authHeader)
       const out = await sendVolunteerApplication(adminClient, userClient, profile, user.id, req.body || {})
       return res.status(out.status).json(out.body)
     }
@@ -380,7 +381,7 @@ export default async function handler(req, res) {
     // caller's own JWT through the same predicate RLS uses. This route
     // runs with the service key, so without this a view-only staff
     // account could broadcast by calling the API directly.
-    const userClient = userScopedClient(REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_ANON_KEY, authHeader)
+    const userClient = userScopedClient(supabaseUrl, publicKey, authHeader)
     if (!await moduleCanEdit(userClient, 'messaging')) return res.status(403).json({ error: 'You do not have permission to send messages for this organisation' })
     // Broadcasts and newsletters are sent and logged with the service key,
     // which skips the database's read-only lock, so it is checked here.

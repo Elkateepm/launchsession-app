@@ -1,23 +1,20 @@
 import Stripe from 'stripe'
 import { createClient } from '@supabase/supabase-js'
 import { safeError, allowedReturnUrl, memberAccessOk, MEMBER_ACCESS_REFUSED } from '../src/server/apiGuards.js'
+import { supabaseEnv } from '../src/server/supabaseEnv.js'
 
 export default async function handler(req, res) {
   try {
     if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
 
-    const {
-      REACT_APP_SUPABASE_URL,
-      REACT_APP_SUPABASE_ANON_KEY,
-      REACT_APP_SUPABASE_SERVICE_KEY,
-      STRIPE_SECRET_KEY,
-    } = process.env
+    const { supabaseUrl, publicKey, secretKey } = supabaseEnv()
+    const { STRIPE_SECRET_KEY } = process.env
 
-    if (!REACT_APP_SUPABASE_URL || !REACT_APP_SUPABASE_ANON_KEY || !REACT_APP_SUPABASE_SERVICE_KEY || !STRIPE_SECRET_KEY) {
+    if (!supabaseUrl || !publicKey || !secretKey || !STRIPE_SECRET_KEY) {
       console.error('create-portal-session: missing required env vars', {
-        hasUrl: !!REACT_APP_SUPABASE_URL,
-        hasAnonKey: !!REACT_APP_SUPABASE_ANON_KEY,
-        hasServiceKey: !!REACT_APP_SUPABASE_SERVICE_KEY,
+        hasUrl: !!supabaseUrl,
+        hasAnonKey: !!publicKey,
+        hasServiceKey: !!secretKey,
         hasStripeKey: !!STRIPE_SECRET_KEY,
       })
       return res.status(500).json({ error: 'Server misconfiguration: missing required credentials' })
@@ -26,7 +23,7 @@ export default async function handler(req, res) {
     const authHeader = req.headers.authorization
     if (!authHeader) return res.status(401).json({ error: 'Unauthorized' })
 
-    const anonClient = createClient(REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_ANON_KEY)
+    const anonClient = createClient(supabaseUrl, publicKey)
     const token = authHeader.replace('Bearer ', '')
     const { data: { user }, error: userErr } = await anonClient.auth.getUser(token)
     if (userErr || !user) return res.status(401).json({ error: 'Invalid session' })
@@ -35,7 +32,7 @@ export default async function handler(req, res) {
     const { org_id, return_url } = req.body || {}
     if (!org_id) return res.status(400).json({ error: 'Missing org_id' })
 
-    const adminClient = createClient(REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_SERVICE_KEY)
+    const adminClient = createClient(supabaseUrl, secretKey)
 
     const { data: profile, error: profileErr } = await adminClient
       .from('user_profiles')

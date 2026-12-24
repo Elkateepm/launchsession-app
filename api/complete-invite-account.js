@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
 import { cleanInviteAccess, applyInviteAccess } from '../src/server/inviteAccess.js'
 import { safeError } from '../src/server/apiGuards.js'
+import { supabaseEnv } from '../src/server/supabaseEnv.js'
 
 // Handles the edge case where signUp fails with "already registered" during
 // invite acceptance — a stray auth.users row exists (e.g. left over from an
@@ -13,8 +14,8 @@ export default async function handler(req, res) {
   try {
     if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
 
-    const { REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_SERVICE_KEY } = process.env
-    if (!REACT_APP_SUPABASE_URL || !REACT_APP_SUPABASE_SERVICE_KEY) {
+    const { supabaseUrl, secretKey } = supabaseEnv()
+    if (!supabaseUrl || !secretKey) {
       console.error('complete-invite-account: missing required env vars')
       return res.status(500).json({ error: 'Server misconfiguration' })
     }
@@ -24,7 +25,7 @@ export default async function handler(req, res) {
     if (password.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' })
     const cleanEmail = email.trim().toLowerCase()
 
-    const adminClient = createClient(REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_SERVICE_KEY)
+    const adminClient = createClient(supabaseUrl, secretKey)
 
     // The invite token is the only "credential" here (the person has no
     // session yet) — verify it's real and matches this email before touching

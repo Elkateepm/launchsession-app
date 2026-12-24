@@ -1,7 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
-
-const SUPABASE_URL = 'https://ssahcqeqrxawmwtjpwvh.supabase.co'
-const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InNzYWhjcWVxcnhhd213dGpwd3ZoIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzgxNDYyNTEsImV4cCI6MjA5MzcyMjI1MX0.HYCzuHe5C1cWoxh7yYUZuLWG0bxvy_9xTE1bmlwJweQ'
+import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from './supabaseConfig.js'
 
 // "Keep me logged in" support: the app writes 'ls_remember_me' to localStorage
 // (persistent, so it's readable even before the auth token is stored) either
@@ -30,7 +28,7 @@ const authStorage = {
   },
 }
 
-export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+export const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
   auth: {
     autoRefreshToken: true,
     persistSession: true,
@@ -40,7 +38,7 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   }
 })
 
-export const createRecoveryClient = () => createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+export const createRecoveryClient = () => createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
   auth: {
     storageKey: 'launchsession-password-recovery',
     persistSession: false,

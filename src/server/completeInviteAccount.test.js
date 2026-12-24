@@ -47,7 +47,7 @@ const call = async () => {
 
 beforeAll(() => {
   process.env.REACT_APP_SUPABASE_URL = 'http://x'
-  process.env.REACT_APP_SUPABASE_SERVICE_KEY = 'service'
+  process.env.SUPABASE_SECRET_KEY = 'service'
 })
 
 test('a pending invite completes', async () => {

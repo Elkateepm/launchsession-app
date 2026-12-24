@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js'
 import { userScopedClient, isActiveProfile, moduleCanView, moduleCanEdit, myModuleLevels, canSeePersonalDetails, safeError, memberAccessOk, MEMBER_ACCESS_REFUSED } from '../src/server/apiGuards.js'
+import { supabaseEnv } from '../src/server/supabaseEnv.js'
 
 const DAY_MS = 1000 * 60 * 60 * 24
 const RISK_THRESHOLD = 4.5
@@ -139,20 +140,20 @@ export default async function handler(req, res) {
     const authHeader = req.headers.authorization
     if (!authHeader) return res.status(401).json({ error: 'Unauthorized' })
 
-    const { REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_ANON_KEY, REACT_APP_SUPABASE_SERVICE_KEY } = process.env
-    if (!REACT_APP_SUPABASE_URL || !REACT_APP_SUPABASE_ANON_KEY || !REACT_APP_SUPABASE_SERVICE_KEY) {
+    const { supabaseUrl, publicKey, secretKey } = supabaseEnv()
+    if (!supabaseUrl || !publicKey || !secretKey) {
       console.error('impact-insights: missing required Supabase env vars')
       return res.status(500).json({ error: 'Server misconfiguration: missing Supabase credentials' })
     }
 
-    const anonClient = createClient(REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_ANON_KEY)
+    const anonClient = createClient(supabaseUrl, publicKey)
     const token = authHeader.replace('Bearer ', '')
     const { data: { user }, error: userErr } = await anonClient.auth.getUser(token)
     if (userErr || !user) return res.status(401).json({ error: 'Invalid session' })
     if (!await memberAccessOk(token)) return res.status(403).json(MEMBER_ACCESS_REFUSED)
 
     const { force } = req.body || {}
-    const adminClient = createClient(REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_SERVICE_KEY)
+    const adminClient = createClient(supabaseUrl, secretKey)
 
     const { data: profile, error: profileErr } = await adminClient.from('user_profiles').select('org_id, role, status').eq('id', user.id).maybeSingle()
     if (profileErr || !profile?.org_id) return res.status(403).json({ error: 'No organisation found for this account' })
@@ -164,7 +165,7 @@ export default async function handler(req, res) {
     // level (it spends AI budget), and seeing the names needs the
     // personal-details permission. All three are the database's own
     // predicates, asked with the caller's JWT.
-    const userClient = userScopedClient(REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_ANON_KEY, authHeader)
+    const userClient = userScopedClient(supabaseUrl, publicKey, authHeader)
     if (!await moduleCanView(userClient, 'impact_outcomes')) {
       return res.status(403).json({ error: 'You do not have access to impact insights' })
     }

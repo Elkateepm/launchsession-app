@@ -1,25 +1,26 @@
 import { createClient } from '@supabase/supabase-js'
+import { supabaseEnv } from '../src/server/supabaseEnv.js'
 
 // Shown whenever an org hasn't set its own icon/logo (or the org can't be
 // resolved) — keeps the manifest valid and installable either way.
 const FALLBACK_ICON = 'https://ssahcqeqrxawmwtjpwvh.supabase.co/storage/v1/object/public/org-logos/email-assets/launchsession-fallback-badge.png'
 
 export default async function handler(req, res) {
-  const { REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_ANON_KEY } = process.env
+  const { supabaseUrl, publicKey } = supabaseEnv()
   const slug = (req.query.org || '').toString().trim()
 
   let name = 'LaunchSession'
   let icon = FALLBACK_ICON
   let themeColor = '#06091A'
 
-  if (slug && REACT_APP_SUPABASE_URL && REACT_APP_SUPABASE_ANON_KEY) {
+  if (slug && supabaseUrl && publicKey) {
     try {
       // organisations has no anonymous read policy, so reading it here with
       // the anon key returned nothing and every installed app was named
       // "LaunchSession" with the LaunchSession icon. organisations_safe is the
       // view the sign-in screen reads, and it already limits itself to active
       // and trial organisations.
-      const supabase = createClient(REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_ANON_KEY)
+      const supabase = createClient(supabaseUrl, publicKey)
       const { data } = await supabase
         .from('organisations_safe')
         .select('name, icon_url, logo_url, primary_color')

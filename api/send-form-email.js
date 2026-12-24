@@ -13,6 +13,7 @@ import { BULK_MAX } from '../src/lib/detailsCheck.js'
 import { donationReceiptEmail, thankYouEmail, declarationRequestEmail } from '../src/lib/fundraisingEmail.js'
 import { buildNotificationUrl, isUuid } from '../src/server/notificationUrl.js'
 import { DEDUPE_WINDOW_HOURS, planBellWrites } from '../src/server/notificationDedupe.js'
+import { supabaseEnv } from '../src/server/supabaseEnv.js'
 
 
 // Server-generated notification copy — the frontend only ever sends an
@@ -177,7 +178,7 @@ export default async function handler(req, res) {
     // config read and a CORS preflight as well as the join itself; all
     // three live in src/server/mailingListJoin.js with the sign-up page.
     if (req.query?.type === 'mailing_list_popup_config' && req.method === 'GET') {
-      const { REACT_APP_SUPABASE_URL: url, REACT_APP_SUPABASE_SERVICE_KEY: key } = process.env
+      const { supabaseUrl: url, secretKey: key } = supabaseEnv()
       if (!url || !key) return res.status(503).json({ enabled: false })
       return await mailingListPopupConfig(req, res, createClient(url, key))
     }
@@ -188,7 +189,7 @@ export default async function handler(req, res) {
     // The marketing form can only contact our inbox. Keep all member actions
     // behind their existing authentication checks.
     if (req.body?.type === 'public_enquiry') {
-      const { REACT_APP_SUPABASE_URL: url, REACT_APP_SUPABASE_SERVICE_KEY: key } = process.env
+      const { supabaseUrl: url, secretKey: key } = supabaseEnv()
       if (!url || !key) return res.status(503).json({ error: 'Contact form unavailable' })
       return await sendPublicEnquiry(req, res, createClient(url, key), process.env.SUPPORT_INBOX || DEFAULT_SUPPORT_INBOX)
     }
@@ -196,7 +197,7 @@ export default async function handler(req, res) {
     // An organisation's public mailing-list page. It can only send the person
     // a confirmation of their own sign-up; see src/server/mailingListJoin.js.
     if (req.body?.type === 'mailing_list_join' || req.body?.type === 'mailing_list_popup_join') {
-      const { REACT_APP_SUPABASE_URL: url, REACT_APP_SUPABASE_SERVICE_KEY: key } = process.env
+      const { supabaseUrl: url, secretKey: key } = supabaseEnv()
       if (!url || !key) return res.status(503).json({ error: 'Sign-up is unavailable just now.' })
       return await joinMailingList(req, res, createClient(url, key), process.env.PUBLIC_APP_URL || 'https://app.launchsession.co.uk', req.body.type === 'mailing_list_popup_join')
     }
@@ -205,7 +206,7 @@ export default async function handler(req, res) {
     // form joins people to the organisation's mailing list with the key the
     // Website tab issued. See joinMailingListFromWebsite.
     if (req.body?.type === 'website_mailing_list_join') {
-      const { REACT_APP_SUPABASE_URL: url, REACT_APP_SUPABASE_SERVICE_KEY: key } = process.env
+      const { supabaseUrl: url, secretKey: key } = supabaseEnv()
       if (!url || !key) return res.status(503).json({ error: 'Sign-up is unavailable just now.' })
       return await joinMailingListFromWebsite(req, res, createClient(url, key), process.env.PUBLIC_APP_URL || 'https://app.launchsession.co.uk')
     }
@@ -222,8 +223,8 @@ export default async function handler(req, res) {
       const { DB_EVENT_SECRET } = process.env
       if (!DB_EVENT_SECRET || !secretEquals(providedSecret, DB_EVENT_SECRET)) return res.status(401).json({ error: 'Unauthorized' })
 
-      const { REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_SERVICE_KEY } = process.env
-      if (!REACT_APP_SUPABASE_URL || !REACT_APP_SUPABASE_SERVICE_KEY) {
+      const { supabaseUrl, secretKey } = supabaseEnv()
+      if (!supabaseUrl || !secretKey) {
         console.error('send-form-email(signup_invite_email): missing Supabase env vars')
         return res.status(500).json({ error: 'Server misconfiguration' })
       }
@@ -234,7 +235,7 @@ export default async function handler(req, res) {
       // The token is read here, server-side, rather than accepted from the
       // caller -- so even this endpoint cannot be used to post an arbitrary
       // token to an arbitrary address.
-      const adminClient = createClient(REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_SERVICE_KEY)
+      const adminClient = createClient(supabaseUrl, secretKey)
       const { data: trial, error: trialErr } = await adminClient
         .from('trial_requests')
         .select('email, full_name, organisation_name, generated_slug, admin_invite_token, status')
@@ -270,14 +271,15 @@ export default async function handler(req, res) {
     // Vercel's Hobby plan caps api/ at 12 serverless functions. ──
     if (req.body?.type === 'trial_reminders') {
       const providedSecret = req.headers['x-db-event-secret']
-      const { DB_EVENT_SECRET, REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_SERVICE_KEY } = process.env
+      const { supabaseUrl, secretKey } = supabaseEnv()
+      const { DB_EVENT_SECRET } = process.env
       if (!DB_EVENT_SECRET || !secretEquals(providedSecret, DB_EVENT_SECRET)) return res.status(401).json({ error: 'Unauthorized' })
-      if (!REACT_APP_SUPABASE_URL || !REACT_APP_SUPABASE_SERVICE_KEY) {
+      if (!supabaseUrl || !secretKey) {
         console.error('send-form-email(trial_reminders): missing Supabase env vars')
         return res.status(500).json({ error: 'Server misconfiguration' })
       }
 
-      const adminClient = createClient(REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_SERVICE_KEY)
+      const adminClient = createClient(supabaseUrl, secretKey)
 
       // orgs_due_trial_reminder() owns the windows, including a *lower* bound
       // on each. The lower bound is what stops this mailing organisations
@@ -332,9 +334,10 @@ export default async function handler(req, res) {
     // this fires inside a user's transaction, not an external poll). ──
     if (req.body?.type === 'db_event_push') {
       const providedSecret = req.headers['x-db-event-secret']
-      const { DB_EVENT_SECRET, REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_SERVICE_KEY, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT } = process.env
+      const { supabaseUrl, secretKey } = supabaseEnv()
+      const { DB_EVENT_SECRET, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT } = process.env
       if (!DB_EVENT_SECRET || !secretEquals(providedSecret, DB_EVENT_SECRET)) return res.status(401).json({ error: 'Unauthorized' })
-      if (!REACT_APP_SUPABASE_URL || !REACT_APP_SUPABASE_SERVICE_KEY) {
+      if (!supabaseUrl || !secretKey) {
         console.error('send-form-email(db_event_push): missing Supabase env vars')
         return res.status(500).json({ error: 'Server misconfiguration: missing Supabase credentials' })
       }
@@ -346,7 +349,7 @@ export default async function handler(req, res) {
       const { event_type, session_id, actor_user_id, recipient_ids, org_id: bodyOrgId, body_override, bell_already_written } = req.body || {}
       if (!event_type || !EVENT_TEMPLATES[event_type]) return res.status(400).json({ error: 'Unknown or missing event_type' })
 
-      const adminClient = createClient(REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_SERVICE_KEY)
+      const adminClient = createClient(supabaseUrl, secretKey)
       webpush.setVapidDetails(VAPID_SUBJECT || 'mailto:support@launchsession.co.uk', VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY)
 
       const template = EVENT_TEMPLATES[event_type]
@@ -403,9 +406,10 @@ export default async function handler(req, res) {
     // too, same 12-function Hobby cap reason as everything else below. ──
     if (req.body?.type === 'cron_reminders') {
       const providedSecret = req.headers['x-cron-secret']
-      const { CRON_SECRET, REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_SERVICE_KEY, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT } = process.env
+      const { supabaseUrl, secretKey } = supabaseEnv()
+      const { CRON_SECRET, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT } = process.env
       if (!CRON_SECRET || !secretEquals(providedSecret, CRON_SECRET)) return res.status(401).json({ error: 'Unauthorized' })
-      if (!REACT_APP_SUPABASE_URL || !REACT_APP_SUPABASE_SERVICE_KEY) {
+      if (!supabaseUrl || !secretKey) {
         console.error('send-form-email(cron_reminders): missing Supabase env vars')
         return res.status(500).json({ error: 'Server misconfiguration: missing Supabase credentials' })
       }
@@ -414,7 +418,7 @@ export default async function handler(req, res) {
         return res.status(500).json({ error: 'Push notifications are not configured on the server yet' })
       }
 
-      const adminClient = createClient(REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_SERVICE_KEY)
+      const adminClient = createClient(supabaseUrl, secretKey)
       webpush.setVapidDetails(VAPID_SUBJECT || 'mailto:support@launchsession.co.uk', VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY)
 
       // All orgs are UK-based today, so "starting soon" is computed against
@@ -758,10 +762,11 @@ export default async function handler(req, res) {
     // read-only). Capped per run; the rest go the next day. ──
     if (req.body?.type === 'details_check_yearly') {
       const providedSecret = req.headers['x-db-event-secret']
-      const { DB_EVENT_SECRET, REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_SERVICE_KEY } = process.env
+      const { supabaseUrl, secretKey } = supabaseEnv()
+      const { DB_EVENT_SECRET } = process.env
       if (!DB_EVENT_SECRET || !secretEquals(providedSecret, DB_EVENT_SECRET)) return res.status(401).json({ error: 'Unauthorized' })
-      if (!REACT_APP_SUPABASE_URL || !REACT_APP_SUPABASE_SERVICE_KEY) return res.status(500).json({ error: 'Server misconfiguration' })
-      const adminClient = createClient(REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_SERVICE_KEY)
+      if (!supabaseUrl || !secretKey) return res.status(500).json({ error: 'Server misconfiguration' })
+      const adminClient = createClient(supabaseUrl, secretKey)
       const { data: due, error: dueErr } = await adminClient.rpc('children_due_details_check', { p_limit: 150 })
       if (dueErr) {
         console.error('send-form-email(details_check_yearly): could not list who is due', dueErr.message)
@@ -780,20 +785,20 @@ export default async function handler(req, res) {
     const authHeader = req.headers.authorization
     if (!authHeader) return res.status(401).json({ error: 'Unauthorized' })
 
-    const { REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_ANON_KEY, REACT_APP_SUPABASE_SERVICE_KEY } = process.env
-    if (!REACT_APP_SUPABASE_URL || !REACT_APP_SUPABASE_ANON_KEY || !REACT_APP_SUPABASE_SERVICE_KEY) {
+    const { supabaseUrl, publicKey, secretKey } = supabaseEnv()
+    if (!supabaseUrl || !publicKey || !secretKey) {
       console.error('send-form-email: missing required env vars')
       return res.status(500).json({ error: 'Server misconfiguration: missing Supabase credentials' })
     }
 
     // Verify the calling user is authenticated
-    const anonClient = createClient(REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_ANON_KEY)
+    const anonClient = createClient(supabaseUrl, publicKey)
     const token = authHeader.replace('Bearer ', '')
     const { data: { user }, error: userErr } = await anonClient.auth.getUser(token)
     if (userErr || !user) return res.status(401).json({ error: 'Invalid session' })
     if (!await memberAccessOk(token)) return res.status(403).json(MEMBER_ACCESS_REFUSED)
 
-    const adminClient = createClient(REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_SERVICE_KEY)
+    const adminClient = createClient(supabaseUrl, secretKey)
     const { data: profile, error: profileErr } = await adminClient.from('user_profiles').select('org_id, full_name').eq('id', user.id).maybeSingle()
     if (profileErr || !profile?.org_id) return res.status(403).json({ error: 'No organisation found for this account' })
 
@@ -834,7 +839,7 @@ export default async function handler(req, res) {
       // and disconnecting stay open.
       if (['whatsapp_form', 'whatsapp_connect'].includes(req.body.type)
         && await refuseIfReadOnly(res, adminClient, profile.org_id, user.id)) return
-      const userClient = createClient(REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_ANON_KEY, {
+      const userClient = createClient(supabaseUrl, publicKey, {
         global: { headers: { Authorization: `Bearer ${token}` } },
         auth: { persistSession: false, autoRefreshToken: false },
       })
@@ -958,7 +963,7 @@ export default async function handler(req, res) {
       // Checked as the caller, so every database rule applies (suspended,
       // two-step owed, awaiting approval). Sending reveals nothing, but it
       // uses the email address on file, which is a personal detail.
-      const userClient = createClient(REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_ANON_KEY, {
+      const userClient = createClient(supabaseUrl, publicKey, {
         global: { headers: { Authorization: `Bearer ${token}` } },
         auth: { persistSession: false, autoRefreshToken: false },
       })
@@ -998,7 +1003,7 @@ export default async function handler(req, res) {
       // owes two-step sign-in, one awaiting approval or a lapsed support
       // grant; is_org_staff() admits owners, admins, managers and staff only,
       // never volunteers or portal accounts.
-      const userClient = createClient(REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_ANON_KEY, {
+      const userClient = createClient(supabaseUrl, publicKey, {
         global: { headers: { Authorization: `Bearer ${token}` } },
         auth: { persistSession: false, autoRefreshToken: false },
       })
@@ -1098,7 +1103,7 @@ export default async function handler(req, res) {
       const childId = String(req.body.child_id || '')
       if (!/^[0-9a-f-]{36}$/i.test(childId)) return res.status(400).json({ error: 'Missing child_id' })
 
-      const userClient = createClient(REACT_APP_SUPABASE_URL, REACT_APP_SUPABASE_ANON_KEY, {
+      const userClient = createClient(supabaseUrl, publicKey, {
         global: { headers: { Authorization: `Bearer ${token}` } },
         auth: { persistSession: false, autoRefreshToken: false },
       })
