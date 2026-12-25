@@ -1,4 +1,5 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
+import { isServer } from '../_shared/serverCaller.mjs'
 
 const RESEND_API_KEY = Deno.env.get('RESEND_API_KEY')
 
@@ -56,6 +57,11 @@ serve(async (req) => {
 
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders })
+  }
+
+  // Only our own server may send (api/send-form-email.js checks who is asking).
+  if (!await isServer(req)) {
+    return new Response(JSON.stringify({ error: 'Not allowed' }), { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
   }
 
   try {

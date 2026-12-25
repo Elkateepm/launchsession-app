@@ -1,14 +1,14 @@
 # Password reset email
 
 Source for the shared `ssahcqeqrxawmwtjpwvh` Edge Function. Requires the existing
-`RESEND_API_KEY`, `SUPABASE_URL`, and `SUPABASE_SERVICE_ROLE_KEY` secrets.
+`RESEND_API_KEY` secret. Supabase supplies the rest (see `_shared/serverCaller.mjs`).
 
 ## Release order
 
 1. Deploy the app changes that accept `/reset-password#token_hash=…&type=recovery`.
    The page also accepts previously sent implicit recovery links.
 2. Deploy this function with JWT verification enabled, matching the existing
-   deployment. Signed-out requests use the app's existing anon JWT.
+   deployment. Signed-out requests use the app's publishable key.
 3. Using a controlled account, request a reset from Login, Settings, Team, and
    the Volunteer portal. Confirm receipt, open the email in another browser,
    press Continue, set the password, and sign in with it. Verify the old

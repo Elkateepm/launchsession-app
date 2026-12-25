@@ -1,5 +1,6 @@
 import { renderWorkspaceEmail } from './workspace.mjs'
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
+import { isServer } from '../_shared/serverCaller.mjs'
 
 const RESEND_API_KEY = Deno.env.get('RESEND_API_KEY')
 
@@ -37,19 +38,6 @@ function mix(hexA, hexB, t) {
   return `#${channel(a.r, b.r)}${channel(a.g, b.g)}${channel(a.b, b.b)}`
 }
 
-// The gateway has already checked the token's signature (verify_jwt), so the
-// claims can be read as-is. Only server code holding the service role may send:
-// with the public anon key alone, anyone could have this send a LaunchSession
-// welcome email, with any organisation name and any link, to any address.
-function callerRole(req) {
-  const token = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '')
-  try {
-    const part = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')
-    return JSON.parse(atob(part + '='.repeat((4 - part.length % 4) % 4))).role || null
-  } catch (_e) {
-    return null
-  }
-}
 
 function isLight(hex) {
   const { r, g, b } = hexToRgb(hex)
@@ -434,7 +422,10 @@ serve(async (req) => {
     return new Response('ok', { headers: corsHeaders })
   }
 
-  if (callerRole(req) !== 'service_role') {
+  // Only our own server may send: with the public key alone, anyone could have
+  // this send a LaunchSession welcome email, with any organisation name and any
+  // link, to any address.
+  if (!await isServer(req)) {
     return new Response(JSON.stringify({ error: 'Forbidden' }), {
       status: 403,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },

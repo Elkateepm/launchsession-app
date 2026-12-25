@@ -1,4 +1,5 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
+import { isServer } from '../_shared/serverCaller.mjs'
 
 // A sign-up of interest from launchsession.co.uk, emailed to the LaunchSession
 // team. Everything in it is typed by a visitor, so every value is escaped
@@ -30,6 +31,7 @@ const EMAIL = /^[^\s@<>"']{1,64}@[^\s@<>"']{1,190}\.[^\s@<>"']{2,}$/
 serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405)
+  if (!await isServer(req)) return json({ error: 'Not allowed' }, 403)
 
   try {
     const body = await req.json().catch(() => ({}))

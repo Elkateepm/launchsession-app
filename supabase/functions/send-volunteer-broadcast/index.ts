@@ -1,5 +1,6 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
-import { sendInBatches, isServiceRoleCaller } from './sendLogic.js'
+import { sendInBatches } from './sendLogic.js'
+import { isServer } from '../_shared/serverCaller.mjs'
 
 const RESEND_API_KEY = Deno.env.get('RESEND_API_KEY')
 
@@ -48,7 +49,7 @@ serve(async (req) => {
   // open mail relay that bypasses every API-route control (sender role,
   // org scoping, caps, suppression). Every legitimate caller is a server
   // route using the service key; no browser ever invokes this function.
-  if (!isServiceRoleCaller(req.headers.get('Authorization'))) {
+  if (!await isServer(req)) {
     return new Response(JSON.stringify({ error: 'Unauthorized' }), {
       status: 401,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },

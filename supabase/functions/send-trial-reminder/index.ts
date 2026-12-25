@@ -1,6 +1,7 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { renderEmail, type Plan } from './email.ts'
+import { isServer, databaseKey } from '../_shared/serverCaller.mjs'
 
 // Trial reminder emails. Called once a day by the trial-reminders-daily
 // pg_cron job (via api/send-form-email.js), never from a browser.
@@ -15,31 +16,15 @@ import { renderEmail, type Plan } from './email.ts'
 const RESEND_API_KEY = Deno.env.get('RESEND_API_KEY')
 const APP_URL = 'https://app.launchsession.co.uk'
 
-// verify_jwt only proves the caller holds *some* valid project key -- the anon
-// key qualifies, and that is every visitor. Supabase has already checked the
-// signature by the time we get here, so the role claim can be trusted; require
-// it to be service_role so a signed-in member cannot post another org's id and
-// make us email them.
-function isServiceRole(authHeader: string | null): boolean {
-  if (!authHeader) return false
-  const token = authHeader.replace(/^Bearer\s+/i, '')
-  const parts = token.split('.')
-  if (parts.length !== 3) return false
-  try {
-    const payload = JSON.parse(atob(parts[1].replace(/-/g, '+').replace(/_/g, '/')))
-    return payload?.role === 'service_role'
-  } catch (_) {
-    return false
-  }
-}
-
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 
 serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok')
 
-  if (!isServiceRole(req.headers.get('Authorization'))) return json({ error: 'Forbidden' }, 403)
+  // Otherwise a signed-in member could post another organisation's id and make
+  // us email them.
+  if (!await isServer(req)) return json({ error: 'Forbidden' }, 403)
 
   if (!RESEND_API_KEY) {
     console.error('send-trial-reminder: RESEND_API_KEY is not set')
@@ -54,7 +39,7 @@ serve(async (req) => {
 
     const admin = createClient(
       Deno.env.get('SUPABASE_URL')!,
-      Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
+      databaseKey(),
     )
 
     const { data: org, error: orgErr } = await admin
